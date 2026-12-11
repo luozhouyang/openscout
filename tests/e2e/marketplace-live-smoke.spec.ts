@@ -105,9 +105,10 @@ test.describe('marketplace live smoke', () => {
       let run: SearchTaskRun | undefined;
 
       try {
-        // `maxItems: 1` makes the extension dispatcher stop after the first
-        // page, so a live run never paginates or walks a seller catalogue.
-        run = await active.runSearchTask(platform, query, { maxItems: 1 });
+        // `maxPages: 1` is the real "one search page" cap; `maxItems` only
+        // bounds a runaway first page and must stay above the minimum record
+        // assertion.
+        run = await active.runSearchTask(platform, query, { maxItems: 20, maxPages: 1 });
         if (run.status !== 'completed') {
           throw new Error(
             `Live ${platform} search ended as ${run.status}: ${run.error ?? 'no step error'}`,

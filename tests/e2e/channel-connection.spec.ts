@@ -14,6 +14,11 @@ import {
 } from '../../apps/desktop/src/main/channel/pairing.ts';
 import { startChannelServer } from '../../apps/desktop/src/main/channel/server.ts';
 import { ChannelStateStore } from '../../apps/desktop/src/main/channel/state-store.ts';
+import {
+  ChannelPortLockError,
+  acquireChannelPortLock,
+  type ChannelPortLock,
+} from './channel-port-lock.ts';
 
 /**
  * Channel pairing E2E.
@@ -102,7 +107,19 @@ test('pairs once and reconnects with the stored token', async () => {
     );
     return;
   }
+  let portLock: ChannelPortLock;
+  try {
+    portLock = await acquireChannelPortLock({ owner: 'channel-connection' });
+  } catch (error) {
+    if (error instanceof ChannelPortLockError) {
+      test.skip(true, error.message);
+      return;
+    }
+    throw error;
+  }
+
   if (!(await isPortFree(CHANNEL_PORT))) {
+    await portLock.release();
     test.skip(
       true,
       `Port ${CHANNEL_PORT} is already in use. Quit the desktop app before running this spec.`,
@@ -130,6 +147,7 @@ test('pairs once and reconnects with the stored token', async () => {
     onEnvelope: () => undefined,
   }).catch(async (error: unknown) => {
     await rm(root, { recursive: true, force: true });
+    await portLock.release();
     if ((error as NodeJS.ErrnoException).code === 'EADDRINUSE') {
       test.skip(
         true,
@@ -220,5 +238,6 @@ test('pairs once and reconnects with the stored token', async () => {
     await context?.close().catch(() => undefined);
     await server.close();
     await rm(root, { recursive: true, force: true });
+    await portLock.release();
   }
 });

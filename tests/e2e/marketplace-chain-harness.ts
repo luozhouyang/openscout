@@ -21,6 +21,7 @@ import { AppError } from '@product-scout/shared';
 import {
   ExtensionGateway,
   type CollectResult,
+  type CollectTaskRequest,
 } from '../../apps/desktop/src/main/channel/gateway.ts';
 import {
   PairingManager,
@@ -43,6 +44,7 @@ import {
   routeMarketplaceRequest,
   startFixtureHttpsServer,
   startFixtureServer,
+  type FixtureHttpsRequest,
   type FixtureHttpsServer,
   type FixturePage,
   type FixturePlatform,
@@ -106,11 +108,42 @@ export interface MarketplaceChainHarnessOptions {
 
 export interface SearchTaskOptions {
   /**
-   * Stop after the first page by capping the task at one record. The extension
-   * still returns every record on that page; pagination stops afterwards.
+   * Record cap. The content runtime truncates the first page to this many
+   * records and the dispatcher stops once it is reached.
    */
   maxItems?: number;
+  /**
+   * Per-task page cap forwarded to the extension dispatcher. Use this (not a
+   * one-record `maxItems`) when the test needs one complete page.
+   */
+  maxPages?: number;
   timeoutMs?: number;
+}
+
+export interface TaskLimitOverrides {
+  maxItems?: number;
+  maxPages?: number;
+}
+
+/**
+ * Applies per-task limits to the gateway request.
+ *
+ * `CollectionService` owns the research task and does not expose these
+ * extension-only limits, so the harness maps them by platform-scoped extension
+ * task id. Exported so the mapping itself can be asserted without a browser.
+ */
+export function withTaskLimits(
+  request: CollectTaskRequest,
+  limits: TaskLimitOverrides | undefined,
+): CollectTaskRequest {
+  if (limits === undefined) {
+    return request;
+  }
+  return {
+    ...request,
+    ...(limits.maxItems === undefined ? {} : { maxItems: limits.maxItems }),
+    ...(limits.maxPages === undefined ? {} : { maxPages: limits.maxPages }),
+  };
 }
 
 export interface PageTaskOptions {
@@ -223,6 +256,16 @@ export interface MarketplaceChainHarness {
   routeFixture(url: string, platform: FixturePlatform, name: string): void;
   /** HTML captured from document responses, for live-smoke failure artifacts. */
   capturedPages(): Promise<CapturedPage[]>;
+  /** Fixture pages actually served by the local HTTPS origin, in order. */
+  servedFixtures(): readonly FixtureHttpsRequest[];
+  /**
+   * Clears the extension's captcha/cooldown pause for a platform via the same
+   * internal message the options UI uses. Lets one spec exercise captcha and
+   * forbidden pages independently without a user-driven recovery step.
+   */
+  clearPacing(platform: FixturePlatform): Promise<void>;
+  /** Last envelope/channel error observed by the harness, if any. */
+  lastChannelError(): string | undefined;
   close(): Promise<void>;
 }
 
@@ -346,12 +389,14 @@ class Harness implements MarketplaceChainHarness {
   private readonly fixtureRouting: boolean;
   private readonly capturedEnvelopes = new Map<string, MessageEnvelope[]>();
   private readonly gatewayResults = new Map<string, CollectResult>();
-  private readonly searchMaxItems = new Map<string, number>();
+  private readonly searchLimits = new Map<string, TaskLimitOverrides>();
   private readonly fixtureOverrides = new Map<string, FixtureRoute>();
+  private readonly routeServed: FixtureHttpsRequest[] = [];
   private readonly documentCaptures = new Map<string, CapturedPage>();
   private server: ChannelServer | undefined;
   private httpsFixtures: FixtureHttpsServer | undefined;
   private context: BrowserContext | undefined;
+  private extensionId: string | undefined;
   private channelError: unknown;
   private pageTaskSequence = 0;
   private replaySequence = 0;
@@ -464,11 +509,21 @@ class Harness implements MarketplaceChainHarness {
     this.context = context;
 
     if (this.fixtureRouting) {
-      await context.route(/^https?:\/\//, (route) =>
-        routeMarketplaceRequest(route, context, this.fixtures, (url) =>
-          this.resolveFixtureRoute(url),
-        ),
-      );
+      await context.route(/^https?:\/\//, async (route) => {
+        const url = new URL(route.request().url());
+        const fixture = this.resolveFixtureRoute(url);
+        if (fixture !== undefined) {
+          this.routeServed.push({
+            url: url.href,
+            host: url.hostname,
+            path: url.pathname,
+            platform: fixture.platform,
+            name: fixture.name,
+            servedAt: new Date().toISOString(),
+          });
+        }
+        await routeMarketplaceRequest(route, context, this.fixtures, () => fixture);
+      });
     } else {
       context.on('response', (response) => {
         void this.captureDocument(response);
@@ -476,10 +531,10 @@ class Harness implements MarketplaceChainHarness {
     }
 
     try {
-      const existingWorker = context.serviceWorkers()[0];
-      if (existingWorker === undefined) {
-        await context.waitForEvent('serviceworker', { timeout: 20_000 });
-      }
+      const worker =
+        context.serviceWorkers()[0] ??
+        (await context.waitForEvent('serviceworker', { timeout: 20_000 }));
+      this.extensionId = new URL(worker.url()).host;
     } catch {
       // The connection wait below produces a clearer diagnostic when the
       // extension build or worker failed to start.
@@ -563,11 +618,8 @@ class Harness implements MarketplaceChainHarness {
   private async dispatchTask(
     request: CollectionTransportRequest,
   ): Promise<CollectionTransportResult> {
-    const maxItems = this.searchMaxItems.get(request.taskId ?? '');
-    const result = await this.gateway.sendTask({
-      ...request,
-      ...(maxItems === undefined ? {} : { maxItems }),
-    });
+    const limits = this.searchLimits.get(request.taskId ?? '');
+    const result = await this.gateway.sendTask(withTaskLimits({ ...request }, limits));
     this.gatewayResults.set(request.taskId ?? result.taskId, result);
     return { taskId: result.taskId, chunkCount: result.chunkCount };
   }
@@ -586,11 +638,15 @@ class Harness implements MarketplaceChainHarness {
    * - task terminal events flow to CollectionService through gateway events;
    * - every other envelope goes straight to the gateway.
    */
-  private async routeEnvelope(envelope: MessageEnvelope, capture = true): Promise<void> {
+  private async routeEnvelope(
+    envelope: MessageEnvelope,
+    options: { capture?: boolean; throwOnError?: boolean } = {},
+  ): Promise<void> {
     if (envelope.source !== 'extension' || envelope.target !== 'desktop') {
       return;
     }
 
+    const capture = options.capture ?? true;
     try {
       if (envelope.type === 'collect.result') {
         const payload = envelope.payload as CollectResultPayload;
@@ -604,6 +660,14 @@ class Harness implements MarketplaceChainHarness {
           await this.collection.handleResult(payload);
         } catch (error) {
           this.failIngestion(envelope, error);
+          if (options.throwOnError === true) {
+            throw new Error(
+              `Ingestion failed for ${payload.taskId}:${payload.pageIndex ?? 0}:${payload.chunkIndex ?? 0}: ${
+                error instanceof Error ? error.message : String(error)
+              }`,
+              { cause: error },
+            );
+          }
           return;
         }
 
@@ -616,6 +680,9 @@ class Harness implements MarketplaceChainHarness {
       // The channel server reports handler failures; keep the last one for the
       // connection diagnostic instead of swallowing it silently in tests.
       this.channelError = error;
+      if (options.throwOnError === true) {
+        throw error;
+      }
     }
   }
 
@@ -644,8 +711,11 @@ class Harness implements MarketplaceChainHarness {
   ): Promise<SearchTaskRun> {
     const task = await this.collection.createTask({ goal, platforms: [platform] });
     const scopedTaskId = extensionTaskId(task.id, platform);
-    if (options.maxItems !== undefined) {
-      this.searchMaxItems.set(scopedTaskId, options.maxItems);
+    if (options.maxItems !== undefined || options.maxPages !== undefined) {
+      this.searchLimits.set(scopedTaskId, {
+        ...(options.maxItems === undefined ? {} : { maxItems: options.maxItems }),
+        ...(options.maxPages === undefined ? {} : { maxPages: options.maxPages }),
+      });
     }
 
     await this.collection.start(task.id);
@@ -799,11 +869,27 @@ class Harness implements MarketplaceChainHarness {
       throw new Error(`No captured collect.result chunk exists for task ${extensionTask}`);
     }
 
+    const previousChannelError = this.channelError;
     this.replaySequence += 1;
-    await this.routeEnvelope(
-      { ...original, id: `${original.id}:replay-${this.replaySequence}` },
-      false,
-    );
+    try {
+      await this.routeEnvelope(
+        { ...original, id: `${original.id}:replay-${this.replaySequence}` },
+        { capture: false, throwOnError: true },
+      );
+    } catch (error) {
+      throw new Error(
+        `Replay of ${extensionTask} failed: ${error instanceof Error ? error.message : String(error)}`,
+        { cause: error },
+      );
+    }
+
+    if (this.channelError !== previousChannelError) {
+      throw new Error(
+        `Replay of ${extensionTask} changed the channel error: ${
+          this.lastChannelError() ?? 'unknown'
+        }`,
+      );
+    }
   }
 
   fixturePage(platform: FixturePlatform, name: string): Promise<FixturePage> {
@@ -812,6 +898,55 @@ class Harness implements MarketplaceChainHarness {
 
   routeFixture(url: string, platform: FixturePlatform, name: string): void {
     this.fixtureOverrides.set(new URL(url).href, { platform, name });
+  }
+
+  servedFixtures(): readonly FixtureHttpsRequest[] {
+    return [...(this.httpsFixtures?.requests() ?? []), ...this.routeServed];
+  }
+
+  async clearPacing(platform: FixturePlatform): Promise<void> {
+    const context = this.context;
+    const extensionId = this.extensionId;
+    if (context === undefined || extensionId === undefined) {
+      throw new Error('Cannot clear pacing before the extension is connected');
+    }
+
+    const page = await context.newPage();
+    try {
+      await page.goto(`chrome-extension://${extensionId}/popup.html`, {
+        waitUntil: 'domcontentloaded',
+      });
+      const response = await page.evaluate(async (targetPlatform) => {
+        const chromeApi = (
+          globalThis as unknown as {
+            chrome?: {
+              runtime?: {
+                sendMessage(message: unknown): Promise<{ ok?: boolean; error?: string }>;
+              };
+            };
+          }
+        ).chrome;
+        if (chromeApi?.runtime === undefined) {
+          return { ok: false, error: 'chrome.runtime is unavailable' } as const;
+        }
+        return chromeApi.runtime.sendMessage({
+          type: 'pi.internal',
+          action: 'pacing.clear',
+          platform: targetPlatform,
+        });
+      }, platform);
+      if (response?.ok !== true) {
+        throw new Error(
+          `Failed to clear pacing for ${platform}: ${response?.error ?? 'unknown error'}`,
+        );
+      }
+    } finally {
+      await page.close().catch(() => undefined);
+    }
+  }
+
+  lastChannelError(): string | undefined {
+    return this.channelError === undefined ? undefined : describeError(this.channelError).message;
   }
 
   private async captureDocument(response: Response): Promise<void> {

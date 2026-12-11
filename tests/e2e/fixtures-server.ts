@@ -348,9 +348,21 @@ export async function startFixtureServer(
     stop: close,
   };
 }
+/** One fixture page served by the local TLS origin. */
+export interface FixtureHttpsRequest {
+  url: string;
+  host: string;
+  path: string;
+  platform: FixturePlatform;
+  name: string;
+  servedAt: string;
+}
+
 /** A TLS fixture origin used with Chromium's host resolver mapping. */
 export interface FixtureHttpsServer {
   readonly port: number;
+  /** Served pages, used as runtime proof that fixture mode never went online. */
+  requests(): readonly FixtureHttpsRequest[];
   close(): Promise<void>;
 }
 
@@ -367,6 +379,7 @@ async function handleHttpsFixtureRequest(
   response: import('node:http').ServerResponse,
   manifest: FixtureManifest,
   resolve: FixtureRouteResolver,
+  record: (entry: FixtureHttpsRequest) => void,
 ): Promise<void> {
   if (request.method !== 'GET' && request.method !== 'HEAD') {
     writeHtmlResponse(response, 405, 'Method Not Allowed');
@@ -385,6 +398,15 @@ async function handleHttpsFixtureRequest(
     writeHtmlResponse(response, 404, 'No fixture route for this marketplace URL');
     return;
   }
+
+  record({
+    url: requestUrl.href,
+    host,
+    path: requestUrl.pathname,
+    platform: fixture.platform,
+    name: fixture.name,
+    servedAt: new Date().toISOString(),
+  });
 
   const path = fixturePath(manifest, fixture.platform, fixture.name);
   const html = injectFixtureVersion(await readFile(path, 'utf8'), manifest.version);
@@ -417,10 +439,17 @@ export async function startFixtureHttpsServer(
 ): Promise<FixtureHttpsServer> {
   const manifest = options.manifest ?? loadFixtureManifest();
   const resolve = options.resolve ?? resolveMarketplaceFixtureRoute;
+  const served: FixtureHttpsRequest[] = [];
+  const record = (entry: FixtureHttpsRequest): void => {
+    served.push(entry);
+    if (served.length > 500) {
+      served.shift();
+    }
+  };
   const server = createHttpsServer(
     { cert: options.cert, key: options.key },
     (request, response) => {
-      void handleHttpsFixtureRequest(request, response, manifest, resolve).catch(() => {
+      void handleHttpsFixtureRequest(request, response, manifest, resolve, record).catch(() => {
         if (!response.headersSent) {
           writeHtmlResponse(response, 500, 'Fixture HTTPS server error');
         } else {
@@ -446,6 +475,9 @@ export async function startFixtureHttpsServer(
 
   return {
     port: (address as AddressInfo).port,
+    requests() {
+      return [...served];
+    },
     async close() {
       if (!server.listening) {
         return;

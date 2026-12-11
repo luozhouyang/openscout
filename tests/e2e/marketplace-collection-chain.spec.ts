@@ -10,12 +10,18 @@ import {
 import {
   MarketplaceChainUnavailableError,
   startMarketplaceChainHarness,
+  withTaskLimits,
   type DbReviewRow,
   type DbSnapshot,
   type MarketplaceChainHarness,
   type PageTaskRun,
   type SearchTaskRun,
 } from './marketplace-chain-harness.ts';
+import {
+  ChannelPortLockError,
+  acquireChannelPortLock,
+  type ChannelPortLock,
+} from './channel-port-lock.ts';
 import type { FixturePlatform } from './fixtures-server.ts';
 
 /**
@@ -41,26 +47,52 @@ const PLATFORM_CASES: readonly PlatformCase[] = [
   { platform: 'temu', goal: 'ceramic mug' },
 ];
 
-/** Codes a captcha/forbidden fixture may surface through the gateway. */
-const BLOCKED_CODES: ReadonlySet<string> = new Set([
-  'CAPTCHA',
-  'FORBIDDEN',
-  'BLOCKED',
-  'RATE_LIMITED',
-  'CONNECTOR_UNSUPPORTED',
-  // The current content runtime surfaces an adapter's typed block as a generic
-  // extraction failure; keep accepting it until every adapter emits the
-  // dedicated anti-bot code.
-  'EXTRACTION_FAILED',
-]);
+/**
+ * Dedicated anti-bot codes each failure fixture must produce. Generic
+ * `EXTRACTION_FAILED` and `CONNECTOR_UNSUPPORTED` are deliberately rejected:
+ * they can mean a routing or page-detection bug rather than a real block.
+ */
+const BLOCKED_CODES: Record<'captcha' | 'forbidden', ReadonlySet<string>> = {
+  captcha: new Set(['CAPTCHA', 'BLOCKED']),
+  forbidden: new Set(['FORBIDDEN', 'BLOCKED']),
+};
+
+test('harness forwards maxItems and maxPages onto gateway task requests', () => {
+  const mapped = withTaskLimits(
+    {
+      platform: 'etsy',
+      action: 'search',
+      url: 'https://www.etsy.com/search?q=test',
+    },
+    { maxItems: 20, maxPages: 1 },
+  );
+  expect(mapped).toMatchObject({ maxItems: 20, maxPages: 1 });
+  expect(
+    withTaskLimits(
+      { platform: 'etsy', action: 'search', url: 'https://www.etsy.com/search?q=test' },
+      undefined,
+    ),
+  ).not.toHaveProperty('maxPages');
+});
 
 let harness: MarketplaceChainHarness | undefined;
+let portLock: ChannelPortLock | undefined;
 let unavailable: string | undefined;
 
 test.describe('marketplace collection chain', () => {
   test.describe.configure({ mode: 'serial', timeout: 180_000 });
 
   test.beforeAll(async () => {
+    try {
+      portLock = await acquireChannelPortLock({ owner: 'marketplace-collection-chain' });
+    } catch (error) {
+      if (error instanceof ChannelPortLockError) {
+        unavailable = error.message;
+        return;
+      }
+      throw error;
+    }
+
     try {
       harness = await startMarketplaceChainHarness({ fixtureRouting: true });
     } catch (error) {
@@ -73,8 +105,13 @@ test.describe('marketplace collection chain', () => {
   });
 
   test.afterAll(async () => {
-    await harness?.close();
-    harness = undefined;
+    try {
+      await harness?.close();
+    } finally {
+      harness = undefined;
+      await portLock?.release();
+      portLock = undefined;
+    }
   });
 
   test.beforeEach(() => {
@@ -90,6 +127,7 @@ test.describe('marketplace collection chain', () => {
       let search: SearchTaskRun;
       let searchIds: string[] = [];
       let detailId = '';
+      let reviewsExtensionTask = '';
 
       test('search returns every fixture listing and persists it', async () => {
         const active = requireHarness();
@@ -97,14 +135,16 @@ test.describe('marketplace collection chain', () => {
         searchIds = fixtureListingIds(platformCase.platform, fixture.html);
         expect(searchIds.length, 'the search fixture must render listing cards').toBeGreaterThan(0);
 
-        // Cap the task at the fixture's card count: the first page yields all
-        // of them, so the runner must stop before following the next-page link
-        // that Lane C's Etsy adapter now recognizes in the fixture.
+        // `maxPages: 1` is the real page cap; the record cap also prevents a
+        // runaway first page. Together they prove one fixture page was read
+        // without following the Etsy fixture's next-page link.
         search = await active.runSearchTask(platformCase.platform, platformCase.goal, {
           maxItems: searchIds.length,
+          maxPages: 1,
         });
         expect(search.status, search.error ?? 'search task did not complete').toBe('completed');
         expect(search.chunkCount, 'search must stop after the first fixture page').toBe(1);
+        expectServedFixture(active, platformCase.platform, 'search');
 
         const recordIds = externalIdsOf(search.records);
         expectSameIds(recordIds, searchIds, 'extension search records');
@@ -156,6 +196,7 @@ test.describe('marketplace collection chain', () => {
           expectListingRow(detailRow);
         }
 
+        expectServedFixture(active, platformCase.platform, 'listing');
         expectChunkProcessed(db, run.taskId);
       });
 
@@ -177,6 +218,8 @@ test.describe('marketplace collection chain', () => {
         const run = requirePageSuccess(
           await active.runPageTask(platformCase.platform, 'reviews', reviewsUrl),
         );
+        reviewsExtensionTask = run.taskId;
+        expectServedFixture(active, platformCase.platform, 'reviews');
         expectSameIds(externalIdsOf(run.records), expected.complete, 'extension review records');
         for (const record of run.records) {
           expectReviewRecord(record, detailId);
@@ -224,8 +267,13 @@ test.describe('marketplace collection chain', () => {
           'SQLite reviews after reopen',
         );
         expectChunkProcessed(reopened, search.extensionTaskId);
+        expect(reviewsExtensionTask, 'reviews must run before replay').not.toBe('');
+        expectChunkProcessed(reopened, reviewsExtensionTask);
+        expect(active.lastChannelError()).toBeUndefined();
 
         await active.replayChunk(search.extensionTaskId);
+        await active.replayChunk(reviewsExtensionTask);
+        expect(active.lastChannelError()).toBeUndefined();
         const after = active.readDb();
 
         expectSameIds(
@@ -240,28 +288,41 @@ test.describe('marketplace collection chain', () => {
         );
         expect(after.chunks).toHaveLength(before.chunks.length);
         expectChunkProcessed(after, search.extensionTaskId);
+        expectChunkProcessed(after, reviewsExtensionTask);
       });
 
       test('captcha and forbidden fixtures fail the task without business rows', async () => {
         const active = requireHarness();
         const before = active.readDb();
         const beforeChunkKeys = new Set(before.chunks.map(chunkKey));
+        const violations: string[] = [];
 
         for (const fixtureName of ['captcha', 'forbidden'] as const) {
+          // A captcha/403 pauses the platform. Clear it the same way the
+          // options UI does so the second fixture is actually requested.
+          await active.clearPacing(platformCase.platform);
           const url = blockedPageUrl(platformCase.platform, fixtureName);
           active.routeFixture(url, platformCase.platform, fixtureName);
 
           const run = await active.runPageTask(platformCase.platform, 'search', url);
-          expect(run.ok, `${fixtureName} fixture unexpectedly produced records`).toBe(false);
           if (run.ok) {
+            violations.push(`${fixtureName}: unexpectedly produced records`);
             continue;
           }
 
+          const served = active
+            .servedFixtures()
+            .filter(
+              (entry) => entry.platform === platformCase.platform && entry.name === fixtureName,
+            );
+          if (served.length === 0) {
+            violations.push(`${fixtureName}: the local HTTPS fixture was never requested`);
+          }
+
           const code = run.error.extensionErrorCode ?? run.error.code;
-          expect(
-            code !== undefined && BLOCKED_CODES.has(code),
-            `unexpected failure for ${fixtureName}: ${JSON.stringify(run.error)}`,
-          ).toBe(true);
+          if (code === undefined || !BLOCKED_CODES[fixtureName].has(code)) {
+            violations.push(`${fixtureName}: ${JSON.stringify(run.error)}`);
+          }
         }
 
         const after = active.readDb();
@@ -270,6 +331,15 @@ test.describe('marketplace collection chain', () => {
 
         const newChunks = after.chunks.filter((chunk) => !beforeChunkKeys.has(chunkKey(chunk)));
         expect(newChunks.every((chunk) => chunk.processedAt === null)).toBe(true);
+
+        // Report every mismatch in one run. A generic EXTRACTION_FAILED or
+        // CONNECTOR_UNSUPPORTED is a product page-detection gap, not a pass.
+        expect(
+          violations,
+          `anti-bot fixtures must fail with ${[
+            ...new Set([...BLOCKED_CODES.captcha, ...BLOCKED_CODES.forbidden]),
+          ].join('|')}:\n${violations.join('\n')}`,
+        ).toEqual([]);
       });
     });
   }
@@ -310,6 +380,29 @@ function requireHarness(): MarketplaceChainHarness {
     throw new Error(unavailable ?? 'The marketplace chain harness was not started');
   }
   return harness;
+}
+
+/**
+ * Proves the page came from the local TLS fixture, not the live marketplace.
+ * This is the runtime guard for the host-resolver mechanism: a misconfigured
+ * flag would serve live HTML and find no request in this log.
+ */
+function expectServedFixture(
+  active: MarketplaceChainHarness,
+  platform: FixturePlatform,
+  name: string,
+): void {
+  const served = active
+    .servedFixtures()
+    .filter((entry) => entry.platform === platform && entry.name === name);
+  expect(
+    served.length,
+    `expected the local HTTPS fixture to serve ${platform}/${name}`,
+  ).toBeGreaterThan(0);
+  expect(
+    served.some((entry) => entry.url.startsWith(`https://www.${platform}.com/`)),
+    'fixture request URL must keep the real marketplace origin',
+  ).toBe(true);
 }
 
 function requirePageSuccess(run: PageTaskRun): Extract<PageTaskRun, { ok: true }> {
