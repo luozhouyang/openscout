@@ -19,6 +19,7 @@ export * from './domain/research.ts';
 export * from './domain/research-run.ts';
 export * from './domain/review.ts';
 export * from './domain/seller.ts';
+export * from './domain/social.ts';
 export * from './domain/supplier.ts';
 
 export * from './messaging/channel.ts';
@@ -28,6 +29,7 @@ export * from './messaging/events.ts';
 export * from './messaging/extension-compat.ts';
 export * from './messaging/quick.ts';
 export * from './messaging/session.ts';
+export * from './messaging/social.ts';
 
 export * from './ipc/api.ts';
 export * from './ipc/errors.ts';
