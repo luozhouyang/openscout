@@ -1,0 +1,6 @@
+{"data": {"id": "malformed-0001", "desc": "truncated line without closing braces"
+{"data":{"id":"myspace-0001","full_text":"Unknown platform demo line"},"__import_meta":{"source_platform":"myspace","item_id":"myspace-0001","timestamp_collected":1765501400,"source_platform_url":"https://myspace.example.test/post/myspace-0001"}}
+{"data":{"id":"no-meta-0001","full_text":"Line without __import_meta"}}
+{"data":{"id":"no-item-id-0001","desc":"Meta without item_id"},"__import_meta":{"source_platform":"tiktok","timestamp_collected":1765501500,"source_platform_url":"https://www.tiktok.com/@demo_ceramics_studio/video/no-item-id-0001"}}
+
+{"data":{"id":"7300000000000000009","desc":"Valid line after malformed rows. #recovery","createTime":1765490000,"author":{"id":"tt-author-0009","uniqueId":"demo_recovery","nickname":"Demo Recovery"},"stats":{"playCount":10,"diggCount":1,"commentCount":0}},"__import_meta":{"source_platform":"tiktok","item_id":"7300000000000000009","timestamp_collected":1765501600,"source_platform_url":"https://www.tiktok.com/@demo_recovery/video/7300000000000000009"}}
