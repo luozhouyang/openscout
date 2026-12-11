@@ -46,6 +46,24 @@ describe('TabManager', () => {
     expect(ownership.ids).toEqual([11]);
   });
 
+  it('opens background task tabs without activating them', async () => {
+    const ownership = memoryOwnership();
+    const activations: boolean[] = [];
+    const manager = new TabManager({
+      createTab: async (_url, active) => {
+        activations.push(active);
+        return 12;
+      },
+      ownership,
+    });
+
+    await manager.openTaskTab('https://www.etsy.com/search?q=test', { active: false });
+    await manager.openTaskTab('https://www.etsy.com/search?q=test');
+
+    expect(activations).toEqual([false, true]);
+    expect(manager.ownsTab(12)).toBe(true);
+  });
+
   it('refuses to focus tabs it did not create', async () => {
     const manager = new TabManager({ ownership: memoryOwnership() });
     await expect(manager.focusTaskTab(99)).rejects.toThrow(/not created/);

@@ -162,12 +162,21 @@ export function App() {
     await launchDesktop();
   }
 
-  async function openSettings(): Promise<void> {
-    await browser.runtime.openOptionsPage();
+  async function openSettings(hash?: string): Promise<void> {
+    if (hash === undefined) {
+      await browser.runtime.openOptionsPage();
+      return;
+    }
+    if (hash === '#schedules') {
+      await browser.tabs.create({ url: browser.runtime.getURL('/options.html#schedules') });
+      return;
+    }
+    await browser.tabs.create({ url: browser.runtime.getURL('/options.html') });
   }
 
   const state_ = state;
   const activeTask = state_?.activeTask ?? null;
+  const dueReminderCount = state_?.dueReminderCount ?? 0;
   const history = state_?.tasks.filter((task) => task.kind !== 'quick') ?? [];
   const offline =
     state_ !== null &&
@@ -201,6 +210,22 @@ export function App() {
           </TabsList>
 
           <TabsContent value="task" className="mt-3 space-y-3">
+            {dueReminderCount > 0 ? (
+              <Card size="sm">
+                <CardHeader>
+                  <CardTitle>{t('popup.remindersTitle')}</CardTitle>
+                  <CardDescription>
+                    {t('popup.remindersDescription', { count: dueReminderCount })}
+                  </CardDescription>
+                </CardHeader>
+                <CardFooter>
+                  <Button size="sm" onClick={() => void openSettings('#schedules')}>
+                    {t('popup.openReminders')}
+                  </Button>
+                </CardFooter>
+              </Card>
+            ) : null}
+
             {activeTask === null ? (
               <Card size="sm">
                 <CardHeader>
@@ -350,7 +375,10 @@ function TaskCard({ task, onAction }: TaskCardProps) {
           <span className="truncate">{task.name ?? task.taskId}</span>
           <Badge variant="secondary">{t(STATUS_LABEL_KEY[task.status])}</Badge>
         </CardTitle>
-        <CardDescription>{task.platform ?? t('popup.unknownPlatform')}</CardDescription>
+        <CardDescription>
+          {task.platform ?? t('popup.unknownPlatform')}
+          {task.scheduleId === undefined ? null : ` · ${t('popup.scheduled')}`}
+        </CardDescription>
       </CardHeader>
       <CardContent className="space-y-2">
         <Progress value={progress} />

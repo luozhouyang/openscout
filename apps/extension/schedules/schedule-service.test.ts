@@ -1,0 +1,271 @@
+import { describe, expect, it } from 'vitest';
+
+import type { CollectionSchedule } from './schedule';
+import { ScheduleService, type ScheduleServiceOptions } from './schedule-service';
+
+const base: CollectionSchedule = {
+  id: 'schedule:00000000-0000-4000-8000-000000000000',
+  name: 'Daily mug search',
+  platform: 'etsy',
+  action: 'search',
+  query: 'mug',
+  url: 'https://www.etsy.com/search?q=mug',
+  mode: 'remind',
+  sync: 'local',
+  cadence: { type: 'daily', time: '09:00' },
+  jitterMinutes: 0,
+  enabled: true,
+  nextRunAt: '2026-12-11T09:00:00.000Z',
+  createdAt: '2026-12-10T00:00:00.000Z',
+  updatedAt: '2026-12-10T00:00:00.000Z',
+};
+
+function createService(
+  now: Date,
+  initial: CollectionSchedule[] = [base],
+  overrides: Partial<ScheduleServiceOptions> = {},
+) {
+  let schedules = [...initial];
+  const service = new ScheduleService({
+    load: async () => schedules,
+    save: async (next) => {
+      schedules = next;
+    },
+    now: () => now,
+    random: () => 0,
+    // Fixed zone so daily 09:00 does not depend on the test machine.
+    timeZone: 'UTC',
+    ...overrides,
+  });
+  return {
+    service,
+    current: () => schedules,
+    set: (next: CollectionSchedule[]) => {
+      schedules = next;
+    },
+  };
+}
+
+function autoDraft(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    name: 'Auto mug search',
+    platform: 'etsy',
+    action: 'search',
+    query: 'mug',
+    url: 'https://www.etsy.com/search?q=mug',
+    mode: 'auto',
+    sync: 'local',
+    autoConfirmedAt: '2026-12-10T00:00:00.000Z',
+    cadence: { type: 'daily', time: '09:00' },
+    jitterMinutes: 0,
+    enabled: true,
+    ...overrides,
+  };
+}
+
+describe('ScheduleService', () => {
+  it('returns due schedules', async () => {
+    const { service } = createService(new Date('2026-12-11T09:01:00.000Z'));
+    expect(await service.due()).toHaveLength(1);
+  });
+
+  it('advances a reminded schedule to the next day', async () => {
+    const { service } = createService(new Date('2026-12-11T09:01:00.000Z'));
+    const [schedule] = await service.due();
+    await service.recordReminder(schedule!.id);
+    expect((await service.list())[0]?.nextRunAt).toBe('2026-12-12T09:00:00.000Z');
+  });
+
+  it('catches up only within the grace window', async () => {
+    const { service } = createService(new Date('2026-12-11T13:00:00.000Z'));
+    const result = await service.catchUp(180);
+    expect(result).toEqual({ run: [], skipped: [base.id] });
+  });
+
+  it('returns a missed window inside the grace period once', async () => {
+    const { service } = createService(new Date('2026-12-11T11:30:00.000Z'));
+    const result = await service.catchUp(180);
+    expect(result.run.map((schedule) => schedule.id)).toEqual([base.id]);
+    expect(result.skipped).toEqual([]);
+    // catchUp does not advance an in-grace schedule; the dispatch path does.
+    expect((await service.list())[0]?.nextRunAt).toBe(base.nextRunAt);
+  });
+
+  it('does not dispatch the same schedule twice while it is running', async () => {
+    const { service } = createService(new Date('2026-12-11T09:01:00.000Z'));
+    expect(await service.beginRun(base.id, 'task-1')).toBe(true);
+    expect(await service.beginRun(base.id, 'task-2')).toBe(false);
+    expect(await service.due()).toHaveLength(0);
+  });
+
+  it('records the terminal outcome without moving the next run again', async () => {
+    const { service } = createService(new Date('2026-12-11T09:01:00.000Z'));
+    await service.beginRun(base.id, 'task-1');
+    const next = (await service.list())[0]?.nextRunAt;
+    await service.recordOutcome(base.id, 'failed', 'RATE_LIMITED');
+    const schedule = (await service.list())[0];
+    expect(schedule?.lastStatus).toBe('failed');
+    expect(schedule?.lastError).toBe('RATE_LIMITED');
+    expect(schedule?.nextRunAt).toBe(next);
+  });
+
+  it('skipRun advances the cadence so the next tick does not retry', async () => {
+    const { service } = createService(new Date('2026-12-11T09:01:00.000Z'));
+    await service.skipRun(base.id, 'RATE_LIMITED');
+    const schedule = (await service.list())[0];
+    expect(schedule?.lastStatus).toBe('skipped');
+    expect(schedule?.lastError).toBe('RATE_LIMITED');
+    expect(schedule?.nextRunAt).toBe('2026-12-12T09:00:00.000Z');
+  });
+
+  it('tracks reminders until the user acknowledges them', async () => {
+    const { service } = createService(new Date('2026-12-11T09:01:00.000Z'));
+    await service.recordReminder(base.id);
+    expect((await service.pendingReminders()).map((schedule) => schedule.id)).toEqual([base.id]);
+
+    await service.acknowledgeReminders();
+    expect(await service.pendingReminders()).toEqual([]);
+    expect((await service.list())[0]?.lastStatus).toBe('skipped');
+  });
+
+  it('runNow returns the schedule without dispatching it', async () => {
+    const { service, current } = createService(new Date('2026-12-11T09:01:00.000Z'));
+    const schedule = await service.runNow(base.id);
+    expect(schedule?.id).toBe(base.id);
+    expect(current()[0]?.lastStatus).toBeUndefined();
+  });
+
+  it('runNow refuses a schedule that is already running', async () => {
+    const { service } = createService(new Date('2026-12-11T09:01:00.000Z'));
+    await service.beginRun(base.id, 'task-1');
+    await expect(service.runNow(base.id)).resolves.toBeUndefined();
+  });
+
+  it('reconciles a running schedule from its terminal task', async () => {
+    const { service } = createService(new Date('2026-12-11T09:01:00.000Z'), [
+      { ...base, lastStatus: 'running', lastTaskId: 'task-1' },
+    ]);
+    await service.reconcile([{ taskId: 'task-1', status: 'failed', error: 'CAPTCHA' }]);
+    const schedule = (await service.list())[0];
+    expect(schedule?.lastStatus).toBe('failed');
+    expect(schedule?.lastError).toBe('CAPTCHA');
+  });
+
+  it('reconciles a running schedule whose task disappeared as skipped', async () => {
+    const { service } = createService(new Date('2026-12-11T09:01:00.000Z'), [
+      { ...base, lastStatus: 'running', lastTaskId: 'task-gone' },
+    ]);
+    await service.reconcile([]);
+    const schedule = (await service.list())[0];
+    expect(schedule?.lastStatus).toBe('skipped');
+    expect(schedule?.nextRunAt).toBe(base.nextRunAt);
+  });
+
+  it('saves a draft with defaults and computes the next run', async () => {
+    const { service } = createService(new Date('2026-12-10T12:00:00.000Z'), []);
+    const schedule = await service.save({
+      name: 'Morning search',
+      platform: 'etsy',
+      action: 'search',
+      query: 'mug',
+      url: 'https://www.etsy.com/search?q=mug',
+      cadence: { type: 'daily', time: '09:00' },
+    });
+
+    expect(schedule.id).toMatch(/^schedule:[0-9a-f-]{36}$/u);
+    expect(schedule.mode).toBe('remind');
+    expect(schedule.sync).toBe('local');
+    expect(schedule.jitterMinutes).toBe(0);
+    expect(schedule.enabled).toBe(true);
+    expect(schedule.nextRunAt).toBe('2026-12-11T09:00:00.000Z');
+  });
+
+  it('computes weekly schedules in the configured time zone', async () => {
+    const { service } = createService(new Date('2026-12-10T12:00:00.000Z'), []);
+    const schedule = await service.save({
+      name: 'Monday search',
+      platform: 'etsy',
+      action: 'search',
+      url: 'https://www.etsy.com/search?q=mug',
+      cadence: { type: 'weekly', weekdays: [1], time: '09:00' },
+    });
+    expect(schedule.nextRunAt).toBe('2026-12-14T09:00:00.000Z');
+  });
+
+  it('rejects desktop sync in Phase 1.5', async () => {
+    const { service } = createService(new Date('2026-12-10T12:00:00.000Z'), []);
+    await expect(
+      service.save({
+        name: 'Desktop search',
+        platform: 'etsy',
+        action: 'search',
+        url: 'https://www.etsy.com/search?q=mug',
+        mode: 'remind',
+        sync: 'desktop',
+        cadence: { type: 'daily', time: '09:00' },
+      }),
+    ).rejects.toMatchObject({ code: 'NOT_IMPLEMENTED' });
+  });
+
+  it('rejects a URL that does not belong to the platform manifest', async () => {
+    const { service } = createService(new Date('2026-12-10T12:00:00.000Z'), []);
+    await expect(
+      service.save({
+        name: 'Cross site',
+        platform: 'etsy',
+        action: 'search',
+        url: 'https://www.etsy.com.evil.example/search?q=mug',
+        mode: 'remind',
+        cadence: { type: 'daily', time: '09:00' },
+      }),
+    ).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+  });
+
+  it('requires a risk confirmation for automatic schedules', async () => {
+    const { service } = createService(new Date('2026-12-10T12:00:00.000Z'), []);
+    await expect(service.save(autoDraft({ autoConfirmedAt: undefined }))).rejects.toMatchObject({
+      code: 'INVALID_INPUT',
+    });
+  });
+
+  it('defaults automatic schedules to a single page and 100 items', async () => {
+    const { service } = createService(new Date('2026-12-10T12:00:00.000Z'), []);
+    const schedule = await service.save(autoDraft());
+    expect(schedule.maxPages).toBe(1);
+    expect(schedule.maxItems).toBe(100);
+  });
+
+  it('rejects automatic interval schedules shorter than 24 hours', async () => {
+    const { service } = createService(new Date('2026-12-10T12:00:00.000Z'), []);
+    await expect(
+      service.save(autoDraft({ cadence: { type: 'interval', minutes: 60 } })),
+    ).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+  });
+
+  it('allows only one enabled automatic schedule per platform', async () => {
+    const { service } = createService(new Date('2026-12-10T12:00:00.000Z'), []);
+    await service.save(autoDraft());
+    await expect(service.save(autoDraft({ name: 'Second auto search' }))).rejects.toMatchObject({
+      code: 'INVALID_INPUT',
+    });
+  });
+
+  it('setEnabled refuses to enable a second automatic plan for the platform', async () => {
+    const { service } = createService(new Date('2026-12-10T12:00:00.000Z'), []);
+    const first = await service.save(autoDraft());
+    const second = await service.save(autoDraft({ name: 'Disabled auto', enabled: false }));
+    await expect(service.setEnabled(second.id, true)).rejects.toMatchObject({
+      code: 'INVALID_INPUT',
+    });
+    await expect(service.setEnabled(first.id, false)).resolves.toMatchObject({ enabled: false });
+  });
+
+  it('does not count disabled automatic schedules as conflicts', async () => {
+    const { service } = createService(new Date('2026-12-10T12:00:00.000Z'), []);
+    await service.save(autoDraft({ enabled: false }));
+    await expect(service.save(autoDraft())).resolves.toMatchObject({
+      mode: 'auto',
+      enabled: true,
+    });
+  });
+});

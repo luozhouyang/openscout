@@ -1,5 +1,7 @@
 import { browser } from 'wxt/browser';
 
+import type { CollectionSchedule } from '../schedules/schedule';
+import type { PacingState } from '../task-engine/pacing';
 import type { ConnectionStatus } from './channel-client';
 import type { TaskRecord } from '../storage/db';
 
@@ -16,7 +18,12 @@ export type InternalAction =
   | 'task.cancel'
   | 'channel.reconnect'
   | 'desktop.open'
-  | 'desktop.launch';
+  | 'desktop.launch'
+  | 'schedule.save'
+  | 'schedule.remove'
+  | 'schedule.run'
+  | 'schedule.acknowledge'
+  | 'pacing.clear';
 
 export interface TaskActionRequest {
   type: typeof INTERNAL_MESSAGE_TYPE;
@@ -29,7 +36,46 @@ export interface SimpleRequest {
   action: 'state.request' | 'channel.reconnect' | 'desktop.open' | 'desktop.launch';
 }
 
-export type InternalRequest = TaskActionRequest | SimpleRequest;
+export interface ScheduleSaveRequest {
+  type: typeof INTERNAL_MESSAGE_TYPE;
+  action: 'schedule.save';
+  schedule: unknown;
+}
+
+export interface ScheduleRemoveRequest {
+  type: typeof INTERNAL_MESSAGE_TYPE;
+  action: 'schedule.remove';
+  scheduleId: string;
+}
+
+export interface ScheduleRunRequest {
+  type: typeof INTERNAL_MESSAGE_TYPE;
+  action: 'schedule.run';
+  scheduleId: string;
+}
+
+export interface ScheduleAcknowledgeRequest {
+  type: typeof INTERNAL_MESSAGE_TYPE;
+  action: 'schedule.acknowledge';
+}
+
+export interface PacingClearRequest {
+  type: typeof INTERNAL_MESSAGE_TYPE;
+  action: 'pacing.clear';
+  platform: string;
+}
+
+export type ScheduleRequest =
+  | ScheduleSaveRequest
+  | ScheduleRemoveRequest
+  | ScheduleRunRequest
+  | ScheduleAcknowledgeRequest;
+
+export type InternalRequest =
+  | TaskActionRequest
+  | SimpleRequest
+  | ScheduleRequest
+  | PacingClearRequest;
 
 /** Serializable snapshot rendered by popup and options. */
 export interface ExtensionState {
@@ -46,6 +92,12 @@ export interface ExtensionState {
   quickAddLastError: { message: string; at: string } | null;
   /** Last persisted `task.failed` code, for the popup's error state. */
   lastErrorCode: string | null;
+  /** Extension-local collection schedules. */
+  schedules: CollectionSchedule[];
+  /** Reminded schedules the user has not acknowledged in options yet. */
+  dueReminderCount: number;
+  /** Persisted platform request budgets and cooldown/pause state. */
+  pacing: PacingState[];
 }
 
 export interface InternalFailure {
@@ -84,7 +136,22 @@ export function isInternalRequest(value: unknown): value is InternalRequest {
   if (TASK_ACTIONS.has(action)) {
     return typeof record['taskId'] === 'string' && record['taskId'].length > 0;
   }
-  return SIMPLE_ACTIONS.has(action);
+  if (SIMPLE_ACTIONS.has(action)) {
+    return true;
+  }
+  if (action === 'schedule.save') {
+    return record['schedule'] !== undefined;
+  }
+  if (action === 'schedule.remove' || action === 'schedule.run') {
+    return typeof record['scheduleId'] === 'string' && record['scheduleId'].length > 0;
+  }
+  if (action === 'schedule.acknowledge') {
+    return true;
+  }
+  if (action === 'pacing.clear') {
+    return typeof record['platform'] === 'string' && record['platform'].length > 0;
+  }
+  return false;
 }
 
 export function isStateChangedMessage(value: unknown): value is StateChangedMessage {

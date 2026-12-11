@@ -12,7 +12,7 @@ export interface ContentPingResponse {
 export interface TabManagerOptions {
   readyTimeoutMs?: number;
   pollIntervalMs?: number;
-  createTab?: (url: string) => Promise<number | undefined>;
+  createTab?: (url: string, active: boolean) => Promise<number | undefined>;
   focusTab?: (tabId: number) => Promise<void>;
   closeTab?: (tabId: number) => Promise<void>;
   sendMessage?: (tabId: number, message: unknown) => Promise<unknown>;
@@ -63,7 +63,7 @@ export class TabManager {
   private readonly ownedTabs = new Set<number>();
   private readonly readyTimeoutMs: number;
   private readonly pollIntervalMs: number;
-  private readonly createTab: (url: string) => Promise<number | undefined>;
+  private readonly createTab: (url: string, active: boolean) => Promise<number | undefined>;
   private readonly focusTab: (tabId: number) => Promise<void>;
   private readonly closeTab: (tabId: number) => Promise<void>;
   private readonly sendMessage: (tabId: number, message: unknown) => Promise<unknown>;
@@ -76,8 +76,8 @@ export class TabManager {
     this.pollIntervalMs = options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS;
     this.createTab =
       options.createTab ??
-      (async (url) => {
-        const tab = await browser.tabs.create({ url, active: true });
+      (async (url, active) => {
+        const tab = await browser.tabs.create({ url, active });
         return tab.id;
       });
     this.focusTab =
@@ -136,9 +136,14 @@ export class TabManager {
     return [...this.ownedTabs];
   }
 
-  /** Opens a task tab and records ownership. */
-  async openTaskTab(url: string): Promise<number> {
-    const tabId = await this.createTab(url);
+  /**
+   * Opens a task tab and records ownership.
+   *
+   * Scheduled runs pass `{ active: false }` so they never steal the user's
+   * focus; manual tasks keep the historical foreground behavior.
+   */
+  async openTaskTab(url: string, options: { active?: boolean } = {}): Promise<number> {
+    const tabId = await this.createTab(url, options.active ?? true);
     if (tabId === undefined) {
       throw new AppError('INTERNAL_ERROR', 'The browser did not return a tab id');
     }

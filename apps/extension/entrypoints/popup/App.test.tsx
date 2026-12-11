@@ -15,10 +15,16 @@ vi.mock('../../messaging/internal', () => ({
 
 vi.mock('wxt/browser', () => ({
   browser: {
-    runtime: { id: 'extension-id' },
+    runtime: {
+      id: 'extension-id',
+      getURL: (path: string) =>
+        'chrome-extension://extension-id' + (path.startsWith('/') ? path : '/' + path),
+    },
     tabs: { create: vi.fn() },
   },
 }));
+
+import { browser } from 'wxt/browser';
 
 import { App } from './App';
 
@@ -33,6 +39,9 @@ function state(lastErrorCode: string | null) {
     unsyncedQuickCount: 0,
     quickAddLastError: null,
     lastErrorCode,
+    schedules: [],
+    dueReminderCount: 0,
+    pacing: [],
   };
 }
 
@@ -75,6 +84,26 @@ describe('popup App', () => {
     render(<App />);
 
     expect(await screen.findByText(/最近添加失败/)).toHaveTextContent('未找到该商品详情');
+  });
+
+  it('shows pending reminders and opens the schedules tab', async () => {
+    mocks.sendInternalRequest.mockResolvedValue({
+      ok: true,
+      state: {
+        ...state(null),
+        dueReminderCount: 2,
+      },
+    });
+
+    const user = userEvent.setup();
+    render(<App />);
+
+    expect(await screen.findByText(/有定时任务待运行/)).toBeInTheDocument();
+    expect(screen.getByText(/2 个定时采集计划/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '查看定时采集' }));
+    expect(browser.tabs.create).toHaveBeenCalledWith({
+      url: 'chrome-extension://extension-id/options.html#schedules',
+    });
   });
 
   it('shows the unsynced quick count and hides quick tasks from history', async () => {

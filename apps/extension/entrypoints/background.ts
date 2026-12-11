@@ -3,6 +3,7 @@ import {
   DESKTOP_FOCUS_ENVELOPE_TYPE,
   QuickCollectAckPayloadSchema,
   parseMarketplaceListing,
+  type AuthState,
   type MessageEnvelope,
 } from '@product-scout/contracts';
 import { AppError } from '@product-scout/shared';
@@ -41,6 +42,9 @@ import {
 import { QuickAddService } from '../quick-add/quick-add';
 import type { QuickTarget } from '../quick-add/target';
 import { shouldAutoReconnect } from '../messaging/reconnect-policy';
+import { ScheduleStore } from '../schedules/schedule-store';
+import { ScheduleService, isScheduleUrlAllowed } from '../schedules/schedule-service';
+import type { CollectionSchedule } from '../schedules/schedule';
 import { CheckpointStore } from '../storage/checkpoint-store';
 import type { TaskRecord } from '../storage/db';
 import { ResultStore } from '../storage/result-store';
@@ -52,6 +56,8 @@ import {
   type ExtractPageResult,
 } from '../task-engine/dispatcher';
 import { isSameNavigationTarget, toPageResult } from '../task-engine/page-runtime';
+import { DEFAULT_PACING_POLICIES, PacingService } from '../task-engine/pacing';
+import { PacingStore } from '../task-engine/pacing-store';
 import { recoverInterruptedTasks } from '../task-engine/recovery';
 import { Scheduler } from '../task-engine/scheduler';
 import { shouldCloseTaskTab } from '../task-engine/tab-scope';
@@ -84,11 +90,15 @@ class ExtensionRuntime {
   private channelClient: ChannelClient | null = null;
   private messenger: OutboundMessenger | null = null;
   private quickAdd!: QuickAddService;
+  private schedules!: ScheduleService;
+  private pacing!: PacingService;
+  private pacingStore!: PacingStore;
   private readonly router = new EventRouter();
   private readonly announcedTasks = new Set<string>();
   private readonly announcedTerminal = new Set<string>();
   private activeTabId: number | null = null;
   private activeTabTaskId: string | null = null;
+  private tickQueue: Promise<void> = Promise.resolve();
   private connection: ChannelClientStatus = { status: 'disconnected' };
   private started: Promise<void> | null = null;
   private initialized = false;
@@ -173,6 +183,47 @@ class ExtensionRuntime {
             error: '已尝试启动桌面应用，但连接超时。请手动打开后再试。',
           };
         }
+        case 'schedule.save': {
+          try {
+            await this.schedules.save(request.schedule);
+          } catch (error) {
+            return {
+              ok: false,
+              error: error instanceof Error ? error.message : 'Invalid schedule',
+              code: error instanceof AppError ? error.code : 'INVALID_INPUT',
+            };
+          }
+          return { ok: true, state: await this.snapshot() };
+        }
+        case 'schedule.remove':
+          await this.schedules.remove(request.scheduleId);
+          return { ok: true, state: await this.snapshot() };
+        case 'schedule.acknowledge':
+          await this.schedules.acknowledgeReminders();
+          await this.updateReminderBadge((await this.schedules.pendingReminders()).length);
+          return { ok: true, state: await this.snapshot() };
+        case 'pacing.clear':
+          await this.pacing.clearRequiresUser(request.platform);
+          return { ok: true, state: await this.snapshot() };
+        case 'schedule.run': {
+          const schedule = await this.schedules.runNow(request.scheduleId);
+          if (schedule === undefined) {
+            return {
+              ok: false,
+              error: 'Schedule not found or already running',
+              code: 'INVALID_INPUT',
+            };
+          }
+          const started = await this.runSchedule(schedule);
+          if (!started) {
+            return {
+              ok: false,
+              error: 'A collection task is already running or the schedule cannot start',
+              code: 'RATE_LIMITED',
+            };
+          }
+          return { ok: true, state: await this.snapshot() };
+        }
       }
     } catch (error) {
       return {
@@ -186,6 +237,18 @@ class ExtensionRuntime {
     this.store = await TaskStore.open();
     this.results = await ResultStore.open();
     this.checkpoints = await CheckpointStore.open();
+
+    this.pacingStore = new PacingStore();
+    this.pacing = new PacingService({
+      load: () => this.pacingStore.load(),
+      save: (state) => this.pacingStore.save(state),
+      policies: DEFAULT_PACING_POLICIES,
+    });
+    const scheduleStore = new ScheduleStore();
+    this.schedules = new ScheduleService({
+      load: () => scheduleStore.load(),
+      save: (schedules) => scheduleStore.save(schedules),
+    });
 
     this.quickAdd = new QuickAddService({
       store: this.store,
@@ -220,11 +283,20 @@ class ExtensionRuntime {
       checkpoints: this.checkpoints,
       extract: (input) => this.extractPage(input),
       maxPages: 10,
+      beforePage: async (input) => this.pacing.wait(input.platform),
+      afterPageFailure: async (input, error) => {
+        await this.pacing.recordFailure(input.platform, errorCodeOf(error));
+      },
       onChange: (task) => {
         this.publishTaskChange(task);
         void this.publish();
       },
       onResult: (outcome) => {
+        // Local scheduled runs are never addressed to the desktop; trusting
+        // their random taskId would make the desktop drop the envelope.
+        if (outcome.task?.localOnly === true) {
+          return;
+        }
         // Results are persisted before this callback runs; the channel client
         // queues while disconnected and replays on reconnect. Progress is
         // emitted by `recordProgress` right after the chunk is committed.
@@ -261,6 +333,9 @@ class ExtensionRuntime {
     });
     this.scheduler.registerAlarms();
     this.scheduler.attach();
+    // One periodic tick for every schedule; per-plan one-shot alarms would
+    // run into Chrome's alarm limit and leak after edits.
+    void browser.alarms.create('schedule-tick', { periodInMinutes: 1 });
 
     this.router.subscribe('dispatcher', (envelope) => {
       void this.handleDesktopMessage(envelope);
@@ -273,6 +348,8 @@ class ExtensionRuntime {
     });
 
     await recoverInterruptedTasks({ store: this.store, checkpoints: this.checkpoints });
+    await this.schedules.reconcile(await this.store.list());
+    await this.schedules.catchUp(180);
 
     this.bindChannel();
     await this.channelClient?.connect();
@@ -290,6 +367,9 @@ class ExtensionRuntime {
     // Recovered tasks are `accepted`; start the oldest immediately instead of
     // waiting for the next one-minute recovery alarm.
     void this.scheduler.kick();
+    // Catch-up runs inside the grace window are intentionally left due, so the
+    // normal tick path dispatches them (and records reminders) exactly once.
+    void this.tickSchedules();
   }
 
   private bindChannel(): void {
@@ -358,6 +438,10 @@ class ExtensionRuntime {
    */
   private async replayTerminalEnvelopes(): Promise<void> {
     for (const task of terminalEnvelopeTasks(await this.store.list())) {
+      if (task.localOnly === true) {
+        // Local scheduled runs must never surface as unknown desktop tasks.
+        continue;
+      }
       if (task.status === 'completed') {
         this.channelClient?.send(taskCompletedEnvelope(task));
       } else {
@@ -377,7 +461,7 @@ class ExtensionRuntime {
     }
 
     for (const task of await this.store.list()) {
-      if (task.kind === 'quick' || task.status === 'cancelled') {
+      if (task.kind === 'quick' || task.status === 'cancelled' || task.localOnly === true) {
         continue;
       }
       for (const result of await this.results.listByTask(task.taskId)) {
@@ -387,11 +471,20 @@ class ExtensionRuntime {
   }
 
   private publishTaskChange(task: TaskRecord): void {
+    this.recordScheduleOutcome(task);
+
     if (task.status === 'accepted') {
       // A terminal task re-accepted by `rerunStep` (or a paused task resumed)
       // must be announced again so a fresh gateway promise is acknowledged.
       this.announcedTerminal.delete(task.taskId);
       this.announcedTasks.delete(task.taskId);
+    }
+
+    if (task.localOnly === true) {
+      // Local schedules still want popup/options state, but the desktop never
+      // saw their taskId and would drop accepted/progress/completed envelopes.
+      void this.publish();
+      return;
     }
 
     if (task.status === 'completed' || task.status === 'failed') {
@@ -444,10 +537,7 @@ class ExtensionRuntime {
       .run(task.taskId)
       .catch(async (error: unknown) => {
         console.error(`[background] task ${task.taskId} failed outside the runner`, error);
-        const code =
-          typeof error === 'object' && error !== null && 'code' in error
-            ? String((error as { code?: unknown }).code ?? 'INTERNAL_ERROR')
-            : 'INTERNAL_ERROR';
+        const code = errorCodeOf(error) || 'INTERNAL_ERROR';
         await this.failTask(
           task.taskId,
           error instanceof Error ? error.message : String(error),
@@ -481,6 +571,7 @@ class ExtensionRuntime {
     taskId: string,
     url: string,
     firstPage: boolean,
+    active: boolean,
   ): Promise<number> {
     if (this.activeTabId !== null) {
       if (this.activeTabTaskId !== taskId) {
@@ -523,7 +614,7 @@ class ExtensionRuntime {
     }
 
     try {
-      const tabId = await this.tabs.openTaskTab(url);
+      const tabId = await this.tabs.openTaskTab(url, { active });
       this.activeTabId = tabId;
       this.activeTabTaskId = taskId;
       await this.sleep(TAB_NAVIGATION_SETTLE_MS);
@@ -543,8 +634,17 @@ class ExtensionRuntime {
       });
     }
 
-    const tabId = await this.ensureCollectionTab(input.taskId, input.url, input.firstPage === true);
-    await this.tabs.focusTaskTab(tabId);
+    const isScheduled = task.scheduleId !== undefined;
+    const tabId = await this.ensureCollectionTab(
+      input.taskId,
+      input.url,
+      input.firstPage === true,
+      !isScheduled,
+    );
+    // Scheduled runs stay in the background and must not interrupt the user.
+    if (!isScheduled) {
+      await this.tabs.focusTaskTab(tabId);
+    }
     const ready = await this.tabs.waitForContentReady(tabId);
 
     if (!isSameNavigationTarget(input.url, ready.url)) {
@@ -568,6 +668,9 @@ class ExtensionRuntime {
       ...(input.checkpoint === undefined ? {} : { checkpoint: input.checkpoint }),
       ...(input.query === undefined ? {} : { query: input.query }),
       ...(input.maxItems === undefined ? {} : { maxItems: input.maxItems }),
+      ...(input.expectedAuthState === undefined
+        ? {}
+        : { expectedAuthState: input.expectedAuthState }),
     });
 
     const result = toPageResult(response, input);
@@ -621,13 +724,19 @@ class ExtensionRuntime {
             console.error('[background] dropped collect.task with an invalid payload');
             return;
           }
-          const rerun =
-            typeof envelope.payload === 'object' &&
-            envelope.payload !== null &&
-            (envelope.payload as Record<string, unknown>)['rerun'] === true;
-          const accepted = await this.dispatcher.accept(
-            rerun ? { ...payload.data, rerun: true } : payload.data,
-          );
+          const raw = envelope.payload as Record<string, unknown>;
+          const rerun = raw['rerun'] === true;
+          const maxPages =
+            typeof raw['maxPages'] === 'number' && Number.isInteger(raw['maxPages'])
+              ? raw['maxPages']
+              : undefined;
+          const expectedAuthState = readAuthState(raw['expectedAuthState']);
+          const accepted = await this.dispatcher.accept({
+            ...payload.data,
+            ...(maxPages === undefined ? {} : { maxPages }),
+            ...(expectedAuthState === undefined ? {} : { expectedAuthState }),
+            ...(rerun ? { rerun: true } : {}),
+          });
           if (accepted.status === 'completed' || accepted.status === 'failed') {
             // A duplicate collect.task for a finished task must settle the
             // gateway without re-collecting anything.
@@ -706,7 +815,9 @@ class ExtensionRuntime {
       return;
     }
 
-    this.announceTerminal(outcome.task, 'completed');
+    if (outcome.task.localOnly !== true) {
+      this.announceTerminal(outcome.task, 'completed');
+    }
     await this.publish();
   }
 
@@ -718,8 +829,160 @@ class ExtensionRuntime {
       return;
     }
 
-    this.announceTerminal(outcome.task, 'failed');
+    if (outcome.task.localOnly !== true) {
+      this.announceTerminal(outcome.task, 'failed');
+    }
     await this.publish();
+  }
+
+  /**
+   * Runs one scheduler tick: reminders first, then at most one automatic task.
+   *
+   * A due automatic schedule is left untouched while another task owns the
+   * scheduler, so the next tick retries it instead of racing the active tab.
+   */
+  tickSchedules(): Promise<void> {
+    // Alarms, startup and the options page can all request a tick; serialize
+    // them so reminders are not recorded (and advanced) twice.
+    const run = this.tickQueue.then(
+      () => this.runScheduleTick(),
+      () => this.runScheduleTick(),
+    );
+    this.tickQueue = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  }
+
+  private async runScheduleTick(): Promise<void> {
+    await this.start();
+
+    const due = await this.schedules.due();
+    for (const reminder of due.filter((schedule) => schedule.mode === 'remind')) {
+      await this.schedules.recordReminder(reminder.id);
+    }
+
+    const pending = await this.schedules.pendingReminders();
+    await this.updateReminderBadge(pending.length);
+
+    const auto = due.find((schedule) => schedule.mode === 'auto');
+    if (auto === undefined || !this.scheduler.idle) {
+      if (pending.length > 0 || due.length > 0) {
+        await this.publish();
+      }
+      return;
+    }
+
+    try {
+      await this.runSchedule(auto);
+    } catch (error) {
+      console.error('[background] failed to start a scheduled collection', error);
+    }
+    await this.publish();
+  }
+
+  private async updateReminderBadge(count: number): Promise<void> {
+    try {
+      await browser.action.setBadgeText({
+        text: count <= 0 ? '' : count > 99 ? '99+' : String(count),
+      });
+      if (count > 0) {
+        await browser.action.setBadgeBackgroundColor({ color: '#f59e0b' });
+      }
+    } catch (error) {
+      console.warn('[background] failed to update the reminder badge', error);
+    }
+  }
+
+  /**
+   * Dispatches one schedule through the normal task pipeline.
+   *
+   * Ordering matters: `beginRun` persists the running marker and advances the
+   * cadence before the task is accepted, so a crash or overlapping tick cannot
+   * dispatch the same window twice.
+   */
+  private async runSchedule(schedule: CollectionSchedule): Promise<boolean> {
+    if (!this.scheduler.idle) {
+      return false;
+    }
+    if (
+      schedule.sync === 'desktop' &&
+      (schedule.researchTaskId === undefined || schedule.researchTaskId.length === 0)
+    ) {
+      await this.schedules.skipRun(schedule.id, 'INVALID_SYNC_TARGET');
+      return false;
+    }
+    if (!isScheduleUrlAllowed(schedule.platform, schedule.url)) {
+      await this.schedules.skipRun(schedule.id, 'INVALID_URL');
+      return false;
+    }
+
+    const blocked = await this.pacing.isBlocked(schedule.platform);
+    if (blocked !== undefined) {
+      // Budget/cooldown/captcha: skip and advance instead of creating a task
+      // that is guaranteed to fail.
+      await this.schedules.skipRun(schedule.id, blocked);
+      return false;
+    }
+
+    const localOnly = schedule.sync === 'local';
+    const taskId = localOnly
+      ? 'schedule-run:' + crypto.randomUUID()
+      : String(schedule.researchTaskId) + '::' + schedule.platform;
+    if (!(await this.schedules.beginRun(schedule.id, taskId))) {
+      return false;
+    }
+
+    try {
+      await this.dispatcher.accept({
+        taskId,
+        scheduleId: schedule.id,
+        localOnly,
+        name: schedule.name,
+        platform: schedule.platform,
+        action: schedule.action,
+        ...(schedule.query === undefined ? {} : { query: schedule.query }),
+        url: schedule.url,
+        ...(schedule.maxItems === undefined ? {} : { maxItems: schedule.maxItems }),
+        ...(schedule.maxPages === undefined ? {} : { maxPages: schedule.maxPages }),
+        ...(schedule.expectedAuthState === undefined
+          ? {}
+          : { expectedAuthState: schedule.expectedAuthState }),
+      });
+    } catch (error) {
+      await this.schedules.recordOutcome(
+        schedule.id,
+        'failed',
+        error instanceof Error ? error.message : String(error),
+      );
+      throw error;
+    }
+
+    await this.scheduler.kick();
+    return true;
+  }
+
+  /** Writes a terminal task result back to its schedule without re-dispatching. */
+  private recordScheduleOutcome(task: TaskRecord): void {
+    if (task.scheduleId === undefined) {
+      return;
+    }
+    if (task.status !== 'completed' && task.status !== 'failed' && task.status !== 'cancelled') {
+      return;
+    }
+    const outcome =
+      task.status === 'completed'
+        ? 'completed'
+        : task.status === 'cancelled'
+          ? 'skipped'
+          : 'failed';
+    void this.schedules
+      .recordOutcome(task.scheduleId, outcome, task.error)
+      .then(() => this.publish())
+      .catch((error: unknown) => {
+        console.error('[background] failed to record the schedule outcome', error);
+      });
   }
 
   private async forwardToOverlay(envelope: MessageEnvelope): Promise<void> {
@@ -944,6 +1207,9 @@ class ExtensionRuntime {
       lastFailed === undefined
         ? (this.connection.lastErrorCode ?? null)
         : (lastFailed.errorCode ?? null);
+    const schedules = await this.schedules.list();
+    const dueReminders = await this.schedules.pendingReminders();
+    const pacing = await this.pacing.list();
 
     return {
       connection: this.connection.status,
@@ -957,6 +1223,9 @@ class ExtensionRuntime {
       ).length,
       quickAddLastError: await this.readQuickAddLastError(),
       lastErrorCode,
+      schedules,
+      dueReminderCount: dueReminders.length,
+      pacing,
     };
   }
 
@@ -1007,6 +1276,20 @@ function openDesktopCode(status: ConnectionStatus): string {
   }
 }
 
+function errorCodeOf(error: unknown): string {
+  if (typeof error === 'object' && error !== null && 'code' in error) {
+    const code = (error as { code?: unknown }).code;
+    return typeof code === 'string' ? code : '';
+  }
+  return '';
+}
+
+function readAuthState(value: unknown): AuthState | undefined {
+  return value === 'authenticated' || value === 'anonymous' || value === 'unknown'
+    ? value
+    : undefined;
+}
+
 function readTaskId(envelope: MessageEnvelope): string | undefined {
   const payload = envelope.payload;
   if (typeof payload === 'object' && payload !== null) {
@@ -1036,6 +1319,9 @@ export default defineBackground(() => {
   browser.alarms.onAlarm.addListener((alarm) => {
     if (alarm.name === 'quick-add-replay') {
       void runtime.replayQuickAdds();
+    }
+    if (alarm.name === 'schedule-tick') {
+      void runtime.tickSchedules();
     }
   });
 
