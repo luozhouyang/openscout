@@ -815,6 +815,13 @@ describe('database', () => {
       'seller_observations',
       'sellers',
       'skill_executions',
+      'social_comments',
+      'social_ingest_runs',
+      'social_post_listings',
+      'social_post_metrics',
+      'social_posts',
+      'social_signals',
+      'social_trend_points',
       'stored_images',
       'supplier_quotes',
       'suppliers',
@@ -835,6 +842,8 @@ describe('database', () => {
       'niche_fts',
       'review_fts',
       'seller_fts',
+      'social_comment_fts',
+      'social_post_fts',
     ]);
   });
 

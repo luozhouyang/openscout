@@ -13,3 +13,4 @@ export * from './research.ts';
 export * from './research-run.ts';
 export * from './review.ts';
 export * from './seller.ts';
+export * from './social.ts';

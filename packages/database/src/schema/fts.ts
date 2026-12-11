@@ -41,6 +41,20 @@ export const ftsTables = {
     columns: ['term'],
     snippetColumn: 'term',
   },
+  socialPost: {
+    index: 'social_post_fts',
+    sourceTable: 'social_posts',
+    idColumn: 'id',
+    columns: ['title', 'text'],
+    snippetColumn: 'title',
+  },
+  socialComment: {
+    index: 'social_comment_fts',
+    sourceTable: 'social_comments',
+    idColumn: 'id',
+    columns: ['text'],
+    snippetColumn: 'text',
+  },
 } as const;
 
 export type FtsTableName = keyof typeof ftsTables;
