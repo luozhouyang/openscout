@@ -102,6 +102,41 @@ describe('ResultStore.ingest', () => {
     });
   });
 
+  it('persists action and authState on the result row', async () => {
+    await tasks.put(task());
+
+    const outcome = await results.ingest(
+      { ...chunk(0, [{ id: 1 }]), action: 'reviews', authState: 'authenticated' },
+      { receivedAt: EXTRACTED_AT },
+    );
+
+    expect(outcome.record).toMatchObject({
+      action: 'reviews',
+      authState: 'authenticated',
+    });
+    expect(await results.get(`${TASK_ID}:0:0`)).toMatchObject({
+      action: 'reviews',
+      authState: 'authenticated',
+    });
+  });
+
+  it('backfills action and authState on a replayed legacy row', async () => {
+    await tasks.put(task());
+    await results.ingest(chunk(0, [{ id: 1 }]), { receivedAt: EXTRACTED_AT });
+
+    const replay = await results.ingest(
+      { ...chunk(0, [{ id: 1 }]), action: 'search', authState: 'anonymous' },
+      { receivedAt: EXTRACTED_AT },
+    );
+
+    expect(replay.created).toBe(false);
+    expect(replay.record).toMatchObject({ action: 'search', authState: 'anonymous' });
+    expect(await results.get(`${TASK_ID}:0:0`)).toMatchObject({
+      action: 'search',
+      authState: 'anonymous',
+    });
+  });
+
   it('carries a persisted page checkpoint on the outbound collect.result envelope', async () => {
     await tasks.put(task());
     const sent: MessageEnvelope[] = [];

@@ -478,6 +478,64 @@ describe('CollectionService', () => {
     );
   });
 
+  it('rejects an incomplete review record instead of dropping it silently', async () => {
+    const task = await service.createTask({ goal: 'wall art', platforms: ['etsy'] });
+    const extensionTask = `${task.id}::etsy`;
+
+    await service.handleResult(payload({ taskId: extensionTask }));
+
+    await expect(
+      service.handleResult(
+        payload({
+          taskId: extensionTask,
+          action: 'reviews',
+          pageIndex: 1,
+          chunkIndex: 0,
+          records: [
+            {
+              listingId: '123',
+              externalId: 'review-1',
+              rating: 5,
+              createdAt: NOW,
+            },
+          ],
+        }),
+      ),
+    ).rejects.toMatchObject({ code: 'INVALID_PAYLOAD', retryable: true });
+
+    expect(new CollectionChunkRepository(handle.db).isProcessed(extensionTask, 1, 0)).toBe(false);
+    const row = handle.sqlite.prepare('SELECT COUNT(*) AS count FROM reviews').get() as {
+      count: number;
+    };
+    expect(row.count).toBe(0);
+  });
+
+  it('rejects reviews for a terminal task instead of marking them processed', async () => {
+    const task = await service.createTask({ goal: 'wall art', platforms: ['etsy'] });
+    await service.cancel(task.id);
+    const extensionTask = `${task.id}::etsy`;
+
+    await expect(
+      service.handleResult(
+        payload({
+          taskId: extensionTask,
+          action: 'reviews',
+          records: [
+            {
+              listingId: '123',
+              externalId: 'review-1',
+              rating: 5,
+              content: 'Lovely print',
+              createdAt: NOW,
+            },
+          ],
+        }),
+      ),
+    ).rejects.toMatchObject({ code: 'TASK_TERMINAL', retryable: false });
+
+    expect(new CollectionChunkRepository(handle.db).isProcessed(extensionTask, 0, 0)).toBe(false);
+  });
+
   it('upper-cases a lowercase nested price currency from the extension', async () => {
     const task = await service.createTask({ goal: 'wall art', platforms: ['etsy'] });
     await service.handleResult(

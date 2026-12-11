@@ -81,6 +81,7 @@ const NON_RETRYABLE_EXTENSION_CODES: ReadonlySet<string> = new Set([
   'FORBIDDEN',
   'CAPTCHA',
   'BLOCKED',
+  'AUTH_STATE_MISMATCH',
 ]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {

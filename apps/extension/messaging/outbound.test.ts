@@ -72,6 +72,44 @@ describe('OutboundMessenger', () => {
     });
   });
 
+  it('includes action and authState on collect.result only when present', () => {
+    const sent: MessageEnvelope[] = [];
+    const client = {
+      send: (envelope: MessageEnvelope) => {
+        sent.push(envelope);
+      },
+    } as unknown as ChannelClient;
+    const messenger = new OutboundMessenger(client, () => TIMESTAMP);
+    const base = {
+      resultId: 'task-1:0:0',
+      taskId: 'task-1',
+      platform: 'etsy',
+      pageUrl: 'https://www.etsy.com/listing/1/reviews',
+      records: [{ id: 'review-1' }],
+      extractedAt: TIMESTAMP,
+      warnings: [],
+      receivedAt: TIMESTAMP,
+      pageIndex: 0,
+      chunkIndex: 0,
+    };
+
+    messenger.collectResult({
+      ...base,
+      action: 'reviews',
+      authState: 'authenticated',
+    });
+    messenger.collectResult(base);
+
+    expect(sent[0]?.payload).toMatchObject({
+      taskId: 'task-1',
+      action: 'reviews',
+      authState: 'authenticated',
+    });
+    expect(sent[1]?.payload).not.toHaveProperty('action');
+    expect(sent[1]?.payload).not.toHaveProperty('authState');
+    expect(MessageEnvelopeSchema.safeParse(sent[0]).success).toBe(true);
+  });
+
   it('emits a collect.quick envelope with source extension and target desktop', () => {
     const sent: MessageEnvelope[] = [];
     const client = {

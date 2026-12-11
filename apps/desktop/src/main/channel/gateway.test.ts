@@ -223,8 +223,8 @@ describe('ExtensionGateway', () => {
     });
   });
 
-  it('treats captcha and forbidden codes as non-retryable extraction failures', async () => {
-    for (const errorCode of ['CAPTCHA', 'FORBIDDEN', 'BLOCKED']) {
+  it('treats anti-bot and auth mismatch codes as non-retryable extraction failures', async () => {
+    for (const errorCode of ['CAPTCHA', 'FORBIDDEN', 'BLOCKED', 'AUTH_STATE_MISMATCH']) {
       const sent: MessageEnvelope[] = [];
       const gateway = new ExtensionGateway({
         send: (message) => {

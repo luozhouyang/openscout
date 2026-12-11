@@ -67,6 +67,8 @@ export class CollectionServiceError extends Error {
   constructor(
     readonly code: CollectionServiceErrorCode,
     message: string,
+    /** True when replaying the same chunk after the cause is fixed may succeed. */
+    readonly retryable = false,
   ) {
     super(message);
     this.name = 'CollectionServiceError';
@@ -244,26 +246,42 @@ function toAdapterListing(
  *
  * Review records carry the platform's external listing id in `listingId`, so
  * the pipeline can join them to the listing written by an earlier chunk.
- * Incomplete records are dropped rather than persisted with invented fields.
+ * Incomplete records fail the chunk instead of being dropped silently, so a
+ * replay can fix the producer without losing the raw payload.
  */
-function toRawReview(value: unknown): PipelineRawReview | undefined {
+function toRawReview(value: unknown, index: number): PipelineRawReview {
   const record = asRecord(value);
-  if (record === undefined) {
-    return undefined;
-  }
+  const missing: string[] = [];
 
   const listingExternalId =
-    typeof record.listingId === 'string' && record.listingId.length > 0
+    typeof record?.listingId === 'string' && record.listingId.length > 0
       ? record.listingId
       : undefined;
+  if (listingExternalId === undefined) {
+    missing.push('listingId');
+  }
   const externalId =
-    typeof record.externalId === 'string' && record.externalId.length > 0
+    typeof record?.externalId === 'string' && record.externalId.length > 0
       ? record.externalId
       : undefined;
+  if (externalId === undefined) {
+    missing.push('externalId');
+  }
   const rating =
-    typeof record.rating === 'number' && Number.isFinite(record.rating) ? record.rating : undefined;
-  const content = typeof record.content === 'string' ? record.content : undefined;
-  const createdAt = typeof record.createdAt === 'string' ? record.createdAt : undefined;
+    typeof record?.rating === 'number' && Number.isFinite(record.rating)
+      ? record.rating
+      : undefined;
+  if (rating === undefined) {
+    missing.push('rating');
+  }
+  const content = typeof record?.content === 'string' ? record.content : undefined;
+  if (content === undefined) {
+    missing.push('content');
+  }
+  const createdAt = typeof record?.createdAt === 'string' ? record.createdAt : undefined;
+  if (createdAt === undefined) {
+    missing.push('createdAt');
+  }
 
   if (
     listingExternalId === undefined ||
@@ -272,7 +290,11 @@ function toRawReview(value: unknown): PipelineRawReview | undefined {
     content === undefined ||
     createdAt === undefined
   ) {
-    return undefined;
+    throw new CollectionServiceError(
+      'INVALID_PAYLOAD',
+      `review record ${index} is missing required fields: ${missing.join(', ')}`,
+      true,
+    );
   }
 
   return {
@@ -281,8 +303,8 @@ function toRawReview(value: unknown): PipelineRawReview | undefined {
     rating,
     content,
     createdAt,
-    ...(typeof record.language === 'string' ? { language: record.language } : {}),
-    ...(typeof record.country === 'string' ? { country: record.country } : {}),
+    ...(typeof record?.language === 'string' ? { language: record.language } : {}),
+    ...(typeof record?.country === 'string' ? { country: record.country } : {}),
   };
 }
 
@@ -880,7 +902,14 @@ export class CollectionService {
     const taskBefore = this.taskStore.getTask(researchTaskId);
     if (taskBefore !== undefined && TERMINAL_STATUSES.has(taskBefore.status)) {
       // Keep the raw payload for audit, but never merge results from a
-      // cancelled/failed/completed task into marketplace tables.
+      // cancelled/failed/completed task into marketplace tables. Reviews must
+      // not be silently marked processed: report the terminal-task conflict.
+      if (result.action === 'reviews') {
+        throw new CollectionServiceError(
+          'TASK_TERMINAL',
+          `cannot ingest reviews for ${taskBefore.status} task ${researchTaskId}`,
+        );
+      }
       this.chunks.markProcessed(extensionTask, pageIndex, chunkIndex, this.timestamp());
       return;
     }
@@ -895,10 +924,26 @@ export class CollectionService {
           .map((record) => toAdapterListing(record, result))
           .filter((listing): listing is AdapterListing => listing !== undefined);
     const reviews = isReviewChunk
-      ? result.records
-          .map((record) => toRawReview(record))
-          .filter((review): review is PipelineRawReview => review !== undefined)
+      ? result.records.map((record, index) => toRawReview(record, index))
       : undefined;
+
+    if (reviews !== undefined) {
+      const missingListingIds = this.missingReviewListings(result.platform, reviews);
+      if (missingListingIds.length > 0) {
+        throw new AppError(
+          'INVALID_DATA',
+          `cannot ingest reviews before their listings exist: ${missingListingIds.join(', ')}`,
+          {
+            retryable: true,
+            context: {
+              taskId: extensionTask,
+              platform: result.platform,
+              missingListingIds,
+            },
+          },
+        );
+      }
+    }
 
     await this.ingestInTransaction(result, items, reviews);
 
@@ -912,6 +957,25 @@ export class CollectionService {
     const updated = this.updateTask(researchTaskId, { progress });
     this.emitTaskUpdated(updated);
     this.emitProgress(researchTaskId, progress, `Collected ${collected} records`);
+  }
+
+  /**
+   * Returns the review listing external ids that are not stored for `platform`.
+   *
+   * Reviews join an existing listing by external id. If a review chunk arrives
+   * before its listing, the caller throws a retryable error and leaves the raw
+   * chunk unprocessed so a replay can persist the reviews later.
+   */
+  private missingReviewListings(platform: string, reviews: PipelineRawReview[]): string[] {
+    const listingIds = [...new Set(reviews.map((review) => review.listingExternalId))];
+    if (listingIds.length === 0) {
+      return [];
+    }
+
+    const statement = this.database.sqlite.prepare(
+      'SELECT 1 AS found FROM platform_listings WHERE platform_id = ? AND external_id = ? LIMIT 1',
+    );
+    return listingIds.filter((listingId) => statement.get(platform, listingId) === undefined);
   }
 
   /**

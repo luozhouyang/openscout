@@ -137,6 +137,72 @@ describe('collection flow', () => {
     expect(new CollectionChunkRepository(handle.db).isProcessed('task-1', 1, 0)).toBe(true);
   });
 
+  it('rejects a reviews chunk before its listing and persists the replay afterwards', async () => {
+    const collection = new CollectionService({ database: handle });
+
+    const reviewsPayload: CollectResultPayload = {
+      taskId: 'task-reviews-first',
+      platform: 'etsy',
+      action: 'reviews',
+      pageUrl: 'https://www.etsy.com/listing/1/reviews',
+      records: [
+        {
+          listingId: 'listing-1',
+          externalId: 'review-1',
+          rating: 5,
+          content: 'Exactly as pictured',
+          createdAt: NOW,
+          collectedAt: NOW,
+        },
+      ],
+      extractedAt: NOW,
+      pageIndex: 0,
+      chunkIndex: 0,
+      warnings: [],
+    };
+
+    await expect(collection.handleResult(reviewsPayload)).rejects.toMatchObject({
+      code: 'INVALID_DATA',
+      retryable: true,
+    });
+    expect(new CollectionChunkRepository(handle.db).isProcessed('task-reviews-first', 0, 0)).toBe(
+      false,
+    );
+
+    const listingPayload: CollectResultPayload = {
+      taskId: 'task-reviews-first',
+      platform: 'etsy',
+      action: 'search',
+      pageUrl: 'https://www.etsy.com/search?q=wall+art',
+      records: [
+        { externalId: 'listing-1', title: 'Wall art', url: 'https://www.etsy.com/listing/1' },
+      ],
+      extractedAt: NOW,
+      pageIndex: 0,
+      chunkIndex: 1,
+      warnings: [],
+    };
+    await collection.handleResult(listingPayload);
+
+    const listing = new ListingRepository(handle.db).findByPlatformExternalId('etsy', 'listing-1');
+    expect(listing).toBeDefined();
+    if (listing === undefined) {
+      return;
+    }
+
+    await collection.handleResult(reviewsPayload);
+
+    const reviews = handle.sqlite
+      .prepare('SELECT external_id, rating, content FROM reviews WHERE listing_id = ?')
+      .all(listing.id) as Array<{ external_id: string; rating: number; content: string }>;
+    expect(reviews).toEqual([
+      { external_id: 'review-1', rating: 5, content: 'Exactly as pictured' },
+    ]);
+    expect(new CollectionChunkRepository(handle.db).isProcessed('task-reviews-first', 0, 0)).toBe(
+      true,
+    );
+  });
+
   it('runs create task -> collect.task -> accepted -> result -> completed', async () => {
     const events = new EventBus();
     const ids = createIds('flow');

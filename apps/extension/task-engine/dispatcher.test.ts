@@ -726,6 +726,87 @@ describe('TaskDispatcher', () => {
     );
   });
 
+  it('omits an action outside the contract from the ingested result', async () => {
+    const results = await ResultStore.open('dispatcher-test');
+    await store.put({
+      taskId: 'legacy-action',
+      status: 'accepted',
+      platform: 'etsy',
+      action: 'legacy_capture',
+      url: 'https://www.etsy.com/search?q=art',
+      recordsCollected: 0,
+      createdAt: NOW,
+      updatedAt: NOW,
+    });
+    const runner = new TaskDispatcher({
+      store,
+      results,
+      now: () => NOW,
+      extract: async () => ({ records: [{ externalId: 'a' }], warnings: [], done: true }),
+    });
+
+    await runner.run('legacy-action');
+
+    const rows = await results.listByTask('legacy-action');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.action).toBeUndefined();
+  });
+
+  it('records the task action and page auth state on the result row', async () => {
+    const results = await ResultStore.open('dispatcher-test');
+    await store.put({
+      taskId: 'reviews-action',
+      status: 'accepted',
+      platform: 'etsy',
+      action: 'reviews',
+      url: 'https://www.etsy.com/listing/1/reviews',
+      recordsCollected: 0,
+      createdAt: NOW,
+      updatedAt: NOW,
+    });
+    const runner = new TaskDispatcher({
+      store,
+      results,
+      now: () => NOW,
+      extract: async () => ({
+        records: [{ externalId: 'review-1' }],
+        warnings: [],
+        done: true,
+        authState: 'authenticated',
+      }),
+    });
+
+    await runner.run('reviews-action');
+
+    const rows = await results.listByTask('reviews-action');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      action: 'reviews',
+      authState: 'authenticated',
+    });
+  });
+
+  it('does not retry an auth state mismatch', async () => {
+    await store.put({
+      taskId: 'auth-mismatch',
+      status: 'running',
+      recordsCollected: 0,
+      updatedAt: NOW,
+    });
+    const extract = vi
+      .fn()
+      .mockRejectedValue(Object.assign(new Error('mismatch'), { code: 'AUTH_STATE_MISMATCH' }));
+    const runner = new TaskDispatcher({ store, now: () => NOW, extract });
+
+    await runner.run('auth-mismatch');
+
+    expect(extract).toHaveBeenCalledTimes(1);
+    expect(await store.get('auth-mismatch')).toMatchObject({
+      status: 'failed',
+      errorCode: 'AUTH_STATE_MISMATCH',
+    });
+  });
+
   it('deduplicates records across pages by platform and external id', async () => {
     const results = await ResultStore.open('dispatcher-test');
     const checkpoints = await CheckpointStore.open('dispatcher-test');

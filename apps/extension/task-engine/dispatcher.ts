@@ -1,8 +1,9 @@
-import type {
-  AuthState,
-  CollectAction,
-  CollectPlatform,
-  MessageEnvelope,
+import {
+  CollectActionSchema,
+  type AuthState,
+  type CollectAction,
+  type CollectPlatform,
+  type MessageEnvelope,
 } from '@product-scout/contracts';
 import { AppError, newId } from '@product-scout/shared';
 
@@ -144,6 +145,7 @@ const NON_RETRYABLE_CODES: ReadonlySet<string> = new Set([
   'FORBIDDEN',
   'CAPTCHA',
   'BLOCKED',
+  'AUTH_STATE_MISMATCH',
   'TASK_CANCELLED',
   'INVALID_INPUT',
   'NOT_IMPLEMENTED',
@@ -194,6 +196,15 @@ function errorReason(error: unknown): string | undefined {
   }
   const reason = (context as Record<string, unknown>)['reason'];
   return typeof reason === 'string' ? reason : undefined;
+}
+
+/** Returns a validated collect action; legacy/invalid strings stay omitted. */
+function collectActionOf(value: string | undefined): CollectAction | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+  const parsed = CollectActionSchema.safeParse(value);
+  return parsed.success ? parsed.data : undefined;
 }
 
 function failureCode(error: unknown): string {
@@ -680,6 +691,11 @@ export class TaskDispatcher {
           url: pageUrl,
         });
 
+        // Legacy tasks may carry an action outside the contract enum; omitting
+        // it preserves the old listing behavior instead of poisoning the
+        // collect.result payload (which the desktop would reject wholesale).
+        const resultAction = collectActionOf(current.action);
+
         if (this.results !== undefined) {
           const outcome = await this.results.ingest({
             taskId,
@@ -694,7 +710,7 @@ export class TaskDispatcher {
             ...(decision.nextCheckpoint === undefined
               ? {}
               : { checkpoint: decision.nextCheckpoint }),
-            ...(current.action === undefined ? {} : { action: current.action as CollectAction }),
+            ...(resultAction === undefined ? {} : { action: resultAction }),
             ...(result.authState === undefined ? {} : { authState: result.authState }),
           });
           collected = outcome.recordsCollected;
