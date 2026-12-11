@@ -11,6 +11,8 @@ export type TerminalTaskRecord = TaskRecord & { status: 'completed' | 'failed' }
 export function terminalEnvelopeTasks(tasks: readonly TaskRecord[]): TerminalTaskRecord[] {
   return tasks.filter(
     (task): task is TerminalTaskRecord =>
-      task.kind !== 'quick' && (task.status === 'completed' || task.status === 'failed'),
+      task.kind !== 'quick' &&
+      task.kind !== 'session' &&
+      (task.status === 'completed' || task.status === 'failed'),
   );
 }

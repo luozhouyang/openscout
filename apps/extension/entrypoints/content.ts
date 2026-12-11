@@ -29,6 +29,7 @@ import {
   type PageDetection,
 } from '../extractors/page-detector';
 import { PageObserver } from '../extractors/page-observer';
+import { SessionCaptureController, type SessionCaptureState } from '../extractors/session-capture';
 import { INTERNAL_MESSAGE_TYPE, sendInternalRequest } from '../messaging/internal';
 import {
   QUICK_TARGET_MESSAGE,
@@ -280,6 +281,138 @@ export default defineContentScript({
       scrollCapture = null;
     };
 
+    let sessionCapture: SessionCaptureController | null = null;
+
+    /** Search-results containers per platform; observation never leaves them. */
+    const SEARCH_RESULT_CONTAINER_SELECTORS: Record<string, string> = {
+      etsy: '[data-search-results]',
+      temu: '[data-testid="search-results"], main',
+    };
+
+    function currentDetection(): PageDetection | undefined {
+      return detection ?? detectPage(adapterRegistry, window.location.href, document);
+    }
+
+    function applySessionState(state: SessionCaptureState): void {
+      if (
+        state.errorCode === 'SESSION_UNSUPPORTED_PAGE' ||
+        state.errorCode === 'SESSION_START_FAILED'
+      ) {
+        setOverlay({
+          status: 'error',
+          errorCode: state.errorCode,
+          captureActive: false,
+          sessionCount: state.count,
+          collectedCount: state.count,
+          message:
+            state.errorCode === 'SESSION_UNSUPPORTED_PAGE'
+              ? t('overlay.sessionUnsupported')
+              : (state.message ?? t('overlay.sessionStartFailed')),
+        });
+        return;
+      }
+
+      if (state.active) {
+        setOverlay({
+          status: 'idle',
+          captureActive: true,
+          sessionCount: state.count,
+          collectedCount: state.count,
+          errorCode: undefined,
+          message: state.message ?? t('overlay.sessionCapturing'),
+        });
+        return;
+      }
+
+      if (state.errorCode === 'AUTH_STATE_CHANGED') {
+        setOverlay({
+          status: 'error',
+          errorCode: state.errorCode,
+          captureActive: false,
+          sessionCount: state.count,
+          collectedCount: state.count,
+          message: t('overlay.sessionAuthChanged'),
+        });
+        return;
+      }
+
+      setOverlay({
+        status: 'idle',
+        captureActive: false,
+        sessionCount: state.count,
+        collectedCount: state.count,
+        errorCode: undefined,
+        message: t('overlay.sessionStopped', { count: state.count }),
+      });
+    }
+
+    function ensureSessionCapture(): SessionCaptureController {
+      if (sessionCapture !== null) {
+        return sessionCapture;
+      }
+      sessionCapture = new SessionCaptureController({
+        document,
+        send: (request) => sendInternalRequest(request),
+        extract: async () => {
+          const current = currentDetection();
+          const outcome = await runExtraction({
+            registry: adapterRegistry,
+            document,
+            url: window.location.href,
+            ...(current === undefined ? {} : { detection: current }),
+            action: 'search',
+          });
+          if (!outcome.ok) {
+            throw appErrorFromExtractionFailure(outcome);
+          }
+          return outcome.result;
+        },
+        detect: () => {
+          const current = currentDetection();
+          if (current === undefined) {
+            return undefined;
+          }
+          return {
+            platform: current.page.platform,
+            pageType: current.page.pageType,
+            ...(current.page.authState === undefined ? {} : { authState: current.page.authState }),
+          };
+        },
+        resolveTarget: () => {
+          const platform = currentDetection()?.page.platform;
+          const selector =
+            platform === undefined ? undefined : SEARCH_RESULT_CONTAINER_SELECTORS[platform];
+          if (selector === undefined) {
+            return document.body;
+          }
+          return document.querySelector(selector) ?? document.body;
+        },
+        onState: (state) => {
+          applySessionState(state);
+        },
+      });
+      return sessionCapture;
+    }
+
+    async function startSessionCapture(): Promise<void> {
+      if (activeController !== null || status === 'collecting' || status === 'paused') {
+        setOverlay({ message: t('overlay.sessionBusy') });
+        return;
+      }
+      // Re-classify before starting so a stale detection cannot start a
+      // session on a page the adapter no longer recognizes as a search page.
+      detection = detectPage(adapterRegistry, window.location.href, document);
+      const controller = ensureSessionCapture();
+      await controller.start();
+    }
+
+    async function stopSessionCapture(errorCode?: string): Promise<void> {
+      if (sessionCapture === null) {
+        return;
+      }
+      await sessionCapture.stop(errorCode);
+    }
+
     /**
      * One randomized scroll step. Only distance and wait time vary: the
      * content script never synthesizes mouse movement, hovers or clicks.
@@ -525,6 +658,12 @@ export default defineContentScript({
           onViewResults: () => {
             void openDesktop();
           },
+          onStartCapture: () => {
+            void startSessionCapture();
+          },
+          onStopCapture: () => {
+            void stopSessionCapture();
+          },
         }),
     });
     if (!ctx.isValid) {
@@ -667,6 +806,9 @@ export default defineContentScript({
     }
 
     async function collect(request: CollectRequest): Promise<ExtractionOutcome> {
+      // A background task owns the document; a user-assisted session must end
+      // first so the two collection scopes never mix in the overlay or storage.
+      await stopSessionCapture();
       // Classify the live document, not the requested URL: the background may
       // have started a navigation whose document has not committed yet.
       const liveUrl = window.location.href;
@@ -982,6 +1124,9 @@ export default defineContentScript({
 
     const watcher = new NavigationWatcher();
     watcher.onChange((url) => {
+      // Leaving the search page always ends the manual session; it never
+      // follows the user to another page or tab.
+      void stopSessionCapture();
       if (activeController !== null) {
         activeController.abort();
         activeController = null;
@@ -1026,6 +1171,8 @@ export default defineContentScript({
       }
       contextTarget = null;
       clearScrollCapture();
+      void stopSessionCapture();
+      sessionCapture = null;
       watcher.stop();
       pageObserver.stop();
       activeController?.abort();

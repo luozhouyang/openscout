@@ -187,6 +187,7 @@ export function App() {
 
   const state_ = state;
   const activeTask = state_?.activeTask ?? null;
+  const activeSession = state_?.activeSession ?? null;
   const dueReminderCount = state_?.dueReminderCount ?? 0;
   const history = state_?.tasks.filter((task) => task.kind !== 'quick') ?? [];
   const offline =
@@ -237,7 +238,21 @@ export function App() {
               </Card>
             ) : null}
 
-            {activeTask === null ? (
+            {activeSession === null ? null : (
+              <Card size="sm" data-testid="popup-active-session">
+                <CardHeader>
+                  <CardTitle className="flex items-center justify-between gap-2">
+                    <span className="truncate">{t('popup.sessionActiveTitle')}</span>
+                    <Badge variant="secondary">
+                      {t('popup.records', { count: activeSession.recordsCollected })}
+                    </Badge>
+                  </CardTitle>
+                  <CardDescription>{t('popup.sessionActiveDescription')}</CardDescription>
+                </CardHeader>
+              </Card>
+            )}
+
+            {activeTask === null && activeSession === null ? (
               <Card size="sm">
                 <CardHeader>
                   <CardTitle>{t('popup.emptyTitle')}</CardTitle>
@@ -246,7 +261,7 @@ export function App() {
                   </CardDescription>
                 </CardHeader>
               </Card>
-            ) : (
+            ) : activeTask === null ? null : (
               <TaskCard task={activeTask} onAction={runTaskAction} />
             )}
 

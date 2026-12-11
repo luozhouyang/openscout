@@ -26,6 +26,7 @@ export const MESSAGE_ROUTES: Readonly<Record<string, RouteTarget>> = {
   'collect.resume': 'dispatcher',
   'collect.cancel': 'dispatcher',
   'collect.quick.ack': 'dispatcher',
+  'collect.session.ack': 'dispatcher',
   'collect.result': 'dispatcher',
   'task.accepted': 'popup',
   'task.progress': 'popup',

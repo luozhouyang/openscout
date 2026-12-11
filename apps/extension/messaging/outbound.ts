@@ -1,8 +1,10 @@
 import { newId } from '@product-scout/shared';
 import {
   QUICK_COLLECT_ENVELOPE_TYPE,
+  SESSION_COLLECT_ENVELOPE_TYPE,
   type MessageEnvelope,
   type QuickCollectPayload,
+  type SessionCollectPayload,
 } from '@product-scout/contracts';
 
 import type { ResultRecord, TaskRecord } from '../storage/db';
@@ -68,6 +70,11 @@ export class OutboundMessenger {
   /** Sends a captured quick add record to the desktop for review. */
   quickCollect(payload: QuickCollectPayload): void {
     this.send(QUICK_COLLECT_ENVELOPE_TYPE, { ...payload }, payload.quickId);
+  }
+
+  /** Sends one user-assisted session batch; never a task lifecycle envelope. */
+  sessionCollect(payload: SessionCollectPayload): void {
+    this.send(SESSION_COLLECT_ENVELOPE_TYPE, { ...payload }, payload.sessionId);
   }
 
   taskFailed(task: TaskRecord, error: string): void {

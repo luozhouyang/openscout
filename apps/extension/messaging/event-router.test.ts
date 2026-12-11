@@ -34,9 +34,13 @@ describe('EventRouter', () => {
     });
   });
 
-  it('routes quick add acks to the dispatcher surface', () => {
+  it('routes quick add and session acks to the dispatcher surface', () => {
     const router = new EventRouter();
     expect(router.route(envelope({ type: 'collect.quick.ack' }))).toMatchObject({
+      ok: true,
+      target: 'dispatcher',
+    });
+    expect(router.route(envelope({ type: 'collect.session.ack' }))).toMatchObject({
       ok: true,
       target: 'dispatcher',
     });

@@ -1,3 +1,4 @@
+import type { AuthState, CollectPlatform } from '@product-scout/contracts';
 import { browser } from 'wxt/browser';
 
 import type { CollectionSchedule } from '../schedules/schedule';
@@ -23,7 +24,10 @@ export type InternalAction =
   | 'schedule.remove'
   | 'schedule.run'
   | 'schedule.acknowledge'
-  | 'pacing.clear';
+  | 'pacing.clear'
+  | 'session.start'
+  | 'session.append'
+  | 'session.stop';
 
 export interface TaskActionRequest {
   type: typeof INTERNAL_MESSAGE_TYPE;
@@ -71,11 +75,47 @@ export type ScheduleRequest =
   | ScheduleRunRequest
   | ScheduleAcknowledgeRequest;
 
+export interface SessionStartRequest {
+  type: typeof INTERNAL_MESSAGE_TYPE;
+  action: 'session.start';
+  sessionId: string;
+  platform: CollectPlatform;
+  query?: string | undefined;
+  url: string;
+  /** Observed page login state; never a credential. */
+  authState?: AuthState | undefined;
+}
+
+export interface SessionAppendRequest {
+  type: typeof INTERNAL_MESSAGE_TYPE;
+  action: 'session.append';
+  sessionId: string;
+  platform: CollectPlatform;
+  pageUrl: string;
+  batchIndex: number;
+  records: unknown[];
+  extractedAt: string;
+  authState?: AuthState | undefined;
+  warnings?: string[] | undefined;
+  completeness?: number | undefined;
+}
+
+export interface SessionStopRequest {
+  type: typeof INTERNAL_MESSAGE_TYPE;
+  action: 'session.stop';
+  sessionId: string;
+  /** Stable reason, for example AUTH_STATE_CHANGED or NAVIGATION. */
+  errorCode?: string | undefined;
+}
+
+export type SessionRequest = SessionStartRequest | SessionAppendRequest | SessionStopRequest;
+
 export type InternalRequest =
   | TaskActionRequest
   | SimpleRequest
   | ScheduleRequest
-  | PacingClearRequest;
+  | PacingClearRequest
+  | SessionRequest;
 
 /** Serializable snapshot rendered by popup and options. */
 export interface ExtensionState {
@@ -98,6 +138,8 @@ export interface ExtensionState {
   dueReminderCount: number;
   /** Persisted platform request budgets and cooldown/pause state. */
   pacing: PacingState[];
+  /** Running user-assisted capture session; never dispatched as a task. */
+  activeSession?: TaskRecord | null;
 }
 
 export interface InternalFailure {
@@ -121,6 +163,28 @@ const SIMPLE_ACTIONS = new Set([
   'desktop.open',
   'desktop.launch',
 ]);
+const SESSION_ID_PATTERN =
+  /^session:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
+
+function isSessionId(value: unknown): value is string {
+  return typeof value === 'string' && SESSION_ID_PATTERN.test(value);
+}
+
+function isSessionPlatform(value: unknown): value is CollectPlatform {
+  return value === 'etsy' || value === 'temu';
+}
+
+function isAuthState(value: unknown): value is AuthState {
+  return value === 'authenticated' || value === 'anonymous' || value === 'unknown';
+}
+
+function isOptionalAuthState(value: unknown): boolean {
+  return value === undefined || isAuthState(value);
+}
+
+function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((entry) => typeof entry === 'string');
+}
 
 export function isInternalRequest(value: unknown): value is InternalRequest {
   if (typeof value !== 'object' || value === null) {
@@ -150,6 +214,43 @@ export function isInternalRequest(value: unknown): value is InternalRequest {
   }
   if (action === 'pacing.clear') {
     return typeof record['platform'] === 'string' && record['platform'].length > 0;
+  }
+  if (action === 'session.start') {
+    return (
+      isSessionId(record['sessionId']) &&
+      isSessionPlatform(record['platform']) &&
+      typeof record['url'] === 'string' &&
+      record['url'].length > 0 &&
+      (record['query'] === undefined || typeof record['query'] === 'string') &&
+      isOptionalAuthState(record['authState'])
+    );
+  }
+  if (action === 'session.append') {
+    return (
+      isSessionId(record['sessionId']) &&
+      isSessionPlatform(record['platform']) &&
+      typeof record['pageUrl'] === 'string' &&
+      record['pageUrl'].length > 0 &&
+      typeof record['batchIndex'] === 'number' &&
+      Number.isInteger(record['batchIndex']) &&
+      record['batchIndex'] >= 0 &&
+      Array.isArray(record['records']) &&
+      record['records'].length <= 100 &&
+      typeof record['extractedAt'] === 'string' &&
+      record['extractedAt'].length > 0 &&
+      isOptionalAuthState(record['authState']) &&
+      (record['warnings'] === undefined || isStringArray(record['warnings'])) &&
+      (record['completeness'] === undefined ||
+        (typeof record['completeness'] === 'number' &&
+          record['completeness'] >= 0 &&
+          record['completeness'] <= 1))
+    );
+  }
+  if (action === 'session.stop') {
+    return (
+      isSessionId(record['sessionId']) &&
+      (record['errorCode'] === undefined || typeof record['errorCode'] === 'string')
+    );
   }
   return false;
 }

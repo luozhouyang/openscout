@@ -1,4 +1,9 @@
-import { MessageEnvelopeSchema, type MessageEnvelope } from '@product-scout/contracts';
+import {
+  MessageEnvelopeSchema,
+  SessionCollectPayloadSchema,
+  type MessageEnvelope,
+  type SessionCollectPayload,
+} from '@product-scout/contracts';
 import { describe, expect, it } from 'vitest';
 
 import type { ChannelClient } from './channel-client.ts';
@@ -107,6 +112,53 @@ describe('OutboundMessenger', () => {
     });
     expect(sent[1]?.payload).not.toHaveProperty('action');
     expect(sent[1]?.payload).not.toHaveProperty('authState');
+    expect(MessageEnvelopeSchema.safeParse(sent[0]).success).toBe(true);
+  });
+
+  it('emits a collect.session envelope correlated by session id', () => {
+    const sent: MessageEnvelope[] = [];
+    const client = {
+      send: (envelope: MessageEnvelope) => {
+        sent.push(envelope);
+      },
+    } as unknown as ChannelClient;
+    const messenger = new OutboundMessenger(client, () => TIMESTAMP);
+    const payload: SessionCollectPayload = {
+      sessionId: 'session:00000000-0000-4000-8000-000000000000',
+      platform: 'etsy',
+      query: 'mug',
+      pageUrl: 'https://www.etsy.com/search?q=mug',
+      batchIndex: 0,
+      records: [
+        {
+          platform: 'etsy',
+          externalId: '123',
+          title: 'Wall art',
+          url: 'https://www.etsy.com/listing/123',
+          attributes: {},
+          source: {
+            sourceUrl: 'https://www.etsy.com/listing/123',
+            collectedAt: TIMESTAMP,
+            extractionMethod: 'dom-snapshot',
+          },
+        },
+      ],
+      extractedAt: TIMESTAMP,
+      warnings: [],
+      completeness: 1,
+      done: false,
+    };
+
+    expect(SessionCollectPayloadSchema.safeParse(payload).success).toBe(true);
+    messenger.sessionCollect(payload);
+
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({
+      type: 'collect.session',
+      source: 'extension',
+      target: 'desktop',
+      correlationId: payload.sessionId,
+    });
     expect(MessageEnvelopeSchema.safeParse(sent[0]).success).toBe(true);
   });
 

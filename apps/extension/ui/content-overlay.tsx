@@ -22,6 +22,10 @@ export interface OverlayState {
   progress?: number | undefined;
   message?: string | undefined;
   errorCode?: string | undefined;
+  /** True while the user-assisted capture session is recording. */
+  captureActive?: boolean | undefined;
+  /** Records accumulated by the current session. */
+  sessionCount?: number | undefined;
 }
 
 export interface OverlayActions {
@@ -30,6 +34,8 @@ export interface OverlayActions {
   onCancel?: (() => void) | undefined;
   onOpenDesktop?: (() => void) | undefined;
   onViewResults?: (() => void) | undefined;
+  onStartCapture?: (() => void) | undefined;
+  onStopCapture?: (() => void) | undefined;
 }
 
 export interface OverlayOptions extends OverlayActions {
@@ -260,6 +266,38 @@ function ContentOverlay({ state, actions }: ContentOverlayProps) {
           </div>
         ) : null}
 
+        {state.captureActive === true ? (
+          <div className="flex items-center gap-2">
+            <span className="text-xs text-muted-foreground">
+              {t('overlay.sessionCount')}{' '}
+              <span className="font-medium tabular-nums" data-testid="session-count">
+                {state.sessionCount ?? 0}
+              </span>
+            </span>
+            <Button
+              size="sm"
+              variant="destructive"
+              className="ml-auto"
+              data-testid="session-stop"
+              onClick={() => {
+                actions.onStopCapture?.();
+              }}
+            >
+              {t('overlay.stopCapture')}
+            </Button>
+          </div>
+        ) : state.status === 'idle' && state.pageType === 'search' ? (
+          <Button
+            size="sm"
+            data-testid="session-start"
+            onClick={() => {
+              actions.onStartCapture?.();
+            }}
+          >
+            {t('overlay.startCapture')}
+          </Button>
+        ) : null}
+
         {state.status === 'completed' ? (
           <Button
             size="sm"
@@ -331,6 +369,8 @@ export function mountOverlay(
     ...(options.onCancel === undefined ? {} : { onCancel: options.onCancel }),
     ...(options.onOpenDesktop === undefined ? {} : { onOpenDesktop: options.onOpenDesktop }),
     ...(options.onViewResults === undefined ? {} : { onViewResults: options.onViewResults }),
+    ...(options.onStartCapture === undefined ? {} : { onStartCapture: options.onStartCapture }),
+    ...(options.onStopCapture === undefined ? {} : { onStopCapture: options.onStopCapture }),
   };
 
   let state: OverlayState = { ...DEFAULT_STATE, ...options.initial };

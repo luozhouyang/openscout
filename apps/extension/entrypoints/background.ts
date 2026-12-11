@@ -2,9 +2,12 @@ import {
   CollectTaskPayloadSchema,
   DESKTOP_FOCUS_ENVELOPE_TYPE,
   QuickCollectAckPayloadSchema,
+  SESSION_CAPTURE_FEATURE,
+  SessionCollectAckPayloadSchema,
   parseMarketplaceListing,
   type AuthState,
   type MessageEnvelope,
+  type SessionCollectPayload,
 } from '@product-scout/contracts';
 import { AppError } from '@product-scout/shared';
 import { browser } from 'wxt/browser';
@@ -49,6 +52,8 @@ import { CheckpointStore } from '../storage/checkpoint-store';
 import type { TaskRecord } from '../storage/db';
 import { ResultStore } from '../storage/result-store';
 import { TaskStore } from '../storage/task-store';
+import { CaptureSessionReplay } from '../task-engine/capture-session-replay';
+import { CaptureSessionService } from '../task-engine/capture-session-service';
 import {
   TaskDispatcher,
   taskCompletedEnvelope,
@@ -90,6 +95,9 @@ class ExtensionRuntime {
   private channelClient: ChannelClient | null = null;
   private messenger: OutboundMessenger | null = null;
   private quickAdd!: QuickAddService;
+  private sessions!: CaptureSessionService;
+  private sessionReplay!: CaptureSessionReplay;
+  private sessionReplayInFlight: Promise<void> | null = null;
   private schedules!: ScheduleService;
   private scheduleRunner!: ScheduleRunner;
   private pacing!: PacingService;
@@ -184,6 +192,52 @@ class ExtensionRuntime {
             error: '已尝试启动桌面应用，但连接超时。请手动打开后再试。',
           };
         }
+        case 'session.start': {
+          try {
+            await this.sessions.start({
+              sessionId: request.sessionId,
+              platform: request.platform,
+              ...(request.query === undefined ? {} : { query: request.query }),
+              url: request.url,
+              ...(request.authState === undefined ? {} : { authState: request.authState }),
+            });
+          } catch (error) {
+            return {
+              ok: false,
+              error: error instanceof Error ? error.message : 'Invalid session start',
+              code: error instanceof AppError ? error.code : 'INVALID_INPUT',
+            };
+          }
+          await this.publish();
+          return { ok: true, state: await this.snapshot() };
+        }
+        case 'session.append': {
+          try {
+            await this.sessions.append({
+              sessionId: request.sessionId,
+              platform: request.platform,
+              pageUrl: request.pageUrl,
+              batchIndex: request.batchIndex,
+              records: request.records,
+              extractedAt: request.extractedAt,
+              ...(request.authState === undefined ? {} : { authState: request.authState }),
+              ...(request.warnings === undefined ? {} : { warnings: request.warnings }),
+              ...(request.completeness === undefined ? {} : { completeness: request.completeness }),
+            });
+          } catch (error) {
+            return {
+              ok: false,
+              error: error instanceof Error ? error.message : 'Invalid session batch',
+              code: error instanceof AppError ? error.code : 'INVALID_INPUT',
+            };
+          }
+          await this.publish();
+          return { ok: true, state: await this.snapshot() };
+        }
+        case 'session.stop':
+          await this.sessions.stop(request.sessionId, request.errorCode);
+          await this.publish();
+          return { ok: true, state: await this.snapshot() };
         case 'schedule.save': {
           try {
             await this.schedules.save(request.schedule);
@@ -274,6 +328,16 @@ class ExtensionRuntime {
       }),
       extract: (input) => this.extractQuick(input),
       toast: (tabId, message, tone) => this.toast(tabId, message, tone),
+    });
+    this.sessions = new CaptureSessionService({
+      store: this.store,
+      results: this.results,
+      send: (payload) => this.sendSessionPayload(payload),
+    });
+    this.sessionReplay = new CaptureSessionReplay({
+      store: this.store,
+      results: this.results,
+      send: (payload) => this.sendSessionPayload(payload),
     });
 
     const cached = await browser.storage.local.get('desktopFeatures');
@@ -379,10 +443,12 @@ class ExtensionRuntime {
     // A worker that died after persisting a terminal state but before its
     // envelope left the outbox heals here; the desktop ignores duplicates.
     await this.replayTerminalEnvelopes();
+    await this.replaySessions();
     await this.quickAdd.prune();
     if (this.canReplayQuickAdds()) {
       await this.quickAdd.replay(20);
     }
+    await this.sessionReplay.prune();
 
     this.initialized = true;
     await this.publish();
@@ -415,6 +481,11 @@ class ExtensionRuntime {
         featuresSeen: status.featuresSeen,
         features: status.features,
       });
+      if (status.status === 'connected') {
+        // An automatic transport reconnect bypasses `reconnect()`; replaying
+        // here heals batches captured while the desktop was unavailable.
+        void this.replaySessions();
+      }
       void this.publish();
     });
     client.onEnvelope((envelope) => {
@@ -428,6 +499,7 @@ class ExtensionRuntime {
     await this.publish();
     await this.replayPersistedResults();
     await this.replayTerminalEnvelopes();
+    await this.replaySessions();
     await this.quickAdd.prune();
     if (this.canReplayQuickAdds()) {
       await this.quickAdd.replay(20);
@@ -451,6 +523,49 @@ class ExtensionRuntime {
    */
   private canReplayQuickAdds(): boolean {
     return this.connection.featuresSeen !== true || hasQuickAddFeature(this.connection);
+  }
+
+  /**
+   * A known older desktop advertised no `collect.session`; sending batches
+   * would only be dropped. Unknown capability is allowed because the channel
+   * client queues until the first ready frame.
+   */
+  private canReplaySessions(): boolean {
+    return (
+      this.connection.featuresSeen !== true ||
+      this.connection.features?.includes(SESSION_CAPTURE_FEATURE) === true
+    );
+  }
+
+  private sendSessionPayload(payload: SessionCollectPayload): void {
+    if (!this.canReplaySessions()) {
+      return;
+    }
+    this.messenger?.sessionCollect(payload);
+  }
+
+  /**
+   * Serializes replay passes so a reconnect during bootstrap cannot enqueue
+   * the same pending batches twice concurrently.
+   */
+  private replaySessions(): Promise<void> {
+    if (this.sessionReplay === undefined || !this.canReplaySessions()) {
+      return Promise.resolve();
+    }
+    if (this.sessionReplayInFlight !== null) {
+      return this.sessionReplayInFlight;
+    }
+    const run = this.sessionReplay
+      .replay()
+      .then(() => undefined)
+      .catch((error: unknown) => {
+        console.error('[background] failed to replay session batches', error);
+      })
+      .finally(() => {
+        this.sessionReplayInFlight = null;
+      });
+    this.sessionReplayInFlight = run;
+    return run;
   }
 
   /**
@@ -776,6 +891,16 @@ class ExtensionRuntime {
             await this.publish();
           } else {
             console.error('[background] dropped collect.quick.ack with an invalid payload');
+          }
+          break;
+        }
+        case 'collect.session.ack': {
+          const parsed = SessionCollectAckPayloadSchema.safeParse(envelope.payload);
+          if (parsed.success) {
+            await this.sessionReplay.handleAck(parsed.data);
+            await this.publish();
+          } else {
+            console.error('[background] dropped collect.session.ack with an invalid payload');
           }
           break;
         }
@@ -1136,10 +1261,12 @@ class ExtensionRuntime {
     const tasks = await this.store.list();
     tasks.sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
     const activeTask =
-      tasks.find((task) => task.status === 'running') ??
-      tasks.find((task) => task.status === 'accepted') ??
-      tasks.find((task) => task.status === 'paused') ??
+      tasks.find((task) => task.kind !== 'session' && task.status === 'running') ??
+      tasks.find((task) => task.kind !== 'session' && task.status === 'accepted') ??
+      tasks.find((task) => task.kind !== 'session' && task.status === 'paused') ??
       null;
+    const activeSession =
+      tasks.find((task) => task.kind === 'session' && task.status === 'running') ?? null;
     const lastFailed = tasks.find((task) => task.status === 'failed');
     const lastErrorCode =
       lastFailed === undefined
@@ -1164,6 +1291,7 @@ class ExtensionRuntime {
       schedules,
       dueReminderCount: dueReminders.length,
       pacing,
+      activeSession,
     };
   }
 
@@ -1219,14 +1347,25 @@ export function shouldSendTaskEnvelope(task: Pick<TaskRecord, 'localOnly'>): boo
   return task.localOnly !== true;
 }
 
-/** Terminal replay must skip local plans and quick-add pseudo tasks. */
+/**
+ * Terminal replay must skip local plans and quick/session pseudo tasks.
+ *
+ * Sessions never emit `task.completed`: their desktop task is settled by the
+ * `collect.session` done marker, so a generic terminal envelope would announce
+ * an id whose lifecycle the desktop owns differently.
+ */
 export function shouldReplayTerminalTask(task: TaskRecord): boolean {
-  return task.kind !== 'quick' && shouldSendTaskEnvelope(task);
+  return task.kind !== 'quick' && task.kind !== 'session' && shouldSendTaskEnvelope(task);
 }
 
-/** Persisted chunks are desktop-addressed unless local, quick or cancelled. */
+/** Persisted chunks are desktop-addressed unless local, quick, session or cancelled. */
 export function shouldReplayResults(task: TaskRecord): boolean {
-  return task.kind !== 'quick' && task.status !== 'cancelled' && shouldSendTaskEnvelope(task);
+  return (
+    task.kind !== 'quick' &&
+    task.kind !== 'session' &&
+    task.status !== 'cancelled' &&
+    shouldSendTaskEnvelope(task)
+  );
 }
 
 /**

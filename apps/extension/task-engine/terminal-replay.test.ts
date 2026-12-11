@@ -25,11 +25,12 @@ describe('terminalEnvelopeTasks', () => {
     ).toEqual(['done', 'failed']);
   });
 
-  it('excludes cancelled and quick add tasks', () => {
+  it('excludes cancelled, quick add and session tasks', () => {
     expect(
       terminalEnvelopeTasks([
         task({ taskId: 'cancelled', status: 'cancelled' }),
         task({ taskId: 'quick:1', kind: 'quick' }),
+        task({ taskId: 'session:1', kind: 'session' }),
       ]),
     ).toEqual([]);
   });

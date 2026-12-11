@@ -79,12 +79,14 @@ describe('localOnly envelope isolation', () => {
   it('skips local plans and quick adds during terminal replay', () => {
     expect(shouldReplayTerminalTask(task({ localOnly: true }))).toBe(false);
     expect(shouldReplayTerminalTask(task({ kind: 'quick' }))).toBe(false);
+    expect(shouldReplayTerminalTask(task({ kind: 'session' }))).toBe(false);
     expect(shouldReplayTerminalTask(task({ status: 'failed' }))).toBe(true);
   });
 
-  it('skips local, quick and cancelled tasks during result replay', () => {
+  it('skips local, quick, session and cancelled tasks during result replay', () => {
     expect(shouldReplayResults(task({ localOnly: true }))).toBe(false);
     expect(shouldReplayResults(task({ kind: 'quick' }))).toBe(false);
+    expect(shouldReplayResults(task({ kind: 'session' }))).toBe(false);
     expect(shouldReplayResults(task({ status: 'cancelled' }))).toBe(false);
     expect(shouldReplayResults(task({ status: 'failed' }))).toBe(true);
   });

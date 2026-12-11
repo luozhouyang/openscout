@@ -61,3 +61,68 @@ describe('pacing requests', () => {
     expect(isInternalRequest({ type: INTERNAL_MESSAGE_TYPE, action: 'pacing.clear' })).toBe(false);
   });
 });
+
+describe('session requests', () => {
+  const sessionId = 'session:00000000-0000-4000-8000-000000000000';
+
+  it('accepts session.start only with an id, platform, url and optional auth state', () => {
+    const base = {
+      type: INTERNAL_MESSAGE_TYPE,
+      action: 'session.start',
+      sessionId,
+      platform: 'etsy',
+      url: 'https://www.etsy.com/search?q=mug',
+    };
+    expect(isInternalRequest(base)).toBe(true);
+    expect(isInternalRequest({ ...base, authState: 'anonymous', query: 'mug' })).toBe(true);
+
+    expect(isInternalRequest({ ...base, sessionId: 'session:bad' })).toBe(false);
+    expect(isInternalRequest({ ...base, sessionId: undefined })).toBe(false);
+    expect(isInternalRequest({ ...base, platform: 'amazon' })).toBe(false);
+    expect(isInternalRequest({ ...base, url: '' })).toBe(false);
+    expect(isInternalRequest({ ...base, authState: 'signed-in' })).toBe(false);
+  });
+
+  it('accepts session.append only with a bounded batch shape', () => {
+    const base = {
+      type: INTERNAL_MESSAGE_TYPE,
+      action: 'session.append',
+      sessionId,
+      platform: 'temu',
+      pageUrl: 'https://www.temu.com/search_result.html?search_key=mug',
+      batchIndex: 0,
+      records: [{ platform: 'temu', externalId: '1' }],
+      extractedAt: '2026-12-11T00:00:00.000Z',
+      warnings: [],
+      completeness: 1,
+    };
+    expect(isInternalRequest(base)).toBe(true);
+    expect(isInternalRequest({ ...base, authState: 'unknown' })).toBe(true);
+
+    expect(isInternalRequest({ ...base, batchIndex: -1 })).toBe(false);
+    expect(isInternalRequest({ ...base, batchIndex: 0.5 })).toBe(false);
+    expect(isInternalRequest({ ...base, records: 'nope' })).toBe(false);
+    expect(isInternalRequest({ ...base, records: Array.from({ length: 101 }, () => ({})) })).toBe(
+      false,
+    );
+    expect(isInternalRequest({ ...base, extractedAt: '' })).toBe(false);
+    expect(isInternalRequest({ ...base, authState: 'yes' })).toBe(false);
+    expect(isInternalRequest({ ...base, warnings: ['ok', 1] })).toBe(false);
+    expect(isInternalRequest({ ...base, completeness: 1.5 })).toBe(false);
+  });
+
+  it('accepts session.stop with an optional stable error code', () => {
+    expect(
+      isInternalRequest({ type: INTERNAL_MESSAGE_TYPE, action: 'session.stop', sessionId }),
+    ).toBe(true);
+    expect(
+      isInternalRequest({
+        type: INTERNAL_MESSAGE_TYPE,
+        action: 'session.stop',
+        sessionId,
+        errorCode: 'AUTH_STATE_CHANGED',
+      }),
+    ).toBe(true);
+    expect(isInternalRequest({ type: INTERNAL_MESSAGE_TYPE, action: 'session.stop' })).toBe(false);
+  });
+});

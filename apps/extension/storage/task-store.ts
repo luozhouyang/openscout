@@ -49,7 +49,7 @@ export class TaskStore {
   async nextAccepted(): Promise<TaskRecord | undefined> {
     const accepted = await this.listByStatus('accepted');
     return accepted
-      .filter((task) => task.kind !== 'quick')
+      .filter((task) => task.kind !== 'quick' && task.kind !== 'session')
       .sort((left, right) => left.updatedAt.localeCompare(right.updatedAt))[0];
   }
 

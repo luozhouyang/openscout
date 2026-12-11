@@ -40,7 +40,15 @@ export interface TaskRecord {
   errorCode?: string | undefined;
   createdAt?: string | undefined;
   updatedAt: string;
-  kind?: 'task' | 'quick' | undefined;
+  /**
+   * `session` rows are driven by `CaptureSessionService`, never by the task
+   * dispatcher queue, and sync through `collect.session` batches.
+   */
+  kind?: 'task' | 'quick' | 'session' | undefined;
+  /** Highest session batch index acknowledged by the desktop. */
+  syncedBatchIndex?: number | undefined;
+  /** Stops session batch replay after a terminal or repeatedly retried ack. */
+  syncPaused?: boolean | undefined;
   title?: string | undefined;
   targetKind?: 'listing' | 'card' | undefined;
   completeness?: number | undefined;
