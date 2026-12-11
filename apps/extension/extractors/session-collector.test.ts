@@ -130,6 +130,65 @@ describe('SessionCollector', () => {
     target.remove();
   });
 
+  it('fires within maxWait even when mutations keep resetting the debounce', async () => {
+    vi.useFakeTimers();
+    const target = document.createElement('div');
+    document.body.append(target);
+    const extract = vi.fn().mockResolvedValue(extraction([raw('a')]));
+    const collector = new SessionCollector<Raw>({
+      document,
+      target,
+      extract,
+      keyOf,
+      onBatch: vi.fn(),
+      debounceMs: 1_000,
+      maxWaitMs: 3_000,
+    });
+
+    collector.start();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(extract).toHaveBeenCalledTimes(1);
+
+    for (let step = 0; step < 7; step += 1) {
+      target.append(document.createElement('span'));
+      await vi.advanceTimersByTimeAsync(500);
+    }
+
+    expect(extract).toHaveBeenCalledTimes(2);
+    collector.stop();
+    target.remove();
+  });
+
+  it('waits for the known container instead of observing the body', async () => {
+    vi.useFakeTimers();
+    const container = document.createElement('div');
+    const batches: Raw[][] = [];
+    const extract = vi.fn().mockResolvedValue(extraction([raw('a')]));
+    const collector = new SessionCollector<Raw>({
+      document,
+      resolveTarget: () => (container.isConnected ? container : null),
+      extract,
+      keyOf,
+      onBatch: (records) => batches.push(records),
+      debounceMs: 10,
+      targetRetryMs: 50,
+    });
+
+    collector.start();
+    await vi.advanceTimersByTimeAsync(20);
+    // The initial extraction still captures already-rendered cards.
+    expect(extract).toHaveBeenCalledTimes(1);
+
+    document.body.append(container);
+    await vi.advanceTimersByTimeAsync(60);
+    container.append(document.createElement('span'));
+    await vi.advanceTimersByTimeAsync(20);
+
+    expect(extract).toHaveBeenCalledTimes(2);
+    collector.stop();
+    container.remove();
+  });
+
   it('skips records without a stable platform + externalId identity', async () => {
     const batches: Raw[][] = [];
     const collector = new SessionCollector<Raw>({

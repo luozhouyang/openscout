@@ -36,7 +36,10 @@ export async function recoverInterruptedTasks(
 ): Promise<RecoverySummary> {
   const now = options.now ?? (() => new Date().toISOString());
   const interrupted = (await options.store.listByStatus('running')).filter(
-    (task) => task.kind !== 'quick',
+    // Quick adds and user-assisted sessions are not dispatcher tasks. A
+    // running session is owned by a live content script; re-queueing it here
+    // would silently turn every later append into a no-op after one minute.
+    (task) => task.kind !== 'quick' && task.kind !== 'session',
   );
   const recovered: TaskRecord[] = [];
   const withCheckpoint: string[] = [];

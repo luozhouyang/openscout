@@ -90,6 +90,22 @@ export function App() {
     }
   }
 
+  async function retrySessionSync(sessionId: string): Promise<void> {
+    const response = await sendInternalRequest({
+      type: INTERNAL_MESSAGE_TYPE,
+      action: 'session.retry-sync',
+      sessionId,
+    });
+    if (response.ok) {
+      setState(response.state);
+      setError(null);
+      setNotice(t('popup.retrySyncDone'));
+    } else {
+      setError(t('popup.retrySyncFailed') + describeUiError(response.error));
+      setNotice(null);
+    }
+  }
+
   async function reconnect(): Promise<void> {
     const response = await sendInternalRequest({
       type: INTERNAL_MESSAGE_TYPE,
@@ -326,6 +342,18 @@ export function App() {
                       {t(STATUS_LABEL_KEY[task.status])}
                     </Badge>
                   </CardContent>
+                  {task.kind === 'session' && task.syncPaused === true ? (
+                    <CardFooter>
+                      <Button
+                        size="xs"
+                        variant="outline"
+                        data-testid="session-retry-sync"
+                        onClick={() => void retrySessionSync(task.taskId)}
+                      >
+                        {t('popup.retrySync')}
+                      </Button>
+                    </CardFooter>
+                  ) : null}
                 </Card>
               ))
             )}

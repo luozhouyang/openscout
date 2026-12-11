@@ -46,6 +46,26 @@ describe('recoverInterruptedTasks', () => {
     });
   });
 
+  it('leaves running user-assisted sessions for the session reconciler', async () => {
+    await store.put({
+      taskId: 'session:00000000-0000-4000-8000-000000000000',
+      kind: 'session',
+      status: 'running',
+      sourceTabId: 7,
+      recordsCollected: 2,
+      updatedAt: NOW,
+    });
+
+    const summary = await recoverInterruptedTasks({ store, now: () => NOW });
+
+    expect(summary.recovered).toEqual([]);
+    expect(await store.get('session:00000000-0000-4000-8000-000000000000')).toMatchObject({
+      status: 'running',
+      kind: 'session',
+    });
+    expect(await store.nextAccepted()).toBeUndefined();
+  });
+
   it('is idempotent and leaves paused/completed tasks alone', async () => {
     await store.put({ taskId: 'running', status: 'running', recordsCollected: 0, updatedAt: NOW });
     await store.put({ taskId: 'paused', status: 'paused', recordsCollected: 0, updatedAt: NOW });

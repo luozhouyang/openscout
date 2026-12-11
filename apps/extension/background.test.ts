@@ -1,9 +1,12 @@
+import type { SessionCollectPayload } from '@product-scout/contracts';
 import { AppError } from '@product-scout/shared';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { TaskRecord } from './storage/db';
 import {
+  canSendSessionEnvelopes,
   collectionTabPolicy,
+  deliverSessionPayload,
   pacingFailureCode,
   shouldReplayResults,
   shouldReplayTerminalTask,
@@ -89,6 +92,56 @@ describe('localOnly envelope isolation', () => {
     expect(shouldReplayResults(task({ kind: 'session' }))).toBe(false);
     expect(shouldReplayResults(task({ status: 'cancelled' }))).toBe(false);
     expect(shouldReplayResults(task({ status: 'failed' }))).toBe(true);
+  });
+});
+
+describe('session capability gating', () => {
+  const payload = {
+    sessionId: 'session:00000000-0000-4000-8000-000000000000',
+  } as unknown as SessionCollectPayload;
+
+  it('requires a connected, ready desktop that advertised collect.session', () => {
+    expect(canSendSessionEnvelopes({ status: 'connecting', featuresSeen: true })).toBe(false);
+    expect(canSendSessionEnvelopes({ status: 'connected' })).toBe(false);
+    expect(canSendSessionEnvelopes({ status: 'connected', featuresSeen: true, features: [] })).toBe(
+      false,
+    );
+    expect(
+      canSendSessionEnvelopes({
+        status: 'connected',
+        featuresSeen: true,
+        features: ['collect.quick'],
+      }),
+    ).toBe(false);
+    expect(
+      canSendSessionEnvelopes({
+        status: 'connected',
+        featuresSeen: true,
+        features: ['collect.session'],
+      }),
+    ).toBe(true);
+  });
+
+  it('never hands a session payload to the messenger before a positive ready', () => {
+    const send = vi.fn();
+    expect(deliverSessionPayload({ status: 'connected' }, send, payload)).toBe(false);
+    expect(
+      deliverSessionPayload(
+        { status: 'connected', featuresSeen: true, features: [] },
+        send,
+        payload,
+      ),
+    ).toBe(false);
+    expect(send).not.toHaveBeenCalled();
+
+    expect(
+      deliverSessionPayload(
+        { status: 'connected', featuresSeen: true, features: ['collect.session'] },
+        send,
+        payload,
+      ),
+    ).toBe(true);
+    expect(send).toHaveBeenCalledWith(payload);
   });
 });
 

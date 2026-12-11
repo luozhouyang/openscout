@@ -1,4 +1,4 @@
-import type { AuthState, CollectPlatform } from '@product-scout/contracts';
+import { COLLECT_PLATFORMS, type AuthState, type CollectPlatform } from '@product-scout/contracts';
 
 import type { ExtractionResult } from '../adapters/base/adapter';
 import {
@@ -7,11 +7,16 @@ import {
   type SessionAppendRequest,
   type SessionStartRequest,
   type SessionStopRequest,
+  type SessionRetrySyncRequest,
 } from '../messaging/internal';
 import { recordIdentity } from '../task-engine/page-runtime';
 import { SessionCollector } from './session-collector';
 
-export type SessionCaptureRequest = SessionStartRequest | SessionAppendRequest | SessionStopRequest;
+export type SessionCaptureRequest =
+  | SessionStartRequest
+  | SessionAppendRequest
+  | SessionStopRequest
+  | SessionRetrySyncRequest;
 
 export interface SessionCaptureDetection {
   platform: string;
@@ -40,9 +45,20 @@ export interface SessionCaptureControllerOptions {
   createSessionId?: (() => string) | undefined;
   debounceMs?: number | undefined;
   maxBatchSize?: number | undefined;
+  /** Delays between attempts to persist one batch; length + 1 attempts. */
+  appendRetryDelaysMs?: number[] | undefined;
+}
+
+type SessionPhase = 'idle' | 'starting' | 'active' | 'stopping';
+
+interface BatchContext {
+  pageUrl: string;
+  authState?: AuthState | undefined;
 }
 
 const MAX_BATCH = 100;
+const DEFAULT_RETRY_DELAYS_MS = [200, 500, 1_000];
+const PLATFORM_SET: ReadonlySet<string> = new Set(COLLECT_PLATFORMS);
 
 function queryFromUrl(rawUrl: string): string | undefined {
   try {
@@ -50,6 +66,7 @@ function queryFromUrl(rawUrl: string): string | undefined {
     const query =
       url.searchParams.get('q') ??
       url.searchParams.get('search_query') ??
+      url.searchParams.get('search_key') ??
       url.searchParams.get('_nkw');
     const trimmed = query?.trim().slice(0, 500);
     return trimmed === undefined || trimmed.length === 0 ? undefined : trimmed;
@@ -59,38 +76,62 @@ function queryFromUrl(rawUrl: string): string | undefined {
 }
 
 function sessionPlatform(value: string): CollectPlatform | undefined {
-  return value === 'etsy' || value === 'temu' ? value : undefined;
+  return PLATFORM_SET.has(value) ? (value as CollectPlatform) : undefined;
+}
+
+function isConcreteAuthState(authState: AuthState | undefined): boolean {
+  return authState === 'authenticated' || authState === 'anonymous';
+}
+
+/** `unknown` is transient and must never count as a scope change. */
+function authScopeChanged(
+  initial: AuthState | undefined,
+  observed: AuthState | undefined,
+): boolean {
+  return isConcreteAuthState(initial) && isConcreteAuthState(observed) && initial !== observed;
+}
+
+function delay(milliseconds: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, milliseconds);
+  });
 }
 
 /**
  * Content-script lifecycle for one user-assisted capture session.
  *
- * It owns the session id, batch numbering and the append queue, and it turns
- * a supported search page into an active SessionCollector. The controller is
- * deliberately independent of the task engine's `activeController`: starting
- * or stopping a session never pauses, resumes or cancels a background task.
+ * It owns the session id, batch numbering, the append queue and a single
+ * start/stop state machine. The controller is deliberately independent of the
+ * task engine's `activeController`: starting or stopping a session never
+ * pauses, resumes or cancels a background task.
  */
 export class SessionCaptureController {
   private readonly now: () => string;
   private readonly createSessionId: () => string;
+  private readonly retryDelaysMs: number[];
   private collector: SessionCollector<unknown> | null = null;
   private sessionId: string | undefined;
   private platform: CollectPlatform = 'etsy';
-  private running = false;
+  private phase: SessionPhase = 'idle';
+  private startPromise: Promise<boolean> | null = null;
+  private stopPromise: Promise<void> | null = null;
+  private stopRequested = false;
   private batchIndex = 0;
   private count = 0;
   private chain: Promise<void> = Promise.resolve();
   private startedAuthState: AuthState | undefined;
+  private batchContext: BatchContext | undefined;
   private lastWarnings: string[] = [];
   private lastCompleteness = 1;
 
   constructor(private readonly options: SessionCaptureControllerOptions) {
     this.now = options.now ?? (() => new Date().toISOString());
     this.createSessionId = options.createSessionId ?? (() => `session:${crypto.randomUUID()}`);
+    this.retryDelaysMs = options.appendRetryDelaysMs ?? DEFAULT_RETRY_DELAYS_MS;
   }
 
   get active(): boolean {
-    return this.running;
+    return this.phase === 'active';
   }
 
   get collected(): number {
@@ -98,13 +139,26 @@ export class SessionCaptureController {
   }
 
   async start(): Promise<boolean> {
-    if (this.running) {
+    if (this.phase !== 'idle') {
       return false;
     }
 
+    this.phase = 'starting';
+    this.stopRequested = false;
+    const run = this.beginStart();
+    this.startPromise = run;
+    try {
+      return await run;
+    } finally {
+      this.startPromise = null;
+    }
+  }
+
+  private async beginStart(): Promise<boolean> {
     const detection = this.options.detect();
     const platform = detection === undefined ? undefined : sessionPlatform(detection.platform);
     if (detection === undefined || detection.pageType !== 'search' || platform === undefined) {
+      this.phase = 'idle';
       this.emit({
         active: false,
         count: this.count,
@@ -127,6 +181,7 @@ export class SessionCaptureController {
     };
     const response = await this.options.send(request);
     if (!response.ok) {
+      this.phase = 'idle';
       this.emit({
         active: false,
         count: this.count,
@@ -136,13 +191,36 @@ export class SessionCaptureController {
       return false;
     }
 
+    // The page may have navigated while the start round-trip was in flight.
+    const current = this.options.detect();
+    if (
+      current === undefined ||
+      current.pageType !== 'search' ||
+      sessionPlatform(current.platform) !== platform
+    ) {
+      await this.options.send({
+        type: INTERNAL_MESSAGE_TYPE,
+        action: 'session.stop',
+        sessionId,
+      });
+      this.phase = 'idle';
+      this.emit({
+        active: false,
+        count: this.count,
+        errorCode: 'SESSION_UNSUPPORTED_PAGE',
+        message: 'The page changed before the session could start',
+      });
+      return false;
+    }
+
     this.sessionId = sessionId;
     this.platform = platform;
     this.batchIndex = 0;
     this.count = 0;
     this.chain = Promise.resolve();
-    this.startedAuthState = detection.authState;
-    this.running = true;
+    this.batchContext = undefined;
+    this.startedAuthState = current.authState ?? detection.authState;
+    this.phase = 'active';
 
     this.collector = new SessionCollector<unknown>({
       document: this.options.document,
@@ -151,17 +229,24 @@ export class SessionCaptureController {
         : { resolveTarget: this.options.resolveTarget }),
       extract: async () => {
         const result = await this.options.extract();
+        // Sample scope at extraction time; a later append must not relabel
+        // records after the page changed login state.
+        const observed = this.options.detect();
+        this.batchContext = {
+          pageUrl: this.options.document.URL,
+          ...(observed?.authState === undefined ? {} : { authState: observed.authState }),
+        };
         this.lastWarnings = result.warnings.slice(0, 50);
         this.lastCompleteness = result.completeness;
         return result;
       },
       keyOf: (record) => recordIdentity(record),
       onBatch: (records) => {
-        this.enqueue(records);
+        this.enqueue(records, this.batchContext ?? { pageUrl: this.options.document.URL });
       },
       onError: (error) => {
         this.emit({
-          active: true,
+          active: this.phase === 'active',
           count: this.count,
           ...(this.sessionId === undefined ? {} : { sessionId: this.sessionId }),
           message: error instanceof Error ? error.message : String(error),
@@ -178,10 +263,36 @@ export class SessionCaptureController {
 
   /** Stops observation, flushes queued appends, then sends the done marker. */
   async stop(errorCode?: string): Promise<void> {
-    if (!this.running) {
+    if (this.phase === 'stopping') {
+      await this.stopPromise;
       return;
     }
-    this.running = false;
+    if (this.phase === 'idle') {
+      return;
+    }
+
+    this.stopRequested = true;
+    if (this.phase === 'starting') {
+      await this.startPromise;
+      if (!this.phaseIs('active')) {
+        return;
+      }
+    }
+    if (!this.phaseIs('active')) {
+      return;
+    }
+
+    this.phase = 'stopping';
+    const run = this.finishStop(errorCode);
+    this.stopPromise = run;
+    try {
+      await run;
+    } finally {
+      this.stopPromise = null;
+    }
+  }
+
+  private async finishStop(errorCode?: string): Promise<void> {
     this.collector?.stop();
     this.collector = null;
 
@@ -197,15 +308,20 @@ export class SessionCaptureController {
         ...(errorCode === undefined ? {} : { errorCode }),
       });
       if (!response.ok) {
+        this.phase = 'idle';
+        this.stopRequested = false;
         this.emit({
           active: false,
           count: this.count,
+          errorCode: 'SESSION_STOP_FAILED',
           message: response.error,
         });
         return;
       }
     }
 
+    this.phase = 'idle';
+    this.stopRequested = false;
     this.emit({
       active: false,
       count: this.count,
@@ -214,11 +330,24 @@ export class SessionCaptureController {
   }
 
   collectNow(): Promise<void> {
+    if (this.phase !== 'active') {
+      return Promise.resolve();
+    }
     return this.collector?.collectNow() ?? Promise.resolve();
   }
 
-  private enqueue(records: readonly unknown[]): void {
-    if (!this.running || this.sessionId === undefined) {
+  /** Terminal local failure: stop observation and surface it to the overlay. */
+  private abort(errorCode: string, message: string): void {
+    this.phase = 'idle';
+    this.stopRequested = false;
+    this.collector?.stop();
+    this.collector = null;
+    this.sessionId = undefined;
+    this.emit({ active: false, count: this.count, errorCode, message });
+  }
+
+  private enqueue(records: readonly unknown[], context: BatchContext): void {
+    if (this.phase !== 'active' || this.sessionId === undefined) {
       return;
     }
     const sessionId = this.sessionId;
@@ -226,10 +355,10 @@ export class SessionCaptureController {
     for (let index = 0; index < records.length; index += size) {
       const batch = records.slice(index, index + size);
       this.chain = this.chain
-        .then(() => this.appendBatch(batch, sessionId))
+        .then(() => this.appendBatch(batch, sessionId, context))
         .catch((error: unknown) => {
           this.emit({
-            active: true,
+            active: this.phase === 'active',
             count: this.count,
             ...(this.sessionId === undefined ? {} : { sessionId: this.sessionId }),
             message: error instanceof Error ? error.message : String(error),
@@ -238,20 +367,18 @@ export class SessionCaptureController {
     }
   }
 
-  private async appendBatch(records: readonly unknown[], sessionId: string): Promise<void> {
+  private async appendBatch(
+    records: readonly unknown[],
+    sessionId: string,
+    context: BatchContext,
+  ): Promise<void> {
     // Batches queued before stop still flush; the session id equality rejects
     // anything enqueued for a previous (already stopped) session.
     if (this.sessionId !== sessionId) {
       return;
     }
 
-    const detection = this.options.detect();
-    const authState = detection?.authState;
-    if (
-      this.startedAuthState !== undefined &&
-      authState !== undefined &&
-      authState !== this.startedAuthState
-    ) {
+    if (authScopeChanged(this.startedAuthState, context.authState)) {
       // Login/logout changes the visible scope; the background enforces the
       // same check, but stopping here avoids a pointless append round-trip.
       // Detach the stop from this append: `stop` awaits the append queue,
@@ -261,33 +388,61 @@ export class SessionCaptureController {
     }
 
     const batchIndex = this.batchIndex;
-    this.batchIndex += 1;
-    const response = await this.options.send({
+    const request: SessionAppendRequest = {
       type: INTERNAL_MESSAGE_TYPE,
       action: 'session.append',
       sessionId,
       platform: this.platform,
-      pageUrl: this.options.document.URL,
+      pageUrl: context.pageUrl,
       batchIndex,
       records: [...records],
       extractedAt: this.now(),
-      ...(authState === undefined ? {} : { authState }),
+      ...(context.authState === undefined ? {} : { authState: context.authState }),
       warnings: this.lastWarnings,
       completeness: this.lastCompleteness,
-    });
+    };
 
-    if (!response.ok) {
-      this.emit({
-        active: true,
-        count: this.count,
-        sessionId,
-        message: response.error,
-      });
-      return;
+    let lastError: string | undefined;
+    for (let attempt = 0; attempt <= this.retryDelaysMs.length; attempt += 1) {
+      if (this.sessionId !== sessionId) {
+        return;
+      }
+
+      const response = await this.options.send({ ...request });
+      if (response.ok) {
+        if (this.sessionId !== sessionId) {
+          return;
+        }
+        // The index advances only after the background persisted the batch;
+        // a retry reuses the same index and the ResultStore upsert is
+        // idempotent.
+        this.batchIndex = batchIndex + 1;
+        this.count += records.length;
+        this.emit({ active: true, count: this.count, sessionId });
+        return;
+      }
+
+      const code = response.code;
+      if (code === 'SESSION_NOT_RUNNING' || code === 'AUTH_STATE_CHANGED') {
+        this.abort(code, response.error);
+        return;
+      }
+
+      lastError = response.error;
+      const wait = this.retryDelaysMs[attempt];
+      if (wait !== undefined && attempt < this.retryDelaysMs.length) {
+        await delay(wait);
+      }
     }
 
-    this.count += records.length;
-    this.emit({ active: true, count: this.count, sessionId });
+    this.abort(
+      'SESSION_APPEND_FAILED',
+      lastError ?? 'Session batch could not be persisted; capture stopped',
+    );
+  }
+
+  private phaseIs(phase: SessionPhase): boolean {
+    return this.phase === phase;
   }
 
   private emit(state: SessionCaptureState): void {

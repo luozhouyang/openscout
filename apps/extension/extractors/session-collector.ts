@@ -13,6 +13,10 @@ export interface SessionCollectorOptions<T> {
   onBatch: (records: T[]) => void;
   onError?: ((error: unknown) => void) | undefined;
   debounceMs?: number | undefined;
+  /** Upper bound between the first mutation and one extraction (default 2500ms). */
+  maxWaitMs?: number | undefined;
+  /** Retry interval while the results container has not rendered (default 500ms). */
+  targetRetryMs?: number | undefined;
   /** Optional hard cap; reaching it disconnects the observer. */
   maxRecords?: number | undefined;
   /** Envelope batch cap; larger extractions are split before onBatch. */
@@ -20,6 +24,8 @@ export interface SessionCollectorOptions<T> {
 }
 
 const DEFAULT_DEBOUNCE_MS = 600;
+const DEFAULT_MAX_WAIT_MS = 2_500;
+const DEFAULT_TARGET_RETRY_MS = 500;
 const DEFAULT_BATCH_SIZE = 100;
 
 /**
@@ -36,6 +42,11 @@ export class SessionCollector<T> {
   private observer: MutationObserver | null = null;
   private observedTarget: Node | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
+  private retryTimer: ReturnType<typeof setTimeout> | null = null;
+  /** First mutation since the last extraction, used for the max-wait bound. */
+  private firstDirtyAt: number | null = null;
+  private targetWaitStartedAt: number | null = null;
+  private targetWarned = false;
   private running = false;
   private paused = false;
   private stopped = false;
@@ -50,7 +61,7 @@ export class SessionCollector<T> {
   }
 
   get active(): boolean {
-    return this.observer !== null && !this.paused && !this.stopped;
+    return (this.observer !== null || this.retryTimer !== null) && !this.paused && !this.stopped;
   }
 
   get isPaused(): boolean {
@@ -72,6 +83,7 @@ export class SessionCollector<T> {
     }
     this.paused = true;
     this.disconnect();
+    this.clearRetry();
     this.clearTimer();
   }
 
@@ -88,6 +100,7 @@ export class SessionCollector<T> {
     this.stopped = true;
     this.paused = false;
     this.disconnect();
+    this.clearRetry();
     this.clearTimer();
   }
 
@@ -99,6 +112,7 @@ export class SessionCollector<T> {
 
     this.running = true;
     this.dirty = false;
+    this.firstDirtyAt = null;
     try {
       const result = await this.options.extract();
       // A stop/pause while the adapter was running must not emit late rows.
@@ -157,12 +171,32 @@ export class SessionCollector<T> {
     if (this.observer !== null || this.stopped || this.paused) {
       return;
     }
+    this.clearRetry();
     const target = this.resolveTarget();
     if (target === null) {
+      // The known results container has not rendered yet. Wait for it instead
+      // of widening observation to the whole document; the initial extraction
+      // still runs so already-rendered cards are captured.
+      this.targetWaitStartedAt ??= Date.now();
+      if (!this.targetWarned && Date.now() - this.targetWaitStartedAt >= 10_000) {
+        this.targetWarned = true;
+        this.options.onError?.(
+          new Error('The search results container has not rendered; waiting for it'),
+        );
+      }
+      this.retryTimer = setTimeout(() => {
+        this.retryTimer = null;
+        this.observe();
+      }, this.options.targetRetryMs ?? DEFAULT_TARGET_RETRY_MS);
       return;
     }
+    this.targetWaitStartedAt = null;
+    this.targetWarned = false;
     this.observer = new MutationObserver(() => {
       this.dirty = true;
+      if (this.firstDirtyAt === null) {
+        this.firstDirtyAt = Date.now();
+      }
       this.schedule();
     });
     this.observedTarget = target;
@@ -170,12 +204,17 @@ export class SessionCollector<T> {
   }
 
   private resolveTarget(): Node | null {
-    const resolved =
-      this.options.resolveTarget?.() ??
+    if (this.options.resolveTarget !== undefined) {
+      // A resolver owns the boundary: null means "not rendered yet", never
+      // "observe the page body".
+      return this.options.resolveTarget();
+    }
+    return (
       this.options.target ??
       this.options.document.body ??
-      this.options.document.documentElement;
-    return resolved ?? null;
+      this.options.document.documentElement ??
+      null
+    );
   }
 
   private schedule(): void {
@@ -185,10 +224,15 @@ export class SessionCollector<T> {
     if (this.timer !== null) {
       clearTimeout(this.timer);
     }
+    const debounceMs = this.options.debounceMs ?? DEFAULT_DEBOUNCE_MS;
+    const maxWaitMs = this.options.maxWaitMs ?? DEFAULT_MAX_WAIT_MS;
+    const remaining =
+      this.firstDirtyAt === null ? debounceMs : this.firstDirtyAt + maxWaitMs - Date.now();
+    const wait = Math.max(0, Math.min(debounceMs, remaining));
     this.timer = setTimeout(() => {
       this.timer = null;
       void this.collectNow();
-    }, this.options.debounceMs ?? DEFAULT_DEBOUNCE_MS);
+    }, wait);
   }
 
   private disconnect(): void {
@@ -197,10 +241,18 @@ export class SessionCollector<T> {
     this.observedTarget = null;
   }
 
+  private clearRetry(): void {
+    if (this.retryTimer !== null) {
+      clearTimeout(this.retryTimer);
+      this.retryTimer = null;
+    }
+  }
+
   private clearTimer(): void {
     if (this.timer !== null) {
       clearTimeout(this.timer);
       this.timer = null;
     }
+    this.firstDirtyAt = null;
   }
 }

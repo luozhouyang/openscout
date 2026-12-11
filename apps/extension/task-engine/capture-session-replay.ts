@@ -1,4 +1,5 @@
 import {
+  COLLECT_PLATFORMS,
   QuickRecordSchema,
   type CollectPlatform,
   type SessionCollectAckPayload,
@@ -11,15 +12,20 @@ import type { TaskStore } from '../storage/task-store';
 
 /** Hard cap from the session envelope contract. */
 export const MAX_SESSION_BATCH_RECORDS = 100;
-/** Consecutive retryable rejections before a session stops replaying. */
-export const MAX_SESSION_SYNC_ATTEMPTS = 5;
+/** Consecutive non-rate-limit failures of one batch before replay pauses. */
+export const MAX_SESSION_BATCH_ATTEMPTS = 8;
 /** Fully synced sessions are kept this long for history before pruning. */
 export const SESSION_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+/** Envelopes sent by one replay pass; the background schedules the next pass. */
+export const SESSION_REPLAY_PASS_LIMIT = 10;
 
+const PLATFORM_SET: ReadonlySet<string> = new Set(COLLECT_PLATFORMS);
 const TERMINAL_STATUSES: ReadonlySet<TaskStatus> = new Set(['completed', 'failed', 'cancelled']);
 
-function sessionPlatform(value: string | undefined): CollectPlatform | undefined {
-  return value === 'etsy' || value === 'temu' ? value : undefined;
+export function sessionPlatform(value: string | undefined): CollectPlatform | undefined {
+  return typeof value === 'string' && PLATFORM_SET.has(value)
+    ? (value as CollectPlatform)
+    : undefined;
 }
 
 function orderedResults(results: readonly ResultRecord[]): ResultRecord[] {
@@ -41,32 +47,84 @@ export function isSessionTerminal(task: Pick<TaskRecord, 'status'>): boolean {
   return TERMINAL_STATUSES.has(task.status);
 }
 
+/** Batch indexes acknowledged out of order above the contiguous prefix. */
+function acknowledgedHoles(task: TaskRecord): Set<number> {
+  return new Set(task.ackedBatchIndexes ?? []);
+}
+
+/**
+ * True when the desktop accepted a batch, either inside the contiguous prefix
+ * or as an out-of-order hole. The done marker is deliberately not covered.
+ */
+export function isBatchAcknowledged(task: TaskRecord, batchIndex: number): boolean {
+  return batchIndex <= (task.syncedBatchIndex ?? -1) || acknowledgedHoles(task).has(batchIndex);
+}
+
+function acknowledgeBatch(
+  task: TaskRecord,
+  batchIndex: number,
+): Pick<TaskRecord, 'syncedBatchIndex' | 'ackedBatchIndexes'> {
+  const prefix = task.syncedBatchIndex ?? -1;
+  const holes = acknowledgedHoles(task);
+  holes.add(batchIndex);
+
+  let next = prefix;
+  while (holes.has(next + 1)) {
+    holes.delete(next + 1);
+    next += 1;
+  }
+  for (const value of holes) {
+    if (value <= next) {
+      holes.delete(value);
+    }
+  }
+
+  return {
+    syncedBatchIndex: next,
+    ackedBatchIndexes: [...holes].sort((left, right) => left - right),
+  };
+}
+
 function withAuthState(
   authState: TaskRecord['authState'],
 ): { authState: NonNullable<TaskRecord['authState']> } | Record<string, never> {
   return authState === undefined ? {} : { authState };
 }
 
+/** Stable done-marker index; persisted on the task before the marker is sent. */
+export function resolveDoneBatchIndex(
+  task: TaskRecord,
+  taskResults: readonly ResultRecord[],
+): number | undefined {
+  if (task.doneBatchIndex !== undefined) {
+    return task.doneBatchIndex;
+  }
+  return isSessionTerminal(task) ? lastBatchIndex(orderedResults(taskResults)) + 1 : undefined;
+}
+
 /**
- * Builds the single empty, `done: true` marker that closes a session.
+ * Builds the empty, `done: true` marker that closes a session.
  *
- * Its index is one past the highest persisted batch, so it stays stable when
- * the same session is replayed; the desktop can therefore de-duplicate it by
- * `(sessionId, batchIndex)` exactly like any other batch.
+ * Its index is one past the highest persisted data batch. A done
+ * acknowledgement is tracked separately and never covers missing data batches;
+ * the desktop accepts late data batches after the marker.
  */
 export function sessionDonePayload(
   task: TaskRecord,
   taskResults: readonly ResultRecord[],
   now: () => string,
 ): SessionCollectPayload | undefined {
-  const platform = sessionPlatform(task.platform);
-  const pageUrl = task.url;
-  if (platform === undefined || pageUrl === undefined || pageUrl.length === 0) {
+  if (task.doneAcked === true || !isSessionTerminal(task)) {
     return undefined;
   }
 
-  const batchIndex = lastBatchIndex(orderedResults(taskResults)) + 1;
-  if (batchIndex <= (task.syncedBatchIndex ?? -1)) {
+  const platform = sessionPlatform(task.platform);
+  const pageUrl = task.url;
+  const batchIndex = resolveDoneBatchIndex(task, taskResults);
+  if (platform === undefined || pageUrl === undefined || pageUrl.length === 0) {
+    return undefined;
+  }
+  if (batchIndex === undefined) {
     return undefined;
   }
 
@@ -88,9 +146,9 @@ export function sessionDonePayload(
 /**
  * Returns every persisted batch the desktop has not acknowledged, ascending.
  *
- * Batches are read back from IndexedDB rather than memory, so a worker restart
- * or an offline desktop can replay exactly what was captured. A terminal
- * session appends its done marker only while that marker is still unacked.
+ * Acknowledgement is per batch: an out-of-order ack for a later batch never
+ * hides a lower hole. A terminal session appends its done marker while that
+ * marker is still unacknowledged, independently of the data batches.
  */
 export function pendingSessionBatches(
   task: TaskRecord,
@@ -106,13 +164,12 @@ export function pendingSessionBatches(
     return [];
   }
 
-  const synced = task.syncedBatchIndex ?? -1;
   const ordered = orderedResults(taskResults);
   const batches: SessionCollectPayload[] = [];
 
   for (const row of ordered) {
     const batchIndex = row.pageIndex ?? 0;
-    if (batchIndex <= synced) {
+    if (isBatchAcknowledged(task, batchIndex)) {
       continue;
     }
     // Rows predating record validation are skipped instead of being sent as
@@ -138,22 +195,38 @@ export function pendingSessionBatches(
     });
   }
 
-  if (isSessionTerminal(task) && task.syncPaused !== true) {
-    const done = sessionDonePayload(task, ordered, now);
-    if (done !== undefined) {
-      batches.push(done);
-    }
+  const done = sessionDonePayload(task, ordered, now);
+  if (done !== undefined) {
+    batches.push(done);
   }
 
   return batches;
 }
 
+function attemptKey(batchIndex: number): string {
+  return String(batchIndex);
+}
+
+function pauseForBatch(task: TaskRecord, batchIndex: number): TaskRecord {
+  return {
+    ...task,
+    batchAttempts: {
+      ...task.batchAttempts,
+      [attemptKey(batchIndex)]: MAX_SESSION_BATCH_ATTEMPTS,
+    },
+    syncPaused: true,
+    syncPausedBatchIndex: batchIndex,
+  };
+}
+
 /**
  * Applies one desktop acknowledgement to a session task.
  *
- * Accepted batches advance the high-water mark and reset retry bookkeeping.
- * Retryable rejections keep the batch pending up to the retry budget; a
- * non-retryable rejection pauses replay because resending cannot succeed.
+ * Accepted data batches advance the contiguous prefix (or fill a hole);
+ * accepted done markers set `doneAcked` only. Rate-limit rejections are
+ * temporary and never consume the per-batch failure budget. Repeated failures
+ * of the same batch (or a non-retryable rejection) pause replay until the user
+ * explicitly retries.
  */
 export async function applySessionAck(
   store: TaskStore,
@@ -165,34 +238,67 @@ export async function applySessionAck(
       return null;
     }
 
+    const isDoneAck = current.doneBatchIndex === ack.batchIndex;
+
     if (ack.status === 'accepted') {
-      const synced = Math.max(current.syncedBatchIndex ?? -1, ack.batchIndex);
-      const alreadySettled =
-        synced === (current.syncedBatchIndex ?? -1) &&
-        current.replayAttempts === undefined &&
-        current.ackErrorCode === undefined &&
-        current.syncPaused !== true;
-      if (alreadySettled) {
-        return null;
+      if (isDoneAck) {
+        if (current.doneAcked === true && current.ackErrorCode === undefined) {
+          return null;
+        }
+        const attempts = { ...current.batchAttempts };
+        delete attempts[attemptKey(ack.batchIndex)];
+        return {
+          ...current,
+          doneAcked: true,
+          batchAttempts: attempts,
+          ackErrorCode: undefined,
+          ackMessage: undefined,
+          updatedAt: now(),
+        };
       }
 
+      const attempts = { ...current.batchAttempts };
+      delete attempts[attemptKey(ack.batchIndex)];
+      const clearedPause =
+        current.syncPaused === true && current.syncPausedBatchIndex === ack.batchIndex;
       return {
         ...current,
-        syncedBatchIndex: synced,
-        replayAttempts: 0,
-        syncPaused: undefined,
+        ...acknowledgeBatch(current, ack.batchIndex),
+        batchAttempts: attempts,
+        ...(clearedPause ? { syncPaused: undefined, syncPausedBatchIndex: undefined } : {}),
         ackErrorCode: undefined,
         ackMessage: undefined,
         updatedAt: now(),
       };
     }
 
-    if (ack.retryable) {
-      const attempts = (current.replayAttempts ?? 0) + 1;
+    if (ack.retryable && ack.errorCode === 'RATE_LIMITED') {
+      // Temporary capacity, not a broken batch: record it for diagnostics but
+      // leave the per-batch attempt budget and pause state untouched.
       return {
         ...current,
-        replayAttempts: attempts,
-        ...(attempts >= MAX_SESSION_SYNC_ATTEMPTS ? { syncPaused: true } : {}),
+        ackErrorCode: ack.errorCode,
+        ackMessage: ack.message,
+        updatedAt: now(),
+      };
+    }
+
+    if (ack.retryable) {
+      const key = attemptKey(ack.batchIndex);
+      const attempts = {
+        ...current.batchAttempts,
+        [key]: ((current.batchAttempts ?? {})[key] ?? 0) + 1,
+      };
+      const exhausted = (attempts[key] ?? 0) >= MAX_SESSION_BATCH_ATTEMPTS;
+      return {
+        ...current,
+        batchAttempts: attempts,
+        ...(exhausted || current.syncPaused === true
+          ? {
+              syncPaused: true,
+              syncPausedBatchIndex: current.syncPausedBatchIndex ?? ack.batchIndex,
+            }
+          : {}),
         ackErrorCode: ack.errorCode,
         ackMessage: ack.message,
         updatedAt: now(),
@@ -200,11 +306,33 @@ export async function applySessionAck(
     }
 
     return {
-      ...current,
-      replayAttempts: MAX_SESSION_SYNC_ATTEMPTS,
-      syncPaused: true,
+      ...pauseForBatch(current, ack.batchIndex),
       ackErrorCode: ack.errorCode ?? 'REJECTED',
       ackMessage: ack.message ?? 'Session batch was rejected',
+      updatedAt: now(),
+    };
+  });
+  return result.record;
+}
+
+/** Clears a permanent replay pause and all per-batch attempt bookkeeping. */
+export async function clearSessionSyncPause(
+  store: TaskStore,
+  sessionId: string,
+  now: () => string,
+): Promise<TaskRecord | undefined> {
+  const result = await store.mutate(sessionId, (current) => {
+    if (current.kind !== 'session' || current.syncPaused !== true) {
+      return null;
+    }
+    return {
+      ...current,
+      syncPaused: undefined,
+      syncPausedBatchIndex: undefined,
+      batchAttempts: {},
+      replayAttempts: undefined,
+      ackErrorCode: undefined,
+      ackMessage: undefined,
       updatedAt: now(),
     };
   });
@@ -220,8 +348,13 @@ export interface CaptureSessionReplayOptions {
 }
 
 export interface SessionReplayOptions {
-  /** Maximum sessions considered in one pass; each may contribute batches. */
-  limitSessions?: number;
+  /** Hard bound on envelopes for this pass (default 10). */
+  maxEnvelopes?: number;
+}
+
+export interface SessionReplayPass {
+  sent: number;
+  hasMore: boolean;
 }
 
 /**
@@ -229,7 +362,8 @@ export interface SessionReplayOptions {
  *
  * Replay is deliberately independent of the channel's outbox: every pending
  * batch is rebuilt from IndexedDB, so a lost or capped outbox entry heals on
- * the next reconnect. The desktop de-duplicates `(sessionId, batchIndex)`.
+ * the next pass. Each pass is bounded by envelopes (not sessions), which keeps
+ * the desktop's per-session rate bucket and prevents starvation.
  */
 export class CaptureSessionReplay {
   private readonly now: () => string;
@@ -248,34 +382,51 @@ export class CaptureSessionReplay {
     return pendingSessionBatches(task, await this.options.results.listByTask(sessionId), this.now);
   }
 
-  async replay(options: SessionReplayOptions = {}): Promise<number> {
-    const limit = options.limitSessions ?? 20;
+  async replay(options: SessionReplayOptions = {}): Promise<SessionReplayPass> {
+    const limit = Math.max(1, options.maxEnvelopes ?? SESSION_REPLAY_PASS_LIMIT);
     const tasks = (await this.options.store.list())
       .filter((task) => task.kind === 'session' && task.syncPaused !== true)
       .sort((left, right) => {
         const created = (left.createdAt ?? '').localeCompare(right.createdAt ?? '');
         return created === 0 ? left.taskId.localeCompare(right.taskId) : created;
-      })
-      .slice(0, limit);
+      });
 
-    let sent = 0;
+    const payloads: SessionCollectPayload[] = [];
+    let hasMore = false;
+
     for (const task of tasks) {
       const batches = await this.pending(task.taskId);
       for (const payload of batches) {
-        this.options.send(payload);
-        sent += 1;
+        if (payloads.length >= limit) {
+          hasMore = true;
+          break;
+        }
+        payloads.push(payload);
+      }
+      if (payloads.length >= limit) {
+        // Conservatively another pass; it stops as soon as nothing remains.
+        hasMore = true;
+        break;
       }
     }
-    return sent;
+
+    for (const payload of payloads) {
+      this.options.send(payload);
+    }
+    return { sent: payloads.length, hasMore };
   }
 
   async handleAck(ack: SessionCollectAckPayload): Promise<TaskRecord | undefined> {
     return applySessionAck(this.options.store, ack, this.now);
   }
 
+  async retrySync(sessionId: string): Promise<TaskRecord | undefined> {
+    return clearSessionSyncPause(this.options.store, sessionId, this.now);
+  }
+
   /**
-   * Removes sessions whose done marker was acknowledged and whose last ack is
-   * older than the retention window. Unsynced or paused sessions are kept.
+   * Removes sessions only when every persisted data batch and the done marker
+   * were acknowledged and the last ack is older than the retention window.
    */
   async prune(): Promise<number> {
     const cutoff = new Date(Date.parse(this.now()) - this.retentionMs).toISOString();
@@ -285,9 +436,12 @@ export class CaptureSessionReplay {
       if (task.kind !== 'session' || !isSessionTerminal(task) || task.updatedAt >= cutoff) {
         continue;
       }
+      if (task.doneAcked !== true) {
+        continue;
+      }
       const results = await this.options.results.listByTask(task.taskId);
-      const doneIndex = lastBatchIndex(results) + 1;
-      if ((task.syncedBatchIndex ?? -1) < doneIndex) {
+      const allDataAcked = results.every((row) => isBatchAcknowledged(task, row.pageIndex ?? 0));
+      if (!allDataAcked) {
         continue;
       }
       await this.options.results.deleteByTask(task.taskId);

@@ -10,7 +10,7 @@ import {
   type SessionCollectPayload,
 } from '@product-scout/contracts';
 import { AppError } from '@product-scout/shared';
-import { browser } from 'wxt/browser';
+import { browser, type Browser } from 'wxt/browser';
 import { defineBackground } from 'wxt/utils/define-background';
 
 import type { PlatformAdapter } from '../adapters/base/adapter';
@@ -98,6 +98,12 @@ class ExtensionRuntime {
   private sessions!: CaptureSessionService;
   private sessionReplay!: CaptureSessionReplay;
   private sessionReplayInFlight: Promise<void> | null = null;
+  private sessionReplayTimer: ReturnType<typeof setTimeout> | null = null;
+  private sessionReplayBackoffMs = 2_000;
+  /** Set by rate-limit acks during the current pass. */
+  private sessionReplayRateLimited = false;
+  /** Wall-clock guard so accepted acks cannot erase a recent rate-limit backoff. */
+  private sessionReplayRateLimitedAt = 0;
   private schedules!: ScheduleService;
   private scheduleRunner!: ScheduleRunner;
   private pacing!: PacingService;
@@ -125,7 +131,10 @@ class ExtensionRuntime {
     return this.started;
   }
 
-  async handleRequest(request: InternalRequest): Promise<InternalResponse> {
+  async handleRequest(
+    request: InternalRequest,
+    sender?: Browser.runtime.MessageSender,
+  ): Promise<InternalResponse> {
     try {
       await this.start();
 
@@ -200,6 +209,7 @@ class ExtensionRuntime {
               ...(request.query === undefined ? {} : { query: request.query }),
               url: request.url,
               ...(request.authState === undefined ? {} : { authState: request.authState }),
+              ...(sender?.tab?.id === undefined ? {} : { sourceTabId: sender.tab.id }),
             });
           } catch (error) {
             return {
@@ -213,7 +223,7 @@ class ExtensionRuntime {
         }
         case 'session.append': {
           try {
-            await this.sessions.append({
+            const outcome = await this.sessions.append({
               sessionId: request.sessionId,
               platform: request.platform,
               pageUrl: request.pageUrl,
@@ -224,6 +234,10 @@ class ExtensionRuntime {
               ...(request.warnings === undefined ? {} : { warnings: request.warnings }),
               ...(request.completeness === undefined ? {} : { completeness: request.completeness }),
             });
+            if (!outcome.ok) {
+              await this.publish();
+              return { ok: false, code: outcome.code, error: outcome.message };
+            }
           } catch (error) {
             return {
               ok: false,
@@ -237,7 +251,16 @@ class ExtensionRuntime {
         case 'session.stop':
           await this.sessions.stop(request.sessionId, request.errorCode);
           await this.publish();
+          this.scheduleSessionReplay(0, true);
           return { ok: true, state: await this.snapshot() };
+        case 'session.retry-sync': {
+          const cleared = await this.sessions.retrySync(request.sessionId);
+          await this.publish();
+          if (cleared !== undefined) {
+            this.scheduleSessionReplay(0, true);
+          }
+          return { ok: true, state: await this.snapshot() };
+        }
         case 'schedule.save': {
           try {
             await this.schedules.save(request.schedule);
@@ -443,7 +466,6 @@ class ExtensionRuntime {
     // A worker that died after persisting a terminal state but before its
     // envelope left the outbox heals here; the desktop ignores duplicates.
     await this.replayTerminalEnvelopes();
-    await this.replaySessions();
     await this.quickAdd.prune();
     if (this.canReplayQuickAdds()) {
       await this.quickAdd.replay(20);
@@ -481,10 +503,11 @@ class ExtensionRuntime {
         featuresSeen: status.featuresSeen,
         features: status.features,
       });
-      if (status.status === 'connected') {
-        // An automatic transport reconnect bypasses `reconnect()`; replaying
-        // here heals batches captured while the desktop was unavailable.
-        void this.replaySessions();
+      if (status.status === 'connected' && canSendSessionEnvelopes(status)) {
+        // Replay starts only from a positive, ready capability: never before
+        // `channel.ready`, and never into an older desktop that lacks the
+        // feature (the shared outbox must not receive session envelopes).
+        this.scheduleSessionReplay(0);
       }
       void this.publish();
     });
@@ -499,7 +522,6 @@ class ExtensionRuntime {
     await this.publish();
     await this.replayPersistedResults();
     await this.replayTerminalEnvelopes();
-    await this.replaySessions();
     await this.quickAdd.prune();
     if (this.canReplayQuickAdds()) {
       await this.quickAdd.replay(20);
@@ -525,47 +547,92 @@ class ExtensionRuntime {
     return this.connection.featuresSeen !== true || hasQuickAddFeature(this.connection);
   }
 
-  /**
-   * A known older desktop advertised no `collect.session`; sending batches
-   * would only be dropped. Unknown capability is allowed because the channel
-   * client queues until the first ready frame.
-   */
-  private canReplaySessions(): boolean {
-    return (
-      this.connection.featuresSeen !== true ||
-      this.connection.features?.includes(SESSION_CAPTURE_FEATURE) === true
+  private sendSessionPayload(payload: SessionCollectPayload): void {
+    deliverSessionPayload(
+      this.connection,
+      (value) => this.messenger?.sessionCollect(value),
+      payload,
     );
   }
 
-  private sendSessionPayload(payload: SessionCollectPayload): void {
-    if (!this.canReplaySessions()) {
+  /**
+   * Schedules one bounded replay pass.
+   *
+   * Only connected desktops that positively advertised `collect.session`
+   * receive session envelopes. IndexedDB remains the source of truth until
+   * then, so no session data enters the shared channel outbox before ready.
+   */
+  scheduleSessionReplay(delayMs = 0, force = false): void {
+    if (this.sessionReplay === undefined || !canSendSessionEnvelopes(this.connection)) {
       return;
     }
-    this.messenger?.sessionCollect(payload);
+    if (this.sessionReplayTimer !== null) {
+      if (force || delayMs > 0) {
+        clearTimeout(this.sessionReplayTimer);
+      } else {
+        return;
+      }
+    }
+    this.sessionReplayTimer = setTimeout(() => {
+      this.sessionReplayTimer = null;
+      if (this.sessionReplayInFlight !== null) {
+        this.scheduleSessionReplay(500);
+        return;
+      }
+      void this.runSessionReplayPass();
+    }, delayMs);
   }
 
-  /**
-   * Serializes replay passes so a reconnect during bootstrap cannot enqueue
-   * the same pending batches twice concurrently.
-   */
-  private replaySessions(): Promise<void> {
-    if (this.sessionReplay === undefined || !this.canReplaySessions()) {
-      return Promise.resolve();
-    }
+  private async runSessionReplayPass(): Promise<void> {
     if (this.sessionReplayInFlight !== null) {
-      return this.sessionReplayInFlight;
+      return;
     }
+    if (!canSendSessionEnvelopes(this.connection)) {
+      return;
+    }
+
     const run = this.sessionReplay
       .replay()
-      .then(() => undefined)
+      .then((pass) => {
+        if (!pass.hasMore) {
+          this.sessionReplayBackoffMs = 2_000;
+          this.sessionReplayRateLimited = false;
+          this.sessionReplayRateLimitedAt = 0;
+          return;
+        }
+        this.sessionReplayBackoffMs = this.sessionReplayRateLimited
+          ? Math.min(30_000, this.sessionReplayBackoffMs * 2)
+          : 1_000;
+        this.sessionReplayRateLimited = false;
+        const jitter = Math.floor(Math.random() * 250);
+        this.scheduleSessionReplay(this.sessionReplayBackoffMs + jitter);
+      })
       .catch((error: unknown) => {
         console.error('[background] failed to replay session batches', error);
+        this.sessionReplayBackoffMs = Math.min(30_000, this.sessionReplayBackoffMs * 2);
+        const jitter = Math.floor(Math.random() * 250);
+        this.scheduleSessionReplay(this.sessionReplayBackoffMs + jitter);
       })
       .finally(() => {
         this.sessionReplayInFlight = null;
       });
     this.sessionReplayInFlight = run;
-    return run;
+    await run;
+  }
+
+  /**
+   * Completes sessions owned by a tab the user closed. A worker bootstrap
+   * deliberately leaves running sessions alone; a definitive tab removal is
+   * the only automatic interruption source.
+   */
+  async handleTabClosed(tabId: number): Promise<void> {
+    await this.start();
+    const stopped = await this.sessions.handleSourceTabClosed(tabId);
+    if (stopped.length === 0) {
+      return;
+    }
+    await this.publish();
+    this.scheduleSessionReplay(0, true);
   }
 
   /**
@@ -897,7 +964,25 @@ class ExtensionRuntime {
         case 'collect.session.ack': {
           const parsed = SessionCollectAckPayloadSchema.safeParse(envelope.payload);
           if (parsed.success) {
-            await this.sessionReplay.handleAck(parsed.data);
+            const task = await this.sessionReplay.handleAck(parsed.data);
+            if (task !== undefined && task.syncPaused !== true) {
+              if (parsed.data.status === 'rejected' && parsed.data.errorCode === 'RATE_LIMITED') {
+                // Capacity backoff: keep draining, but slower. Rate limits
+                // never set syncPaused and never consume a batch's retry budget.
+                this.sessionReplayRateLimited = true;
+                this.sessionReplayRateLimitedAt = Date.now();
+                this.sessionReplayBackoffMs = Math.min(
+                  30_000,
+                  Math.max(2_000, this.sessionReplayBackoffMs),
+                );
+                const jitter = Math.floor(Math.random() * 250);
+                this.scheduleSessionReplay(this.sessionReplayBackoffMs + jitter);
+              } else if (Date.now() - this.sessionReplayRateLimitedAt >= 5_000) {
+                // An accepted ack may continue draining, but not while a
+                // recent rate-limit backoff is still in force.
+                this.scheduleSessionReplay(500);
+              }
+            }
             await this.publish();
           } else {
             console.error('[background] dropped collect.session.ack with an invalid payload');
@@ -1368,6 +1453,34 @@ export function shouldReplayResults(task: TaskRecord): boolean {
   );
 }
 
+type SessionConnection = Pick<ChannelClientStatus, 'status' | 'featuresSeen' | 'features'>;
+
+/**
+ * Session envelopes require a positive capability handshake: connected, a
+ * ready frame seen, and `collect.session` advertised. Unknown capability is
+ * not permission; IndexedDB holds the batches until the next capable ready.
+ */
+export function canSendSessionEnvelopes(connection: SessionConnection): boolean {
+  return (
+    connection.status === 'connected' &&
+    connection.featuresSeen === true &&
+    connection.features?.includes(SESSION_CAPTURE_FEATURE) === true
+  );
+}
+
+/** Sends only through the positive-capability gate; returns whether it sent. */
+export function deliverSessionPayload(
+  connection: SessionConnection,
+  send: (payload: SessionCollectPayload) => void,
+  payload: SessionCollectPayload,
+): boolean {
+  if (!canSendSessionEnvelopes(connection)) {
+    return false;
+  }
+  send(payload);
+  return true;
+}
+
 /**
  * Scheduled tabs stay in the background; manual tasks keep the historical
  * foreground behavior.
@@ -1449,18 +1562,29 @@ export default defineBackground(() => {
   browser.contextMenus.onClicked.addListener((info, tab) => {
     void runtime.handleQuickAddClick(info, tab);
   });
+  // No new permission: `tabs.onRemoved` only reports ids the extension can
+  // already see. A closed capture tab is the definitive interruption signal.
+  browser.tabs.onRemoved.addListener((tabId) => {
+    void runtime.handleTabClosed(tabId);
+  });
 
   void browser.alarms.create('quick-add-replay', { periodInMinutes: 1 });
+  void browser.alarms.create('session-replay', { periodInMinutes: 0.5 });
   browser.alarms.onAlarm.addListener((alarm) => {
     if (alarm.name === 'quick-add-replay') {
       void runtime.replayQuickAdds();
+    }
+    if (alarm.name === 'session-replay') {
+      // Fallback drain for a suspended timer; the method no-ops unless the
+      // desktop is connected with `collect.session`.
+      runtime.scheduleSessionReplay(0);
     }
     if (alarm.name === 'schedule-tick') {
       void runtime.tickSchedules();
     }
   });
 
-  onInternalRequest((request) => runtime.handleRequest(request));
+  onInternalRequest((request, sender) => runtime.handleRequest(request, sender));
 
   void runtime.start().catch((error: unknown) => {
     console.error('[background] failed to start', error);

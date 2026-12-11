@@ -45,10 +45,24 @@ export interface TaskRecord {
    * dispatcher queue, and sync through `collect.session` batches.
    */
   kind?: 'task' | 'quick' | 'session' | undefined;
-  /** Highest session batch index acknowledged by the desktop. */
+  /**
+   * Highest *contiguous* session batch index acknowledged by the desktop.
+   * Out-of-order acknowledgements live in `ackedBatchIndexes` until the gap
+   * before them is filled.
+   */
   syncedBatchIndex?: number | undefined;
-  /** Stops session batch replay after a terminal or repeatedly retried ack. */
+  /** Session batch indexes acknowledged out of order (holes above the prefix). */
+  ackedBatchIndexes?: number[] | undefined;
+  /** Stable batch index of the empty done marker emitted by `stop()`. */
+  doneBatchIndex?: number | undefined;
+  /** True once the desktop accepted the session's done marker. */
+  doneAcked?: boolean | undefined;
+  /** Consecutive non-rate-limit failures per batch index (string keys). */
+  batchAttempts?: Record<string, number> | undefined;
+  /** Stops session replay after a batch is permanently rejected or exhausted. */
   syncPaused?: boolean | undefined;
+  /** Batch index that caused the pause, for the retry action message. */
+  syncPausedBatchIndex?: number | undefined;
   title?: string | undefined;
   targetKind?: 'listing' | 'card' | undefined;
   completeness?: number | undefined;

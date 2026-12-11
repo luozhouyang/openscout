@@ -1,3 +1,4 @@
+import { COLLECT_PLATFORMS } from '@product-scout/contracts';
 import { describe, expect, it } from 'vitest';
 
 import { INTERNAL_MESSAGE_TYPE, isInternalRequest } from './internal.ts';
@@ -80,7 +81,14 @@ describe('session requests', () => {
     expect(isInternalRequest({ ...base, sessionId: undefined })).toBe(false);
     expect(isInternalRequest({ ...base, platform: 'amazon' })).toBe(false);
     expect(isInternalRequest({ ...base, url: '' })).toBe(false);
+    expect(isInternalRequest({ ...base, url: 'https://www.etsy.com/' + 'x'.repeat(2048) })).toBe(
+      false,
+    );
+    expect(isInternalRequest({ ...base, query: 'q'.repeat(501) })).toBe(false);
     expect(isInternalRequest({ ...base, authState: 'signed-in' })).toBe(false);
+    for (const platform of COLLECT_PLATFORMS) {
+      expect(isInternalRequest({ ...base, platform })).toBe(true);
+    }
   });
 
   it('accepts session.append only with a bounded batch shape', () => {
@@ -106,8 +114,13 @@ describe('session requests', () => {
       false,
     );
     expect(isInternalRequest({ ...base, extractedAt: '' })).toBe(false);
+    expect(isInternalRequest({ ...base, extractedAt: 'yesterday' })).toBe(false);
     expect(isInternalRequest({ ...base, authState: 'yes' })).toBe(false);
     expect(isInternalRequest({ ...base, warnings: ['ok', 1] })).toBe(false);
+    expect(
+      isInternalRequest({ ...base, warnings: Array.from({ length: 51 }, () => 'warning') }),
+    ).toBe(false);
+    expect(isInternalRequest({ ...base, warnings: ['w'.repeat(501)] })).toBe(false);
     expect(isInternalRequest({ ...base, completeness: 1.5 })).toBe(false);
   });
 
@@ -124,5 +137,22 @@ describe('session requests', () => {
       }),
     ).toBe(true);
     expect(isInternalRequest({ type: INTERNAL_MESSAGE_TYPE, action: 'session.stop' })).toBe(false);
+    expect(
+      isInternalRequest({
+        type: INTERNAL_MESSAGE_TYPE,
+        action: 'session.stop',
+        sessionId,
+        errorCode: 'E'.repeat(65),
+      }),
+    ).toBe(false);
+  });
+
+  it('accepts a retry-sync request only for a session id', () => {
+    expect(
+      isInternalRequest({ type: INTERNAL_MESSAGE_TYPE, action: 'session.retry-sync', sessionId }),
+    ).toBe(true);
+    expect(isInternalRequest({ type: INTERNAL_MESSAGE_TYPE, action: 'session.retry-sync' })).toBe(
+      false,
+    );
   });
 });

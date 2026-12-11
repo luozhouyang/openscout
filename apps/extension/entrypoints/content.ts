@@ -294,20 +294,27 @@ export default defineContentScript({
     }
 
     function applySessionState(state: SessionCaptureState): void {
-      if (
-        state.errorCode === 'SESSION_UNSUPPORTED_PAGE' ||
-        state.errorCode === 'SESSION_START_FAILED'
-      ) {
+      if (state.errorCode === 'SESSION_UNSUPPORTED_PAGE') {
         setOverlay({
           status: 'error',
           errorCode: state.errorCode,
           captureActive: false,
           sessionCount: state.count,
           collectedCount: state.count,
-          message:
-            state.errorCode === 'SESSION_UNSUPPORTED_PAGE'
-              ? t('overlay.sessionUnsupported')
-              : (state.message ?? t('overlay.sessionStartFailed')),
+          message: t('overlay.sessionUnsupported'),
+        });
+        return;
+      }
+
+      if (state.errorCode === 'SESSION_START_FAILED') {
+        // Keep the page idle so the start control stays available for a retry.
+        setOverlay({
+          status: 'idle',
+          errorCode: state.errorCode,
+          captureActive: false,
+          sessionCount: state.count,
+          collectedCount: state.count,
+          message: state.message ?? t('overlay.sessionStartFailed'),
         });
         return;
       }
@@ -324,14 +331,17 @@ export default defineContentScript({
         return;
       }
 
-      if (state.errorCode === 'AUTH_STATE_CHANGED') {
+      if (state.errorCode !== undefined) {
         setOverlay({
           status: 'error',
           errorCode: state.errorCode,
           captureActive: false,
           sessionCount: state.count,
           collectedCount: state.count,
-          message: t('overlay.sessionAuthChanged'),
+          message:
+            state.errorCode === 'AUTH_STATE_CHANGED'
+              ? t('overlay.sessionAuthChanged')
+              : (state.message ?? t('overlay.sessionFailed')),
         });
         return;
       }
@@ -368,7 +378,9 @@ export default defineContentScript({
           return outcome.result;
         },
         detect: () => {
-          const current = currentDetection();
+          // Always re-detect: a same-document login/logout must be observed at
+          // append time, not read from the cached navigation snapshot.
+          const current = detectPage(adapterRegistry, window.location.href, document);
           if (current === undefined) {
             return undefined;
           }
@@ -383,9 +395,11 @@ export default defineContentScript({
           const selector =
             platform === undefined ? undefined : SEARCH_RESULT_CONTAINER_SELECTORS[platform];
           if (selector === undefined) {
-            return document.body;
+            return null;
           }
-          return document.querySelector(selector) ?? document.body;
+          // Only the known search-results container is observed; the collector
+          // retries until it renders instead of falling back to the body.
+          return document.querySelector(selector);
         },
         onState: (state) => {
           applySessionState(state);

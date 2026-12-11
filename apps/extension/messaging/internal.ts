@@ -1,5 +1,10 @@
-import type { AuthState, CollectPlatform } from '@product-scout/contracts';
-import { browser } from 'wxt/browser';
+import {
+  COLLECT_PLATFORMS,
+  IsoDateSchema,
+  type AuthState,
+  type CollectPlatform,
+} from '@product-scout/contracts';
+import { browser, type Browser } from 'wxt/browser';
 
 import type { CollectionSchedule } from '../schedules/schedule';
 import type { PacingState } from '../task-engine/pacing';
@@ -27,7 +32,8 @@ export type InternalAction =
   | 'pacing.clear'
   | 'session.start'
   | 'session.append'
-  | 'session.stop';
+  | 'session.stop'
+  | 'session.retry-sync';
 
 export interface TaskActionRequest {
   type: typeof INTERNAL_MESSAGE_TYPE;
@@ -108,7 +114,17 @@ export interface SessionStopRequest {
   errorCode?: string | undefined;
 }
 
-export type SessionRequest = SessionStartRequest | SessionAppendRequest | SessionStopRequest;
+export interface SessionRetrySyncRequest {
+  type: typeof INTERNAL_MESSAGE_TYPE;
+  action: 'session.retry-sync';
+  sessionId: string;
+}
+
+export type SessionRequest =
+  | SessionStartRequest
+  | SessionAppendRequest
+  | SessionStopRequest
+  | SessionRetrySyncRequest;
 
 export type InternalRequest =
   | TaskActionRequest
@@ -165,13 +181,19 @@ const SIMPLE_ACTIONS = new Set([
 ]);
 const SESSION_ID_PATTERN =
   /^session:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
+const SESSION_PLATFORMS: ReadonlySet<string> = new Set(COLLECT_PLATFORMS);
+const MAX_SESSION_QUERY_LENGTH = 500;
+const MAX_SESSION_URL_LENGTH = 2048;
+const MAX_SESSION_WARNINGS = 50;
+const MAX_SESSION_WARNING_LENGTH = 500;
+const MAX_SESSION_ERROR_CODE_LENGTH = 64;
 
 function isSessionId(value: unknown): value is string {
   return typeof value === 'string' && SESSION_ID_PATTERN.test(value);
 }
 
 function isSessionPlatform(value: unknown): value is CollectPlatform {
-  return value === 'etsy' || value === 'temu';
+  return typeof value === 'string' && SESSION_PLATFORMS.has(value);
 }
 
 function isAuthState(value: unknown): value is AuthState {
@@ -182,8 +204,20 @@ function isOptionalAuthState(value: unknown): boolean {
   return value === undefined || isAuthState(value);
 }
 
-function isStringArray(value: unknown): value is string[] {
-  return Array.isArray(value) && value.every((entry) => typeof entry === 'string');
+function isBoundedStringArray(
+  value: unknown,
+  maxEntries: number,
+  maxLength: number,
+): value is string[] {
+  return (
+    Array.isArray(value) &&
+    value.length <= maxEntries &&
+    value.every((entry) => typeof entry === 'string' && entry.length <= maxLength)
+  );
+}
+
+function isOptionalBoundedString(value: unknown, maxLength: number): boolean {
+  return value === undefined || (typeof value === 'string' && value.length <= maxLength);
 }
 
 export function isInternalRequest(value: unknown): value is InternalRequest {
@@ -221,7 +255,8 @@ export function isInternalRequest(value: unknown): value is InternalRequest {
       isSessionPlatform(record['platform']) &&
       typeof record['url'] === 'string' &&
       record['url'].length > 0 &&
-      (record['query'] === undefined || typeof record['query'] === 'string') &&
+      record['url'].length <= MAX_SESSION_URL_LENGTH &&
+      isOptionalBoundedString(record['query'], MAX_SESSION_QUERY_LENGTH) &&
       isOptionalAuthState(record['authState'])
     );
   }
@@ -231,15 +266,21 @@ export function isInternalRequest(value: unknown): value is InternalRequest {
       isSessionPlatform(record['platform']) &&
       typeof record['pageUrl'] === 'string' &&
       record['pageUrl'].length > 0 &&
+      record['pageUrl'].length <= MAX_SESSION_URL_LENGTH &&
       typeof record['batchIndex'] === 'number' &&
       Number.isInteger(record['batchIndex']) &&
       record['batchIndex'] >= 0 &&
       Array.isArray(record['records']) &&
       record['records'].length <= 100 &&
       typeof record['extractedAt'] === 'string' &&
-      record['extractedAt'].length > 0 &&
+      IsoDateSchema.safeParse(record['extractedAt']).success &&
       isOptionalAuthState(record['authState']) &&
-      (record['warnings'] === undefined || isStringArray(record['warnings'])) &&
+      (record['warnings'] === undefined ||
+        isBoundedStringArray(
+          record['warnings'],
+          MAX_SESSION_WARNINGS,
+          MAX_SESSION_WARNING_LENGTH,
+        )) &&
       (record['completeness'] === undefined ||
         (typeof record['completeness'] === 'number' &&
           record['completeness'] >= 0 &&
@@ -249,8 +290,11 @@ export function isInternalRequest(value: unknown): value is InternalRequest {
   if (action === 'session.stop') {
     return (
       isSessionId(record['sessionId']) &&
-      (record['errorCode'] === undefined || typeof record['errorCode'] === 'string')
+      isOptionalBoundedString(record['errorCode'], MAX_SESSION_ERROR_CODE_LENGTH)
     );
+  }
+  if (action === 'session.retry-sync') {
+    return isSessionId(record['sessionId']);
   }
   return false;
 }
@@ -289,13 +333,19 @@ export async function sendInternalRequest(request: InternalRequest): Promise<Int
 
 /** Registers the background-side request handler. Returns an unsubscribe. */
 export function onInternalRequest(
-  handler: (request: InternalRequest) => Promise<InternalResponse>,
+  handler: (
+    request: InternalRequest,
+    sender?: Browser.runtime.MessageSender,
+  ) => Promise<InternalResponse>,
 ): () => void {
-  const listener = (message: unknown): Promise<InternalResponse> | undefined => {
+  const listener = (
+    message: unknown,
+    sender: Browser.runtime.MessageSender,
+  ): Promise<InternalResponse> | undefined => {
     if (!isInternalRequest(message)) {
       return undefined;
     }
-    return handler(message);
+    return handler(message, sender);
   };
 
   browser.runtime.onMessage.addListener(listener);

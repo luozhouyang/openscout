@@ -2,6 +2,8 @@ import type { AuthState } from '@product-scout/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { ExtractionResult } from '../adapters/base/adapter';
+import { adapterRegistry } from '../adapters/base/registry';
+import { detectPage } from '../extractors/page-detector';
 import type { ExtensionState, InternalResponse } from '../messaging/internal';
 
 import {
@@ -45,6 +47,7 @@ function harness(
     platform?: string;
     authState?: 'authenticated' | 'anonymous' | 'unknown' | undefined;
     data?: Raw[];
+    retryDelays?: number[];
   } = {},
 ) {
   const sent: SessionCaptureRequest[] = [];
@@ -71,6 +74,7 @@ function harness(
     now: () => NOW,
     createSessionId: () => SESSION_ID,
     debounceMs: 100_000,
+    appendRetryDelaysMs: options.retryDelays ?? [],
   });
   return {
     controller,
@@ -191,11 +195,164 @@ describe('SessionCaptureController', () => {
     await controller.stop();
   });
 
-  it('surfaces a start failure without collecting', async () => {
-    const { controller, send } = harness();
-    send.mockResolvedValueOnce({ ok: false, error: 'worker unavailable' });
+  it('surfaces a start failure without collecting and allows a retry', async () => {
+    const { controller, sent, send } = harness();
+    send.mockImplementationOnce(async (request) => {
+      sent.push(request);
+      return { ok: false, error: 'worker unavailable' };
+    });
 
     expect(await controller.start()).toBe(false);
     expect(controller.active).toBe(false);
+
+    expect(await controller.start()).toBe(true);
+    expect(sent.filter((request) => request.action === 'session.start')).toHaveLength(2);
+    await controller.stop();
+  });
+
+  it('does not count records that were never persisted and retries once transiently', async () => {
+    const { controller, sent, states, send } = harness({ retryDelays: [0, 0] });
+    await controller.start();
+    send.mockImplementationOnce(async (request) => {
+      sent.push(request);
+      return { ok: false, error: 'worker unavailable' };
+    });
+
+    await controller.collectNow();
+    await vi.waitFor(() => {
+      expect(states.at(-1)?.count).toBe(2);
+    });
+
+    const appends = sent.filter((request) => request.action === 'session.append');
+    expect(appends.map((request) => request.batchIndex)).toEqual([0, 0]);
+    expect(controller.active).toBe(true);
+    await controller.stop();
+  });
+
+  it('stops and surfaces an error when a batch cannot be persisted', async () => {
+    const { controller, sent, states, send } = harness();
+    await controller.start();
+    send.mockImplementation(async (request) => {
+      sent.push(request);
+      return { ok: false, error: 'worker unavailable' };
+    });
+
+    await controller.collectNow();
+    await vi.waitFor(() => {
+      expect(states.at(-1)?.errorCode).toBe('SESSION_APPEND_FAILED');
+    });
+
+    expect(states.at(-1)).toMatchObject({ active: false, count: 0 });
+    expect(controller.active).toBe(false);
+    expect(sent.filter((request) => request.action === 'session.append')).toHaveLength(1);
+  });
+
+  it('stops without counting when the background reports a stopped or changed session', async () => {
+    for (const code of ['SESSION_NOT_RUNNING', 'AUTH_STATE_CHANGED']) {
+      const { controller, sent, states, send } = harness();
+      await controller.start();
+      send.mockResolvedValueOnce({ ok: false, code, error: 'session ended' });
+
+      await controller.collectNow();
+      await vi.waitFor(() => {
+        expect(states.at(-1)?.errorCode).toBe(code);
+      });
+
+      expect(states.at(-1)).toMatchObject({ active: false, count: 0 });
+      expect(sent.some((request) => request.action === 'session.stop')).toBe(false);
+      expect(controller.active).toBe(false);
+    }
+  });
+
+  it('awaits an in-flight start before stopping', async () => {
+    const { controller, sent, send } = harness();
+    let resolveStart!: (response: InternalResponse) => void;
+    send.mockImplementationOnce((request) => {
+      sent.push(request);
+      return new Promise<InternalResponse>((resolve) => {
+        resolveStart = resolve;
+      });
+    });
+
+    const starting = controller.start();
+    const stopping = controller.stop();
+    await vi.waitFor(() => {
+      expect(resolveStart).toBeDefined();
+    });
+    resolveStart({ ok: true, state: {} as ExtensionState });
+
+    await expect(starting).resolves.toBe(true);
+    await stopping;
+    expect(sent.map((request) => request.action)).toEqual(['session.start', 'session.stop']);
+    expect(controller.active).toBe(false);
+  });
+
+  it('ignores unknown login state but detects a same-URL DOM auth flip', async () => {
+    document.body.innerHTML = `
+      <div data-search-results><ul><li data-listing-id="1">card</li></ul></div>
+      <a href="https://www.etsy.com/signin">Sign in</a>
+    `;
+    const sent: SessionCaptureRequest[] = [];
+    const states: SessionCaptureState[] = [];
+    const send = vi.fn(async (request: SessionCaptureRequest): Promise<InternalResponse> => {
+      sent.push(request);
+      return { ok: true, state: {} as ExtensionState };
+    });
+    const controller = new SessionCaptureController({
+      document,
+      send,
+      extract: vi.fn(async () => {
+        // Same URL, only the DOM header changes to signed-in.
+        document.querySelector('a[href*="/signin"]')?.remove();
+        const menu = document.createElement('div');
+        menu.setAttribute('data-account-menu', '');
+        document.body.append(menu);
+        return extraction([raw('a')]);
+      }),
+      detect: () => {
+        const current = detectPage(adapterRegistry, 'https://www.etsy.com/search?q=mug', document);
+        return current === undefined
+          ? undefined
+          : {
+              platform: current.page.platform,
+              pageType: current.page.pageType,
+              ...(current.page.authState === undefined
+                ? {}
+                : { authState: current.page.authState }),
+            };
+      },
+      resolveTarget: () => document.querySelector('[data-search-results]'),
+      onState: (state) => states.push(state),
+      now: () => NOW,
+      createSessionId: () => SESSION_ID,
+      debounceMs: 100_000,
+      appendRetryDelaysMs: [],
+    });
+
+    try {
+      await controller.start();
+      expect(sent[0]).toMatchObject({ authState: 'anonymous' });
+      await controller.collectNow();
+      await vi.waitFor(() => {
+        expect(sent.at(-1)?.action).toBe('session.stop');
+      });
+      expect(sent.at(-1)).toMatchObject({ errorCode: 'AUTH_STATE_CHANGED' });
+      expect(states.at(-1)).toMatchObject({ active: false, errorCode: 'AUTH_STATE_CHANGED' });
+    } finally {
+      document.body.innerHTML = '';
+    }
+  });
+
+  it('treats unknown as transient rather than a scope change', async () => {
+    const { controller, sent, setAuthState } = harness({ authState: 'anonymous' });
+    await controller.start();
+    setAuthState('unknown');
+
+    await controller.collectNow();
+    await vi.waitFor(() => {
+      expect(sent.filter((request) => request.action === 'session.append')).toHaveLength(1);
+    });
+    expect(sent.some((request) => request.action === 'session.stop')).toBe(false);
+    await controller.stop();
   });
 });

@@ -111,6 +111,36 @@ describe('popup App', () => {
     });
   });
 
+  it('offers retry sync for a paused session', async () => {
+    const session = {
+      taskId: 'session:00000000-0000-4000-8000-000000000000',
+      kind: 'session',
+      name: '手动采集: mug',
+      status: 'completed',
+      platform: 'etsy',
+      recordsCollected: 12,
+      syncPaused: true,
+      updatedAt: '2026-12-12T00:00:00.000Z',
+    };
+    mocks.sendInternalRequest.mockResolvedValue({
+      ok: true,
+      state: { ...state(null), tasks: [session] },
+    });
+
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.click(await screen.findByRole('tab', { name: '历史' }));
+    await user.click(await screen.findByTestId('session-retry-sync'));
+
+    expect(mocks.sendInternalRequest).toHaveBeenLastCalledWith({
+      type: 'pi.internal',
+      action: 'session.retry-sync',
+      sessionId: session.taskId,
+    });
+    expect(await screen.findByText('已重新开始同步。')).toBeInTheDocument();
+  });
+
   it('shows the unsynced quick count and hides quick tasks from history', async () => {
     mocks.sendInternalRequest.mockResolvedValue({
       ok: true,
