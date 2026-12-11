@@ -1,3 +1,6 @@
+# Local runtime artifacts (live-smoke failure captures)
+artifacts/
+
 # Logs
 logs
 *.log

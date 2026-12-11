@@ -97,9 +97,14 @@ test.describe('marketplace collection chain', () => {
         searchIds = fixtureListingIds(platformCase.platform, fixture.html);
         expect(searchIds.length, 'the search fixture must render listing cards').toBeGreaterThan(0);
 
-        search = await active.runSearchTask(platformCase.platform, platformCase.goal);
+        // Cap the task at the fixture's card count: the first page yields all
+        // of them, so the runner must stop before following the next-page link
+        // that Lane C's Etsy adapter now recognizes in the fixture.
+        search = await active.runSearchTask(platformCase.platform, platformCase.goal, {
+          maxItems: searchIds.length,
+        });
         expect(search.status, search.error ?? 'search task did not complete').toBe('completed');
-        expect(search.chunkCount).toBeGreaterThan(0);
+        expect(search.chunkCount, 'search must stop after the first fixture page').toBe(1);
 
         const recordIds = externalIdsOf(search.records);
         expectSameIds(recordIds, searchIds, 'extension search records');
