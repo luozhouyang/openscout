@@ -22,6 +22,8 @@ export interface CollectTaskRequest {
   query?: string;
   url: string;
   maxItems?: number;
+  /** Per-task page cap; omitted keeps the extension's default. */
+  maxPages?: number;
   checkpoint?: string;
   /** Explicitly re-run an extension task that already reached a terminal state. */
   rerun?: boolean;
@@ -167,6 +169,9 @@ export class ExtensionGateway {
     }
     if (request.maxItems !== undefined) {
       payload.maxItems = request.maxItems;
+    }
+    if (request.maxPages !== undefined) {
+      payload.maxPages = request.maxPages;
     }
     if (request.checkpoint !== undefined) {
       payload.checkpoint = request.checkpoint;

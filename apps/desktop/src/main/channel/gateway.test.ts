@@ -99,6 +99,44 @@ describe('ExtensionGateway', () => {
     expect(events.map((event) => event.type)).toEqual(['task.accepted']);
   });
 
+  it('forwards maxPages on collect.task and omits it when undefined', async () => {
+    const sent: MessageEnvelope[] = [];
+    const gateway = new ExtensionGateway({
+      send: (message) => {
+        sent.push(message);
+      },
+      acceptTimeoutMs: 200,
+    });
+    gateways.push(gateway);
+
+    const bounded = gateway.sendTask({
+      platform: 'etsy',
+      action: 'search',
+      url: 'https://www.etsy.com/search?q=wallet',
+      maxPages: 2,
+    });
+    const boundedId = (sent[0]!.payload as { taskId: string }).taskId;
+    expect(sent[0]?.payload).toMatchObject({ maxPages: 2 });
+    gateway.handleEnvelope(makeEnvelope('event-1', 'task.accepted', { taskId: boundedId }));
+    gateway.handleEnvelope(
+      makeEnvelope('result-1', 'collect.result', resultPayload(boundedId, 0, 1, [{ id: 'a' }])),
+    );
+    await bounded;
+
+    const unbounded = gateway.sendTask({
+      platform: 'etsy',
+      action: 'search',
+      url: 'https://www.etsy.com/search?q=wallet',
+    });
+    const unboundedId = (sent[1]!.payload as { taskId: string }).taskId;
+    expect(sent[1]?.payload).not.toHaveProperty('maxPages');
+    gateway.handleEnvelope(makeEnvelope('event-2', 'task.accepted', { taskId: unboundedId }));
+    gateway.handleEnvelope(
+      makeEnvelope('result-2', 'collect.result', resultPayload(unboundedId, 0, 1, [{ id: 'b' }])),
+    );
+    await unbounded;
+  });
+
   it('waits for task.completed when results are not chunked', async () => {
     const sent: MessageEnvelope[] = [];
     const gateway = new ExtensionGateway({
