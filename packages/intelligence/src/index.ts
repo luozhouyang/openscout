@@ -45,3 +45,5 @@ export {
   type EntryStrategyRiskInput,
   type EntryStrategySourcingInput,
 } from './entry/engine.ts';
+export * from './social/metrics.ts';
+export * from './social/signals.ts';
