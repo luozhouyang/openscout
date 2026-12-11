@@ -1,0 +1,437 @@
+import { expect, test } from '@playwright/test';
+
+import {
+  externalIdsOf,
+  fixtureCanonicalUrl,
+  fixtureListingIds,
+  fixtureReviewIds,
+  fixtureReviewListingId,
+} from './marketplace-fixture-ids.ts';
+import {
+  MarketplaceChainUnavailableError,
+  startMarketplaceChainHarness,
+  type DbReviewRow,
+  type DbSnapshot,
+  type MarketplaceChainHarness,
+  type PageTaskRun,
+  type SearchTaskRun,
+} from './marketplace-chain-harness.ts';
+import type { FixturePlatform } from './fixtures-server.ts';
+
+/**
+ * Etsy/Temu full-chain collection E2E.
+ *
+ * Search is driven by the real `CollectionService.createTask/start` dispatch;
+ * detail and reviews are driven by the real `ExtensionGateway.sendTask`. All
+ * three run through the built extension in Chromium, the desktop channel and
+ * the production data pipeline into a real SQLite file.
+ *
+ * Expectations are read from the same captured HTML the browser receives, so a
+ * fixture update changes the expected identifier set instead of the assertion
+ * passing vacuously.
+ */
+
+interface PlatformCase {
+  platform: FixturePlatform;
+  goal: string;
+}
+
+const PLATFORM_CASES: readonly PlatformCase[] = [
+  { platform: 'etsy', goal: 'wall art print' },
+  { platform: 'temu', goal: 'ceramic mug' },
+];
+
+/** Codes a captcha/forbidden fixture may surface through the gateway. */
+const BLOCKED_CODES: ReadonlySet<string> = new Set([
+  'CAPTCHA',
+  'FORBIDDEN',
+  'BLOCKED',
+  'RATE_LIMITED',
+  'CONNECTOR_UNSUPPORTED',
+  // The current content runtime surfaces an adapter's typed block as a generic
+  // extraction failure; keep accepting it until every adapter emits the
+  // dedicated anti-bot code.
+  'EXTRACTION_FAILED',
+]);
+
+let harness: MarketplaceChainHarness | undefined;
+let unavailable: string | undefined;
+
+test.describe('marketplace collection chain', () => {
+  test.describe.configure({ mode: 'serial', timeout: 180_000 });
+
+  test.beforeAll(async () => {
+    try {
+      harness = await startMarketplaceChainHarness({ fixtureRouting: true });
+    } catch (error) {
+      if (error instanceof MarketplaceChainUnavailableError) {
+        unavailable = error.message;
+        return;
+      }
+      throw error;
+    }
+  });
+
+  test.afterAll(async () => {
+    await harness?.close();
+    harness = undefined;
+  });
+
+  test.beforeEach(() => {
+    if (unavailable !== undefined) {
+      test.skip(true, unavailable);
+    }
+  });
+
+  for (const platformCase of PLATFORM_CASES) {
+    test.describe(platformCase.platform, () => {
+      test.describe.configure({ mode: 'serial' });
+
+      let search: SearchTaskRun;
+      let searchIds: string[] = [];
+      let detailId = '';
+
+      test('search returns every fixture listing and persists it', async () => {
+        const active = requireHarness();
+        const fixture = await active.fixturePage(platformCase.platform, 'search');
+        searchIds = fixtureListingIds(platformCase.platform, fixture.html);
+        expect(searchIds.length, 'the search fixture must render listing cards').toBeGreaterThan(0);
+
+        search = await active.runSearchTask(platformCase.platform, platformCase.goal);
+        expect(search.status, search.error ?? 'search task did not complete').toBe('completed');
+        expect(search.chunkCount).toBeGreaterThan(0);
+
+        const recordIds = externalIdsOf(search.records);
+        expectSameIds(recordIds, searchIds, 'extension search records');
+        for (const record of search.records) {
+          expectListingRecord(record, platformCase.platform);
+        }
+
+        const db = active.readDb();
+        const rows = listingsFor(db, platformCase.platform);
+        expectSameIds(
+          rows.map((row) => row.externalId),
+          searchIds,
+          'SQLite search listings',
+        );
+        for (const row of rows) {
+          expectListingRow(row);
+        }
+
+        expectChunkProcessed(db, search.extensionTaskId);
+      });
+
+      test('detail returns the fixture listing with complete fields', async () => {
+        const active = requireHarness();
+        const fixture = await active.fixturePage(platformCase.platform, 'listing');
+        const fixtureIds = fixtureListingIds(platformCase.platform, fixture.html);
+        expect(fixtureIds, 'the detail fixture must identify one listing').toHaveLength(1);
+        detailId = fixtureIds[0] ?? '';
+
+        const detailUrl = fixtureCanonicalUrl(fixture.html);
+        expect(detailUrl, 'the detail fixture must declare a canonical URL').toBeDefined();
+
+        const run = requirePageSuccess(
+          await active.runPageTask(platformCase.platform, 'listing_detail', detailUrl ?? ''),
+        );
+        expectSameIds(externalIdsOf(run.records), [detailId], 'extension detail records');
+        expect(run.records).toHaveLength(1);
+        expectListingRecord(run.records[0], platformCase.platform);
+
+        const db = active.readDb();
+        const rows = listingsFor(db, platformCase.platform);
+        expectSameIds(
+          rows.map((row) => row.externalId),
+          [...searchIds, detailId],
+          'SQLite listings after detail',
+        );
+        const detailRow = rows.find((row) => row.externalId === detailId);
+        expect(detailRow, 'the detail listing must be persisted').toBeDefined();
+        if (detailRow !== undefined) {
+          expectListingRow(detailRow);
+        }
+
+        expectChunkProcessed(db, run.taskId);
+      });
+
+      test('reviews persists every complete fixture review against the listing', async () => {
+        const active = requireHarness();
+        const fixture = await active.fixturePage(platformCase.platform, 'reviews');
+        const reviewListing = fixtureReviewListingId(platformCase.platform, fixture.html);
+        expect(reviewListing).toBe(detailId);
+
+        const expected = fixtureReviewIds(platformCase.platform, fixture.html);
+        expect(expected.all.length, 'the reviews fixture must render review cards').toBeGreaterThan(
+          0,
+        );
+        expect(expected.complete.length).toBeGreaterThan(0);
+
+        const listingUrl = fixtureCanonicalUrl(fixture.html);
+        const reviewsUrl = `${(listingUrl ?? detailsUrl(platformCase.platform, detailId)).replace(/\/$/u, '')}/reviews`;
+
+        const run = requirePageSuccess(
+          await active.runPageTask(platformCase.platform, 'reviews', reviewsUrl),
+        );
+        expectSameIds(externalIdsOf(run.records), expected.complete, 'extension review records');
+        for (const record of run.records) {
+          expectReviewRecord(record, detailId);
+        }
+
+        const db = active.readDb();
+        const reviewRows = reviewsFor(db, platformCase.platform, detailId);
+        expectSameIds(
+          reviewRows.map((row) => row.externalId),
+          expected.complete,
+          'SQLite reviews',
+        );
+        for (const row of reviewRows) {
+          expectReviewRow(row, detailId);
+        }
+
+        // Reviews must never leak into the listing table, including the
+        // partial fixture review the adapter deliberately skips.
+        expectSameIds(
+          listingsFor(db, platformCase.platform).map((row) => row.externalId),
+          [...searchIds, detailId],
+          'SQLite listings after reviews',
+        );
+
+        expectChunkProcessed(db, run.taskId);
+      });
+
+      test('closing and reopening the database keeps rows; chunk replay is idempotent', async () => {
+        const active = requireHarness();
+        const before = active.readDb();
+        const reopened = await active.reopenDb();
+
+        expectSameIds(
+          listingsFor(reopened, platformCase.platform).map((row) => row.externalId),
+          [...searchIds, detailId],
+          'SQLite listings after reopen',
+        );
+        const expectedReviews = fixtureReviewIds(
+          platformCase.platform,
+          (await active.fixturePage(platformCase.platform, 'reviews')).html,
+        ).complete;
+        expectSameIds(
+          reviewsFor(reopened, platformCase.platform, detailId).map((row) => row.externalId),
+          expectedReviews,
+          'SQLite reviews after reopen',
+        );
+        expectChunkProcessed(reopened, search.extensionTaskId);
+
+        await active.replayChunk(search.extensionTaskId);
+        const after = active.readDb();
+
+        expectSameIds(
+          listingsFor(after, platformCase.platform).map((row) => row.externalId),
+          [...searchIds, detailId],
+          'SQLite listings after replay',
+        );
+        expectSameIds(
+          reviewsFor(after, platformCase.platform, detailId).map((row) => row.externalId),
+          expectedReviews,
+          'SQLite reviews after replay',
+        );
+        expect(after.chunks).toHaveLength(before.chunks.length);
+        expectChunkProcessed(after, search.extensionTaskId);
+      });
+
+      test('captcha and forbidden fixtures fail the task without business rows', async () => {
+        const active = requireHarness();
+        const before = active.readDb();
+        const beforeChunkKeys = new Set(before.chunks.map(chunkKey));
+
+        for (const fixtureName of ['captcha', 'forbidden'] as const) {
+          const url = blockedPageUrl(platformCase.platform, fixtureName);
+          active.routeFixture(url, platformCase.platform, fixtureName);
+
+          const run = await active.runPageTask(platformCase.platform, 'search', url);
+          expect(run.ok, `${fixtureName} fixture unexpectedly produced records`).toBe(false);
+          if (run.ok) {
+            continue;
+          }
+
+          const code = run.error.extensionErrorCode ?? run.error.code;
+          expect(
+            code !== undefined && BLOCKED_CODES.has(code),
+            `unexpected failure for ${fixtureName}: ${JSON.stringify(run.error)}`,
+          ).toBe(true);
+        }
+
+        const after = active.readDb();
+        expect(after.listings).toHaveLength(before.listings.length);
+        expect(after.reviews).toHaveLength(before.reviews.length);
+
+        const newChunks = after.chunks.filter((chunk) => !beforeChunkKeys.has(chunkKey(chunk)));
+        expect(newChunks.every((chunk) => chunk.processedAt === null)).toBe(true);
+      });
+    });
+  }
+});
+
+const paginationEnabled = process.env['PI_COLLECTION_PAGINATION'] === '1';
+
+test.describe('pagination collection chain', () => {
+  test.skip(
+    !paginationEnabled,
+    'Pagination chain is capability-gated. Set PI_COLLECTION_PAGINATION=1 after multi-page fixtures land.',
+  );
+
+  test('collects the next page without duplicating the first', async () => {
+    throw new Error(
+      'Multi-page marketplace fixtures are not implemented yet; this test is intentionally failing when the capability gate is enabled.',
+    );
+  });
+});
+
+const networkCaptureEnabled = process.env['PI_COLLECTION_NETWORK'] === '1';
+
+test.describe('network capture collection chain', () => {
+  test.skip(
+    !networkCaptureEnabled,
+    'Network capture chain is capability-gated. Set PI_COLLECTION_NETWORK=1 after network capture fixtures land.',
+  );
+
+  test('collects records from captured marketplace responses', async () => {
+    throw new Error(
+      'Network response capture fixtures are not implemented yet; this test is intentionally failing when the capability gate is enabled.',
+    );
+  });
+});
+
+function requireHarness(): MarketplaceChainHarness {
+  if (harness === undefined) {
+    throw new Error(unavailable ?? 'The marketplace chain harness was not started');
+  }
+  return harness;
+}
+
+function requirePageSuccess(run: PageTaskRun): Extract<PageTaskRun, { ok: true }> {
+  if (!run.ok) {
+    throw new Error(
+      `Page task ${run.taskId} failed (${run.error.extensionErrorCode ?? run.error.code ?? 'unknown'}): ${run.error.message}`,
+    );
+  }
+  return run;
+}
+
+function expectSameIds(
+  actual: readonly string[],
+  expected: readonly string[],
+  label: string,
+): void {
+  expect(
+    new Set(actual).size,
+    `${label} must not contain duplicate ids: ${actual.join(', ')}`,
+  ).toBe(actual.length);
+  expect([...actual].sort(), label).toEqual([...new Set(expected)].sort());
+}
+
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
+
+function expectNonEmptyString(value: unknown, label: string): void {
+  expect(typeof value, `${label} must be a string`).toBe('string');
+  expect((value as string).trim().length, `${label} must not be empty`).toBeGreaterThan(0);
+}
+
+function expectListingRecord(record: unknown, platform: FixturePlatform): void {
+  const value = asRecord(record);
+  expect(value, 'listing record must be an object').toBeDefined();
+  expect(value?.['platform']).toBe(platform);
+  expectNonEmptyString(value?.['title'], `${platform} listing title`);
+  expectNonEmptyString(value?.['url'], `${platform} listing url`);
+
+  // Every Etsy/Temu fixture listing carries a price, an image and a seller, so
+  // losing one of those fields is a real extraction regression. Search records
+  // use NormalizedListing's `{ amount, currency }`; detail records use the
+  // platform listing's numeric price plus a separate currency.
+  const price = value?.['price'];
+  if (typeof price === 'number') {
+    expect(typeof value?.['currency'], `${platform} listing currency`).toBe('string');
+  } else {
+    const amount = asRecord(price);
+    expect(typeof amount?.['amount'], `${platform} listing price amount`).toBe('number');
+    expect(typeof amount?.['currency'], `${platform} listing currency`).toBe('string');
+  }
+
+  const images = value?.['images'];
+  expect(Array.isArray(images) && images.length > 0, `${platform} listing images`).toBe(true);
+
+  const seller = asRecord(value?.['seller']);
+  expectNonEmptyString(seller?.['externalId'], `${platform} listing seller`);
+}
+
+function expectListingRow(row: {
+  title: string;
+  url: string;
+  price: number | null;
+  sellerId: string | null;
+  imageUrls: string[];
+}): void {
+  expectNonEmptyString(row.title, 'SQLite listing title');
+  expectNonEmptyString(row.url, 'SQLite listing url');
+  expect(row.price, 'fixture listings have a price').not.toBeNull();
+  expect(row.sellerId, 'fixture listings have a seller').not.toBeNull();
+  expect(row.imageUrls.length, 'fixture listings have an image').toBeGreaterThan(0);
+}
+
+function expectReviewRecord(record: unknown, listingId: string): void {
+  const value = asRecord(record);
+  expect(value, 'review record must be an object').toBeDefined();
+  expectNonEmptyString(value?.['externalId'], 'review external id');
+  expect(value?.['listingId']).toBe(listingId);
+  expect(typeof value?.['rating']).toBe('number');
+  expectNonEmptyString(value?.['content'], 'review content');
+}
+
+function expectReviewRow(row: DbReviewRow, listingId: string): void {
+  expectNonEmptyString(row.externalId, 'SQLite review external id');
+  expect(row.listingExternalId).toBe(listingId);
+  expect(row.rating).toBeGreaterThanOrEqual(0);
+  expect(row.rating).toBeLessThanOrEqual(5);
+  expectNonEmptyString(row.content, 'SQLite review content');
+}
+
+function listingsFor(db: DbSnapshot, platform: FixturePlatform): DbSnapshot['listings'] {
+  return db.listings.filter((row) => row.platformId === platform);
+}
+
+function reviewsFor(
+  db: DbSnapshot,
+  platform: FixturePlatform,
+  listingExternalId: string,
+): DbReviewRow[] {
+  return db.reviews.filter(
+    (row) => row.platformId === platform && row.listingExternalId === listingExternalId,
+  );
+}
+
+function expectChunkProcessed(db: DbSnapshot, taskId: string): void {
+  const chunks = db.chunks.filter((chunk) => chunk.taskId === taskId);
+  expect(chunks.length, `no collection_result_chunks row for ${taskId}`).toBeGreaterThan(0);
+  expect(
+    chunks.every((chunk) => chunk.processedAt !== null),
+    `every chunk for ${taskId} must be processed`,
+  ).toBe(true);
+}
+
+function chunkKey(chunk: { taskId: string; pageIndex: number; chunkIndex: number }): string {
+  return `${chunk.taskId}:${chunk.pageIndex}:${chunk.chunkIndex}`;
+}
+
+function detailsUrl(platform: FixturePlatform, externalId: string): string {
+  return platform === 'etsy'
+    ? `https://www.etsy.com/listing/${externalId}`
+    : `https://www.temu.com/goods/${externalId}.html`;
+}
+
+function blockedPageUrl(platform: FixturePlatform, fixture: 'captcha' | 'forbidden'): string {
+  return platform === 'etsy'
+    ? `https://www.etsy.com/search?q=lane-e-${fixture}`
+    : `https://www.temu.com/search_result.html?search_key=lane-e-${fixture}`;
+}

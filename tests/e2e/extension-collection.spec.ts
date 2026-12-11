@@ -1,10 +1,14 @@
-import { chromium, expect, test, type BrowserContext, type Route } from '@playwright/test';
+import { chromium, expect, test, type BrowserContext } from '@playwright/test';
 import { existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
-import { startFixtureServer, type FixturePlatform, type FixtureServer } from './fixtures-server.ts';
+import {
+  routeMarketplaceRequest,
+  startFixtureServer,
+  type FixtureServer,
+} from './fixtures-server.ts';
 
 /**
  * Extension collection E2E.
@@ -25,11 +29,6 @@ import { startFixtureServer, type FixturePlatform, type FixtureServer } from './
 const PROJECT_ROOT = process.cwd();
 const EXTENSION_DIR = resolve(PROJECT_ROOT, 'apps/extension/dist/chrome-mv3');
 const ETSY_SEARCH_URL = 'https://www.etsy.com/search?q=wall+art+print';
-
-interface FixtureRoute {
-  platform: FixturePlatform;
-  name: string;
-}
 
 interface ChromeTab {
   id?: number;
@@ -63,94 +62,6 @@ function isUnavailableLaunchError(error: unknown): boolean {
   return /ENOENT|Executable doesn't exist|not found|Missing X server|cannot open display|missing dependencies|browser was not found/i.test(
     message,
   );
-}
-
-/**
- * Map a marketplace URL to a captured fixture. Unknown marketplace URLs are
- * aborted by the router, which keeps the spec network-free.
- */
-function resolveFixtureRoute(url: URL): FixtureRoute | undefined {
-  const host = url.hostname.toLowerCase();
-  const path = url.pathname.toLowerCase();
-
-  if (host === 'www.etsy.com' || host === 'etsy.com') {
-    if (path.includes('/reviews')) {
-      return { platform: 'etsy', name: 'reviews' };
-    }
-    if (path.includes('/listing/')) {
-      return { platform: 'etsy', name: 'listing' };
-    }
-    if (path.includes('/shop/') || path.includes('/people/')) {
-      return { platform: 'etsy', name: 'seller' };
-    }
-    if (path === '/search' || path.startsWith('/search/')) {
-      return { platform: 'etsy', name: 'search' };
-    }
-    // Etsy also renders listing grids on curated pages; the fixture mirrors a
-    // grid whose container is not the search-results wrapper.
-    if (path.includes('/r/curated/')) {
-      return { platform: 'etsy', name: 'search' };
-    }
-  }
-
-  if (host === 'www.temu.com' || host === 'temu.com') {
-    if (path.includes('/reviews')) {
-      return { platform: 'temu', name: 'reviews' };
-    }
-    if (
-      path.includes('/goods/') ||
-      path.includes('/product/') ||
-      url.searchParams.has('goods_id') ||
-      url.searchParams.has('goodsId')
-    ) {
-      return { platform: 'temu', name: 'listing' };
-    }
-    if (path.startsWith('/store/') || path.startsWith('/shop/') || path.startsWith('/mall/')) {
-      return { platform: 'temu', name: 'seller' };
-    }
-    if (
-      path.includes('search_result') ||
-      path === '/search' ||
-      path.startsWith('/search/') ||
-      url.searchParams.has('search_key')
-    ) {
-      return { platform: 'temu', name: 'search' };
-    }
-  }
-
-  return undefined;
-}
-
-async function routeMarketplaceRequest(
-  route: Route,
-  context: BrowserContext,
-  fixtures: FixtureServer,
-): Promise<void> {
-  const requestUrl = new URL(route.request().url());
-
-  // APIRequestContext requests should not be routed, but continuing them
-  // explicitly keeps the local fixture server reachable if Playwright does
-  // route them in a future version.
-  if (requestUrl.origin === fixtures.origin) {
-    await route.continue();
-    return;
-  }
-
-  const fixture = resolveFixtureRoute(requestUrl);
-  if (fixture === undefined) {
-    await route.abort('blockedbyclient');
-    return;
-  }
-
-  const response = await context.request.get(fixtures.pageUrl(fixture.platform, fixture.name));
-  if (requestUrl.pathname.includes('/r/curated/')) {
-    // Keep the cards but drop the search-results marker so the page is a true
-    // "unknown page type with listing links" case.
-    const html = (await response.text()).replace(/data-search-results=""/gu, '');
-    await route.fulfill({ status: response.status(), contentType: 'text/html', body: html });
-    return;
-  }
-  await route.fulfill({ response });
 }
 
 test('extension extracts a fixture Etsy search page and updates its overlay', async () => {

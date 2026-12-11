@@ -1,9 +1,12 @@
 import { createServer, type Server } from 'node:http';
+import { createServer as createHttpsServer } from 'node:https';
 import type { AddressInfo } from 'node:net';
 import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+import type { BrowserContext, Route } from '@playwright/test';
 
 /**
  * Static fixture server for the marketplace HTML captured under
@@ -174,6 +177,116 @@ async function handleRequest(
   writeHtmlResponse(response, 200, html, { 'x-fixture-version': manifest.version });
 }
 
+export interface FixtureRoute {
+  platform: FixturePlatform;
+  name: string;
+}
+
+/** Resolves one marketplace URL to the captured page that should serve it. */
+export type FixtureRouteResolver = (url: URL) => FixtureRoute | undefined;
+
+/**
+ * Maps a marketplace URL to a captured fixture.
+ *
+ * Unknown URLs return `undefined` so the Playwright router can abort them.
+ * Falling back to the network here would make a missing route look like a live
+ * collection success and leak real traffic from an otherwise offline spec.
+ */
+export function resolveMarketplaceFixtureRoute(url: URL): FixtureRoute | undefined {
+  const host = url.hostname.toLowerCase();
+  const path = url.pathname.toLowerCase();
+
+  if (host === 'www.etsy.com' || host === 'etsy.com') {
+    if (path.includes('/reviews')) {
+      return { platform: 'etsy', name: 'reviews' };
+    }
+    if (path.includes('/listing/')) {
+      return { platform: 'etsy', name: 'listing' };
+    }
+    if (path.includes('/shop/') || path.includes('/people/')) {
+      return { platform: 'etsy', name: 'seller' };
+    }
+    if (path === '/search' || path.startsWith('/search/')) {
+      return { platform: 'etsy', name: 'search' };
+    }
+    // Etsy also renders listing grids on curated pages; the fixture mirrors a
+    // grid whose container is not the search-results wrapper.
+    if (path.includes('/r/curated/')) {
+      return { platform: 'etsy', name: 'search' };
+    }
+  }
+
+  if (host === 'www.temu.com' || host === 'temu.com') {
+    if (path.includes('/reviews')) {
+      return { platform: 'temu', name: 'reviews' };
+    }
+    if (
+      path.includes('/goods/') ||
+      path.includes('/product/') ||
+      url.searchParams.has('goods_id') ||
+      url.searchParams.has('goodsId')
+    ) {
+      return { platform: 'temu', name: 'listing' };
+    }
+    if (path.startsWith('/store/') || path.startsWith('/shop/') || path.startsWith('/mall/')) {
+      return { platform: 'temu', name: 'seller' };
+    }
+    if (
+      path.includes('search_result') ||
+      path === '/search' ||
+      path.startsWith('/search/') ||
+      url.searchParams.has('search_key')
+    ) {
+      return { platform: 'temu', name: 'search' };
+    }
+  }
+
+  return undefined;
+}
+
+/**
+ * Fulfills one intercepted request from the fixture server.
+ *
+ * The resolver is injectable so a spec can serve a failure page (captcha,
+ * forbidden) for one otherwise-valid URL without adding test-only handling to
+ * the marketplace page router.
+ */
+export async function routeMarketplaceRequest(
+  route: Route,
+  context: BrowserContext,
+  fixtures: FixtureServer,
+  resolve: FixtureRouteResolver = resolveMarketplaceFixtureRoute,
+): Promise<void> {
+  const requestUrl = new URL(route.request().url());
+
+  // Loopback requests are the fixture server itself and the desktop channel
+  // health probe; they must never be aborted by the marketplace router.
+  if (
+    requestUrl.origin === fixtures.origin ||
+    requestUrl.hostname === '127.0.0.1' ||
+    requestUrl.hostname === 'localhost'
+  ) {
+    await route.continue();
+    return;
+  }
+
+  const fixture = resolve(requestUrl);
+  if (fixture === undefined) {
+    await route.abort('blockedbyclient');
+    return;
+  }
+
+  const response = await context.request.get(fixtures.pageUrl(fixture.platform, fixture.name));
+  if (requestUrl.pathname.includes('/r/curated/')) {
+    // Keep the cards but drop the search-results marker so the page is a true
+    // "unknown page type with listing links" case.
+    const html = (await response.text()).replace(/data-search-results=""/gu, '');
+    await route.fulfill({ status: response.status(), contentType: 'text/html', body: html });
+    return;
+  }
+  await route.fulfill({ response });
+}
+
 /** Start the fixture server on an ephemeral loopback port. */
 export async function startFixtureServer(
   manifest: FixtureManifest = loadFixtureManifest(),
@@ -233,5 +346,113 @@ export async function startFixtureServer(
     },
     close,
     stop: close,
+  };
+}
+/** A TLS fixture origin used with Chromium's host resolver mapping. */
+export interface FixtureHttpsServer {
+  readonly port: number;
+  close(): Promise<void>;
+}
+
+export interface FixtureHttpsServerOptions {
+  cert: string | Buffer;
+  key: string | Buffer;
+  manifest?: FixtureManifest;
+  /** Injectable so a spec can override one URL with a failure fixture. */
+  resolve?: FixtureRouteResolver;
+}
+
+async function handleHttpsFixtureRequest(
+  request: import('node:http').IncomingMessage,
+  response: import('node:http').ServerResponse,
+  manifest: FixtureManifest,
+  resolve: FixtureRouteResolver,
+): Promise<void> {
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    writeHtmlResponse(response, 405, 'Method Not Allowed');
+    return;
+  }
+
+  const host = (request.headers.host ?? '').split(':')[0]?.toLowerCase() ?? '';
+  if (host.length === 0) {
+    writeHtmlResponse(response, 400, 'Missing Host header');
+    return;
+  }
+
+  const requestUrl = new URL(request.url ?? '/', `https://${host}`);
+  const fixture = resolve(requestUrl);
+  if (fixture === undefined) {
+    writeHtmlResponse(response, 404, 'No fixture route for this marketplace URL');
+    return;
+  }
+
+  const path = fixturePath(manifest, fixture.platform, fixture.name);
+  const html = injectFixtureVersion(await readFile(path, 'utf8'), manifest.version);
+  if (request.method === 'HEAD') {
+    response.writeHead(200, {
+      'content-type': 'text/html; charset=utf-8',
+      'cache-control': 'no-store',
+      'x-fixture-version': manifest.version,
+    });
+    response.end();
+    return;
+  }
+
+  writeHtmlResponse(response, 200, html, { 'x-fixture-version': manifest.version });
+}
+
+/**
+ * Serves fixtures over HTTPS at the real marketplace hostnames.
+ *
+ * Playwright request interception does not see the initial navigation of a tab
+ * created by `chrome.tabs.create` (an upstream Chromium limitation). The harness
+ * therefore launches Chromium with `--host-resolver-rules` that maps
+ * `www.etsy.com` / `www.temu.com` to this local TLS origin and ignores its
+ * self-signed certificate. URLs, origins and content-script matches stay
+ * exactly as they are on the live sites while every response still comes from
+ * the captured fixture files.
+ */
+export async function startFixtureHttpsServer(
+  options: FixtureHttpsServerOptions,
+): Promise<FixtureHttpsServer> {
+  const manifest = options.manifest ?? loadFixtureManifest();
+  const resolve = options.resolve ?? resolveMarketplaceFixtureRoute;
+  const server = createHttpsServer(
+    { cert: options.cert, key: options.key },
+    (request, response) => {
+      void handleHttpsFixtureRequest(request, response, manifest, resolve).catch(() => {
+        if (!response.headersSent) {
+          writeHtmlResponse(response, 500, 'Fixture HTTPS server error');
+        } else {
+          response.destroy();
+        }
+      });
+    },
+  );
+
+  await new Promise<void>((resolvePromise, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      server.off('error', reject);
+      resolvePromise();
+    });
+  });
+
+  const address = server.address();
+  if (address === null || typeof address === 'string') {
+    await new Promise<void>((resolvePromise) => server.close(() => resolvePromise()));
+    throw new Error('Fixture HTTPS server did not bind a TCP port');
+  }
+
+  return {
+    port: (address as AddressInfo).port,
+    async close() {
+      if (!server.listening) {
+        return;
+      }
+      await new Promise<void>((resolvePromise, reject) => {
+        server.close((error) => (error === undefined ? resolvePromise() : reject(error)));
+      });
+    },
   };
 }
