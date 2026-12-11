@@ -59,9 +59,26 @@ export function toPageResult(value: unknown, input: ExtractPageInput): ExtractPa
   const warnings = Array.isArray(nested['warnings'])
     ? nested['warnings'].filter((warning): warning is string => typeof warning === 'string')
     : [];
+  // Adapters may report the next batch as `nextCursor` (same-document scroll)
+  // or `nextCheckpoint` (already-mapped cursors); either becomes the task
+  // checkpoint. The wrapper is checked last so a nested result wins.
   const nextCheckpoint =
-    typeof nested['nextCheckpoint'] === 'string' ? nested['nextCheckpoint'] : undefined;
-  const nextUrl = typeof nested['nextUrl'] === 'string' ? nested['nextUrl'] : undefined;
+    typeof nested['nextCheckpoint'] === 'string'
+      ? nested['nextCheckpoint']
+      : typeof nested['nextCursor'] === 'string'
+        ? nested['nextCursor']
+        : typeof record?.['nextCheckpoint'] === 'string'
+          ? record['nextCheckpoint']
+          : typeof record?.['nextCursor'] === 'string'
+            ? record['nextCursor']
+            : undefined;
+  const nextUrl =
+    typeof nested['nextUrl'] === 'string'
+      ? nested['nextUrl']
+      : typeof record?.['nextUrl'] === 'string'
+        ? record['nextUrl']
+        : undefined;
+  const done = nested['done'] === true || record?.['done'] === true;
   const pageUrl =
     typeof record?.['pageUrl'] === 'string'
       ? record['pageUrl']
@@ -92,8 +109,26 @@ export function toPageResult(value: unknown, input: ExtractPageInput): ExtractPa
     ...(totalChunks === undefined ? {} : { totalChunks }),
     ...(chunkIndex === undefined ? {} : { chunkIndex }),
     ...(authState === undefined ? {} : { authState }),
-    ...(nested['done'] === true ? { done: true } : {}),
+    ...(done ? { done: true } : {}),
   };
+}
+
+/**
+ * Stable identity for de-duplicating records within one task.
+ *
+ * Missing identity fields yield `undefined` so the caller keeps the record:
+ * dropping an unidentifiable record would silently lose data, while keeping it
+ * only risks a duplicate.
+ */
+export function recordIdentity(record: unknown): string | undefined {
+  if (typeof record !== 'object' || record === null) {
+    return undefined;
+  }
+  const value = record as Record<string, unknown>;
+  const platform =
+    typeof value['platform'] === 'string' ? value['platform'].trim().toLowerCase() : '';
+  const externalId = typeof value['externalId'] === 'string' ? value['externalId'].trim() : '';
+  return platform.length > 0 && externalId.length > 0 ? `${platform}:${externalId}` : undefined;
 }
 
 /** Params that change which page is shown; a redirect may not silently change them. */

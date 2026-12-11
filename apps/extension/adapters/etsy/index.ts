@@ -7,7 +7,14 @@ import type {
 import { AppError } from '@product-scout/shared';
 
 import { completeness, mergeTallies, tally, type FieldTally } from '../../extractors/completeness';
-import { attr, parseCount, queryAllPriority, queryFirst, text } from '../../extractors/dom';
+import {
+  absoluteUrl,
+  attr,
+  parseCount,
+  queryAllPriority,
+  queryFirst,
+  text,
+} from '../../extractors/dom';
 import {
   buildEntityId,
   findFieldElement,
@@ -25,7 +32,13 @@ import {
   stableHash,
   type ParsedPrice,
 } from '../../extractors/fields';
-import type { ExtractionResult, PageContext, PageType, PlatformAdapter } from '../base/adapter';
+import type {
+  ExtractionResult,
+  PageContext,
+  PageType,
+  PlatformAdapter,
+  SearchPagination,
+} from '../base/adapter';
 import { etsySelectors } from './selectors';
 
 const PLATFORM = 'etsy';
@@ -125,6 +138,30 @@ function detectPage(url: string, document: Document): PageContext {
 function documentBase(document: Document): string {
   const source = pageSourceUrl(document);
   return source.length > 0 ? source : document.baseURI;
+}
+
+/**
+ * Resolves the next-page link to an absolute Etsy URL.
+ *
+ * Only same-host https links are accepted: a pagination link that points at a
+ * different origin must never make the task engine navigate there.
+ */
+function nextSearchUrl(document: Document): string | undefined {
+  const raw = readFieldRaw(document, etsySelectors.searchResult.nextPage);
+  const resolved = absoluteUrl(raw, documentBase(document));
+  if (resolved === undefined) {
+    return undefined;
+  }
+
+  try {
+    const url = new URL(resolved);
+    if (url.protocol !== 'https:' || url.hostname.toLowerCase() !== 'www.etsy.com') {
+      return undefined;
+    }
+    return url.toString();
+  } catch {
+    return undefined;
+  }
 }
 
 function currencyHint(document: Document): string | undefined {
@@ -380,6 +417,7 @@ export class EtsyAdapter implements PlatformAdapter {
         extractedAt,
         completeness: 0,
         warnings: ['search: no result cards found; Etsy markup may have changed'],
+        done: true,
       };
     }
 
@@ -455,13 +493,22 @@ export class EtsyAdapter implements PlatformAdapter {
     });
 
     const total = mergeTallies(tallies);
+    const nextUrl = nextSearchUrl(document);
     return {
       data,
       sourceUrl,
       extractedAt,
       completeness: data.length === 0 ? 0 : completeness(total.required, total.present),
       warnings,
+      // The next navigation target is adapter-owned: the content script only
+      // relays it, and the background decides whether to follow it.
+      ...(nextUrl === undefined ? { done: true } : { nextUrl }),
     };
+  }
+
+  searchPagination(document: Document): SearchPagination {
+    const nextUrl = nextSearchUrl(document);
+    return nextUrl === undefined ? { mode: 'none' } : { mode: 'next', nextUrl };
   }
 
   async extractListingDetail(document: Document): Promise<ExtractionResult<ListingDetail>> {

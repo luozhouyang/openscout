@@ -19,6 +19,7 @@ import {
   parsePageCheckpoint,
   type PageDecision,
 } from './checkpoints';
+import { recordIdentity } from './page-runtime';
 
 export interface AcceptTaskInput {
   /** Optional idempotency key supplied by the desktop host. */
@@ -107,6 +108,17 @@ export interface TaskDispatcherOptions {
   maxAttempts?: number;
   /** Base exponential-backoff delay. Defaults to 250ms. */
   retryBaseDelayMs?: number;
+  /**
+   * Called before *every* extraction attempt, including retries. A rejection
+   * (for example a pacing budget or cooldown) stops the page without calling
+   * the extractor and is never retried.
+   */
+  beforePage?: (input: ExtractPageInput) => Promise<void>;
+  /**
+   * Called after an extraction attempt actually ran and failed. Successes and
+   * pre-extraction rejections never reach this hook.
+   */
+  afterPageFailure?: (input: ExtractPageInput, error: unknown) => Promise<void>;
 }
 
 export interface TerminalTransition {
@@ -241,6 +253,10 @@ export class TaskDispatcher {
   private readonly maxPages: number;
   private readonly maxAttempts: number;
   private readonly retryBaseDelayMs: number;
+  private readonly beforePage: ((input: ExtractPageInput) => Promise<void>) | undefined;
+  private readonly afterPageFailure:
+    | ((input: ExtractPageInput, error: unknown) => Promise<void>)
+    | undefined;
   private readonly running = new Set<string>();
 
   constructor(options: TaskDispatcherOptions) {
@@ -255,6 +271,8 @@ export class TaskDispatcher {
     this.maxPages = Math.max(1, options.maxPages ?? DEFAULT_MAX_PAGES);
     this.maxAttempts = Math.max(1, options.maxAttempts ?? DEFAULT_MAX_ATTEMPTS);
     this.retryBaseDelayMs = Math.max(0, options.retryBaseDelayMs ?? DEFAULT_RETRY_BASE_DELAY_MS);
+    this.beforePage = options.beforePage;
+    this.afterPageFailure = options.afterPageFailure;
   }
 
   /** Idempotent: re-accepting an existing `taskId` returns the stored task. */
@@ -482,6 +500,7 @@ export class TaskDispatcher {
     let resultCount = Math.max(initial.resultCount ?? 0, stored.length);
     let firstPage = true;
     const visited = new Set<number>();
+    const seenRecords = new Set<string>();
 
     try {
       if (resume?.done === true || isDoneCheckpoint(initial.checkpoint)) {
@@ -490,7 +509,15 @@ export class TaskDispatcher {
       }
 
       for (;;) {
-        if (pageIndex >= this.maxPages) {
+        const current = await this.store.get(taskId);
+        if (current === undefined || STOPPED.has(current.status)) {
+          return;
+        }
+
+        // Read the cap from the task on every iteration: pause/resume or a
+        // schedule may change it while the runner is active.
+        const maxPages = current.maxPages ?? this.maxPages;
+        if (pageIndex >= maxPages) {
           const lastPage = Math.max(0, pageIndex - 1);
           await manager?.commitDone(taskId, lastPage, { url });
           const progress = await this.recordProgress(taskId, {
@@ -504,10 +531,6 @@ export class TaskDispatcher {
           break;
         }
 
-        const current = await this.store.get(taskId);
-        if (current === undefined || STOPPED.has(current.status)) {
-          return;
-        }
         if (current.status === 'accepted') {
           const running = await this.markRunning(taskId);
           if (running === undefined) {
@@ -596,6 +619,9 @@ export class TaskDispatcher {
           ...(cursor === undefined ? {} : { checkpoint: cursor }),
           ...(current.query === undefined ? {} : { query: current.query }),
           ...(current.maxItems === undefined ? {} : { maxItems: current.maxItems }),
+          ...(current.expectedAuthState === undefined
+            ? {}
+            : { expectedAuthState: current.expectedAuthState }),
         });
 
         if ((result.chunkIndex ?? 0) > 0 || (result.totalChunks ?? 1) > 1) {
@@ -606,16 +632,35 @@ export class TaskDispatcher {
           );
         }
 
+        // Scroll batches can repeat cards that are still in the DOM. Only
+        // ingest a `platform + externalId` once per task run; records without
+        // identity are kept rather than silently dropped.
+        const freshRecords = result.records.filter((record) => {
+          const key = recordIdentity(record);
+          if (key === undefined) {
+            return true;
+          }
+          if (seenRecords.has(key)) {
+            return false;
+          }
+          seenRecords.add(key);
+          return true;
+        });
+
         const pageUrl = result.pageUrl ?? url;
         const extractedAt = result.extractedAt ?? this.now();
-        const hasNext = result.nextCheckpoint !== undefined && result.done !== true;
+        // `nextUrl` alone is a valid continuation: Etsy navigates to the next
+        // results document without a same-document cursor.
+        const hasNext =
+          result.done !== true &&
+          (result.nextCheckpoint !== undefined || result.nextUrl !== undefined);
         const parsedNext = parsePageCheckpoint(result.nextCheckpoint);
         const nextPage = parsedNext ?? pageIndex + 1;
         const advances = hasNext && nextPage > pageIndex;
-        const projectedCollected = collected + result.records.length;
+        const projectedCollected = collected + freshRecords.length;
         const reachedMaxItems =
           current.maxItems !== undefined && projectedCollected >= current.maxItems;
-        const reachedPageCap = nextPage >= this.maxPages;
+        const reachedPageCap = nextPage >= maxPages;
         const done = !advances || result.done === true || reachedMaxItems || reachedPageCap;
         const decision: PageDecision = {
           pageIndex,
@@ -640,7 +685,7 @@ export class TaskDispatcher {
             taskId,
             platform: current.platform ?? 'unknown',
             pageUrl,
-            records: result.records,
+            records: freshRecords,
             extractedAt,
             pageIndex,
             chunkIndex: result.chunkIndex ?? 0,
@@ -656,7 +701,7 @@ export class TaskDispatcher {
           resultCount = outcome.resultCount;
           this.onResult?.(outcome);
         } else {
-          collected += result.records.length;
+          collected += freshRecords.length;
           resultCount += 1;
         }
 
@@ -719,9 +764,16 @@ export class TaskDispatcher {
     let attempt = 0;
     for (;;) {
       attempt += 1;
+      // Budget/cooldown checks run before every attempt: a retry must not
+      // bypass pacing. A rejection here is terminal for the page and is not
+      // recorded as an extraction failure.
+      await this.beforePage?.(input);
       try {
         return await extract(input);
       } catch (error) {
+        // Only an attempt that actually reached the platform can produce a
+        // shared cooldown / requires-user state.
+        await this.afterPageFailure?.(input, error);
         const current = await this.store.get(taskId);
         if (current === undefined || STOPPED.has(current.status)) {
           throw new TaskStoppedError();

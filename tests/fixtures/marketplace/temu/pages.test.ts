@@ -175,6 +175,26 @@ describe('TemuAdapter search extraction', () => {
     expect(result.warnings.join(' ')).toMatch(/Rating Without Count Mug: review count missing/i);
   });
 
+  it('declares scroll pagination with the results container as target', () => {
+    const pagination = temuAdapter.searchPagination?.(searchFixture());
+    expect(pagination).toMatchObject({ mode: 'scroll' });
+    expect(pagination?.scrollTarget).not.toBeNull();
+    expect(temuAdapter.searchPagination?.(fixture('empty.html', EMPTY_URL))).toEqual({
+      mode: 'none',
+    });
+  });
+
+  it('returns done for an empty results page and leaves scroll batches to content', async () => {
+    const result: SearchResult = await temuAdapter.extractSearchResults(searchFixture());
+    expect(result.nextUrl).toBeUndefined();
+    expect(result.nextCursor).toBeUndefined();
+
+    const empty: SearchResult = await temuAdapter.extractSearchResults(
+      fixture('empty.html', EMPTY_URL),
+    );
+    expect(empty.done).toBe(true);
+  });
+
   it('returns an empty partial result with a warning for an empty results page', async () => {
     const result: SearchResult = await temuAdapter.extractSearchResults(
       fixture('empty.html', EMPTY_URL),

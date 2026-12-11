@@ -21,6 +21,10 @@ export interface SelectorMap {
     link: Selector;
     sellerName: Selector;
     sellerId: Selector;
+    /** Link to the next search results document, when Temu renders one. */
+    nextPage: Selector;
+    /** Scrollable results container for infinite-scroll search pages. */
+    scrollContainer: Selector;
   };
   product: {
     title: Selector;
@@ -93,6 +97,8 @@ export const TEMU_SELECTORS = {
     link: ['a[href]'],
     sellerName: ['[data-seller-name]', '[class*="seller-name"]', '[class*="seller"]'],
     sellerId: ['[data-seller-id]'],
+    nextPage: ['a[rel="next"]', '[data-testid="next-page"]'],
+    scrollContainer: ['[data-testid="search-results"]', 'main'],
   },
   product: {
     title: [

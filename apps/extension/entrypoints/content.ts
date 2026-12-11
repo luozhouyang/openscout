@@ -1,15 +1,17 @@
-import {
-  DESKTOP_LAUNCH_URL,
-  parseMarketplaceListing,
-  type CollectAction,
-} from '@product-scout/contracts';
-import { canonicalizeUrl } from '@product-scout/shared';
+import { DESKTOP_LAUNCH_URL, parseMarketplaceListing } from '@product-scout/contracts';
+import { AppError, canonicalizeUrl, isAppError, type AppErrorCode } from '@product-scout/shared';
 import { browser, type Browser } from 'wxt/browser';
 import { createShadowRootUi } from 'wxt/utils/content-script-ui/shadow-root';
 import { defineContentScript } from 'wxt/utils/define-content-script';
 
-import type { PageType } from '../adapters/base/adapter';
+import type { PageType, SearchPagination } from '../adapters/base/adapter';
 import { adapterRegistry } from '../adapters/base/registry';
+import {
+  COLLECT_MESSAGE_TYPE,
+  parseCollectRequest,
+  type CollectRequest,
+} from '../extractors/collect-request';
+import { ScrollCollector } from '../extractors/scroll-collector';
 import {
   runExtraction,
   type ExtractionFailure,
@@ -36,6 +38,8 @@ import { planQuickToast, type QuickToastSnapshot } from '../quick-add/toast';
 import { describeResponseError } from '../src/errors';
 import { initActiveLocale, t } from '../src/i18n';
 import { applyStoredTheme } from '../src/theme';
+import { PLATFORM_MATCHES } from '../platform-manifest';
+import { recordIdentity } from '../task-engine/page-runtime';
 import { CONTENT_PING_MESSAGE, type ContentPingResponse } from '../task-engine/tab-manager';
 import {
   mountOverlay,
@@ -49,23 +53,7 @@ import '../ui/overlay.css';
 
 export { OVERLAY_MESSAGE_TYPE };
 
-/** Command asking the content script to extract the current page. */
-export const COLLECT_MESSAGE_TYPE = 'pi.collect';
-
-const MATCHES = ['https://www.etsy.com/*', 'https://www.temu.com/*'];
-const COLLECT_ACTIONS = new Set<CollectAction>([
-  'search',
-  'listing_detail',
-  'seller_detail',
-  'reviews',
-]);
-
-interface CollectRequest {
-  type: typeof COLLECT_MESSAGE_TYPE;
-  taskId?: string;
-  action?: CollectAction;
-  url?: string;
-}
+export { COLLECT_MESSAGE_TYPE };
 
 interface CachedContextTarget {
   url: string;
@@ -153,31 +141,87 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
 
-function readAction(value: unknown): CollectAction | undefined {
-  return typeof value === 'string' && COLLECT_ACTIONS.has(value as CollectAction)
-    ? (value as CollectAction)
-    : undefined;
+function between(min: number, max: number): number {
+  return min + Math.random() * (max - min);
 }
 
-function parseCollectRequest(message: Record<string, unknown>): CollectRequest | undefined {
-  if (message['type'] !== COLLECT_MESSAGE_TYPE) {
-    return undefined;
-  }
-
-  const taskId = typeof message['taskId'] === 'string' ? message['taskId'] : undefined;
-  const action = readAction(message['action']);
-  const url = typeof message['url'] === 'string' ? message['url'] : undefined;
-
+function extractionFailure(
+  errorCode: AppErrorCode,
+  message: string,
+  retryable: boolean,
+  pageUrl: string,
+): ExtractionFailure {
   return {
-    type: COLLECT_MESSAGE_TYPE,
-    ...(taskId === undefined ? {} : { taskId }),
-    ...(action === undefined ? {} : { action }),
-    ...(url === undefined ? {} : { url }),
+    ok: false,
+    errorCode,
+    message,
+    retryable,
+    pageUrl,
+    result: {
+      data: [],
+      records: [],
+      warnings: [],
+      sourceUrl: pageUrl,
+      extractedAt: new Date().toISOString(),
+      completeness: 0,
+    },
   };
 }
 
+function failureFromError(error: unknown, pageUrl: string): ExtractionFailure {
+  if (isAppError(error)) {
+    return extractionFailure(error.code, error.message, error.retryable, pageUrl);
+  }
+  const rawCode =
+    typeof error === 'object' && error !== null
+      ? (error as Record<string, unknown>)['code']
+      : undefined;
+  const code: AppErrorCode =
+    typeof rawCode === 'string' ? (rawCode as AppErrorCode) : 'EXTRACTION_FAILED';
+  return extractionFailure(
+    code,
+    error instanceof Error ? error.message : String(error),
+    true,
+    pageUrl,
+  );
+}
+
+/**
+ * Applies the request's `maxItems` cap to a single response. The background
+ * also enforces the task cap across pages; this keeps a direct `pi.collect`
+ * request honest as well.
+ */
+function limitOutcome(outcome: ExtractionOutcome, maxItems: number | undefined): ExtractionOutcome {
+  if (!outcome.ok || maxItems === undefined || outcome.result.data.length <= maxItems) {
+    return outcome;
+  }
+  return {
+    ...outcome,
+    result: {
+      ...outcome.result,
+      data: outcome.result.data.slice(0, maxItems),
+      warnings: [
+        ...outcome.result.warnings,
+        'truncated to ' + String(maxItems) + ' records by maxItems',
+      ],
+    },
+  };
+}
+
+interface ScrollCapture {
+  taskId: string;
+  snapshot: ExtractionSuccess;
+  collector: ScrollCollector<unknown>;
+  pagination: SearchPagination;
+  /** Number of records already returned to the background. */
+  emitted: number;
+  maxItems: number | undefined;
+  controller: AbortController;
+  detection: PageDetection | undefined;
+}
+
 export default defineContentScript({
-  matches: MATCHES,
+  matches: [...PLATFORM_MATCHES],
   cssInjectionMode: 'ui',
   async main(ctx) {
     let overlay: OverlayController | undefined;
@@ -207,6 +251,205 @@ export default defineContentScript({
         errorCode: 'errorCode' in patch ? patch.errorCode : overlaySnapshot.errorCode,
       };
       overlay?.update(patch);
+    };
+
+    let scrollCapture: ScrollCapture | null = null;
+    const clearScrollCapture = (): void => {
+      scrollCapture = null;
+    };
+
+    /**
+     * One randomized scroll step. Only distance and wait time vary: the
+     * content script never synthesizes mouse movement, hovers or clicks.
+     * Background tabs are already throttled, so halve their tempo again.
+     */
+    const scrollOneStep = async (pagination: SearchPagination): Promise<void> => {
+      const ratio = between(0.55, 0.85);
+      const target = pagination.scrollTarget ?? null;
+      if (target === null) {
+        window.scrollBy(0, Math.max(320, Math.floor(window.innerHeight * ratio)));
+      } else {
+        target.scrollTop += Math.max(320, Math.floor(target.clientHeight * ratio));
+      }
+
+      const base = between(600, 1_400);
+      const delay = document.visibilityState === 'hidden' ? base * 2 : base;
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, delay);
+      });
+    };
+
+    const startScrollCapture = (
+      outcome: ExtractionSuccess,
+      request: CollectRequest,
+      pagination: SearchPagination,
+      controller: AbortController,
+      current: PageDetection | undefined,
+    ): ExtractionSuccess => {
+      const collector = new ScrollCollector<unknown>(
+        {
+          extract: async () => {
+            const next = await runExtraction({
+              registry: adapterRegistry,
+              document,
+              url: request.url ?? window.location.href,
+              ...(current === undefined ? {} : { detection: current }),
+              action: 'search',
+              signal: controller.signal,
+            });
+            if (!next.ok) {
+              throw new AppError(next.errorCode, next.message, {
+                retryable: next.retryable,
+              });
+            }
+            return next.result;
+          },
+          scroll: () => scrollOneStep(pagination),
+          keyOf: (record) => recordIdentity(record),
+          ...(pagination.maxSteps === undefined ? {} : { maxSteps: pagination.maxSteps }),
+          ...(request.maxItems === undefined ? {} : { maxItems: request.maxItems }),
+          signal: controller.signal,
+        },
+        outcome.result.data,
+      );
+
+      const {
+        nextCursor: _cursor,
+        nextUrl: _nextUrl,
+        done: _done,
+        ...snapshotResult
+      } = outcome.result;
+      const snapshot: ExtractionSuccess = {
+        ...outcome,
+        result: {
+          ...snapshotResult,
+          nextCursor: 'scroll:1',
+        },
+      };
+      scrollCapture = {
+        taskId: request.taskId ?? '',
+        snapshot,
+        collector,
+        pagination,
+        emitted: outcome.result.data.length,
+        maxItems: request.maxItems,
+        controller,
+        detection: current,
+      };
+      return snapshot;
+    };
+
+    const continueScroll = async (
+      request: CollectRequest,
+      capture: ScrollCapture,
+    ): Promise<ExtractionOutcome> => {
+      activeTaskId = request.taskId;
+      activeController = capture.controller;
+      setOverlay({
+        status: 'collecting',
+        platform: capture.snapshot.page.platform,
+        pageType: capture.snapshot.page.pageType,
+        action: 'search',
+        collectedCount: capture.emitted,
+        warningCount: capture.snapshot.result.warnings.length,
+        progress: undefined,
+        errorCode: undefined,
+        message: t('overlay.collectingPage'),
+      });
+
+      try {
+        const batch = await capture.collector.next();
+        const remaining =
+          capture.maxItems === undefined
+            ? batch.records.length
+            : Math.max(0, capture.maxItems - capture.emitted);
+        const records = batch.records.slice(0, remaining);
+        capture.emitted += records.length;
+        const maxReached = capture.maxItems !== undefined && capture.emitted >= capture.maxItems;
+        const done = batch.done || records.length < batch.records.length || maxReached;
+        const warnings = done
+          ? [...capture.snapshot.result.warnings, 'scroll capture finished']
+          : capture.snapshot.result.warnings;
+        const {
+          nextCursor: _cursor,
+          nextUrl: _nextUrl,
+          done: _done,
+          ...snapshotResult
+        } = capture.snapshot.result;
+
+        if (done) {
+          clearScrollCapture();
+        }
+
+        const outcome: ExtractionSuccess = {
+          ...capture.snapshot,
+          durationMs: 0,
+          result: {
+            ...snapshotResult,
+            data: records,
+            warnings,
+            ...(done
+              ? { done: true }
+              : batch.nextCursor === undefined
+                ? {}
+                : { nextCursor: batch.nextCursor }),
+          },
+        };
+
+        setOverlay({
+          status: 'completed',
+          collectedCount: records.length,
+          warningCount: warnings.length,
+          progress: 1,
+          message: t('overlay.completedWithTime', { ms: 0 }),
+        });
+        return outcome;
+      } catch (error) {
+        clearScrollCapture();
+        const failure = failureFromError(error, window.location.href);
+        setOverlay({
+          status: 'error',
+          errorCode: failure.errorCode,
+          message: failure.message,
+        });
+        return failure;
+      } finally {
+        if (activeController === capture.controller) {
+          activeController = null;
+        }
+      }
+    };
+
+    const applySearchPagination = (
+      outcome: ExtractionSuccess,
+      pagination: SearchPagination,
+      request: CollectRequest,
+      controller: AbortController,
+      current: PageDetection | undefined,
+    ): ExtractionSuccess => {
+      const maxReached =
+        request.maxItems !== undefined && outcome.result.data.length >= request.maxItems;
+
+      if (pagination.mode === 'next' && pagination.nextUrl !== undefined && !maxReached) {
+        const { nextCursor: _cursor, done: _done, ...rest } = outcome.result;
+        return {
+          ...outcome,
+          result: {
+            ...rest,
+            nextUrl: pagination.nextUrl,
+          },
+        };
+      }
+
+      if (pagination.mode === 'scroll' && !maxReached) {
+        return startScrollCapture(outcome, request, pagination, controller, current);
+      }
+
+      const { nextCursor: _cursor, nextUrl: _nextUrl, ...rest } = outcome.result;
+      return {
+        ...outcome,
+        result: { ...rest, done: true },
+      };
     };
 
     const ui = await createShadowRootUi<OverlayController>(ctx, {
@@ -317,6 +560,9 @@ export default defineContentScript({
       if (action === 'task.pause') {
         activeController?.abort();
         activeController = null;
+        // The aborted controller cannot drive another scroll step; resume
+        // re-snapshots and the background de-duplicates replayed cards.
+        clearScrollCapture();
         setOverlay({ status: 'paused', message: t('overlay.pausedWaiting') });
         return;
       }
@@ -324,6 +570,7 @@ export default defineContentScript({
       if (action === 'task.cancel') {
         activeController?.abort();
         activeController = null;
+        clearScrollCapture();
         activeTaskId = undefined;
         setOverlay({ status: 'idle', progress: undefined, message: t('overlay.taskCancelled') });
         return;
@@ -376,6 +623,45 @@ export default defineContentScript({
       detection = current;
       unsupportedUrl = current === undefined ? canonicalizeUrl(liveUrl) : undefined;
 
+      // Login state is an expectation, not a credential: a task that asked for
+      // a signed-in page must fail (without retrying) instead of collecting
+      // anonymous markup that looks similar.
+      if (
+        request.expectedAuthState !== undefined &&
+        current !== undefined &&
+        current.page.authState !== request.expectedAuthState
+      ) {
+        activeTaskId = request.taskId;
+        activeController?.abort();
+        activeController = null;
+        clearScrollCapture();
+        const message =
+          'Expected ' +
+          request.expectedAuthState +
+          ' page but detected ' +
+          (current.page.authState ?? 'unknown');
+        setOverlay({
+          status: 'error',
+          errorCode: 'AUTH_STATE_MISMATCH',
+          message,
+        });
+        return extractionFailure('AUTH_STATE_MISMATCH', message, false, liveUrl);
+      }
+
+      // Continue an in-progress scroll capture: the same document already
+      // holds the seed records, so this returns exactly one new batch.
+      if (
+        request.checkpoint?.startsWith('scroll:') &&
+        scrollCapture !== null &&
+        scrollCapture.taskId === (request.taskId ?? '')
+      ) {
+        return continueScroll(request, scrollCapture);
+      }
+
+      // Any non-scroll message starts a new snapshot; an old capture must not
+      // leak records into the new task or document.
+      clearScrollCapture();
+
       // A later collect must never inherit the previous task's id.
       activeTaskId = request.taskId;
       activeController?.abort();
@@ -396,7 +682,7 @@ export default defineContentScript({
         message: t('overlay.collectingPage'),
       });
 
-      const outcome = await runExtraction({
+      const extracted = await runExtraction({
         registry: adapterRegistry,
         document,
         url: request.url ?? liveUrl,
@@ -404,8 +690,20 @@ export default defineContentScript({
         ...(request.action === undefined ? {} : { action: request.action }),
         signal: controller.signal,
       });
+      let outcome = limitOutcome(extracted, request.maxItems);
 
-      if (activeController === controller) {
+      // Search pagination is adapter-declared. Etsy follows the next-page
+      // link; Temu hands the same document to ScrollCollector.
+      if (outcome.ok && outcome.action === 'search') {
+        const pagination = outcome.adapter.searchPagination?.(document) ?? {
+          mode: 'none' as const,
+        };
+        outcome = applySearchPagination(outcome, pagination, request, controller, current);
+      }
+
+      // A scroll capture owns the controller so a pause can abort its next
+      // step; a finished single response releases it immediately.
+      if (activeController === controller && scrollCapture === null) {
         activeController = null;
       }
 
@@ -637,6 +935,7 @@ export default defineContentScript({
         activeController.abort();
         activeController = null;
       }
+      clearScrollCapture();
       activeTaskId = undefined;
       refreshPageState(url, true);
     });
@@ -675,6 +974,7 @@ export default defineContentScript({
         toastTimer = null;
       }
       contextTarget = null;
+      clearScrollCapture();
       watcher.stop();
       pageObserver.stop();
       activeController?.abort();

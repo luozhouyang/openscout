@@ -48,6 +48,10 @@ export const etsySelectors: SelectorMap = {
     reviewCount: {
       selector: '[data-review-count], .v2-listing-card__rating .wt-text-body-01',
     },
+    nextPage: {
+      selector: 'a[rel="next"], a.pagination-next, a[aria-label*="Next"]',
+      attribute: 'href',
+    },
   },
   listing: {
     title: { selector: 'h1[data-buy-box-listing-title], h1.wt-text-body-01, h1' },

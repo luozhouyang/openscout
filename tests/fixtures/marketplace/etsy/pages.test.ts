@@ -220,6 +220,23 @@ describe('EtsyAdapter search extraction', () => {
     expect(incomplete?.images).toEqual([]);
   });
 
+  it('reports the next search page URL', () => {
+    expect(adapter.searchPagination?.(fixtureDocument('search.html'))).toEqual({
+      mode: 'next',
+      nextUrl: 'https://www.etsy.com/search?q=wall+art+print&page=2',
+    });
+    expect(adapter.searchPagination?.(fixtureDocument('empty.html'))).toEqual({ mode: 'none' });
+  });
+
+  it('returns nextUrl from extraction and marks a final page done', async () => {
+    const first = await adapter.extractSearchResults(fixtureDocument('search.html'));
+    expect(first.nextUrl).toBe('https://www.etsy.com/search?q=wall+art+print&page=2');
+    expect(first.done).toBeUndefined();
+
+    const empty = await adapter.extractSearchResults(fixtureDocument('empty.html'));
+    expect(empty.done).toBe(true);
+  });
+
   it('returns an empty partial result for a structurally empty page', async () => {
     const result = await adapter.extractSearchResults(fixtureDocument('empty.html'));
 

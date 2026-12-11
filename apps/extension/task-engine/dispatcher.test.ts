@@ -1,3 +1,4 @@
+import { AppError } from '@product-scout/shared';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CheckpointStore } from '../storage/checkpoint-store';
@@ -627,6 +628,148 @@ describe('TaskDispatcher', () => {
     expect(finished?.checkpoint).toBe('page:2:done');
   });
 
+  it('uses the per-task page cap instead of the dispatcher default', async () => {
+    await store.put({
+      taskId: 'task-cap',
+      status: 'accepted',
+      platform: 'etsy',
+      action: 'search',
+      url: 'https://www.etsy.com/search?q=art',
+      maxPages: 2,
+      recordsCollected: 0,
+      createdAt: NOW,
+      updatedAt: NOW,
+    });
+
+    let page = 0;
+    const extract = vi.fn(async () => {
+      page += 1;
+      return {
+        records: [{ platform: 'etsy', externalId: `a-${page}` }],
+        warnings: [],
+        nextCheckpoint: `page:${page}`,
+      };
+    });
+    const runner = new TaskDispatcher({ store, now: () => NOW, extract, maxPages: 5 });
+
+    await runner.run('task-cap');
+
+    expect(extract).toHaveBeenCalledTimes(2);
+    expect((await store.get('task-cap'))?.status).toBe('completed');
+  });
+
+  it('does not call the extractor or retry when beforePage rejects', async () => {
+    await dispatcher.accept(input('gate-1'));
+    const extract = vi.fn();
+    const beforePage = vi.fn(async () => {
+      throw new AppError('RATE_LIMITED', 'budget exhausted', { retryable: true });
+    });
+    const runner = new TaskDispatcher({
+      store,
+      now: () => NOW,
+      extract,
+      beforePage,
+      maxAttempts: 3,
+    });
+
+    const finished = await runner.run('gate-1');
+
+    expect(extract).not.toHaveBeenCalled();
+    expect(beforePage).toHaveBeenCalledTimes(1);
+    expect(finished).toMatchObject({ status: 'failed', errorCode: 'RATE_LIMITED' });
+  });
+
+  it('calls afterPageFailure after each failed attempt but never after success', async () => {
+    await dispatcher.accept(input('fail-hook'));
+    const extract = vi.fn().mockRejectedValue(new Error('boom'));
+    const afterPageFailure = vi.fn(async () => undefined);
+    const failing = new TaskDispatcher({
+      store,
+      now: () => NOW,
+      extract,
+      afterPageFailure,
+      maxAttempts: 2,
+      sleep: async () => undefined,
+    });
+
+    await failing.run('fail-hook');
+
+    expect(extract).toHaveBeenCalledTimes(2);
+    expect(afterPageFailure).toHaveBeenCalledTimes(2);
+    expect((await store.get('fail-hook'))?.status).toBe('failed');
+
+    await dispatcher.accept(input('ok-hook'));
+    const successExtract = vi.fn().mockResolvedValue({ records: [], warnings: [], done: true });
+    const onFailure = vi.fn(async () => undefined);
+    const succeeding = new TaskDispatcher({
+      store,
+      now: () => NOW,
+      extract: successExtract,
+      afterPageFailure: onFailure,
+    });
+
+    await succeeding.run('ok-hook');
+
+    expect(successExtract).toHaveBeenCalledTimes(1);
+    expect(onFailure).not.toHaveBeenCalled();
+  });
+
+  it('passes the expected auth state to every page', async () => {
+    await dispatcher.accept({ ...input('auth-task'), expectedAuthState: 'authenticated' });
+    const extract = vi.fn().mockResolvedValue({ records: [], warnings: [], done: true });
+    const runner = new TaskDispatcher({ store, now: () => NOW, extract });
+
+    await runner.run('auth-task');
+
+    expect(extract).toHaveBeenCalledWith(
+      expect.objectContaining({ expectedAuthState: 'authenticated', pageIndex: 0 }),
+    );
+  });
+
+  it('deduplicates records across pages by platform and external id', async () => {
+    const results = await ResultStore.open('dispatcher-test');
+    const checkpoints = await CheckpointStore.open('dispatcher-test');
+    const pages = [
+      {
+        records: [
+          { platform: 'etsy', externalId: 'a' },
+          { platform: 'etsy', externalId: 'b' },
+        ],
+        warnings: [],
+        nextCheckpoint: 'page:1',
+      },
+      {
+        records: [
+          { platform: 'etsy', externalId: 'b' },
+          { platform: 'etsy', externalId: 'c' },
+        ],
+        warnings: [],
+      },
+    ];
+    let index = 0;
+    const dispatcherWithResults = new TaskDispatcher({
+      store,
+      results,
+      checkpoints,
+      now: () => NOW,
+      extract: async () => pages[index++]!,
+    });
+
+    await dispatcherWithResults.accept({
+      taskId: 'dedupe',
+      platform: 'etsy',
+      action: 'search',
+      url: 'https://www.etsy.com/search?q=mug',
+    });
+    await dispatcherWithResults.run('dedupe');
+
+    expect((await results.listByTask('dedupe')).flatMap((row) => row.records)).toEqual([
+      { platform: 'etsy', externalId: 'a' },
+      { platform: 'etsy', externalId: 'b' },
+      { platform: 'etsy', externalId: 'c' },
+    ]);
+    expect((await store.get('dedupe'))?.recordsCollected).toBe(3);
+  });
   it('lets only one concurrent terminal transition win', async () => {
     await dispatcher.accept(input());
     await dispatcher.markRunning('task-1');

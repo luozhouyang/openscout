@@ -26,6 +26,10 @@ export interface SelectorMap {
     shopUrl?: FieldSelector;
     rating?: FieldSelector;
     reviewCount?: FieldSelector;
+    /** Link to the next search results document, when the platform paginates. */
+    nextPage?: FieldSelector;
+    /** Scrollable results container for infinite-scroll search pages. */
+    scrollContainer?: FieldSelector;
   };
   listing: {
     title: FieldSelector;

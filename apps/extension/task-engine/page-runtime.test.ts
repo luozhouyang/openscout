@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { ExtractPageInput } from './dispatcher';
-import { isSameNavigationTarget, toPageResult } from './page-runtime';
+import { isSameNavigationTarget, recordIdentity, toPageResult } from './page-runtime';
 
 const INPUT: ExtractPageInput = {
   task: {
@@ -30,6 +30,46 @@ describe('toPageResult', () => {
         INPUT,
       ),
     ).toMatchObject({ records: [{ id: 'b' }], nextCheckpoint: 'page:1' });
+  });
+
+  it('maps adapter pagination fields from the nested result', () => {
+    const result = toPageResult(
+      {
+        ok: true,
+        pageUrl: 'https://www.etsy.com/search?q=mug',
+        result: {
+          records: [{ externalId: 'a' }],
+          warnings: [],
+          nextCursor: 'scroll:2',
+          nextUrl: 'https://www.etsy.com/search?q=mug&page=2',
+          done: false,
+        },
+      },
+      INPUT,
+    );
+
+    expect(result).toMatchObject({
+      records: [{ externalId: 'a' }],
+      nextCheckpoint: 'scroll:2',
+      nextUrl: 'https://www.etsy.com/search?q=mug&page=2',
+    });
+    expect(result.done).toBeUndefined();
+  });
+
+  it('accepts pagination fields at the top level and maps done', () => {
+    const result = toPageResult(
+      {
+        ok: true,
+        pageUrl: 'https://www.etsy.com/search?q=mug',
+        nextCursor: 'scroll:3',
+        done: true,
+        result: { records: [], warnings: [] },
+      },
+      INPUT,
+    );
+
+    expect(result.nextCheckpoint).toBe('scroll:3');
+    expect(result.done).toBe(true);
   });
 
   it('reads the page auth state from the top-level page record only', () => {
@@ -86,6 +126,16 @@ describe('toPageResult', () => {
         INPUT,
       ),
     ).toThrowError(expect.objectContaining({ code: 'CAPTCHA', retryable: false }));
+  });
+});
+
+describe('recordIdentity', () => {
+  it('normalizes platform and external id and rejects incomplete records', () => {
+    expect(recordIdentity({ platform: ' Etsy ', externalId: ' 123 ' })).toBe('etsy:123');
+    expect(recordIdentity({ platform: 'etsy' })).toBeUndefined();
+    expect(recordIdentity({ externalId: '123' })).toBeUndefined();
+    expect(recordIdentity(null)).toBeUndefined();
+    expect(recordIdentity('etsy:123')).toBeUndefined();
   });
 });
 

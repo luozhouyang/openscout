@@ -7,7 +7,13 @@ import type {
 } from '@product-scout/contracts';
 import { AppError, canonicalizeUrl, newId, nowIso } from '@product-scout/shared';
 
-import type { ExtractionResult, PageContext, PageType, PlatformAdapter } from '../base/adapter';
+import type {
+  ExtractionResult,
+  PageContext,
+  PageType,
+  PlatformAdapter,
+  SearchPagination,
+} from '../base/adapter';
 import {
   TEMU_SELECTORS,
   collectImages,
@@ -229,6 +235,29 @@ function assertNotBlocked(document: Document): void {
     retryable: reason === 'captcha',
     context: { reason },
   });
+}
+
+/**
+ * Resolves a declared next-page link, accepting only same-platform https URLs.
+ * Most Temu search pages scroll instead of paginating, so this is usually
+ * absent and the adapter falls back to scroll mode.
+ */
+function nextSearchUrl(document: Document): string | undefined {
+  const raw = readHref(document, TEMU_SELECTORS.search.nextPage);
+  const resolved = resolveUrl(raw, document.baseURI);
+  if (resolved === undefined) {
+    return undefined;
+  }
+
+  try {
+    const url = new URL(resolved);
+    if (url.protocol !== 'https:' || !isTemuHostname(url.hostname)) {
+      return undefined;
+    }
+    return url.toString();
+  } catch {
+    return undefined;
+  }
 }
 
 function resolvePageUrl(document: Document): string {
@@ -1041,7 +1070,10 @@ export class TemuAdapter implements PlatformAdapter {
     const cards = queryAll(document, TEMU_SELECTORS.search.resultCards);
 
     if (cards.length === 0) {
-      return buildResult([], sourceUrl, ['No search results found on the page'], 0);
+      return {
+        ...buildResult([], sourceUrl, ['No search results found on the page'], 0),
+        done: true,
+      };
     }
 
     const warnings: string[] = [];
@@ -1064,7 +1096,25 @@ export class TemuAdapter implements PlatformAdapter {
       warnings.push('No search result records could be built from the page');
     }
 
-    return buildResult(listings, sourceUrl, warnings, completenessFrom(checks));
+    const nextUrl = nextSearchUrl(document);
+    return {
+      ...buildResult(listings, sourceUrl, warnings, completenessFrom(checks)),
+      ...(nextUrl === undefined ? {} : { nextUrl }),
+    };
+  }
+
+  searchPagination(document: Document): SearchPagination {
+    const nextUrl = nextSearchUrl(document);
+    if (nextUrl !== undefined) {
+      return { mode: 'next', nextUrl };
+    }
+    if (queryAll(document, TEMU_SELECTORS.search.resultCards).length === 0) {
+      return { mode: 'none' };
+    }
+    return {
+      mode: 'scroll',
+      scrollTarget: queryFirst(document, TEMU_SELECTORS.search.scrollContainer) ?? null,
+    };
   }
 
   async extractListingDetail(document: Document): Promise<ExtractionResult<ListingDetail>> {
