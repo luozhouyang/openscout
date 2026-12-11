@@ -3,6 +3,7 @@ import { QuickCollectPayloadSchema } from '@product-scout/contracts';
 import { runDataPipeline } from '@product-scout/data-engine';
 import {
   CollectionChunkRepository,
+  EvidenceRepository,
   ListingRepository,
   type DatabaseHandle,
 } from '@product-scout/database';
@@ -408,6 +409,73 @@ describe('CollectionService', () => {
     const listing = new ListingRepository(handle.db).findByPlatformExternalId('etsy', '123');
     expect(listing?.price).toBe(24);
     expect(listing?.currency).toBe('USD');
+  });
+
+  it('preserves the page auth state on normalized sources and evidence', async () => {
+    const task = await service.createTask({ goal: 'wall art', platforms: ['etsy'] });
+
+    await service.handleResult(payload({ taskId: `${task.id}::etsy`, authState: 'authenticated' }));
+
+    const evidence = new EvidenceRepository(handle.db).listBySource('marketplace', 'etsy');
+    expect(evidence.length).toBeGreaterThan(0);
+    expect(evidence.every((entry) => entry.metadata.authState === 'authenticated')).toBe(true);
+  });
+
+  it('routes a reviews result to the reviews table instead of listings', async () => {
+    const task = await service.createTask({ goal: 'wall art', platforms: ['etsy'] });
+
+    await service.handleResult(payload({ taskId: `${task.id}::etsy` }));
+    await service.handleResult(
+      payload({
+        taskId: `${task.id}::etsy`,
+        action: 'reviews',
+        pageIndex: 1,
+        chunkIndex: 0,
+        records: [
+          {
+            listingId: '123',
+            externalId: 'review-1',
+            rating: 5,
+            content: 'Lovely print',
+            createdAt: NOW,
+          },
+        ],
+      }),
+    );
+
+    const listing = new ListingRepository(handle.db).findByPlatformExternalId('etsy', '123');
+    expect(listing).toBeDefined();
+    if (listing === undefined) {
+      return;
+    }
+
+    const rows = handle.sqlite
+      .prepare(
+        'SELECT external_id, rating, content, collected_at FROM reviews WHERE listing_id = ?',
+      )
+      .all(listing.id) as Array<{
+      external_id: string;
+      rating: number;
+      content: string;
+      collected_at: string;
+    }>;
+    expect(rows).toEqual([
+      {
+        external_id: 'review-1',
+        rating: 5,
+        content: 'Lovely print',
+        collected_at: NOW,
+      },
+    ]);
+
+    // The review chunk must not create a second listing from a review record.
+    const listings = handle.sqlite
+      .prepare('SELECT COUNT(*) AS count FROM platform_listings')
+      .get() as { count: number };
+    expect(listings.count).toBe(1);
+    expect(new CollectionChunkRepository(handle.db).isProcessed(`${task.id}::etsy`, 1, 0)).toBe(
+      true,
+    );
   });
 
   it('upper-cases a lowercase nested price currency from the extension', async () => {

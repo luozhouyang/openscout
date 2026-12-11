@@ -1,4 +1,9 @@
-import type { CollectAction, CollectPlatform, MessageEnvelope } from '@product-scout/contracts';
+import type {
+  AuthState,
+  CollectAction,
+  CollectPlatform,
+  MessageEnvelope,
+} from '@product-scout/contracts';
 import { AppError, newId } from '@product-scout/shared';
 
 import type { CheckpointStore } from '../storage/checkpoint-store';
@@ -24,6 +29,16 @@ export interface AcceptTaskInput {
   query?: string | undefined;
   url: string;
   maxItems?: number | undefined;
+  /** Per-task page cap; falls back to the dispatcher default when omitted. */
+  maxPages?: number | undefined;
+  /** Expected page login state; a mismatch fails instead of retrying. */
+  expectedAuthState?: AuthState | undefined;
+  /** Login state observed when the task was accepted. Not a credential. */
+  authState?: AuthState | undefined;
+  /** Scheduled plan that produced the task; empty for manual tasks. */
+  scheduleId?: string | undefined;
+  /** When true results stay local and are never sent as desktop envelopes. */
+  localOnly?: boolean | undefined;
   checkpoint?: string | undefined;
   /**
    * Explicit permission to restart a task that already reached a terminal
@@ -43,6 +58,8 @@ export interface ExtractPageInput {
   checkpoint?: string | undefined;
   query?: string | undefined;
   maxItems?: number | undefined;
+  /** Expected page login state; the content script fails on a mismatch. */
+  expectedAuthState?: AuthState | undefined;
   /** True for the first page of this pass; the tab must reload before extraction. */
   firstPage?: boolean | undefined;
 }
@@ -58,6 +75,8 @@ export interface ExtractPageResult {
   done?: boolean | undefined;
   totalChunks?: number | undefined;
   chunkIndex?: number | undefined;
+  /** Page-level login state reported by the content script. */
+  authState?: AuthState | undefined;
 }
 
 export type PageExtractor = (input: ExtractPageInput) => Promise<ExtractPageResult>;
@@ -288,6 +307,13 @@ export class TaskDispatcher {
       ...(input.query === undefined ? {} : { query: input.query }),
       url: input.url,
       ...(input.maxItems === undefined ? {} : { maxItems: input.maxItems }),
+      ...(input.maxPages === undefined ? {} : { maxPages: input.maxPages }),
+      ...(input.expectedAuthState === undefined
+        ? {}
+        : { expectedAuthState: input.expectedAuthState }),
+      ...(input.authState === undefined ? {} : { authState: input.authState }),
+      ...(input.scheduleId === undefined ? {} : { scheduleId: input.scheduleId }),
+      ...(input.localOnly === undefined ? {} : { localOnly: input.localOnly }),
       ...(input.checkpoint === undefined ? {} : { checkpoint: input.checkpoint }),
     };
 
@@ -623,6 +649,8 @@ export class TaskDispatcher {
             ...(decision.nextCheckpoint === undefined
               ? {}
               : { checkpoint: decision.nextCheckpoint }),
+            ...(current.action === undefined ? {} : { action: current.action as CollectAction }),
+            ...(result.authState === undefined ? {} : { authState: result.authState }),
           });
           collected = outcome.recordsCollected;
           resultCount = outcome.resultCount;

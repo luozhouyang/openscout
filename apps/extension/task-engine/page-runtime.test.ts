@@ -32,6 +32,42 @@ describe('toPageResult', () => {
     ).toMatchObject({ records: [{ id: 'b' }], nextCheckpoint: 'page:1' });
   });
 
+  it('reads the page auth state from the top-level page record only', () => {
+    expect(
+      toPageResult(
+        {
+          page: { authState: 'authenticated' },
+          result: { records: [], warnings: [] },
+        },
+        INPUT,
+      ),
+    ).toMatchObject({ authState: 'authenticated' });
+
+    expect(
+      toPageResult(
+        {
+          page: {},
+          result: { records: [], warnings: [], authState: 'anonymous' },
+        },
+        INPUT,
+      ),
+    ).toMatchObject({ authState: 'anonymous' });
+
+    expect(
+      toPageResult(
+        {
+          page: { authState: 'logged-in' },
+          result: { records: [], warnings: [], authState: 'anonymous' },
+        },
+        INPUT,
+      ),
+    ).not.toHaveProperty('authState');
+
+    expect(toPageResult({ result: { records: [], warnings: [] } }, INPUT)).not.toHaveProperty(
+      'authState',
+    );
+  });
+
   it('rejects a reply without a records array', () => {
     expect(() => toPageResult({ warnings: [] }, INPUT)).toThrowError(/records array/u);
     expect(() => toPageResult(undefined, INPUT)).toThrowError(/no extraction result/u);

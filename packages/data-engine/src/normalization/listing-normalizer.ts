@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import type { JsonObject, NormalizedListing } from '@product-scout/contracts';
+import type { AuthState, JsonObject, NormalizedListing } from '@product-scout/contracts';
 import { canonicalizeUrl } from '@product-scout/shared';
 
 import { parsePrice } from './price-parser.ts';
@@ -32,6 +32,8 @@ export interface AdapterListing {
     sourceUrl?: string;
     collectedAt?: string;
     extractionMethod?: string;
+    /** Page-level login state; copied through to the normalized listing. */
+    authState?: AuthState;
   };
 }
 
@@ -210,6 +212,7 @@ export function normalizeListing(
       sourceUrl,
       collectedAt,
       extractionMethod,
+      ...(raw.source?.authState === undefined ? {} : { authState: raw.source.authState }),
     },
   };
 }

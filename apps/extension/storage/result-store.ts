@@ -1,3 +1,4 @@
+import type { AuthState, CollectAction } from '@product-scout/contracts';
 import { newId } from '@product-scout/shared';
 import type { IDBPDatabase } from 'idb';
 
@@ -25,6 +26,10 @@ export interface ResultInput {
   warnings?: string[] | undefined;
   /** Resume cursor produced alongside this chunk. */
   checkpoint?: string | undefined;
+  /** Action that produced the records; `reviews` routes them to the review table. */
+  action?: CollectAction | undefined;
+  /** Page-level login state at extraction time. */
+  authState?: AuthState | undefined;
 }
 
 export interface IngestResult {
@@ -89,17 +94,32 @@ export class ResultStore {
       ...(input.chunkIndex === undefined ? {} : { chunkIndex: input.chunkIndex }),
       ...(input.totalChunks === undefined ? {} : { totalChunks: input.totalChunks }),
       ...(input.checkpoint === undefined ? {} : { nextCheckpoint: input.checkpoint }),
+      ...(input.action === undefined ? {} : { action: input.action }),
+      ...(input.authState === undefined ? {} : { authState: input.authState }),
     };
 
     let stored: ResultRecord | undefined = existing;
     if (existing === undefined) {
       await results.put(record);
       stored = record;
-    } else if (input.checkpoint !== undefined && existing.nextCheckpoint !== input.checkpoint) {
-      // Replaying an older row (created before results carried cursors) should
-      // backfill the cursor without changing records or counters.
-      stored = { ...existing, nextCheckpoint: input.checkpoint };
-      await results.put(stored);
+    } else {
+      // Replaying an older row (created before results carried provenance)
+      // should backfill metadata without changing records or counters.
+      const patch: Partial<ResultRecord> = {
+        ...(input.checkpoint === undefined || existing.nextCheckpoint === input.checkpoint
+          ? {}
+          : { nextCheckpoint: input.checkpoint }),
+        ...(input.action === undefined || existing.action === input.action
+          ? {}
+          : { action: input.action }),
+        ...(input.authState === undefined || existing.authState === input.authState
+          ? {}
+          : { authState: input.authState }),
+      };
+      if (Object.keys(patch).length > 0) {
+        stored = { ...existing, ...patch };
+        await results.put(stored);
+      }
     }
 
     // Recompute from the store rather than adding a delta, so retries and

@@ -172,6 +172,7 @@ export function generateEvidence(input: EvidenceGenerationInput): Evidence[] {
         platform: listing.platform,
         externalId: listing.externalId,
         extractionMethod: listing.source.extractionMethod,
+        ...(listing.source.authState === undefined ? {} : { authState: listing.source.authState }),
         ...input.metadata,
       },
     });

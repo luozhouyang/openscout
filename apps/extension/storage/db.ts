@@ -1,3 +1,4 @@
+import type { AuthState, CollectAction } from '@product-scout/contracts';
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
 
 /** IndexedDB database shared by every extension storage module. */
@@ -21,6 +22,16 @@ export interface TaskRecord {
   query?: string | undefined;
   url?: string | undefined;
   maxItems?: number | undefined;
+  /** Per-task page cap; overrides the dispatcher default when present. */
+  maxPages?: number | undefined;
+  /** Expected page login state; a mismatch fails the task without retrying. */
+  expectedAuthState?: AuthState | undefined;
+  /** Login state observed when the task last ran. Not a credential. */
+  authState?: AuthState | undefined;
+  /** Scheduled plan that produced the task; empty for manual tasks. */
+  scheduleId?: string | undefined;
+  /** When true results stay local and are never sent as desktop envelopes. */
+  localOnly?: boolean | undefined;
   checkpoint?: string | undefined;
   recordsCollected: number;
   resultCount?: number | undefined;
@@ -55,6 +66,10 @@ export interface ResultRecord {
   totalChunks?: number | undefined;
   /** Adapter cursor for the page after this chunk, when pagination continues. */
   nextCheckpoint?: string | undefined;
+  /** Action that produced the records; `reviews` routes them to the review table. */
+  action?: CollectAction | undefined;
+  /** Page-level login state at extraction time. Not a credential. */
+  authState?: AuthState | undefined;
   warnings: string[];
   receivedAt: string;
 }

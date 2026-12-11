@@ -4,7 +4,11 @@ import type {
   CollectionEvent,
   MessageEnvelope,
 } from '@product-scout/contracts';
-import { ListingRepository, type DatabaseHandle } from '@product-scout/database';
+import {
+  CollectionChunkRepository,
+  ListingRepository,
+  type DatabaseHandle,
+} from '@product-scout/database';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { ExtensionGateway } from '../../apps/desktop/src/main/channel/gateway.ts';
@@ -69,6 +73,68 @@ describe('collection flow', () => {
     await collection.handleResult(payload);
 
     expect(collection.getStoredResultCount('task-1')).toBe(1);
+  });
+
+  it('persists a reviews result into the reviews table without creating listings', async () => {
+    const collection = new CollectionService({ database: handle });
+
+    const listingPayload: CollectResultPayload = {
+      taskId: 'task-1',
+      platform: 'etsy',
+      action: 'search',
+      pageUrl: 'https://www.etsy.com/search?q=wall+art',
+      records: [
+        { externalId: 'listing-1', title: 'Wall art', url: 'https://www.etsy.com/listing/1' },
+      ],
+      extractedAt: NOW,
+      pageIndex: 0,
+      chunkIndex: 0,
+      warnings: [],
+      authState: 'authenticated',
+    };
+    await collection.handleResult(listingPayload);
+
+    const listing = new ListingRepository(handle.db).findByPlatformExternalId('etsy', 'listing-1');
+    expect(listing).toBeDefined();
+    if (listing === undefined) {
+      return;
+    }
+
+    const reviewsPayload: CollectResultPayload = {
+      taskId: 'task-1',
+      platform: 'etsy',
+      action: 'reviews',
+      pageUrl: 'https://www.etsy.com/listing/1/reviews',
+      records: [
+        {
+          listingId: 'listing-1',
+          externalId: 'review-1',
+          rating: 5,
+          content: 'Exactly as pictured',
+          createdAt: NOW,
+          collectedAt: NOW,
+        },
+      ],
+      extractedAt: NOW,
+      pageIndex: 1,
+      chunkIndex: 0,
+      warnings: [],
+      authState: 'authenticated',
+    };
+    await collection.handleResult(reviewsPayload);
+
+    const reviews = handle.sqlite
+      .prepare('SELECT external_id, rating, content FROM reviews WHERE listing_id = ?')
+      .all(listing.id) as Array<{ external_id: string; rating: number; content: string }>;
+    expect(reviews).toEqual([
+      { external_id: 'review-1', rating: 5, content: 'Exactly as pictured' },
+    ]);
+
+    const listingCount = handle.sqlite
+      .prepare('SELECT COUNT(*) AS count FROM platform_listings')
+      .get() as { count: number };
+    expect(listingCount.count).toBe(1);
+    expect(new CollectionChunkRepository(handle.db).isProcessed('task-1', 1, 0)).toBe(true);
   });
 
   it('runs create task -> collect.task -> accepted -> result -> completed', async () => {

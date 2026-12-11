@@ -9,6 +9,7 @@ import {
   NonNegativeNumberSchema,
   UrlSchema,
 } from '../schemas/primitives.ts';
+import { AuthStateSchema } from './auth.ts';
 
 export const ProductTypeSchema = z.enum(['physical', 'digital', 'handmade', 'pod', 'unknown']);
 
@@ -126,6 +127,8 @@ export const NormalizedListingSchema = z.object({
     sourceUrl: UrlSchema,
     collectedAt: IsoDateSchema,
     extractionMethod: z.string().min(1),
+    /** Page-level login state when the record was collected. Not a credential. */
+    authState: AuthStateSchema.optional(),
   }),
 });
 

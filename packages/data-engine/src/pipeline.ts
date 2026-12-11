@@ -605,8 +605,21 @@ function executePipeline(raw: PipelineRawInput, deps: PipelineDeps): PipelineRes
       }
     }
 
+    // Review-only chunks have no items, so resolve already-stored listings by
+    // the chunk's platform before skipping a review as unjoinable.
+    const reviewPlatform = raw.sourceId ?? deps.sourceId;
+
     for (const review of raw.reviews) {
-      const target = listingsByExternalId.get(review.listingExternalId);
+      let target = listingsByExternalId.get(review.listingExternalId);
+      if (target === undefined && reviewPlatform !== undefined) {
+        const existing = deps.listings.findByPlatformExternalId?.(
+          reviewPlatform,
+          review.listingExternalId,
+        );
+        if (existing !== undefined) {
+          target = { id: existing.id };
+        }
+      }
       if (target === undefined) {
         warnings.push(`review skipped: listing not found (${review.listingExternalId})`);
         continue;

@@ -1,3 +1,4 @@
+import type { AuthState } from '@product-scout/contracts';
 import { AppError, type AppErrorCode } from '@product-scout/shared';
 
 import type { ExtractPageInput, ExtractPageResult } from './dispatcher';
@@ -72,6 +73,14 @@ export function toPageResult(value: unknown, input: ExtractPageInput): ExtractPa
   const extractedAt = typeof nested['extractedAt'] === 'string' ? nested['extractedAt'] : undefined;
   const totalChunks = typeof nested['totalChunks'] === 'number' ? nested['totalChunks'] : undefined;
   const chunkIndex = typeof nested['chunkIndex'] === 'number' ? nested['chunkIndex'] : undefined;
+  // The content script reports the detected page at the top level; the nested
+  // extraction result is the fallback for runtimes that inline it.
+  const pageRecord = asRecord(record?.['page']);
+  const rawAuthState = pageRecord?.['authState'] ?? nested['authState'];
+  const authState: AuthState | undefined =
+    rawAuthState === 'authenticated' || rawAuthState === 'anonymous' || rawAuthState === 'unknown'
+      ? rawAuthState
+      : undefined;
 
   return {
     records,
@@ -82,6 +91,7 @@ export function toPageResult(value: unknown, input: ExtractPageInput): ExtractPa
     ...(extractedAt === undefined ? {} : { extractedAt }),
     ...(totalChunks === undefined ? {} : { totalChunks }),
     ...(chunkIndex === undefined ? {} : { chunkIndex }),
+    ...(authState === undefined ? {} : { authState }),
     ...(nested['done'] === true ? { done: true } : {}),
   };
 }

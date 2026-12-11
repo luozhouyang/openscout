@@ -1,4 +1,5 @@
 import type {
+  AuthState,
   CollectAction,
   CollectPlatform,
   CollectResultPayload,
@@ -18,6 +19,7 @@ import {
   runDataPipeline,
   type AdapterListing,
   type PipelineDeps,
+  type PipelineRawReview,
   type PipelineResult,
 } from '@product-scout/data-engine';
 import {
@@ -163,6 +165,12 @@ function stringArray(value: unknown): string[] | undefined {
   return strings.length > 0 ? strings : undefined;
 }
 
+function authStateOf(value: unknown): AuthState | undefined {
+  return value === 'authenticated' || value === 'anonymous' || value === 'unknown'
+    ? value
+    : undefined;
+}
+
 function sellerRef(value: unknown): { externalId: string; name?: string } | undefined {
   const record = asRecord(value);
   if (record === undefined || typeof record.externalId !== 'string') {
@@ -187,6 +195,8 @@ function toAdapterListing(
   const images = stringArray(record.images) ?? stringArray(record.imageUrls);
   const seller = sellerRef(record.seller);
   const attributes = asRecord(record.attributes);
+  const source = asRecord(record.source);
+  const authState = authStateOf(payload.authState ?? source?.['authState']);
   const price = record.price;
   const priceCurrency =
     typeof price === 'object' &&
@@ -224,7 +234,55 @@ function toAdapterListing(
       sourceUrl: payload.pageUrl,
       collectedAt: payload.extractedAt,
       extractionMethod: 'extension',
+      ...(authState === undefined ? {} : { authState }),
     },
+  };
+}
+
+/**
+ * Maps one extension review record to the pipeline's raw review shape.
+ *
+ * Review records carry the platform's external listing id in `listingId`, so
+ * the pipeline can join them to the listing written by an earlier chunk.
+ * Incomplete records are dropped rather than persisted with invented fields.
+ */
+function toRawReview(value: unknown): PipelineRawReview | undefined {
+  const record = asRecord(value);
+  if (record === undefined) {
+    return undefined;
+  }
+
+  const listingExternalId =
+    typeof record.listingId === 'string' && record.listingId.length > 0
+      ? record.listingId
+      : undefined;
+  const externalId =
+    typeof record.externalId === 'string' && record.externalId.length > 0
+      ? record.externalId
+      : undefined;
+  const rating =
+    typeof record.rating === 'number' && Number.isFinite(record.rating) ? record.rating : undefined;
+  const content = typeof record.content === 'string' ? record.content : undefined;
+  const createdAt = typeof record.createdAt === 'string' ? record.createdAt : undefined;
+
+  if (
+    listingExternalId === undefined ||
+    externalId === undefined ||
+    rating === undefined ||
+    content === undefined ||
+    createdAt === undefined
+  ) {
+    return undefined;
+  }
+
+  return {
+    listingExternalId,
+    externalId,
+    rating,
+    content,
+    createdAt,
+    ...(typeof record.language === 'string' ? { language: record.language } : {}),
+    ...(typeof record.country === 'string' ? { country: record.country } : {}),
   };
 }
 
@@ -827,21 +885,33 @@ export class CollectionService {
       return;
     }
 
-    const items = result.records
-      .map((record) => toAdapterListing(record, result))
-      .filter((listing): listing is AdapterListing => listing !== undefined);
+    // Review chunks are produced by `extractReviews`, not by a listing
+    // adapter. Mapping them as listings would create fake products, so they
+    // take the pipeline's review path and join an earlier listing by external id.
+    const isReviewChunk = result.action === 'reviews';
+    const items = isReviewChunk
+      ? []
+      : result.records
+          .map((record) => toAdapterListing(record, result))
+          .filter((listing): listing is AdapterListing => listing !== undefined);
+    const reviews = isReviewChunk
+      ? result.records
+          .map((record) => toRawReview(record))
+          .filter((review): review is PipelineRawReview => review !== undefined)
+      : undefined;
 
-    await this.ingestInTransaction(result, items);
+    await this.ingestInTransaction(result, items, reviews);
 
     const task = this.ensureRunning(researchTaskId);
     if (task === undefined) {
       return;
     }
 
+    const collected = isReviewChunk ? (reviews?.length ?? 0) : items.length;
     const progress = this.progressFor(task, result);
     const updated = this.updateTask(researchTaskId, { progress });
     this.emitTaskUpdated(updated);
-    this.emitProgress(researchTaskId, progress, `Collected ${items.length} records`);
+    this.emitProgress(researchTaskId, progress, `Collected ${collected} records`);
   }
 
   /**
@@ -856,6 +926,7 @@ export class CollectionService {
   private async ingestInTransaction(
     result: CollectResultPayload,
     items: AdapterListing[],
+    reviews?: PipelineRawReview[],
   ): Promise<void> {
     const pageIndex = result.pageIndex ?? 0;
     const chunkIndex = result.chunkIndex ?? 0;
@@ -867,6 +938,7 @@ export class CollectionService {
       await this.runPipeline(
         {
           items,
+          ...(reviews === undefined ? {} : { reviews }),
           chunkId: `${extensionTask}:${pageIndex}:${chunkIndex}`,
           sourceId: result.platform,
           collectedAt: result.extractedAt,

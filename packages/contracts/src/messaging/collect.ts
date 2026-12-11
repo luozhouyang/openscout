@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { IdSchema, IsoDateSchema, UrlSchema } from '../schemas/primitives.ts';
+import { AuthStateSchema } from '../domain/auth.ts';
 
 export const CollectPlatformSchema = z.enum(['etsy', 'temu']);
 
@@ -25,6 +26,11 @@ export type CollectTaskPayload = z.infer<typeof CollectTaskPayloadSchema>;
 export const CollectResultPayloadSchema = z.object({
   taskId: IdSchema,
   platform: z.string().min(1),
+  /**
+   * Action that produced the records. Optional for older extensions; when it
+   * is `reviews`, records are mapped to the review pipeline instead of listings.
+   */
+  action: CollectActionSchema.optional(),
   pageUrl: UrlSchema,
   records: z.array(z.unknown()),
   extractedAt: IsoDateSchema,
@@ -33,6 +39,7 @@ export const CollectResultPayloadSchema = z.object({
   warnings: z.array(z.string()),
   chunkIndex: z.number().int().nonnegative().optional(),
   totalChunks: z.number().int().positive().optional(),
+  authState: AuthStateSchema.optional(),
 });
 
 export type CollectResultPayload = z.infer<typeof CollectResultPayloadSchema>;

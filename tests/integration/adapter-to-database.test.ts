@@ -343,4 +343,29 @@ describe('adapter to database pipeline', () => {
     expect(countRows(harness.handle, 'reviews')).toBe(3);
     expect(countRows(harness.handle, 'evidence')).toBe(result.counts.evidence);
   });
+
+  it('carries the page auth state into normalized sources and evidence metadata', async () => {
+    const adapter = new EtsyAdapter();
+    const search = await adapter.extractSearchResults(
+      fixtureDocument('etsy', 'search.html', ETSY_SEARCH_URL),
+    );
+    const first = search.data[0];
+    expect(first).toBeDefined();
+    if (first === undefined) {
+      return;
+    }
+
+    const result = await run(harness, {
+      chunkId: 'etsy-auth-state',
+      sourceId: 'etsy',
+      items: [{ ...first, source: { ...first.source, authState: 'authenticated' } }],
+    });
+
+    expect(result.counts.listings).toBe(1);
+    expect(result.listings[0]?.source.authState).toBe('authenticated');
+
+    const evidence = harness.evidence.listBySource('marketplace', 'etsy');
+    expect(evidence.length).toBeGreaterThan(0);
+    expect(evidence.every((entry) => entry.metadata.authState === 'authenticated')).toBe(true);
+  });
 });
