@@ -511,7 +511,17 @@ export class TaskDispatcher {
     let resultCount = Math.max(initial.resultCount ?? 0, stored.length);
     let firstPage = true;
     const visited = new Set<number>();
+    // De-duplicate across the whole task, not just this run: a pause/resume
+    // re-snapshots the page and replays cards already persisted above.
     const seenRecords = new Set<string>();
+    for (const row of stored) {
+      for (const record of row.records) {
+        const key = recordIdentity(record);
+        if (key !== undefined) {
+          seenRecords.add(key);
+        }
+      }
+    }
 
     try {
       if (resume?.done === true || isDoneCheckpoint(initial.checkpoint)) {
@@ -594,21 +604,28 @@ export class TaskDispatcher {
 
           const decisionPage = parsePageCheckpoint(persistedDecision.nextCheckpoint);
           const decisionNext = decisionPage ?? pageIndex + 1;
-          if (persistedDecision.nextCheckpoint !== undefined && decisionNext > pageIndex) {
+          // Etsy paginates by URL only, so a decision without a checkpoint is
+          // still a valid continuation once its chunk exists.
+          const hasPersistedNext =
+            persistedDecision.nextCheckpoint !== undefined ||
+            persistedDecision.nextUrl !== undefined;
+          if (hasPersistedNext && decisionNext > pageIndex) {
+            const nextCursor =
+              persistedDecision.nextCheckpoint ?? encodePageCheckpoint(decisionNext);
             await manager?.commitPage(taskId, decisionNext, {
-              cursor: persistedDecision.nextCheckpoint,
+              cursor: nextCursor,
               url: persistedDecision.nextUrl ?? persistedDecision.pageUrl ?? url,
             });
             const progress = await this.recordProgress(taskId, {
               recordsCollected: collected,
               resultCount,
-              checkpoint: persistedDecision.nextCheckpoint,
+              checkpoint: nextCursor,
             });
             if (progress !== undefined && STOPPED.has(progress.status)) {
               return;
             }
             pageIndex = decisionNext;
-            cursor = persistedDecision.nextCheckpoint;
+            cursor = nextCursor;
             url = persistedDecision.nextUrl ?? url;
             continue;
           }
@@ -644,9 +661,9 @@ export class TaskDispatcher {
         }
 
         // Scroll batches can repeat cards that are still in the DOM. Only
-        // ingest a `platform + externalId` once per task run; records without
+        // ingest a `platform + externalId` once per task; records without
         // identity are kept rather than silently dropped.
-        const freshRecords = result.records.filter((record) => {
+        const uniqueRecords = result.records.filter((record) => {
           const key = recordIdentity(record);
           if (key === undefined) {
             return true;
@@ -658,6 +675,15 @@ export class TaskDispatcher {
           return true;
         });
 
+        // The task's maxItems is a total budget, so each page may only ingest
+        // its share of the remaining allowance.
+        const remaining =
+          current.maxItems === undefined
+            ? Number.POSITIVE_INFINITY
+            : Math.max(0, current.maxItems - collected);
+        const pageRecords = uniqueRecords.slice(0, remaining);
+        const truncatedByMax = pageRecords.length < uniqueRecords.length;
+
         const pageUrl = result.pageUrl ?? url;
         const extractedAt = result.extractedAt ?? this.now();
         // `nextUrl` alone is a valid continuation: Etsy navigates to the next
@@ -668,11 +694,12 @@ export class TaskDispatcher {
         const parsedNext = parsePageCheckpoint(result.nextCheckpoint);
         const nextPage = parsedNext ?? pageIndex + 1;
         const advances = hasNext && nextPage > pageIndex;
-        const projectedCollected = collected + freshRecords.length;
+        const projectedCollected = collected + pageRecords.length;
         const reachedMaxItems =
           current.maxItems !== undefined && projectedCollected >= current.maxItems;
         const reachedPageCap = nextPage >= maxPages;
-        const done = !advances || result.done === true || reachedMaxItems || reachedPageCap;
+        const done =
+          !advances || result.done === true || truncatedByMax || reachedMaxItems || reachedPageCap;
         const decision: PageDecision = {
           pageIndex,
           done,
@@ -701,7 +728,7 @@ export class TaskDispatcher {
             taskId,
             platform: current.platform ?? 'unknown',
             pageUrl,
-            records: freshRecords,
+            records: pageRecords,
             extractedAt,
             pageIndex,
             chunkIndex: result.chunkIndex ?? 0,
@@ -717,7 +744,7 @@ export class TaskDispatcher {
           resultCount = outcome.resultCount;
           this.onResult?.(outcome);
         } else {
-          collected += freshRecords.length;
+          collected += pageRecords.length;
           resultCount += 1;
         }
 

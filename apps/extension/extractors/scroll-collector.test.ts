@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { ExtractionResult } from '../adapters/base/adapter';
+import { appErrorFromExtractionFailure, type ExtractionFailure } from './extraction-runtime';
 import { ScrollCollector } from './scroll-collector';
 
 interface Raw {
@@ -109,6 +110,75 @@ describe('ScrollCollector', () => {
       [raw('a')],
     );
     await expect(capped.next()).resolves.toMatchObject({ done: true });
+  });
+
+  it('truncates a batch to the remaining maxItems budget', async () => {
+    const collector = new ScrollCollector(
+      {
+        extract: vi
+          .fn<() => Promise<ExtractionResult<Raw>>>()
+          .mockResolvedValueOnce(extraction([raw('b'), raw('c')])),
+        scroll: vi.fn().mockResolvedValue(undefined),
+        keyOf: (record) => `${record.platform}:${record.externalId}`,
+        maxItems: 2,
+      },
+      [raw('a')],
+    );
+
+    await expect(collector.next()).resolves.toEqual({ records: [raw('b')], done: true });
+  });
+
+  it('does not extract when the signal aborts during the scroll', async () => {
+    const controller = new AbortController();
+    const extract = vi.fn<() => Promise<ExtractionResult<Raw>>>();
+    const collector = new ScrollCollector(
+      {
+        extract,
+        scroll: vi.fn(async () => {
+          controller.abort();
+        }),
+        keyOf: (record: Raw) => `${record.platform}:${record.externalId}`,
+        signal: controller.signal,
+      },
+      [],
+    );
+
+    await expect(collector.next()).resolves.toEqual({ records: [], done: true });
+    expect(extract).not.toHaveBeenCalled();
+  });
+
+  it('preserves the block reason when the scroll extractor throws', async () => {
+    const failure: ExtractionFailure = {
+      ok: false,
+      errorCode: 'EXTRACTION_FAILED',
+      message: 'Etsy returned a blocked page',
+      retryable: true,
+      reason: 'captcha',
+      pageUrl: 'https://www.etsy.com/search?q=mug',
+      result: {
+        data: [],
+        records: [],
+        warnings: [],
+        sourceUrl: 'https://www.etsy.com/search?q=mug',
+        extractedAt: '2026-12-11T00:00:00.000Z',
+        completeness: 0,
+      },
+    };
+    const collector = new ScrollCollector<Raw>(
+      {
+        extract: async () => {
+          throw appErrorFromExtractionFailure(failure);
+        },
+        scroll: vi.fn().mockResolvedValue(undefined),
+        keyOf: (record) => `${record.platform}:${record.externalId}`,
+      },
+      [],
+    );
+
+    await expect(collector.next()).rejects.toMatchObject({
+      code: 'EXTRACTION_FAILED',
+      context: { reason: 'captcha' },
+    });
   });
 
   it('stops immediately when the adapter reports done or the signal aborts', async () => {

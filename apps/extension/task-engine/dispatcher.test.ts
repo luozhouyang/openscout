@@ -851,6 +851,154 @@ describe('TaskDispatcher', () => {
     ]);
     expect((await store.get('dedupe'))?.recordsCollected).toBe(3);
   });
+  it('caps cross-page records at the task maxItems budget', async () => {
+    const results = await ResultStore.open('dispatcher-test');
+    await store.put({
+      taskId: 'max-pages',
+      status: 'accepted',
+      platform: 'etsy',
+      action: 'search',
+      url: 'https://www.etsy.com/search?q=art',
+      maxItems: 40,
+      recordsCollected: 0,
+      createdAt: NOW,
+      updatedAt: NOW,
+    });
+
+    const first = Array.from({ length: 30 }, (_, index) => ({
+      platform: 'etsy',
+      externalId: `a-${index}`,
+    }));
+    const second = Array.from({ length: 40 }, (_, index) => ({
+      platform: 'etsy',
+      externalId: `b-${index}`,
+    }));
+    let page = 0;
+    const extract = vi.fn(async () => {
+      page += 1;
+      return page === 1
+        ? { records: first, warnings: [], nextCheckpoint: 'page:1' }
+        : { records: second, warnings: [] };
+    });
+    const runner = new TaskDispatcher({ store, results, now: () => NOW, extract });
+
+    await runner.run('max-pages');
+
+    const rows = await results.listByTask('max-pages');
+    expect(rows.flatMap((row) => row.records)).toHaveLength(40);
+    expect((await store.get('max-pages'))?.recordsCollected).toBe(40);
+    expect((await store.get('max-pages'))?.status).toBe('completed');
+  });
+
+  it('de-duplicates replayed records after resuming from stored results', async () => {
+    const results = await ResultStore.open('dispatcher-test');
+    const checkpoints = await CheckpointStore.open('dispatcher-test');
+    await store.put({
+      taskId: 'resume-dedupe',
+      status: 'accepted',
+      platform: 'etsy',
+      action: 'search',
+      url: 'https://www.etsy.com/search?q=art',
+      checkpoint: 'page:1',
+      recordsCollected: 1,
+      createdAt: NOW,
+      updatedAt: NOW,
+    });
+    await results.ingest({
+      taskId: 'resume-dedupe',
+      platform: 'etsy',
+      pageUrl: 'https://www.etsy.com/search?q=art',
+      records: [{ platform: 'etsy', externalId: 'a' }],
+      extractedAt: NOW,
+      pageIndex: 0,
+      chunkIndex: 0,
+      warnings: [],
+    });
+
+    const extract = vi.fn().mockResolvedValue({
+      records: [
+        { platform: 'etsy', externalId: 'a' },
+        { platform: 'etsy', externalId: 'b' },
+      ],
+      warnings: [],
+      done: true,
+    });
+    const runner = new TaskDispatcher({ store, results, checkpoints, now: () => NOW, extract });
+
+    await runner.run('resume-dedupe');
+
+    expect(extract).toHaveBeenCalledTimes(1);
+    expect(await store.get('resume-dedupe')).toMatchObject({
+      status: 'completed',
+      recordsCollected: 2,
+    });
+    expect((await results.listByTask('resume-dedupe')).flatMap((row) => row.records)).toEqual([
+      { platform: 'etsy', externalId: 'a' },
+      { platform: 'etsy', externalId: 'b' },
+    ]);
+  });
+
+  it('resumes a nextUrl-only decision without re-extracting the committed page', async () => {
+    const results = await ResultStore.open('dispatcher-test');
+    const checkpoints = await CheckpointStore.open('dispatcher-test');
+    const manager = new CheckpointManager(checkpoints, () => NOW);
+    await store.put({
+      taskId: 'resume-url',
+      status: 'accepted',
+      platform: 'etsy',
+      action: 'search',
+      url: 'https://www.etsy.com/search?q=art',
+      recordsCollected: 1,
+      createdAt: NOW,
+      updatedAt: NOW,
+    });
+    await results.ingest({
+      taskId: 'resume-url',
+      platform: 'etsy',
+      pageUrl: 'https://www.etsy.com/search?q=art',
+      records: [{ platform: 'etsy', externalId: 'a' }],
+      extractedAt: NOW,
+      pageIndex: 0,
+      chunkIndex: 0,
+      warnings: [],
+    });
+    await manager.saveDecision(
+      'resume-url',
+      0,
+      {
+        pageIndex: 0,
+        done: false,
+        nextUrl: 'https://www.etsy.com/search?q=art&page=2',
+        pageUrl: 'https://www.etsy.com/search?q=art',
+      },
+      { cursor: 'page:0', url: 'https://www.etsy.com/search?q=art' },
+    );
+
+    const extract = vi.fn().mockResolvedValue({
+      records: [{ platform: 'etsy', externalId: 'b' }],
+      warnings: [],
+      done: true,
+    });
+    const runner = new TaskDispatcher({ store, results, checkpoints, now: () => NOW, extract });
+
+    await runner.run('resume-url');
+
+    expect(extract).toHaveBeenCalledWith(
+      expect.objectContaining({
+        pageIndex: 1,
+        url: 'https://www.etsy.com/search?q=art&page=2',
+        checkpoint: 'page:1',
+      }),
+    );
+    expect((await results.listByTask('resume-url')).flatMap((row) => row.records)).toEqual([
+      { platform: 'etsy', externalId: 'a' },
+      { platform: 'etsy', externalId: 'b' },
+    ]);
+    expect(await store.get('resume-url')).toMatchObject({
+      status: 'completed',
+      recordsCollected: 2,
+    });
+  });
   it('lets only one concurrent terminal transition win', async () => {
     await dispatcher.accept(input());
     await dispatcher.markRunning('task-1');

@@ -13,6 +13,10 @@ export interface ScrollCollectorOptions<T> {
   signal?: AbortSignal;
 }
 
+function isAborted(signal: AbortSignal | undefined): boolean {
+  return signal?.aborted === true;
+}
+
 export interface ScrollBatch<T> {
   records: T[];
   nextCursor?: string;
@@ -32,6 +36,7 @@ export class ScrollCollector<T> {
   private readonly seen = new Set<string>();
   private step = 0;
   private idleSteps = 0;
+  private emittedCount = 0;
   private done = false;
 
   constructor(
@@ -39,41 +44,67 @@ export class ScrollCollector<T> {
     initial: readonly T[] = [],
   ) {
     for (const record of initial) {
-      this.remember(record);
+      if (this.remember(record)) {
+        this.emittedCount += 1;
+      }
     }
   }
 
-  private remember(record: T): void {
+  /** Returns false when the record was already emitted/seen. */
+  private remember(record: T): boolean {
     const key = this.options.keyOf(record);
-    if (key !== undefined) {
-      this.seen.add(key);
+    if (key === undefined) {
+      return true;
     }
+    if (this.seen.has(key)) {
+      return false;
+    }
+    this.seen.add(key);
+    return true;
   }
 
   async next(): Promise<ScrollBatch<T>> {
-    if (this.done || this.options.signal?.aborted === true) {
+    if (
+      this.done ||
+      isAborted(this.options.signal) ||
+      (this.options.maxItems !== undefined && this.emittedCount >= this.options.maxItems)
+    ) {
+      this.done = true;
       return { records: [], done: true };
     }
 
     await this.options.scroll();
+    // The tab may have been paused/cancelled while the scroll was settling;
+    // do not spend another extraction in that case.
+    if (isAborted(this.options.signal)) {
+      this.done = true;
+      return { records: [], done: true };
+    }
     this.step += 1;
 
     const result = await this.options.extract();
+    const remaining =
+      this.options.maxItems === undefined
+        ? Number.POSITIVE_INFINITY
+        : Math.max(0, this.options.maxItems - this.emittedCount);
     const fresh: T[] = [];
     for (const record of result.data) {
-      const key = this.options.keyOf(record);
-      if (key !== undefined && this.seen.has(key)) {
+      if (!this.remember(record)) {
         continue;
       }
-      this.remember(record);
-      fresh.push(record);
+      // Remember records beyond the budget for de-duplication, but never
+      // return more than the task's remaining allowance.
+      if (fresh.length < remaining) {
+        fresh.push(record);
+        this.emittedCount += 1;
+      }
     }
 
     this.idleSteps = fresh.length === 0 ? this.idleSteps + 1 : 0;
     this.done =
       result.done === true ||
       this.step >= (this.options.maxSteps ?? 20) ||
-      this.seen.size >= (this.options.maxItems ?? Number.POSITIVE_INFINITY) ||
+      (this.options.maxItems !== undefined && this.emittedCount >= this.options.maxItems) ||
       this.idleSteps >= (this.options.maxIdleSteps ?? 2);
 
     return {

@@ -1,18 +1,21 @@
 import { DESKTOP_LAUNCH_URL, parseMarketplaceListing } from '@product-scout/contracts';
-import { AppError, canonicalizeUrl, isAppError, type AppErrorCode } from '@product-scout/shared';
+import { canonicalizeUrl, isAppError, type AppErrorCode } from '@product-scout/shared';
 import { browser, type Browser } from 'wxt/browser';
 import { createShadowRootUi } from 'wxt/utils/content-script-ui/shadow-root';
 import { defineContentScript } from 'wxt/utils/define-content-script';
 
 import type { PageType, SearchPagination } from '../adapters/base/adapter';
 import { adapterRegistry } from '../adapters/base/registry';
+import { CheckpointCache } from '../extractors/checkpoint-cache';
 import {
   COLLECT_MESSAGE_TYPE,
   parseCollectRequest,
   type CollectRequest,
 } from '../extractors/collect-request';
 import { ScrollCollector } from '../extractors/scroll-collector';
+import { resolveSearchPaginationAction } from '../extractors/search-pagination';
 import {
+  appErrorFromExtractionFailure,
   runExtraction,
   type ExtractionFailure,
   type ExtractionOutcome,
@@ -229,12 +232,14 @@ interface ScrollCapture {
   taskId: string;
   snapshot: ExtractionSuccess;
   collector: ScrollCollector<unknown>;
-  pagination: SearchPagination;
+  /** Responses keyed by the checkpoint that produced them (replay-safe). */
+  batches: CheckpointCache<ExtractionSuccess>;
+  /** The only checkpoint that may advance the collector next. */
+  nextCheckpoint: string;
   /** Number of records already returned to the background. */
   emitted: number;
   maxItems: number | undefined;
   controller: AbortController;
-  detection: PageDetection | undefined;
 }
 
 export default defineContentScript({
@@ -315,9 +320,7 @@ export default defineContentScript({
               signal: controller.signal,
             });
             if (!next.ok) {
-              throw new AppError(next.errorCode, next.message, {
-                retryable: next.retryable,
-              });
+              throw appErrorFromExtractionFailure(next);
             }
             return next.result;
           },
@@ -347,11 +350,11 @@ export default defineContentScript({
         taskId: request.taskId ?? '',
         snapshot,
         collector,
-        pagination,
+        batches: new CheckpointCache<ExtractionSuccess>(8),
+        nextCheckpoint: 'scroll:1',
         emitted: outcome.result.data.length,
         maxItems: request.maxItems,
         controller,
-        detection: current,
       };
       return snapshot;
     };
@@ -374,7 +377,31 @@ export default defineContentScript({
         message: t('overlay.collectingPage'),
       });
 
+      const checkpoint = request.checkpoint ?? '';
       try {
+        // A replayed checkpoint must return the exact batch the background
+        // already saw, not advance the collector.
+        const cached = capture.batches.get(checkpoint);
+        if (cached !== undefined) {
+          setOverlay({
+            status: 'completed',
+            collectedCount: cached.result.data.length,
+            warningCount: cached.result.warnings.length,
+            progress: 1,
+            message: t('overlay.completedWithTime', { ms: 0 }),
+          });
+          return cached;
+        }
+
+        if (checkpoint !== capture.nextCheckpoint) {
+          // A skipped/unknown checkpoint cannot be served safely. Reset and
+          // re-snapshot instead; the dispatcher dedupes replayed cards by
+          // platform + externalId across the whole task.
+          clearScrollCapture();
+          const { checkpoint: _ignored, ...restart } = request;
+          return collect(restart);
+        }
+
         const batch = await capture.collector.next();
         const remaining =
           capture.maxItems === undefined
@@ -394,10 +421,6 @@ export default defineContentScript({
           ...snapshotResult
         } = capture.snapshot.result;
 
-        if (done) {
-          clearScrollCapture();
-        }
-
         const outcome: ExtractionSuccess = {
           ...capture.snapshot,
           durationMs: 0,
@@ -412,6 +435,12 @@ export default defineContentScript({
                 : { nextCursor: batch.nextCursor }),
           },
         };
+
+        // Cache even a final batch: a lost reply is replayed with the same
+        // checkpoint and must return byte-for-byte the same outcome. The
+        // capture is discarded on navigation, a new collect or pause/cancel.
+        capture.batches.set(checkpoint, outcome);
+        capture.nextCheckpoint = done ? '' : (batch.nextCursor ?? capture.nextCheckpoint);
 
         setOverlay({
           status: 'completed',
@@ -444,10 +473,15 @@ export default defineContentScript({
       controller: AbortController,
       current: PageDetection | undefined,
     ): ExtractionSuccess => {
-      const maxReached =
-        request.maxItems !== undefined && outcome.result.data.length >= request.maxItems;
+      const action = resolveSearchPaginationAction({
+        pagination,
+        done: outcome.result.done === true,
+        maxItemsReached:
+          request.maxItems !== undefined && outcome.result.data.length >= request.maxItems,
+        liveUrl: window.location.href,
+      });
 
-      if (pagination.mode === 'next' && pagination.nextUrl !== undefined && !maxReached) {
+      if (action === 'next' && pagination.nextUrl !== undefined) {
         const { nextCursor: _cursor, done: _done, ...rest } = outcome.result;
         return {
           ...outcome,
@@ -458,7 +492,7 @@ export default defineContentScript({
         };
       }
 
-      if (pagination.mode === 'scroll' && !maxReached) {
+      if (action === 'scroll') {
         return startScrollCapture(outcome, request, pagination, controller, current);
       }
 

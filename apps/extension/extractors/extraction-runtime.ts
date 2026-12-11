@@ -110,6 +110,19 @@ function failure(
   };
 }
 
+/**
+ * Rebuilds the typed error used by the scroll extractor.
+ *
+ * `reason` is kept in the error context so the page runner and the background
+ * can classify captcha/access-denied pages for pacing.
+ */
+export function appErrorFromExtractionFailure(failure: ExtractionFailure): AppError {
+  return new AppError(failure.errorCode, failure.message, {
+    retryable: failure.retryable,
+    ...(failure.reason === undefined ? {} : { context: { reason: failure.reason } }),
+  });
+}
+
 function toFailure(error: unknown, pageUrl: string, extractedAt: string): ExtractionFailure {
   if (isAppError(error)) {
     const reason =

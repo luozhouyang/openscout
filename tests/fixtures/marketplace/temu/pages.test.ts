@@ -184,6 +184,16 @@ describe('TemuAdapter search extraction', () => {
     });
   });
 
+  it('prefers scroll pagination even when a next link is present', () => {
+    const document = searchFixture();
+    document.body.insertAdjacentHTML(
+      'beforeend',
+      '<a rel="next" href="/search_result.html?search_key=ceramic+mug&page=2">Next</a>',
+    );
+
+    expect(temuAdapter.searchPagination?.(document)).toMatchObject({ mode: 'scroll' });
+  });
+
   it('returns done for an empty results page and leaves scroll batches to content', async () => {
     const result: SearchResult = await temuAdapter.extractSearchResults(searchFixture());
     expect(result.nextUrl).toBeUndefined();

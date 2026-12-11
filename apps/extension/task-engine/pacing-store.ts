@@ -8,8 +8,10 @@ function isFiniteCount(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0;
 }
 
-function isOptionalString(value: unknown): value is string | undefined {
-  return value === undefined || typeof value === 'string';
+function isOptionalTimestamp(value: unknown): boolean {
+  // An unparseable timestamp would turn `Date.parse` into NaN and silently
+  // bypass the minimum interval / cooldown, so reject it at the storage edge.
+  return value === undefined || (typeof value === 'string' && Number.isFinite(Date.parse(value)));
 }
 
 function isPacingState(value: unknown, platform: string): value is PacingState {
@@ -23,8 +25,8 @@ function isPacingState(value: unknown, platform: string): value is PacingState {
     typeof record['hourKey'] === 'string' &&
     isFiniteCount(record['hourlyUsed']) &&
     isFiniteCount(record['dailyUsed']) &&
-    isOptionalString(record['lastRequestAt']) &&
-    isOptionalString(record['cooldownUntil']) &&
+    isOptionalTimestamp(record['lastRequestAt']) &&
+    isOptionalTimestamp(record['cooldownUntil']) &&
     (record['requiresUser'] === undefined || typeof record['requiresUser'] === 'boolean')
   );
 }

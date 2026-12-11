@@ -1104,10 +1104,9 @@ export class TemuAdapter implements PlatformAdapter {
   }
 
   searchPagination(document: Document): SearchPagination {
-    const nextUrl = nextSearchUrl(document);
-    if (nextUrl !== undefined) {
-      return { mode: 'next', nextUrl };
-    }
+    // Spec 6.2: Temu search pages prefer incremental scrolling. A stray
+    // "next" link (recommendation rail, A/B markup) must not turn the task
+    // into multi-page navigation.
     if (queryAll(document, TEMU_SELECTORS.search.resultCards).length === 0) {
       return { mode: 'none' };
     }
