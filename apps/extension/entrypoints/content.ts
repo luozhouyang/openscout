@@ -150,12 +150,14 @@ function extractionFailure(
   message: string,
   retryable: boolean,
   pageUrl: string,
+  reason?: string,
 ): ExtractionFailure {
   return {
     ok: false,
     errorCode,
     message,
     retryable,
+    ...(reason === undefined ? {} : { reason }),
     pageUrl,
     result: {
       data: [],
@@ -168,9 +170,23 @@ function extractionFailure(
   };
 }
 
+/** Reads the serializable adapter sub-reason from an AppError-like value. */
+function failureReason(error: unknown): string | undefined {
+  if (typeof error !== 'object' || error === null) {
+    return undefined;
+  }
+  const context = (error as Record<string, unknown>)['context'];
+  if (typeof context !== 'object' || context === null) {
+    return undefined;
+  }
+  const reason = (context as Record<string, unknown>)['reason'];
+  return typeof reason === 'string' ? reason : undefined;
+}
+
 function failureFromError(error: unknown, pageUrl: string): ExtractionFailure {
+  const reason = failureReason(error);
   if (isAppError(error)) {
-    return extractionFailure(error.code, error.message, error.retryable, pageUrl);
+    return extractionFailure(error.code, error.message, error.retryable, pageUrl, reason);
   }
   const rawCode =
     typeof error === 'object' && error !== null
@@ -183,6 +199,7 @@ function failureFromError(error: unknown, pageUrl: string): ExtractionFailure {
     error instanceof Error ? error.message : String(error),
     true,
     pageUrl,
+    reason,
   );
 }
 

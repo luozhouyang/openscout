@@ -113,6 +113,48 @@ describe('toPageResult', () => {
     expect(() => toPageResult(undefined, INPUT)).toThrowError(/no extraction result/u);
   });
 
+  it('carries a content failure reason into the AppError context', () => {
+    try {
+      toPageResult(
+        {
+          ok: false,
+          errorCode: 'EXTRACTION_FAILED',
+          message: 'blocked',
+          retryable: true,
+          reason: 'captcha',
+          result: { data: [], records: [], warnings: [], sourceUrl: INPUT.url },
+        },
+        INPUT,
+      );
+      throw new Error('expected toPageResult to throw');
+    } catch (error) {
+      expect(error).toMatchObject({
+        code: 'EXTRACTION_FAILED',
+        context: { pageIndex: 0, url: INPUT.url, reason: 'captcha' },
+      });
+    }
+  });
+
+  it('omits the reason when the content reply has none', () => {
+    try {
+      toPageResult(
+        {
+          ok: false,
+          errorCode: 'EXTRACTION_FAILED',
+          message: 'failed',
+          result: { data: [], records: [], warnings: [], sourceUrl: INPUT.url },
+        },
+        INPUT,
+      );
+      throw new Error('expected toPageResult to throw');
+    } catch (error) {
+      expect(error).toMatchObject({
+        context: { pageIndex: 0, url: INPUT.url },
+      });
+      expect((error as { context?: Record<string, unknown> }).context).not.toHaveProperty('reason');
+    }
+  });
+
   it('preserves a content-reported failure code instead of accepting empty records', () => {
     expect(() =>
       toPageResult(

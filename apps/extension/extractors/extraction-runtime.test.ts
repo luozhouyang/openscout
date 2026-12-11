@@ -1,3 +1,4 @@
+import { AppError } from '@product-scout/shared';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import type { PlatformAdapter } from '../adapters/base/adapter';
@@ -198,6 +199,32 @@ describe('extraction runtime readiness', () => {
     });
 
     expect(outcome).toMatchObject({ ok: false, errorCode: 'EXTRACTION_FAILED' });
+  });
+
+  it('preserves an adapter failure reason for pacing classification', async () => {
+    document.body.innerHTML = '<div data-empty-state></div>';
+    const adapter = emptyAdapter();
+    adapter.extractSearchResults = async () => {
+      throw new AppError('EXTRACTION_FAILED', 'Etsy returned a blocked page', {
+        retryable: true,
+        context: { reason: 'captcha' },
+      });
+    };
+    const instance = new AdapterRegistry();
+    instance.register(adapter);
+
+    const outcome = await runExtraction({
+      registry: instance,
+      document,
+      url: window.location.href,
+    });
+
+    expect(outcome).toMatchObject({
+      ok: false,
+      errorCode: 'EXTRACTION_FAILED',
+      retryable: true,
+      reason: 'captcha',
+    });
   });
 
   it('keeps NOT_IMPLEMENTED code and its empty-result envelope', async () => {

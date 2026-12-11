@@ -24,12 +24,20 @@ export function toPageResult(value: unknown, input: ExtractPageInput): ExtractPa
   if (record?.['ok'] === false) {
     const code =
       typeof record['errorCode'] === 'string' ? record['errorCode'] : 'EXTRACTION_FAILED';
+    // Adapters distinguish captcha/access-denied pages with `reason` while
+    // keeping the stable `EXTRACTION_FAILED` code. It must survive this
+    // boundary so the background can set pacing cooldowns / requires-user.
+    const reason = typeof record['reason'] === 'string' ? record['reason'] : undefined;
     throw new AppError(
       code as AppErrorCode,
       typeof record['message'] === 'string' ? record['message'] : 'Page extraction failed',
       {
         retryable: record['retryable'] === true,
-        context: { pageIndex: input.pageIndex, url: input.url },
+        context: {
+          pageIndex: input.pageIndex,
+          url: input.url,
+          ...(reason === undefined ? {} : { reason }),
+        },
       },
     );
   }

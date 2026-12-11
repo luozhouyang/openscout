@@ -50,6 +50,12 @@ export interface ExtractionFailure {
   errorCode: AppErrorCode;
   message: string;
   retryable: boolean;
+  /**
+   * Machine-readable sub-reason from the adapter (for example `captcha`,
+   * `access_denied` or `challenge`). Serializable on purpose: the background
+   * uses it to classify platform blocks for pacing.
+   */
+  reason?: string;
   /** The URL of the document that was actually read. */
   pageUrl: string;
   result: ExtractionFailureResult;
@@ -82,12 +88,14 @@ function failure(
   retryable: boolean,
   pageUrl: string,
   extractedAt: string,
+  reason?: string,
 ): ExtractionFailure {
   return {
     ok: false,
     errorCode,
     message,
     retryable,
+    ...(reason === undefined ? {} : { reason }),
     pageUrl,
     // Keep the failure consumable by the background page runner, which reads
     // `result`/`data`; `ok`/`errorCode` carry the real classification.
@@ -104,7 +112,9 @@ function failure(
 
 function toFailure(error: unknown, pageUrl: string, extractedAt: string): ExtractionFailure {
   if (isAppError(error)) {
-    return failure(error.code, error.message, error.retryable, pageUrl, extractedAt);
+    const reason =
+      typeof error.context?.['reason'] === 'string' ? error.context['reason'] : undefined;
+    return failure(error.code, error.message, error.retryable, pageUrl, extractedAt, reason);
   }
   if (error instanceof DOMException && error.name === 'AbortError') {
     return failure('TASK_CANCELLED', 'Extraction was cancelled', true, pageUrl, extractedAt);
@@ -129,12 +139,12 @@ function methodFor(adapter: PlatformAdapter, action: CollectAction): ExtractionM
     case 'listing_detail':
       return (document) => adapter.extractListingDetail(document);
     case 'seller_detail': {
-      const method = adapter.extractSellerDetail;
-      return method === undefined ? undefined : (document) => method.call(adapter, document);
+      const method = adapter.extractSellerDetail?.bind(adapter);
+      return method === undefined ? undefined : (document) => method(document);
     }
     case 'reviews': {
-      const method = adapter.extractReviews;
-      return method === undefined ? undefined : (document) => method.call(adapter, document);
+      const method = adapter.extractReviews?.bind(adapter);
+      return method === undefined ? undefined : (document) => method(document);
     }
   }
 }
