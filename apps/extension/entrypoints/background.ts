@@ -285,7 +285,7 @@ class ExtensionRuntime {
       maxPages: 10,
       beforePage: async (input) => this.pacing.wait(input.platform),
       afterPageFailure: async (input, error) => {
-        await this.pacing.recordFailure(input.platform, errorCodeOf(error));
+        await this.pacing.recordFailure(input.platform, pacingFailureCode(error));
       },
       onChange: (task) => {
         this.publishTaskChange(task);
@@ -1282,6 +1282,38 @@ function errorCodeOf(error: unknown): string {
     return typeof code === 'string' ? code : '';
   }
   return '';
+}
+
+/**
+ * Maps an extraction error to the stable code `PacingService` understands.
+ *
+ * Adapters report captcha/access-denied pages as a generic
+ * `EXTRACTION_FAILED` with `context.reason`; passing that code straight to
+ * pacing would never set `requiresUser`. Explicit pacing codes still win, and
+ * a recognized reason overrides only the generic extraction code.
+ */
+export function pacingFailureCode(error: unknown): string {
+  if (typeof error !== 'object' || error === null) {
+    return '';
+  }
+  const record = error as Record<string, unknown>;
+  const code = typeof record['code'] === 'string' ? record['code'] : '';
+  if (code === 'CAPTCHA' || code === 'FORBIDDEN' || code === 'RATE_LIMITED' || code === 'BLOCKED') {
+    return code;
+  }
+
+  const context = record['context'];
+  const reason =
+    typeof context === 'object' && context !== null
+      ? (context as Record<string, unknown>)['reason']
+      : undefined;
+  if (reason === 'captcha' || reason === 'challenge') {
+    return 'CAPTCHA';
+  }
+  if (reason === 'access_denied' || reason === 'forbidden') {
+    return 'FORBIDDEN';
+  }
+  return code;
 }
 
 function readAuthState(value: unknown): AuthState | undefined {
