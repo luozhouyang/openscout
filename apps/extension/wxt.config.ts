@@ -2,11 +2,16 @@ import tailwindcss from '@tailwindcss/vite';
 import { readFileSync } from 'node:fs';
 import { defineConfig } from 'wxt';
 
+import { PLATFORM_HOST_PERMISSIONS } from './platform-manifest';
+
 const extensionKey = (
   JSON.parse(readFileSync(new URL('./extension-key.json', import.meta.url), 'utf8')) as {
     key: string;
   }
 ).key;
+
+/** Platform hosts come from the manifest; loopback is the local desktop channel. */
+const HOST_PERMISSIONS = [...PLATFORM_HOST_PERMISSIONS, 'http://127.0.0.1:47831/*'];
 
 export default defineConfig({
   // Chrome's "Load unpacked" picker hides dot-directories on macOS, so keep the
@@ -19,11 +24,7 @@ export default defineConfig({
     description: '采集商品数据到产品情报桌面应用',
     key: extensionKey,
     permissions: ['tabs', 'scripting', 'storage', 'alarms', 'contextMenus'],
-    host_permissions: [
-      'https://www.etsy.com/*',
-      'https://www.temu.com/*',
-      'http://127.0.0.1:47831/*',
-    ],
+    host_permissions: HOST_PERMISSIONS,
     content_security_policy: {
       extension_pages:
         "script-src 'self'; object-src 'self'; connect-src 'self' http://127.0.0.1:47831 ws://127.0.0.1:47831",
