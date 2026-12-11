@@ -8,6 +8,7 @@ import type {
   ResearchTask,
   ResearchTaskInput,
   ResearchTaskStep,
+  SessionCollectPayload,
   TaskStatus,
 } from '@product-scout/contracts';
 import {
@@ -64,6 +65,9 @@ export type QuickCollectOutcome =
   | { status: 'accepted'; taskId: string }
   | { status: 'already_completed'; taskId: string }
   | { status: 'rejected'; taskId: string; message: string };
+
+/** Outcome of one user-assisted session batch, mirrored by `collect.session.ack`. */
+export type SessionIngestOutcome = { status: 'accepted' };
 
 export class CollectionServiceError extends Error {
   constructor(
@@ -770,6 +774,93 @@ export class CollectionService {
     this.handleCompleted(extensionTask);
 
     return { status: 'accepted', taskId };
+  }
+
+  /**
+   * Creates (or resumes) the research task backing one user-assisted session.
+   *
+   * The extension session id is the research task id, so a replayed batch or a
+   * desktop restart addresses the same rows. Sessions are driven by the user
+   * browsing, never by TaskDispatcher, so no dispatch is scheduled here.
+   */
+  ensureSessionTask(payload: SessionCollectPayload): ResearchTask {
+    const taskId = payload.sessionId;
+    const existing = this.taskStore.getTask(taskId);
+    if (existing !== undefined) {
+      if (existing.status === 'pending' || existing.status === 'waiting_for_browser') {
+        const promoted = this.updateTask(taskId, {
+          status: 'running',
+          startedAt: existing.startedAt ?? this.timestamp(),
+        });
+        this.emitTaskUpdated(promoted);
+      }
+      return this.taskStore.getTask(taskId) ?? existing;
+    }
+
+    const createdAt = this.timestamp();
+    const name = payload.query === undefined ? '手动采集' : `手动采集: ${payload.query}`;
+    const task = this.taskStore.createTaskWithSteps(
+      {
+        id: taskId,
+        name,
+        status: 'running',
+        input: { goal: payload.query ?? name, platforms: [payload.platform] },
+        platforms: [payload.platform],
+        progress: 0,
+        startedAt: createdAt,
+        createdAt,
+      },
+      [
+        {
+          id: this.createId(),
+          taskId,
+          name: `${COLLECT_STEP_PREFIX}${payload.platform}`,
+          createdAt,
+        },
+        { id: this.createId(), taskId, name: NORMALIZE_STEP, createdAt },
+        { id: this.createId(), taskId, name: PERSIST_STEP, createdAt },
+      ],
+    );
+    const created = this.taskStore.getTask(taskId) ?? task;
+    this.emitTaskUpdated(created);
+    return created;
+  }
+
+  /**
+   * Ingests one batch from a user-assisted session.
+   *
+   * Reuses `handleResult` (raw chunk + `runDataPipeline`) under the
+   * platform-scoped extension id, so the session path has no separate SQLite
+   * writer. Replaying the same `(sessionId, batchIndex)` is a no-op through
+   * the existing chunk unique index. An empty batch is only a done marker.
+   */
+  async ingestSessionBatch(payload: SessionCollectPayload): Promise<SessionIngestOutcome> {
+    this.ensureSessionTask(payload);
+
+    if (payload.records.length > 0) {
+      await this.handleResult({
+        taskId: extensionTaskId(payload.sessionId, payload.platform),
+        platform: payload.platform,
+        pageUrl: payload.pageUrl,
+        records: payload.records,
+        extractedAt: payload.extractedAt,
+        pageIndex: payload.batchIndex,
+        chunkIndex: 0,
+        warnings: payload.warnings,
+        ...(payload.authState === undefined ? {} : { authState: payload.authState }),
+      });
+    }
+
+    if (payload.done) {
+      this.handleSessionDone(payload.sessionId, payload.platform);
+    }
+
+    return { status: 'accepted' };
+  }
+
+  /** Marks the session's collection step complete through the normal flow. */
+  handleSessionDone(sessionId: string, platform: string): void {
+    this.handleCompleted(extensionTaskId(sessionId, platform));
   }
 
   private serializeQuickIngest<T>(work: () => Promise<T>): Promise<T> {

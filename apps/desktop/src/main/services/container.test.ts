@@ -26,6 +26,7 @@ vi.mock('electron', () => ({
 
 const NOW = '2026-12-07T00:00:00.000Z';
 const QUICK_ID = 'quick:9f4c1a2b-3d4e-4f50-8a9b-0c1d2e3f4a5b';
+const SESSION_ID = 'session:00000000-0000-4000-8000-000000000000';
 
 const APP_PATHS: AppPaths = {
   userData: '/tmp/pi-container-test',
@@ -45,6 +46,7 @@ interface CollectionStub {
   handleCompleted: ReturnType<typeof vi.fn>;
   handleFailed: ReturnType<typeof vi.fn>;
   ingestQuickCollect: ReturnType<typeof vi.fn>;
+  ingestSessionBatch: ReturnType<typeof vi.fn>;
   whenAllIdle: ReturnType<typeof vi.fn>;
   retryWaitingTasks: ReturnType<typeof vi.fn>;
   recoverInterruptedTasks: ReturnType<typeof vi.fn>;
@@ -69,6 +71,7 @@ function createHarness(
     handleCompleted: vi.fn(),
     handleFailed: vi.fn(),
     ingestQuickCollect: vi.fn(async () => ({ status: 'accepted', taskId: QUICK_ID })),
+    ingestSessionBatch: vi.fn(async () => ({ status: 'accepted' })),
     whenAllIdle: vi.fn(async () => {
       order.push('idle');
     }),
@@ -139,6 +142,29 @@ function quickEnvelope(overrides: Record<string, unknown> = {}): MessageEnvelope
     extractedAt: NOW,
     warnings: [],
     completeness: 0.9,
+    ...overrides,
+  });
+}
+
+function sessionEnvelope(overrides: Record<string, unknown> = {}): MessageEnvelope {
+  return envelope('collect.session', {
+    sessionId: SESSION_ID,
+    platform: 'etsy',
+    query: 'wall art',
+    pageUrl: 'https://www.etsy.com/search?q=wall+art',
+    batchIndex: 0,
+    records: [
+      {
+        platform: 'etsy',
+        externalId: '123',
+        title: 'Wall art',
+        url: 'https://www.etsy.com/listing/123',
+      },
+    ],
+    extractedAt: NOW,
+    warnings: [],
+    completeness: 1,
+    done: false,
     ...overrides,
   });
 }
@@ -382,6 +408,75 @@ describe('DesktopContainer', () => {
           payload: { quickId: QUICK_ID, status: 'accepted', retryable: false },
         });
         expect(local.collection.ingestQuickCollect).toHaveBeenCalledTimes(1);
+      } finally {
+        socket.close();
+        await local.container.stop();
+        await rm(root, { recursive: true, force: true });
+      }
+    });
+  });
+
+  describe('capture session', () => {
+    it('routes session batches to the session ingestion path', async () => {
+      await harness.container.handleEnvelope(sessionEnvelope());
+
+      expect(harness.collection.ingestSessionBatch).toHaveBeenCalledTimes(1);
+      expect(harness.collection.ingestSessionBatch).toHaveBeenCalledWith(
+        expect.objectContaining({ sessionId: SESSION_ID, platform: 'etsy', batchIndex: 0 }),
+      );
+      expect(harness.collection.handleResult).not.toHaveBeenCalled();
+    });
+
+    it('rejects an invalid session batch without ingesting', async () => {
+      await harness.container.handleEnvelope(sessionEnvelope({ platform: 'amazon' }));
+
+      expect(harness.collection.ingestSessionBatch).not.toHaveBeenCalled();
+    });
+
+    it('advertises session capture and acks a batch to the paired extension', async () => {
+      const root = await mkdtemp(path.join(tmpdir(), 'pi-container-session-'));
+      const pairing = new PairingManager({
+        store: new ChannelStateStore(path.join(root, 'channel', 'state.json')),
+        createToken: () => 's'.repeat(64),
+      });
+      await pairing.load();
+      const local = createHarness({ channelPort: 0, pairing });
+      await local.container.start();
+      const socket = await openSocket(local.container.channelStatus.port);
+      try {
+        const pairingFrame = nextMessage(socket);
+        socket.send(
+          JSON.stringify({
+            type: 'channel.hello',
+            protocolVersion: 1,
+            extensionVersion: '0.1.0',
+          }),
+        );
+        await expect(pairingFrame).resolves.toMatchObject({ type: 'channel.pairing' });
+
+        const pending = pairing.pendingRequest;
+        expect(pending).toBeDefined();
+        await pairing.respondToPairing(pending!.requestId, true);
+        await expect(nextMessage(socket)).resolves.toMatchObject({
+          type: 'channel.paired',
+          features: ['collect.quick', 'collect.session'],
+        });
+
+        const ack = nextMessage(socket);
+        socket.send(JSON.stringify(sessionEnvelope({ batchIndex: 2, done: true, records: [] })));
+        await expect(ack).resolves.toMatchObject({
+          type: 'collect.session.ack',
+          source: 'desktop',
+          target: 'extension',
+          correlationId: SESSION_ID,
+          payload: {
+            sessionId: SESSION_ID,
+            batchIndex: 2,
+            status: 'accepted',
+            retryable: false,
+          },
+        });
+        expect(local.collection.ingestSessionBatch).toHaveBeenCalledTimes(1);
       } finally {
         socket.close();
         await local.container.stop();

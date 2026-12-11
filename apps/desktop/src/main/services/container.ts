@@ -12,8 +12,15 @@ import {
   QUICK_ADD_FEATURE,
   QUICK_COLLECT_ACK_ENVELOPE_TYPE,
   QUICK_COLLECT_ENVELOPE_TYPE,
+  SESSION_CAPTURE_FEATURE,
+  SESSION_COLLECT_ACK_ENVELOPE_TYPE,
+  SESSION_COLLECT_ENVELOPE_TYPE,
 } from '@product-scout/contracts';
-import type { CollectResultPayload, MessageEnvelope } from '@product-scout/contracts';
+import type {
+  CollectResultPayload,
+  MessageEnvelope,
+  SessionCollectAckPayload,
+} from '@product-scout/contracts';
 import { AppError } from '@product-scout/shared';
 import type { Logger } from 'pino';
 
@@ -22,6 +29,7 @@ import { ExtensionGateway } from '../channel/gateway.ts';
 import { PairingManager } from '../channel/pairing.ts';
 import { createQuickHandler } from '../channel/quick-handler.ts';
 import { startChannelServer, type ChannelServer } from '../channel/server.ts';
+import { createSessionHandler } from '../channel/session-handler.ts';
 import { ChannelStateStore } from '../channel/state-store.ts';
 
 /**
@@ -75,6 +83,7 @@ export class DesktopContainer {
   private readonly appVersion: string;
   private readonly onStatusChanged: (() => void) | undefined;
   private readonly quickHandler: ReturnType<typeof createQuickHandler>;
+  private readonly sessionHandler: ReturnType<typeof createSessionHandler>;
   private readonly unsubscribeGateway: () => void;
   private server: ChannelServer | undefined;
   private startPromise: Promise<void> | undefined;
@@ -115,6 +124,23 @@ export class DesktopContainer {
           source: 'desktop',
           target: 'extension',
           correlationId: payload.quickId,
+          payload: { ...payload },
+        });
+      },
+    });
+    // One handler per container so the session-batch quota window spans the
+    // whole process rather than resetting on every envelope.
+    this.sessionHandler = createSessionHandler({
+      ingest: (payload) => this.core.collectionService.ingestSessionBatch(payload),
+      sendAck: (payload: SessionCollectAckPayload) => {
+        this.server?.send({
+          id: randomUUID(),
+          version: '1',
+          type: SESSION_COLLECT_ACK_ENVELOPE_TYPE,
+          timestamp: new Date().toISOString(),
+          source: 'desktop',
+          target: 'extension',
+          correlationId: payload.sessionId,
           payload: { ...payload },
         });
       },
@@ -183,8 +209,9 @@ export class DesktopContainer {
       pairing: this.pairing,
       port: this.channelPort,
       appVersion: this.appVersion,
-      // Advertised to the extension so it can gate the quick-add entry point.
-      features: [QUICK_ADD_FEATURE],
+      // Advertised to the extension so it can gate Quick Add and user-assisted
+      // capture entry points.
+      features: [QUICK_ADD_FEATURE, SESSION_CAPTURE_FEATURE],
       onEnvelope: (envelope) => this.handleEnvelope(envelope),
       onDisconnect: () => {
         this.awaitingReconnect = true;
@@ -235,6 +262,11 @@ export class DesktopContainer {
     try {
       if (envelope.type === QUICK_COLLECT_ENVELOPE_TYPE) {
         await this.quickHandler.handle(envelope);
+        return;
+      }
+
+      if (envelope.type === SESSION_COLLECT_ENVELOPE_TYPE) {
+        await this.sessionHandler.handle(envelope);
         return;
       }
 

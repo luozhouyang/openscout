@@ -1,0 +1,123 @@
+import { describe, expect, it } from 'vitest';
+
+import { SessionCollectAckPayloadSchema, SessionCollectPayloadSchema } from './session.ts';
+
+const SESSION_ID = 'session:00000000-0000-4000-8000-000000000000';
+
+const record = {
+  platform: 'etsy',
+  externalId: '123',
+  title: 'Handmade mug',
+  url: 'https://www.etsy.com/listing/123',
+  attributes: {},
+  source: {
+    sourceUrl: 'https://www.etsy.com/listing/123',
+    collectedAt: '2026-12-11T00:00:00.000Z',
+    extractionMethod: 'dom-scroll',
+  },
+};
+
+describe('SessionCollectPayloadSchema', () => {
+  it('accepts a non-empty batch', () => {
+    const parsed = SessionCollectPayloadSchema.safeParse({
+      sessionId: SESSION_ID,
+      platform: 'etsy',
+      query: 'mug',
+      pageUrl: 'https://www.etsy.com/search?q=mug',
+      batchIndex: 0,
+      records: [record],
+      extractedAt: '2026-12-11T00:00:00.000Z',
+      warnings: [],
+      completeness: 1,
+      done: false,
+    });
+    expect(parsed.success).toBe(true);
+  });
+
+  it('accepts an optional authState without credentials', () => {
+    const parsed = SessionCollectPayloadSchema.safeParse({
+      sessionId: SESSION_ID,
+      platform: 'etsy',
+      pageUrl: 'https://www.etsy.com/search?q=mug',
+      batchIndex: 1,
+      records: [record],
+      extractedAt: '2026-12-11T00:00:00.000Z',
+      authState: 'anonymous',
+      warnings: [],
+      completeness: 1,
+      done: false,
+    });
+    expect(parsed.success).toBe(true);
+    expect(parsed.data?.authState).toBe('anonymous');
+  });
+
+  it('rejects an empty batch unless it is a done marker', () => {
+    const base = {
+      sessionId: SESSION_ID,
+      platform: 'etsy',
+      pageUrl: 'https://www.etsy.com/search?q=mug',
+      batchIndex: 0,
+      extractedAt: '2026-12-11T00:00:00.000Z',
+      warnings: [],
+      completeness: 1,
+    };
+    expect(
+      SessionCollectPayloadSchema.safeParse({ ...base, records: [], done: false }).success,
+    ).toBe(false);
+    expect(
+      SessionCollectPayloadSchema.safeParse({ ...base, records: [], done: true }).success,
+    ).toBe(true);
+  });
+
+  it('rejects a non-session id, a foreign page url and an oversized batch', () => {
+    const base = {
+      sessionId: SESSION_ID,
+      platform: 'etsy',
+      pageUrl: 'https://www.etsy.com/search?q=mug',
+      batchIndex: 0,
+      extractedAt: '2026-12-11T00:00:00.000Z',
+      warnings: [],
+      completeness: 1,
+      done: false,
+    };
+    expect(
+      SessionCollectPayloadSchema.safeParse({ ...base, sessionId: 'quick:1', records: [record] })
+        .success,
+    ).toBe(false);
+    expect(
+      SessionCollectPayloadSchema.safeParse({
+        ...base,
+        pageUrl: 'https://example.com/search?q=mug',
+        records: [record],
+      }).success,
+    ).toBe(false);
+    expect(
+      SessionCollectPayloadSchema.safeParse({
+        ...base,
+        records: Array.from({ length: 101 }, () => record),
+      }).success,
+    ).toBe(false);
+  });
+});
+
+describe('SessionCollectAckPayloadSchema', () => {
+  it('accepts an ack with a stable session id and defaults retryable', () => {
+    const parsed = SessionCollectAckPayloadSchema.safeParse({
+      sessionId: SESSION_ID,
+      batchIndex: 0,
+      status: 'accepted',
+    });
+    expect(parsed.success).toBe(true);
+    expect(parsed.data?.retryable).toBe(false);
+  });
+
+  it('rejects an ack for a non-session id', () => {
+    expect(
+      SessionCollectAckPayloadSchema.safeParse({
+        sessionId: 'nope',
+        batchIndex: 0,
+        status: 'rejected',
+      }).success,
+    ).toBe(false);
+  });
+});

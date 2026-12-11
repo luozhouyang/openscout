@@ -27,6 +27,7 @@ export * from './messaging/envelope.ts';
 export * from './messaging/events.ts';
 export * from './messaging/extension-compat.ts';
 export * from './messaging/quick.ts';
+export * from './messaging/session.ts';
 
 export * from './ipc/api.ts';
 export * from './ipc/errors.ts';
