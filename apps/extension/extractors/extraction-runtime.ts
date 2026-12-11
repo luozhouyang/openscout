@@ -3,6 +3,7 @@ import { AppError, isAppError, type AppErrorCode } from '@product-scout/shared';
 
 import type { ExtractionResult, PageContext, PlatformAdapter } from '../adapters/base/adapter';
 import type { AdapterRegistry } from '../adapters/base/registry';
+import { detectBlockedPage } from './blocked-page';
 import { actionForPageType, requiredSelectors, type PageDetection } from './page-detector';
 import { waitForElements } from './page-observer';
 import { isSameDocumentTarget } from './url-match';
@@ -257,6 +258,14 @@ export async function runExtraction(options: ExtractionRuntimeOptions): Promise<
       pageUrl,
       extractedAt,
     );
+  }
+
+  // Block interstitials have no adapter-ready content: check them before
+  // detection/readiness so a captcha page fails fast with the right code
+  // instead of waiting for selectors that will never render.
+  const blocked = detectBlockedPage(options.document);
+  if (blocked !== undefined) {
+    return failure(blocked.code, blocked.message, false, pageUrl, extractedAt, blocked.reason);
   }
 
   const detection = options.detection ?? options.registry.detect(pageUrl, options.document);

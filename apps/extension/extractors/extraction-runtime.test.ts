@@ -1,5 +1,9 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { AppError } from '@product-scout/shared';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { JSDOM } from 'jsdom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { PlatformAdapter } from '../adapters/base/adapter';
 import { AdapterRegistry } from '../adapters/base/registry';
@@ -8,6 +12,18 @@ import { runExtraction } from './extraction-runtime';
 
 const NOW = '2026-12-07T00:00:00.000Z';
 const INITIAL_URL = window.location.href;
+const MARKETPLACE_FIXTURES = [
+  join(process.cwd(), 'tests/fixtures/marketplace'),
+  join(process.cwd(), '../../tests/fixtures/marketplace'),
+].find((candidate) => existsSync(candidate));
+
+function fixtureDocument(relativePath: string, url: string): Document {
+  if (MARKETPLACE_FIXTURES === undefined) {
+    throw new Error('Marketplace fixtures directory was not found');
+  }
+  return new JSDOM(readFileSync(join(MARKETPLACE_FIXTURES, relativePath), 'utf8'), { url }).window
+    .document;
+}
 
 /** Empty Etsy-like adapter; records whether an item was present when called. */
 function emptyAdapter(probes: boolean[] = []): PlatformAdapter {
@@ -225,6 +241,72 @@ describe('extraction runtime readiness', () => {
       retryable: true,
       reason: 'captcha',
     });
+  });
+
+  describe('blocked page pre-flight', () => {
+    const cases = [
+      {
+        label: 'Etsy captcha',
+        fixture: 'etsy/captcha.html',
+        url: 'https://www.etsy.com/search?q=mug',
+        code: 'CAPTCHA',
+        reason: 'captcha',
+      },
+      {
+        label: 'Etsy forbidden',
+        fixture: 'etsy/forbidden.html',
+        url: 'https://www.etsy.com/search?q=mug',
+        code: 'FORBIDDEN',
+        reason: 'access_denied',
+      },
+      {
+        label: 'Temu captcha',
+        fixture: 'temu/captcha.html',
+        url: 'https://www.temu.com/search_result.html?search_key=mug',
+        code: 'CAPTCHA',
+        reason: 'captcha',
+      },
+      {
+        label: 'Temu forbidden',
+        fixture: 'temu/forbidden.html',
+        url: 'https://www.temu.com/search_result.html?search_key=mug',
+        code: 'FORBIDDEN',
+        reason: 'access_denied',
+      },
+    ] as const;
+
+    for (const testCase of cases) {
+      it(`${testCase.label} fails fast without adapter extraction`, async () => {
+        const adapter = emptyAdapter();
+        const extract = vi.fn().mockResolvedValue({
+          data: [],
+          sourceUrl: testCase.url,
+          extractedAt: NOW,
+          completeness: 0,
+          warnings: [],
+        });
+        adapter.extractSearchResults = extract;
+        const instance = new AdapterRegistry();
+        instance.register(adapter);
+
+        const outcome = await runExtraction({
+          registry: instance,
+          document: fixtureDocument(testCase.fixture, testCase.url),
+          url: testCase.url,
+          readinessTimeoutMs: 100,
+        });
+
+        expect(outcome).toMatchObject({
+          ok: false,
+          errorCode: testCase.code,
+          retryable: false,
+          reason: testCase.reason,
+          pageUrl: testCase.url,
+          result: { data: [], records: [] },
+        });
+        expect(extract).not.toHaveBeenCalled();
+      });
+    }
   });
 
   it('keeps NOT_IMPLEMENTED code and its empty-result envelope', async () => {
