@@ -35,10 +35,35 @@ describe('contracts', () => {
         query: 'wall art',
         url: 'https://www.etsy.com/search?q=wall+art',
         maxItems: 24,
+        maxPages: 10,
+        expectedAuthState: 'authenticated',
       },
     });
 
     expect(parsed.payload.platform).toBe('etsy');
+    expect(parsed.payload).toMatchObject({
+      maxPages: 10,
+      expectedAuthState: 'authenticated',
+    });
+  });
+
+  it('bounds collect task maxPages and validates expectedAuthState', () => {
+    const base = {
+      taskId: 'task-1',
+      platform: 'etsy',
+      action: 'search',
+      url: 'https://www.etsy.com/search?q=wall+art',
+    };
+
+    expect(CollectTaskPayloadSchema.safeParse({ ...base, maxPages: 50 }).success).toBe(true);
+    expect(CollectTaskPayloadSchema.safeParse({ ...base, maxPages: 51 }).success).toBe(false);
+    expect(CollectTaskPayloadSchema.safeParse({ ...base, maxPages: 0 }).success).toBe(false);
+    expect(
+      CollectTaskPayloadSchema.safeParse({ ...base, expectedAuthState: 'anonymous' }).success,
+    ).toBe(true);
+    expect(
+      CollectTaskPayloadSchema.safeParse({ ...base, expectedAuthState: 'logged-in' }).success,
+    ).toBe(false);
   });
 
   it('rejects negative listing price', () => {

@@ -18,6 +18,10 @@ export const CollectTaskPayloadSchema = z.object({
   query: z.string().optional(),
   url: UrlSchema,
   maxItems: z.number().int().positive().optional(),
+  /** Per-task page cap; the extension rejects values above 50. */
+  maxPages: z.number().int().positive().max(50).optional(),
+  /** Expected page login state; a mismatch fails the task without retrying. */
+  expectedAuthState: AuthStateSchema.optional(),
   checkpoint: z.string().optional(),
 });
 
