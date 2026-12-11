@@ -5,6 +5,7 @@ import {
   ListingRepository,
   type DatabaseHandle,
 } from '@product-scout/database';
+import { runDataPipeline } from '@product-scout/data-engine';
 import { SqliteTaskStore } from '@product-scout/task-engine';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
@@ -36,6 +37,29 @@ function sessionPayload(overrides: Partial<SessionCollectPayload> = {}): Session
         externalId: '123',
         title: 'Wall art',
         url: 'https://www.etsy.com/listing/123',
+      },
+    ],
+    extractedAt: NOW,
+    warnings: [],
+    completeness: 1,
+    done: false,
+    ...overrides,
+  });
+}
+
+function temuSessionPayload(overrides: Partial<SessionCollectPayload> = {}): SessionCollectPayload {
+  return SessionCollectPayloadSchema.parse({
+    sessionId: SESSION_ID,
+    platform: 'temu',
+    query: 'wall art',
+    pageUrl: 'https://www.temu.com/search_result.html?search_key=wall+art',
+    batchIndex: 0,
+    records: [
+      {
+        platform: 'temu',
+        externalId: '456',
+        title: 'Temu wall art',
+        url: 'https://www.temu.com/goods.html?goods_id=456',
       },
     ],
     extractedAt: NOW,
@@ -166,5 +190,111 @@ describe('CollectionService session ingestion', () => {
 
     const task = service.ensureSessionTask(sessionPayload({ batchIndex: 1 }));
     expect(task.status).toBe('completed');
+  });
+
+  it('ingests a retried batch that arrives after the done marker', async () => {
+    let failedOnce = false;
+    const flaky = new CollectionService({
+      database: handle,
+      now: () => new Date(NOW),
+      createId: createIds('late'),
+      pipeline: async (raw, deps) => {
+        if (raw.chunkId === `${SESSION_ID}::etsy:1:0` && !failedOnce) {
+          failedOnce = true;
+          throw new Error('SQLITE_BUSY');
+        }
+        return runDataPipeline(raw, deps);
+      },
+    });
+
+    const batchOne = sessionPayload({
+      batchIndex: 1,
+      records: [
+        {
+          platform: 'etsy',
+          externalId: '456',
+          title: 'Signed print',
+          url: 'https://www.etsy.com/listing/456',
+        },
+      ],
+    });
+
+    await flaky.ingestSessionBatch(sessionPayload());
+    await expect(flaky.ingestSessionBatch(batchOne)).rejects.toThrow('SQLITE_BUSY');
+    await flaky.ingestSessionBatch(
+      sessionPayload({ batchIndex: 2, records: [], completeness: 1, done: true }),
+    );
+
+    expect(flaky.status(SESSION_ID)).toMatchObject({ status: 'completed', progress: 1 });
+    expect(
+      new ListingRepository(handle.db).findByPlatformExternalId('etsy', '456'),
+    ).toBeUndefined();
+
+    await expect(flaky.ingestSessionBatch(batchOne)).resolves.toEqual({ status: 'accepted' });
+
+    expect(new ListingRepository(handle.db).findByPlatformExternalId('etsy', '456')).toBeDefined();
+    expect(flaky.status(SESSION_ID)).toMatchObject({ status: 'completed', progress: 1 });
+    expect(flaky.steps(SESSION_ID).every((step) => step.status === 'completed')).toBe(true);
+  });
+
+  it('never pauses a running session during startup recovery', () => {
+    service.ensureSessionTask(sessionPayload());
+
+    expect(service.recoverInterruptedTasks()).toEqual([]);
+    expect(service.status(SESSION_ID)?.status).toBe('running');
+
+    service.handleSessionDone(SESSION_ID, 'etsy');
+    expect(service.status(SESSION_ID)).toMatchObject({ status: 'completed', progress: 1 });
+    expect(service.steps(SESSION_ID).every((step) => step.status === 'completed')).toBe(true);
+  });
+
+  it('promotes a paused session when its next batch arrives', () => {
+    service.ensureSessionTask(sessionPayload());
+    new SqliteTaskStore(handle.db).updateTask(SESSION_ID, { status: 'paused' });
+    expect(service.status(SESSION_ID)?.status).toBe('paused');
+
+    const task = service.ensureSessionTask(sessionPayload({ batchIndex: 1 }));
+
+    expect(task.status).toBe('running');
+    expect(service.status(SESSION_ID)?.status).toBe('running');
+  });
+
+  it('rejects dispatch-style pause, resume and rerun for sessions', async () => {
+    const task = service.ensureSessionTask(sessionPayload());
+
+    await expect(service.pause(task.id)).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+    await expect(service.resume(task.id)).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+    expect(() => service.rerunStep(task.id, 'missing-step')).toThrow(
+      /session capture steps cannot be rerun/,
+    );
+  });
+
+  it('rejects starting a session through the task dispatcher', async () => {
+    const task = service.ensureSessionTask(sessionPayload());
+    const dispatched = new CollectionService({
+      database: handle,
+      now: () => new Date(NOW),
+      createId: createIds('dispatched'),
+      transport: {
+        sendTask: async () => ({ taskId: task.id, chunkCount: 0 }),
+      },
+    });
+
+    await expect(dispatched.start(task.id)).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+  });
+
+  it('rejects a batch whose platform does not match the session step', async () => {
+    service.ensureSessionTask(sessionPayload());
+
+    await expect(service.ingestSessionBatch(temuSessionPayload())).rejects.toMatchObject({
+      code: 'INVALID_PAYLOAD',
+      retryable: false,
+    });
+
+    expect(service.getStoredResultCount(SESSION_ID)).toBe(0);
+    expect(service.status(SESSION_ID)?.platforms).toEqual(['etsy']);
+    expect(
+      new ListingRepository(handle.db).findByPlatformExternalId('temu', '456'),
+    ).toBeUndefined();
   });
 });

@@ -69,6 +69,83 @@ describe('SessionCollectPayloadSchema', () => {
     ).toBe(true);
   });
 
+  it('rejects records and page urls from another platform', () => {
+    const temuRecord = {
+      ...record,
+      platform: 'temu',
+      url: 'https://www.temu.com/goods.html?goods_id=123',
+    };
+    const base = {
+      sessionId: SESSION_ID,
+      platform: 'etsy',
+      pageUrl: 'https://www.etsy.com/search?q=mug',
+      batchIndex: 0,
+      extractedAt: '2026-12-11T00:00:00.000Z',
+      warnings: [],
+      completeness: 1,
+      done: false,
+    };
+
+    expect(SessionCollectPayloadSchema.safeParse({ ...base, records: [temuRecord] }).success).toBe(
+      false,
+    );
+    expect(
+      SessionCollectPayloadSchema.safeParse({
+        ...base,
+        records: [record],
+        pageUrl: 'https://www.temu.com/search_result.html?search_key=mug',
+      }).success,
+    ).toBe(false);
+    expect(
+      SessionCollectPayloadSchema.safeParse({
+        ...base,
+        records: [
+          {
+            ...record,
+            url: 'https://www.temu.com/goods.html?goods_id=123',
+          },
+        ],
+      }).success,
+    ).toBe(false);
+    expect(
+      SessionCollectPayloadSchema.safeParse({
+        ...base,
+        records: [
+          {
+            ...record,
+            source: {
+              ...record.source,
+              sourceUrl: 'https://www.temu.com/search_result.html?search_key=mug',
+            },
+          },
+        ],
+      }).success,
+    ).toBe(false);
+  });
+
+  it('accepts a consistent temu batch', () => {
+    const parsed = SessionCollectPayloadSchema.safeParse({
+      sessionId: SESSION_ID,
+      platform: 'temu',
+      query: 'mug',
+      pageUrl: 'https://www.temu.com/search_result.html?search_key=mug',
+      batchIndex: 0,
+      records: [
+        {
+          platform: 'temu',
+          externalId: '456',
+          title: 'Temu mug',
+          url: 'https://www.temu.com/goods.html?goods_id=456',
+        },
+      ],
+      extractedAt: '2026-12-11T00:00:00.000Z',
+      warnings: [],
+      completeness: 1,
+      done: false,
+    });
+    expect(parsed.success).toBe(true);
+  });
+
   it('rejects a non-session id, a foreign page url and an oversized batch', () => {
     const base = {
       sessionId: SESSION_ID,

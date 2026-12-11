@@ -3,11 +3,13 @@ import {
   type MessageEnvelope,
   type SessionCollectAckPayload,
 } from '@product-scout/contracts';
+import { CollectionServiceError } from '@product-scout/core';
 import { describe, expect, it, vi } from 'vitest';
 
 import { createSessionHandler } from './session-handler.ts';
 
 const SESSION_ID = 'session:00000000-0000-4000-8000-000000000000';
+const OTHER_SESSION_ID = 'session:11111111-1111-4111-8111-111111111111';
 const NOW = '2026-12-11T00:00:00.000Z';
 
 function payload(overrides: Record<string, unknown> = {}): Record<string, unknown> {
@@ -45,13 +47,22 @@ function envelope(overrides: Record<string, unknown> = {}): MessageEnvelope {
   };
 }
 
-function harness(options: { ingest?: () => Promise<unknown>; now?: () => number } = {}) {
+function harness(
+  options: {
+    ingest?: () => Promise<unknown>;
+    now?: () => number;
+    burst?: number;
+    refillPerMinute?: number;
+  } = {},
+) {
   const acks: SessionCollectAckPayload[] = [];
   const ingest = vi.fn(options.ingest ?? (async () => ({ status: 'accepted' })));
   const handler = createSessionHandler({
     ingest: ingest as never,
     sendAck: (ack) => acks.push(ack),
     ...(options.now === undefined ? {} : { now: options.now }),
+    ...(options.burst === undefined ? {} : { burst: options.burst }),
+    ...(options.refillPerMinute === undefined ? {} : { refillPerMinute: options.refillPerMinute }),
   });
   return { handler, acks, ingest };
 }
@@ -96,23 +107,68 @@ describe('createSessionHandler', () => {
     expect(acks).toEqual([]);
   });
 
-  it('returns a retryable rate limit that resets with the window', async () => {
+  it('rate limits one session through a token bucket that refills', async () => {
     let now = 0;
-    const { handler, acks } = harness({ now: () => now });
+    const { handler, acks } = harness({ now: () => now, burst: 2, refillPerMinute: 60 });
 
-    for (let index = 0; index < 120; index += 1) {
-      await handler.handle(envelope({ batchIndex: index }));
-    }
-    await handler.handle(envelope({ batchIndex: 120 }));
+    await handler.handle(envelope({ batchIndex: 0 }));
+    await handler.handle(envelope({ batchIndex: 1 }));
+    await handler.handle(envelope({ batchIndex: 2 }));
     expect(acks.at(-1)).toMatchObject({
       status: 'rejected',
       retryable: true,
       errorCode: 'RATE_LIMITED',
     });
 
-    now += 61_000;
-    await handler.handle(envelope({ batchIndex: 121 }));
+    now += 1_000;
+    await handler.handle(envelope({ batchIndex: 3 }));
     expect(acks.at(-1)).toMatchObject({ status: 'accepted' });
+
+    await handler.handle(envelope({ batchIndex: 4 }));
+    expect(acks.at(-1)).toMatchObject({ errorCode: 'RATE_LIMITED' });
+  });
+
+  it('keeps token buckets separate per session', async () => {
+    let now = 0;
+    const { handler, acks } = harness({ now: () => now, burst: 1 });
+
+    await handler.handle(envelope());
+    await handler.handle(envelope({ batchIndex: 1 }));
+    expect(acks.at(-1)).toMatchObject({ errorCode: 'RATE_LIMITED' });
+
+    await handler.handle(envelope({ sessionId: OTHER_SESSION_ID, batchIndex: 0 }));
+    expect(acks.at(-1)).toMatchObject({
+      status: 'accepted',
+      sessionId: OTHER_SESSION_ID,
+    });
+  });
+
+  it('accepts normal 600 ms debounced batches beyond the old window', async () => {
+    let now = 0;
+    const { handler, acks } = harness({ now: () => now });
+
+    for (let index = 0; index < 150; index += 1) {
+      await handler.handle(envelope({ batchIndex: index }));
+      now += 400;
+    }
+
+    expect(acks).toHaveLength(150);
+    expect(acks.every((ack) => ack.status === 'accepted')).toBe(true);
+  });
+
+  it('maps a platform mismatch to a permanent INVALID_DATA rejection', async () => {
+    const { handler, acks } = harness({
+      ingest: async () => {
+        throw new CollectionServiceError('INVALID_PAYLOAD', 'session platform mismatch');
+      },
+    });
+    await handler.handle(envelope());
+    expect(acks[0]).toMatchObject({
+      status: 'rejected',
+      retryable: false,
+      errorCode: 'INVALID_DATA',
+      message: 'session platform mismatch',
+    });
   });
 
   it('returns a retryable failure when ingestion throws', async () => {

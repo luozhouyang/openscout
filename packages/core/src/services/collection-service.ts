@@ -334,6 +334,16 @@ export function platformOfExtensionTask(taskId: string): string | undefined {
     : undefined;
 }
 
+/**
+ * True for research tasks created by user-assisted capture sessions.
+ *
+ * Session tasks are driven by `collect.session` batches from the extension,
+ * never by TaskDispatcher, and they may accept late batches after completion.
+ */
+export function isSessionTaskId(taskId: string): boolean {
+  return taskId.startsWith('session:');
+}
+
 export function searchUrlFor(platform: string, goal: string): string {
   const normalized = platform.trim().toLowerCase();
   if (!SUPPORTED_PLATFORMS.has(normalized)) {
@@ -454,6 +464,12 @@ export class CollectionService {
     }
 
     const task = this.requireTask(taskId);
+    if (isSessionTaskId(taskId)) {
+      throw new AppError(
+        'INVALID_INPUT',
+        'session capture tasks are driven by collect.session, not collect.task',
+      );
+    }
     if (TERMINAL_STATUSES.has(task.status)) {
       throw new AppError('INVALID_INPUT', `cannot start a ${task.status} research task`);
     }
@@ -481,7 +497,7 @@ export class CollectionService {
 
     const resumed: string[] = [];
     for (const task of this.taskStore.listRunnableTasks(1_000)) {
-      if (task.status !== 'waiting_for_browser') {
+      if (task.status !== 'waiting_for_browser' || isSessionTaskId(task.id)) {
         continue;
       }
 
@@ -508,7 +524,10 @@ export class CollectionService {
     const paused: string[] = [];
 
     for (const task of this.taskStore.listRunnableTasks(1_000)) {
-      if (task.status !== 'running') {
+      // A session is driven by user browsing and extension batches, not by a
+      // dispatch loop. Pausing it would make the next done marker unable to
+      // finish the task, and a resume would wrongly dispatch collect.task.
+      if (task.status !== 'running' || isSessionTaskId(task.id)) {
         continue;
       }
 
@@ -540,6 +559,12 @@ export class CollectionService {
 
   async pause(taskId: string): Promise<ResearchTask> {
     const task = this.requireTask(taskId);
+    if (isSessionTaskId(taskId)) {
+      throw new AppError(
+        'INVALID_INPUT',
+        'a session capture cannot be paused; stop capture in the browser instead',
+      );
+    }
     if (task.status === 'paused') {
       return task;
     }
@@ -561,6 +586,12 @@ export class CollectionService {
 
   async resume(taskId: string): Promise<ResearchTask> {
     const task = this.requireTask(taskId);
+    if (isSessionTaskId(taskId)) {
+      throw new AppError(
+        'INVALID_INPUT',
+        'a session capture is resumed by its next collect.session batch, not by collect.task',
+      );
+    }
     if (task.status === 'running') {
       return task;
     }
@@ -625,6 +656,12 @@ export class CollectionService {
    */
   rerunStep(taskId: string, stepId: string): ResearchTaskStep {
     const task = this.requireTask(taskId);
+    if (isSessionTaskId(taskId)) {
+      throw new AppError(
+        'INVALID_INPUT',
+        'session capture steps cannot be rerun; start a new capture session instead',
+      );
+    }
     const step = this.taskStore.listSteps(taskId).find((candidate) => candidate.id === stepId);
     if (step === undefined) {
       throw new AppError('INVALID_INPUT', `research step not found: ${stepId}`, {
@@ -787,7 +824,13 @@ export class CollectionService {
     const taskId = payload.sessionId;
     const existing = this.taskStore.getTask(taskId);
     if (existing !== undefined) {
-      if (existing.status === 'pending' || existing.status === 'waiting_for_browser') {
+      // A batch proves the browser session is alive, so a session left paused
+      // by an older build or a manual action can safely resume.
+      if (
+        existing.status === 'pending' ||
+        existing.status === 'waiting_for_browser' ||
+        existing.status === 'paused'
+      ) {
         const promoted = this.updateTask(taskId, {
           status: 'running',
           startedAt: existing.startedAt ?? this.timestamp(),
@@ -835,7 +878,15 @@ export class CollectionService {
    * the existing chunk unique index. An empty batch is only a done marker.
    */
   async ingestSessionBatch(payload: SessionCollectPayload): Promise<SessionIngestOutcome> {
-    this.ensureSessionTask(payload);
+    const task = this.ensureSessionTask(payload);
+    if (!task.platforms.includes(payload.platform)) {
+      // A session task owns exactly one platform step; accepting another
+      // platform would write an id the task cannot finalize.
+      throw new CollectionServiceError(
+        'INVALID_PAYLOAD',
+        `session ${payload.sessionId} belongs to ${task.platforms.join(', ')}, received ${payload.platform}`,
+      );
+    }
 
     if (payload.records.length > 0) {
       await this.handleResult({
@@ -989,7 +1040,16 @@ export class CollectionService {
     }
 
     const taskBefore = this.taskStore.getTask(researchTaskId);
-    if (taskBefore !== undefined && TERMINAL_STATUSES.has(taskBefore.status)) {
+    // A user-assisted session can finish (done marker) before every retried
+    // batch was acknowledged. Those late chunks were accepted for replay, so
+    // they must still reach the pipeline; the raw-chunk unique index keeps a
+    // true duplicate a no-op. The task itself stays terminal and is never
+    // reopened or re-progressed.
+    const lateSessionChunk =
+      taskBefore !== undefined &&
+      TERMINAL_STATUSES.has(taskBefore.status) &&
+      isSessionTaskId(researchTaskId);
+    if (taskBefore !== undefined && TERMINAL_STATUSES.has(taskBefore.status) && !lateSessionChunk) {
       // Keep the raw payload for audit, but never merge results from a
       // cancelled/failed/completed task into marketplace tables. Reviews must
       // not be silently marked processed: report the terminal-task conflict.
@@ -1035,6 +1095,12 @@ export class CollectionService {
     }
 
     await this.ingestInTransaction(result, items, reviews);
+
+    if (lateSessionChunk) {
+      // Persisted, but a completed/failed/cancelled session keeps its terminal
+      // status and progress; only the data is appended.
+      return;
+    }
 
     const task = this.ensureRunning(researchTaskId);
     if (task === undefined) {
