@@ -1,0 +1,110 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+import { createDatabase } from '../client.ts';
+import {
+  SocialCommentRepository,
+  type UpsertSocialCommentInput,
+} from './social-comment-repository.ts';
+
+let handle: ReturnType<typeof createDatabase>;
+let repository: SocialCommentRepository;
+
+beforeEach(() => {
+  handle = createDatabase({ path: ':memory:', runMigrations: true });
+  repository = new SocialCommentRepository(handle.db);
+});
+
+afterEach(() => {
+  handle.close();
+});
+
+function commentInput(overrides: Partial<UpsertSocialCommentInput> = {}): UpsertSocialCommentInput {
+  return {
+    id: 'comment-1',
+    postId: 'post-1',
+    platform: 'tiktok',
+    externalId: 'tc-1',
+    parentId: 'tc-0',
+    authorExternalId: 'author-1',
+    authorHandle: 'commenter',
+    authorDisplayName: 'Commenter',
+    text: 'Does it hold a laptop?',
+    language: 'en',
+    likeCount: 12,
+    replyCount: 2,
+    publishedAt: '2026-12-02T10:00:00.000Z',
+    collectedAt: '2026-12-03T00:00:00.000Z',
+    sourceRunId: 'run-1',
+    evidenceId: 'evidence-1',
+    ...overrides,
+  };
+}
+
+describe('SocialCommentRepository', () => {
+  it('upserts many comments in input order', () => {
+    const records = repository.upsertMany([
+      commentInput(),
+      commentInput({ id: 'comment-2', externalId: 'tc-2', text: 'Yes it does' }),
+    ]);
+
+    expect(records.map((comment) => comment.id)).toEqual(['comment-1', 'comment-2']);
+    expect(records[1]?.text).toBe('Yes it does');
+    expect(repository.listByPost('post-1')).toHaveLength(2);
+  });
+
+  it('updates content on replay while keeping the original id', () => {
+    const first = repository.upsertMany([commentInput()]);
+    const replay = repository.upsertMany([
+      commentInput({
+        id: 'comment-new-id',
+        text: 'Updated comment',
+        likeCount: 99,
+        collectedAt: '2026-12-06T00:00:00.000Z',
+      }),
+    ]);
+
+    expect(replay[0]?.id).toBe(first[0]?.id);
+    expect(replay[0]?.text).toBe('Updated comment');
+    expect(replay[0]?.likeCount).toBe(99);
+    expect(replay[0]?.collectedAt).toBe('2026-12-06T00:00:00.000Z');
+    expect(repository.listByPost('post-1')).toHaveLength(1);
+  });
+
+  it('lists a post newest published first, then id ascending, nulls last', () => {
+    repository.upsertMany([
+      commentInput({
+        id: 'comment-b',
+        externalId: 'tc-b',
+        publishedAt: '2026-12-03T00:00:00.000Z',
+      }),
+      commentInput({
+        id: 'comment-a',
+        externalId: 'tc-a',
+        publishedAt: '2026-12-03T00:00:00.000Z',
+      }),
+      commentInput({
+        id: 'comment-old',
+        externalId: 'tc-old',
+        publishedAt: '2026-12-01T00:00:00.000Z',
+      }),
+      commentInput({ id: 'comment-null', externalId: 'tc-null', publishedAt: undefined }),
+      commentInput({ id: 'comment-other', externalId: 'tc-other', postId: 'post-2' }),
+    ]);
+
+    expect(repository.listByPost('post-1').map((comment) => comment.id)).toEqual([
+      'comment-a',
+      'comment-b',
+      'comment-old',
+      'comment-null',
+    ]);
+    expect(repository.listByPost('post-1', 2).map((comment) => comment.id)).toEqual([
+      'comment-a',
+      'comment-b',
+    ]);
+    expect(repository.listByPost('missing')).toEqual([]);
+  });
+
+  it('returns an empty list for an empty batch', () => {
+    expect(repository.upsertMany([])).toEqual([]);
+  });
+});

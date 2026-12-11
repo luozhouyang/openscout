@@ -1,0 +1,137 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+import { createDatabase } from '../client.ts';
+import {
+  SocialIngestRunRepository,
+  type CreateSocialIngestRunInput,
+} from './social-ingest-run-repository.ts';
+
+let handle: ReturnType<typeof createDatabase>;
+let repository: SocialIngestRunRepository;
+
+beforeEach(() => {
+  handle = createDatabase({ path: ':memory:', runMigrations: true });
+  repository = new SocialIngestRunRepository(handle.db);
+});
+
+afterEach(() => {
+  handle.close();
+});
+
+function runInput(overrides: Partial<CreateSocialIngestRunInput> = {}): CreateSocialIngestRunInput {
+  return {
+    id: 'run-1',
+    kind: 'zeeschuimer-import',
+    accessMethod: 'user-assisted',
+    provider: 'zeeschuimer',
+    platforms: ['tiktok'],
+    filePath: '/tmp/tiktok.ndjson',
+    fileHash: 'abc123',
+    createdAt: '2026-12-02T00:00:00.000Z',
+    ...overrides,
+  };
+}
+
+describe('SocialIngestRunRepository', () => {
+  it('creates a run with schema defaults and a pending status', () => {
+    const record = repository.create(runInput());
+
+    expect(record).toEqual({
+      id: 'run-1',
+      kind: 'zeeschuimer-import',
+      accessMethod: 'user-assisted',
+      provider: 'zeeschuimer',
+      platforms: ['tiktok'],
+      status: 'pending',
+      filePath: '/tmp/tiktok.ndjson',
+      fileHash: 'abc123',
+      recordCount: 0,
+      importedCount: 0,
+      updatedCount: 0,
+      skippedCount: 0,
+      errorCount: 0,
+      cost: {},
+      warnings: [],
+      errors: [],
+      createdAt: '2026-12-02T00:00:00.000Z',
+    });
+    expect(repository.findById('run-1')).toEqual(record);
+    expect(repository.findById('missing')).toBeUndefined();
+  });
+
+  it('updates counters and status without touching unreported fields', () => {
+    repository.create(runInput());
+    const updated = repository.update('run-1', {
+      status: 'running',
+      recordCount: 10,
+      importedCount: 7,
+      skippedCount: 2,
+      errorCount: 1,
+      warnings: [{ code: 'missing_field' }],
+    });
+
+    expect(updated).toMatchObject({
+      status: 'running',
+      recordCount: 10,
+      importedCount: 7,
+      updatedCount: 0,
+      skippedCount: 2,
+      errorCount: 1,
+      warnings: [{ code: 'missing_field' }],
+      errors: [],
+      cost: {},
+    });
+    expect(updated?.completedAt).toBeUndefined();
+
+    expect(repository.update('missing', { status: 'failed' })).toBeUndefined();
+    expect(repository.update('run-1', {})).toEqual(updated);
+  });
+
+  it('completes a run with a terminal status and a completion timestamp', () => {
+    repository.create(runInput());
+    const completed = repository.complete('run-1', {
+      status: 'partial',
+      completedAt: '2026-12-02T03:00:00.000Z',
+      importedCount: 6,
+      errorCount: 4,
+      errors: [{ code: 'bad_line', line: 12 }],
+    });
+
+    expect(completed).toMatchObject({
+      status: 'partial',
+      completedAt: '2026-12-02T03:00:00.000Z',
+      importedCount: 6,
+      errorCount: 4,
+      errors: [{ code: 'bad_line', line: 12 }],
+    });
+
+    repository.create(runInput({ id: 'run-2' }));
+    const autoCompleted = repository.complete('run-2', { status: 'completed' });
+    expect(autoCompleted?.status).toBe('completed');
+    expect(typeof autoCompleted?.completedAt).toBe('string');
+  });
+
+  it('lists runs newest created first with deterministic filters and limit', () => {
+    repository.create(runInput({ id: 'run-b', createdAt: '2026-12-03T00:00:00.000Z' }));
+    repository.create(runInput({ id: 'run-a', createdAt: '2026-12-03T00:00:00.000Z' }));
+    repository.create(
+      runInput({
+        id: 'run-api',
+        kind: 'api',
+        provider: 'official',
+        createdAt: '2026-12-04T00:00:00.000Z',
+      }),
+    );
+    repository.update('run-a', { status: 'completed' });
+
+    expect(repository.list().map((run) => run.id)).toEqual(['run-api', 'run-a', 'run-b']);
+    expect(repository.list({ provider: 'zeeschuimer' })).toHaveLength(2);
+    expect(repository.list({ kind: 'api' }).map((run) => run.id)).toEqual(['run-api']);
+    expect(repository.list({ status: 'completed' }).map((run) => run.id)).toEqual(['run-a']);
+    expect(repository.list({ limit: 2 }).map((run) => run.id)).toEqual(['run-api', 'run-a']);
+  });
+
+  it('returns empty results on an empty database', () => {
+    expect(repository.list()).toEqual([]);
+  });
+});
