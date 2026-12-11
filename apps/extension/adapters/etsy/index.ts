@@ -283,6 +283,49 @@ function readPrice(
  * bot-check interstitial. The task engine treats the error as terminal for the
  * task rather than trying to bypass the control.
  */
+/**
+ * Reads Etsy's authoritative listing review count.
+ *
+ * Etsy's own analytics element carries `listing_rating_count`. When a listing
+ * has no reviews, JSON-LD `aggregateRating` can fall back to the shop's count,
+ * and the visible "N reviews" anchor may point at shop reviews. The analytics
+ * value therefore wins whenever it is present, including an explicit zero.
+ */
+function listingRatingCount(document: ParentNode): number | undefined {
+  for (const element of document.querySelectorAll('[data-appears-event-data]')) {
+    const raw = attr(element, 'data-appears-event-data');
+    if (raw === undefined) {
+      continue;
+    }
+
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      continue;
+    }
+    if (typeof parsed !== 'object' || parsed === null) {
+      continue;
+    }
+
+    const value = (parsed as Record<string, unknown>)['listing_rating_count'];
+    const count =
+      typeof value === 'number' ? value : typeof value === 'string' ? Number(value) : Number.NaN;
+    if (Number.isInteger(count) && count >= 0) {
+      return count;
+    }
+  }
+  return undefined;
+}
+
+/** True when Etsy explicitly reports that the listing has no reviews yet. */
+function hasNoReviews(document: Document): boolean {
+  if (listingRatingCount(document) === 0) {
+    return true;
+  }
+  return /be the first to review this item/i.test(document.body?.textContent ?? '');
+}
+
 function assertReadablePage(document: Document, pageType: string): void {
   const title = (document.title ?? '').toLowerCase();
   const errorContainer = queryFirst(
@@ -558,7 +601,9 @@ export class EtsyAdapter implements PlatformAdapter {
           };
     const rating = readRating(document, etsySelectors.listing.rating);
     const reviewCountRaw = readFieldRaw(document, etsySelectors.listing.reviewCount);
-    const reviewCount = reviewCountRaw === undefined ? undefined : parseCount(reviewCountRaw);
+    const reviewCount =
+      listingRatingCount(document) ??
+      (reviewCountRaw === undefined ? undefined : parseCount(reviewCountRaw));
     const category = optionalText(readFieldRaw(document, etsySelectors.listing.category));
 
     warnings.push(
@@ -677,6 +722,12 @@ export class EtsyAdapter implements PlatformAdapter {
     }
 
     if (items.length === 0) {
+      // A listing with no reviews is a valid empty result. Without this guard
+      // the generic markup-drift warning would make a legitimate zero-review
+      // listing look like a failed extraction.
+      if (hasNoReviews(document)) {
+        return { data: [], sourceUrl, extractedAt, completeness: 0, warnings: [] };
+      }
       return {
         data: [],
         sourceUrl,

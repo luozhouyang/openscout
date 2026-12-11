@@ -288,6 +288,34 @@ describe('EtsyAdapter listing extraction', () => {
     expect(listing?.lastSeenAt).toBe(result.extractedAt);
   });
 
+  it('prefers the authoritative listing_rating_count over the visible fallback', async () => {
+    const document = fixtureDocument('listing.html', LISTING_URL);
+    const marker = document.createElement('div');
+    marker.setAttribute(
+      'data-appears-event-data',
+      '{"listing_rating_count":7,"shop_rating_count":99999}',
+    );
+    document.body.append(marker);
+
+    const result = await adapter.extractListingDetail(document);
+
+    expect(result.data[0]?.reviewCount).toBe(7);
+  });
+
+  it('keeps an authoritative zero review count instead of falling back', async () => {
+    const document = fixtureDocument('listing.html', LISTING_URL);
+    const marker = document.createElement('div');
+    marker.setAttribute(
+      'data-appears-event-data',
+      '{"listing_rating_count":0,"shop_rating_count":99999}',
+    );
+    document.body.append(marker);
+
+    const result = await adapter.extractListingDetail(document);
+
+    expect(result.data[0]?.reviewCount).toBe(0);
+  });
+
   it('uses the current buy-box price and ignores strikethrough pricing', async () => {
     const result = await adapter.extractListingDetail(
       fixture('sale-listing.html', 'https://www.etsy.com/listing/8123456201/sale-botanical-print'),
@@ -390,6 +418,16 @@ describe('EtsyAdapter shop extraction', () => {
 
 describe('EtsyAdapter review extraction', () => {
   const adapter = new EtsyAdapter();
+
+  it('returns a valid empty result when the listing has no reviews', async () => {
+    const result = await adapter.extractReviews?.(
+      fixtureDocument('reviews-empty.html', `${LISTING_URL}/reviews`),
+    );
+
+    expect(result?.data).toEqual([]);
+    expect(result?.warnings).toEqual([]);
+    expect(result?.completeness).toBe(0);
+  });
 
   it('extracts five reviews with rating, content and ISO date', async () => {
     const result = await adapter.extractReviews?.(
