@@ -168,7 +168,18 @@ export function App() {
       return;
     }
     if (hash === '#schedules') {
-      await browser.tabs.create({ url: browser.runtime.getURL('/options.html#schedules') });
+      const url = browser.runtime.getURL('/options.html#schedules');
+      // Reuse an already open options page instead of piling up tabs.
+      const existing = await browser.tabs.query({
+        url: browser.runtime.getURL('/options.html*'),
+      });
+      const tab = existing[0];
+      if (tab?.id !== undefined) {
+        await browser.tabs.update(tab.id, { active: true });
+        await browser.windows.update(tab.windowId, { focused: true });
+        return;
+      }
+      await browser.tabs.create({ url });
       return;
     }
     await browser.tabs.create({ url: browser.runtime.getURL('/options.html') });

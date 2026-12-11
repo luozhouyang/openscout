@@ -16,7 +16,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@product-scout/ui/comp
 
 import { adapterRegistry } from '../../adapters/base/registry';
 import { describeConnectionError, describeUiError } from '../../src/errors';
-import { useExtensionI18n, type Translate } from '../../src/i18n';
+import { hasMessage, useExtensionI18n, type Translate } from '../../src/i18n';
 import { useThemePreference } from '../../src/theme';
 import {
   INTERNAL_MESSAGE_TYPE,
@@ -59,6 +59,7 @@ type ExpectedAuthState = NonNullable<CollectionSchedule['expectedAuthState']>;
 
 interface ScheduleDraft {
   id?: string;
+  enabled: boolean;
   name: string;
   platform: Platform;
   action: Action;
@@ -78,6 +79,7 @@ interface ScheduleDraft {
 }
 
 const EMPTY_DRAFT: ScheduleDraft = {
+  enabled: true,
   name: '',
   platform: 'etsy',
   action: 'search',
@@ -105,6 +107,7 @@ function searchUrl(platform: Platform, query: string): string {
 function draftFromSchedule(schedule: CollectionSchedule): ScheduleDraft {
   return {
     id: schedule.id,
+    enabled: schedule.enabled,
     name: schedule.name,
     platform: schedule.platform,
     action: schedule.action,
@@ -233,11 +236,13 @@ export function App() {
 
   async function toggleSchedule(schedule: CollectionSchedule): Promise<void> {
     // Saving the whole schedule keeps the single-auto-per-platform rule and
-    // next-run calculation in one place.
+    // next-run calculation in one place. The service recomputes a stale
+    // nextRunAt; do not send the old one as a hint.
     const response = await sendInternalRequest({
       type: INTERNAL_MESSAGE_TYPE,
       action: 'schedule.save',
-      schedule: { ...schedule, enabled: !schedule.enabled },
+      // Never send the old timestamp as a hint; the service derives it again.
+      schedule: { ...schedule, enabled: !schedule.enabled, nextRunAt: undefined },
     });
     if (response.ok) {
       setState(response.state);
@@ -260,7 +265,12 @@ export function App() {
       setError(t('options.scheduleRiskRequired'));
       return;
     }
-    const url = draft.url.trim() === '' ? searchUrl(draft.platform, draft.query) : draft.url.trim();
+    const explicitUrl = draft.url.trim();
+    if (explicitUrl === '' && draft.action !== 'search') {
+      setError(t('options.scheduleUrlRequired'));
+      return;
+    }
+    const url = explicitUrl === '' ? searchUrl(draft.platform, draft.query) : explicitUrl;
     const now = new Date().toISOString();
     const cadence = cadenceFromDraft(draft);
     const schedule = {
@@ -268,23 +278,22 @@ export function App() {
       name: draft.name.trim(),
       platform: draft.platform,
       action: draft.action,
-      ...(draft.query.trim() === '' ? {} : { query: draft.query.trim() }),
+      // `null` explicitly clears optional fields; the service removes them
+      // instead of merging the old value back.
+      query: draft.query.trim() === '' ? null : draft.query.trim(),
       url,
       mode: draft.mode,
       sync: 'local',
       cadence,
       jitterMinutes: numberOrUndefined(draft.jitterMinutes) ?? 0,
-      enabled: true,
+      // New plans are enabled; an edit keeps the plan's current state.
+      enabled: draft.id === undefined ? true : draft.enabled,
       createdAt: now,
       updatedAt: now,
       ...(draft.mode === 'auto' ? { autoConfirmedAt: draft.autoConfirmedAt ?? now } : {}),
-      ...(numberOrUndefined(draft.maxItems) === undefined
-        ? {}
-        : { maxItems: numberOrUndefined(draft.maxItems) }),
-      ...(numberOrUndefined(draft.maxPages) === undefined
-        ? {}
-        : { maxPages: numberOrUndefined(draft.maxPages) }),
-      ...(draft.expectedAuthState === '' ? {} : { expectedAuthState: draft.expectedAuthState }),
+      maxItems: numberOrUndefined(draft.maxItems) ?? null,
+      maxPages: numberOrUndefined(draft.maxPages) ?? null,
+      expectedAuthState: draft.expectedAuthState === '' ? null : draft.expectedAuthState,
     };
     const response = await sendInternalRequest({
       type: INTERNAL_MESSAGE_TYPE,
@@ -559,7 +568,7 @@ export function App() {
                             }))
                           }
                         />
-                        {t('options.weekday', { day })}
+                        {weekdayLabel(day, locale)}
                       </label>
                     ))}
                   </div>
@@ -730,7 +739,7 @@ function ScheduleList({ state, locale, t, onEdit, onRun, onDelete, onToggle }: S
                   <p className="truncate text-sm font-medium">{schedule.name}</p>
                   <p className="text-xs text-muted-foreground">
                     {schedule.platform} · {t(`options.mode.${schedule.mode}`)} ·{' '}
-                    {formatCadence(schedule.cadence, t)}
+                    {formatCadence(schedule.cadence, t, locale)}
                   </p>
                 </div>
                 <Badge
@@ -752,7 +761,15 @@ function ScheduleList({ state, locale, t, onEdit, onRun, onDelete, onToggle }: S
                   {t('options.scheduleNextRun')}: {formatDate(schedule.nextRunAt, locale)}
                 </span>
                 {schedule.lastError === undefined ? null : (
-                  <span className="text-destructive">{schedule.lastError}</span>
+                  <span
+                    className={
+                      schedule.lastStatus === 'skipped'
+                        ? 'text-muted-foreground'
+                        : 'text-destructive'
+                    }
+                  >
+                    {scheduleErrorLabel(schedule.lastError, t)}
+                  </span>
                 )}
               </div>
               <div className="flex flex-wrap gap-2">
@@ -824,9 +841,13 @@ function PacingStatus({ state, locale, t, onClear }: PacingStatusProps) {
                     <p className="text-destructive">{t('options.pacingRequiresUser')}</p>
                   ) : null}
                 </div>
-                <Button size="xs" variant="outline" onClick={() => onClear(item.platform)}>
-                  {t('options.pacingClear')}
-                </Button>
+                {paused || cooldown ? (
+                  <Button size="xs" variant="outline" onClick={() => onClear(item.platform)}>
+                    {t('options.pacingClear')}
+                  </Button>
+                ) : (
+                  <Badge variant="secondary">{t('options.pacingHealthy')}</Badge>
+                )}
               </div>
             );
           })
@@ -836,18 +857,34 @@ function PacingStatus({ state, locale, t, onClear }: PacingStatusProps) {
   );
 }
 
-function formatCadence(cadence: ScheduleCadence, t: Translate): string {
+function scheduleErrorLabel(error: string, t: Translate): string {
+  const key = `scheduleError.${error}`;
+  return hasMessage(key) ? t(key) : error;
+}
+
+function formatCadence(cadence: ScheduleCadence, t: Translate, locale: string): string {
   switch (cadence.type) {
     case 'daily':
       return t('options.cadenceDailyAt', { time: cadence.time });
     case 'weekly':
       return t('options.cadenceWeeklyAt', {
-        days: cadence.weekdays.join(', '),
+        days: cadence.weekdays
+          .map((day) => weekdayLabel(day, locale))
+          .join(locale.toLowerCase().startsWith('zh') ? '、' : ', '),
         time: cadence.time,
       });
     case 'interval':
       return t('options.cadenceEvery', { minutes: cadence.minutes });
   }
+}
+
+/** Localized weekday name without hard-coded 周0…周6 labels. */
+function weekdayLabel(day: number, locale: string): string {
+  // 2024-01-07 is a Sunday; adding the day offset stays within one week.
+  const sundayUtc = Date.UTC(2024, 0, 7);
+  return new Intl.DateTimeFormat(locale, { weekday: 'short' }).format(
+    new Date(sundayUtc + day * 24 * 60 * 60_000),
+  );
 }
 
 function formatDate(value: string, locale: string): string {

@@ -1,7 +1,14 @@
 import { AppError } from '@product-scout/shared';
 import { describe, expect, it } from 'vitest';
 
-import { pacingFailureCode } from './entrypoints/background';
+import type { TaskRecord } from './storage/db';
+import {
+  collectionTabPolicy,
+  pacingFailureCode,
+  shouldReplayResults,
+  shouldReplayTerminalTask,
+  shouldSendTaskEnvelope,
+} from './entrypoints/background';
 
 describe('pacingFailureCode', () => {
   it('maps adapter captcha and challenge reasons to CAPTCHA', () => {
@@ -49,5 +56,49 @@ describe('pacingFailureCode', () => {
     expect(pacingFailureCode({ code: 'AUTH_STATE_MISMATCH' })).toBe('AUTH_STATE_MISMATCH');
     expect(pacingFailureCode(new Error('plain failure'))).toBe('');
     expect(pacingFailureCode(undefined)).toBe('');
+  });
+});
+
+function task(overrides: Partial<TaskRecord> = {}): TaskRecord {
+  return {
+    taskId: 'task-1',
+    status: 'completed',
+    recordsCollected: 1,
+    updatedAt: '2026-12-12T00:00:00.000Z',
+    ...overrides,
+  };
+}
+
+describe('localOnly envelope isolation', () => {
+  it('suppresses every desktop task envelope for local scheduled tasks', () => {
+    expect(shouldSendTaskEnvelope(task({ localOnly: true }))).toBe(false);
+    expect(shouldSendTaskEnvelope(task({ localOnly: false }))).toBe(true);
+    expect(shouldSendTaskEnvelope(task())).toBe(true);
+  });
+
+  it('skips local plans and quick adds during terminal replay', () => {
+    expect(shouldReplayTerminalTask(task({ localOnly: true }))).toBe(false);
+    expect(shouldReplayTerminalTask(task({ kind: 'quick' }))).toBe(false);
+    expect(shouldReplayTerminalTask(task({ status: 'failed' }))).toBe(true);
+  });
+
+  it('skips local, quick and cancelled tasks during result replay', () => {
+    expect(shouldReplayResults(task({ localOnly: true }))).toBe(false);
+    expect(shouldReplayResults(task({ kind: 'quick' }))).toBe(false);
+    expect(shouldReplayResults(task({ status: 'cancelled' }))).toBe(false);
+    expect(shouldReplayResults(task({ status: 'failed' }))).toBe(true);
+  });
+});
+
+describe('collectionTabPolicy', () => {
+  it('keeps manual tasks in the foreground', () => {
+    expect(collectionTabPolicy(undefined)).toEqual({ active: true, focus: true });
+  });
+
+  it('opens scheduled tasks in an inactive tab without focusing it', () => {
+    expect(collectionTabPolicy('schedule:00000000-0000-4000-8000-000000000001')).toEqual({
+      active: false,
+      focus: false,
+    });
   });
 });

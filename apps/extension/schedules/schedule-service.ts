@@ -35,6 +35,50 @@ const AUTO_MIN_INTERVAL_MINUTES = 24 * 60;
 const DEFAULT_AUTO_MAX_PAGES = 1;
 const DEFAULT_AUTO_MAX_ITEMS = 100;
 
+/** Draft fields a user may clear; the service removes rather than merges them. */
+const CLEARABLE_OPTIONAL_FIELDS = ['query', 'maxItems', 'maxPages', 'expectedAuthState'] as const;
+
+function cadenceKey(value: unknown): string {
+  const parsed = ScheduleCadenceSchema.safeParse(value);
+  return parsed.success ? JSON.stringify(parsed.data) : JSON.stringify(value ?? null);
+}
+
+/**
+ * Applies null/empty-string clearing for optional draft fields.
+ *
+ * Only keys present in the raw draft are touched, so partial updates that do
+ * not mention a field still preserve it. The options page sends `null` for a
+ * cleared field.
+ */
+function clearOptionalDraftFields(
+  candidate: Record<string, unknown>,
+  raw: Record<string, unknown>,
+): void {
+  for (const key of CLEARABLE_OPTIONAL_FIELDS) {
+    if (!(key in raw)) {
+      // Drafts replace optional fields rather than patching them; a field the
+      // draft does not mention means "not set".
+      delete candidate[key];
+      continue;
+    }
+    const value = raw[key];
+    if (value === undefined || value === null) {
+      delete candidate[key];
+      continue;
+    }
+    if (typeof value === 'string') {
+      const trimmed = value.trim();
+      if (trimmed === '') {
+        delete candidate[key];
+      } else {
+        candidate[key] = trimmed;
+      }
+      continue;
+    }
+    candidate[key] = value;
+  }
+}
+
 function invalidInput(message: string): AppError {
   return new AppError('INVALID_INPUT', message);
 }
@@ -308,6 +352,7 @@ export class ScheduleService {
         createdAt: existing?.createdAt ?? patch['createdAt'] ?? now.toISOString(),
         updatedAt: now.toISOString(),
       } as Record<string, unknown>;
+      clearOptionalDraftFields(candidate, raw);
 
       if (candidate['mode'] === 'auto') {
         if (candidate['maxPages'] === undefined) {
@@ -332,18 +377,9 @@ export class ScheduleService {
         }
       }
 
-      const explicitNext = typeof patch['nextRunAt'] === 'string' && patch['nextRunAt'].length > 0;
-      const cadenceChanged =
-        existing === undefined ||
-        patch['cadence'] !== undefined ||
-        patch['mode'] !== undefined ||
-        patch['enabled'] !== undefined ||
-        patch['jitterMinutes'] !== undefined;
-      if (explicitNext) {
-        candidate['nextRunAt'] = patch['nextRunAt'];
-      } else if (cadenceChanged) {
-        const cadence = ScheduleCadenceSchema.safeParse(candidate['cadence']);
-        candidate['nextRunAt'] = cadence.success
+      const cadence = ScheduleCadenceSchema.safeParse(candidate['cadence']);
+      const computeNextRunAt = (): string =>
+        cadence.success
           ? nextRunAtFor(
               cadence.data,
               now,
@@ -352,8 +388,36 @@ export class ScheduleService {
               typeof candidate['jitterMinutes'] === 'number' ? candidate['jitterMinutes'] : 0,
             ).toISOString()
           : now.toISOString();
+
+      // A draft nextRunAt is only meaningful when creating a plan in the
+      // future. Edits always derive the next window from cadence, jitter and
+      // the current clock so a stale timestamp cannot fire immediately.
+      const explicitDraftNext =
+        typeof raw['nextRunAt'] === 'string' && raw['nextRunAt'].length > 0
+          ? raw['nextRunAt']
+          : undefined;
+      const existingNextMs = existing === undefined ? undefined : Date.parse(existing.nextRunAt);
+      const staleExisting =
+        existing !== undefined &&
+        (existingNextMs === undefined ||
+          !Number.isFinite(existingNextMs) ||
+          existingNextMs <= now.getTime());
+      const cadenceChanged =
+        existing !== undefined && cadenceKey(candidate['cadence']) !== cadenceKey(existing.cadence);
+      const jitterChanged =
+        existing !== undefined && candidate['jitterMinutes'] !== existing.jitterMinutes;
+      const reEnabled =
+        existing !== undefined && existing.enabled === false && candidate['enabled'] === true;
+
+      if (existing === undefined) {
+        candidate['nextRunAt'] =
+          explicitDraftNext !== undefined && Date.parse(explicitDraftNext) > now.getTime()
+            ? explicitDraftNext
+            : computeNextRunAt();
+      } else if (cadenceChanged || jitterChanged || reEnabled || staleExisting) {
+        candidate['nextRunAt'] = computeNextRunAt();
       } else {
-        candidate['nextRunAt'] = existing?.nextRunAt ?? now.toISOString();
+        candidate['nextRunAt'] = existing.nextRunAt;
       }
 
       const parsed = CollectionScheduleSchema.safeParse(candidate);
@@ -423,9 +487,25 @@ export class ScheduleService {
         }
       }
       const now = this.now();
+      const shouldRecomputeNext =
+        enabled &&
+        (!current.enabled ||
+          Date.parse(current.nextRunAt) <= now.getTime() ||
+          Number.isNaN(Date.parse(current.nextRunAt)));
       const next = {
         ...current,
         enabled,
+        ...(shouldRecomputeNext
+          ? {
+              nextRunAt: nextRunAtFor(
+                current.cadence,
+                now,
+                this.timeZone,
+                this.random,
+                current.jitterMinutes,
+              ).toISOString(),
+            }
+          : {}),
         updatedAt: now.toISOString(),
       };
       await this.saveSchedules(

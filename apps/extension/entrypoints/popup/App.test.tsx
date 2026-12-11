@@ -20,7 +20,12 @@ vi.mock('wxt/browser', () => ({
       getURL: (path: string) =>
         'chrome-extension://extension-id' + (path.startsWith('/') ? path : '/' + path),
     },
-    tabs: { create: vi.fn() },
+    tabs: {
+      create: vi.fn(),
+      query: vi.fn().mockResolvedValue([]),
+      update: vi.fn(),
+    },
+    windows: { update: vi.fn() },
   },
 }));
 

@@ -42,9 +42,9 @@ import {
 import { QuickAddService } from '../quick-add/quick-add';
 import type { QuickTarget } from '../quick-add/target';
 import { shouldAutoReconnect } from '../messaging/reconnect-policy';
+import { ScheduleRunner } from '../schedules/schedule-runner';
 import { ScheduleStore } from '../schedules/schedule-store';
-import { ScheduleService, isScheduleUrlAllowed } from '../schedules/schedule-service';
-import type { CollectionSchedule } from '../schedules/schedule';
+import { ScheduleService } from '../schedules/schedule-service';
 import { CheckpointStore } from '../storage/checkpoint-store';
 import type { TaskRecord } from '../storage/db';
 import { ResultStore } from '../storage/result-store';
@@ -91,6 +91,7 @@ class ExtensionRuntime {
   private messenger: OutboundMessenger | null = null;
   private quickAdd!: QuickAddService;
   private schedules!: ScheduleService;
+  private scheduleRunner!: ScheduleRunner;
   private pacing!: PacingService;
   private pacingStore!: PacingStore;
   private readonly router = new EventRouter();
@@ -193,17 +194,22 @@ class ExtensionRuntime {
               code: error instanceof AppError ? error.code : 'INVALID_INPUT',
             };
           }
+          await this.refreshReminders();
           return { ok: true, state: await this.snapshot() };
         }
         case 'schedule.remove':
           await this.schedules.remove(request.scheduleId);
+          await this.refreshReminders();
           return { ok: true, state: await this.snapshot() };
         case 'schedule.acknowledge':
           await this.schedules.acknowledgeReminders();
-          await this.updateReminderBadge((await this.schedules.pendingReminders()).length);
+          await this.refreshReminders();
           return { ok: true, state: await this.snapshot() };
         case 'pacing.clear':
           await this.pacing.clearRequiresUser(request.platform);
+          // A plan skipped while the platform was paused should get a chance
+          // on the next tick rather than waiting for its next cadence.
+          void this.tickSchedules();
           return { ok: true, state: await this.snapshot() };
         case 'schedule.run': {
           const schedule = await this.schedules.runNow(request.scheduleId);
@@ -214,7 +220,15 @@ class ExtensionRuntime {
               code: 'INVALID_INPUT',
             };
           }
-          const started = await this.runSchedule(schedule);
+          const blocked = await this.pacing.isBlocked(schedule.platform);
+          if (blocked !== undefined) {
+            return {
+              ok: false,
+              error: `Automatic collection is paused for ${schedule.platform} (${blocked})`,
+              code: blocked,
+            };
+          }
+          const started = await this.scheduleRunner.run(schedule);
           if (!started) {
             return {
               ok: false,
@@ -294,7 +308,7 @@ class ExtensionRuntime {
       onResult: (outcome) => {
         // Local scheduled runs are never addressed to the desktop; trusting
         // their random taskId would make the desktop drop the envelope.
-        if (outcome.task?.localOnly === true) {
+        if (outcome.task !== undefined && !shouldSendTaskEnvelope(outcome.task)) {
           return;
         }
         // Results are persisted before this callback runs; the channel client
@@ -330,6 +344,15 @@ class ExtensionRuntime {
           await this.reconnect();
         }
       },
+    });
+    this.scheduleRunner = new ScheduleRunner({
+      schedules: this.schedules,
+      scheduler: this.scheduler,
+      dispatcher: this.dispatcher,
+      pacing: this.pacing,
+      onReminderCount: (count) => this.updateReminderBadge(count),
+      onStateChanged: () => this.publish(),
+      onError: (message, error) => console.error(message, error),
     });
     this.scheduler.registerAlarms();
     this.scheduler.attach();
@@ -438,7 +461,7 @@ class ExtensionRuntime {
    */
   private async replayTerminalEnvelopes(): Promise<void> {
     for (const task of terminalEnvelopeTasks(await this.store.list())) {
-      if (task.localOnly === true) {
+      if (!shouldReplayTerminalTask(task)) {
         // Local scheduled runs must never surface as unknown desktop tasks.
         continue;
       }
@@ -461,7 +484,7 @@ class ExtensionRuntime {
     }
 
     for (const task of await this.store.list()) {
-      if (task.kind === 'quick' || task.status === 'cancelled' || task.localOnly === true) {
+      if (!shouldReplayResults(task)) {
         continue;
       }
       for (const result of await this.results.listByTask(task.taskId)) {
@@ -480,7 +503,7 @@ class ExtensionRuntime {
       this.announcedTasks.delete(task.taskId);
     }
 
-    if (task.localOnly === true) {
+    if (!shouldSendTaskEnvelope(task)) {
       // Local schedules still want popup/options state, but the desktop never
       // saw their taskId and would drop accepted/progress/completed envelopes.
       void this.publish();
@@ -634,15 +657,15 @@ class ExtensionRuntime {
       });
     }
 
-    const isScheduled = task.scheduleId !== undefined;
+    const tabPolicy = collectionTabPolicy(task.scheduleId);
     const tabId = await this.ensureCollectionTab(
       input.taskId,
       input.url,
       input.firstPage === true,
-      !isScheduled,
+      tabPolicy.active,
     );
     // Scheduled runs stay in the background and must not interrupt the user.
-    if (!isScheduled) {
+    if (tabPolicy.focus) {
       await this.tabs.focusTaskTab(tabId);
     }
     const ready = await this.tabs.waitForContentReady(tabId);
@@ -815,7 +838,7 @@ class ExtensionRuntime {
       return;
     }
 
-    if (outcome.task.localOnly !== true) {
+    if (shouldSendTaskEnvelope(outcome.task)) {
       this.announceTerminal(outcome.task, 'completed');
     }
     await this.publish();
@@ -829,7 +852,7 @@ class ExtensionRuntime {
       return;
     }
 
-    if (outcome.task.localOnly !== true) {
+    if (shouldSendTaskEnvelope(outcome.task)) {
       this.announceTerminal(outcome.task, 'failed');
     }
     await this.publish();
@@ -857,29 +880,13 @@ class ExtensionRuntime {
 
   private async runScheduleTick(): Promise<void> {
     await this.start();
+    await this.scheduleRunner.tick();
+  }
 
-    const due = await this.schedules.due();
-    for (const reminder of due.filter((schedule) => schedule.mode === 'remind')) {
-      await this.schedules.recordReminder(reminder.id);
-    }
-
+  /** Recomputes the persistent reminder badge after save/remove/ack. */
+  private async refreshReminders(): Promise<void> {
     const pending = await this.schedules.pendingReminders();
     await this.updateReminderBadge(pending.length);
-
-    const auto = due.find((schedule) => schedule.mode === 'auto');
-    if (auto === undefined || !this.scheduler.idle) {
-      if (pending.length > 0 || due.length > 0) {
-        await this.publish();
-      }
-      return;
-    }
-
-    try {
-      await this.runSchedule(auto);
-    } catch (error) {
-      console.error('[background] failed to start a scheduled collection', error);
-    }
-    await this.publish();
   }
 
   private async updateReminderBadge(count: number): Promise<void> {
@@ -887,99 +894,30 @@ class ExtensionRuntime {
       await browser.action.setBadgeText({
         text: count <= 0 ? '' : count > 99 ? '99+' : String(count),
       });
-      if (count > 0) {
-        await browser.action.setBadgeBackgroundColor({ color: '#f59e0b' });
-      }
+      // Reset the color when the badge is cleared so the next reminder does
+      // not inherit an arbitrary color left by another feature.
+      await browser.action.setBadgeBackgroundColor({
+        color: count <= 0 ? '#71717a' : '#f59e0b',
+      });
     } catch (error) {
       console.warn('[background] failed to update the reminder badge', error);
     }
   }
 
   /**
-   * Dispatches one schedule through the normal task pipeline.
+   * Writes a terminal task result back to its schedule.
    *
-   * Ordering matters: `beginRun` persists the running marker and advances the
-   * cadence before the task is accepted, so a crash or overlapping tick cannot
-   * dispatch the same window twice.
+   * The runner maps auth mismatches and pre-request pacing failures to
+   * `skipped`; genuine extraction failures remain `failed`.
    */
-  private async runSchedule(schedule: CollectionSchedule): Promise<boolean> {
-    if (!this.scheduler.idle) {
-      return false;
-    }
-    if (
-      schedule.sync === 'desktop' &&
-      (schedule.researchTaskId === undefined || schedule.researchTaskId.length === 0)
-    ) {
-      await this.schedules.skipRun(schedule.id, 'INVALID_SYNC_TARGET');
-      return false;
-    }
-    if (!isScheduleUrlAllowed(schedule.platform, schedule.url)) {
-      await this.schedules.skipRun(schedule.id, 'INVALID_URL');
-      return false;
-    }
-
-    const blocked = await this.pacing.isBlocked(schedule.platform);
-    if (blocked !== undefined) {
-      // Budget/cooldown/captcha: skip and advance instead of creating a task
-      // that is guaranteed to fail.
-      await this.schedules.skipRun(schedule.id, blocked);
-      return false;
-    }
-
-    const localOnly = schedule.sync === 'local';
-    const taskId = localOnly
-      ? 'schedule-run:' + crypto.randomUUID()
-      : String(schedule.researchTaskId) + '::' + schedule.platform;
-    if (!(await this.schedules.beginRun(schedule.id, taskId))) {
-      return false;
-    }
-
-    try {
-      await this.dispatcher.accept({
-        taskId,
-        scheduleId: schedule.id,
-        localOnly,
-        name: schedule.name,
-        platform: schedule.platform,
-        action: schedule.action,
-        ...(schedule.query === undefined ? {} : { query: schedule.query }),
-        url: schedule.url,
-        ...(schedule.maxItems === undefined ? {} : { maxItems: schedule.maxItems }),
-        ...(schedule.maxPages === undefined ? {} : { maxPages: schedule.maxPages }),
-        ...(schedule.expectedAuthState === undefined
-          ? {}
-          : { expectedAuthState: schedule.expectedAuthState }),
-      });
-    } catch (error) {
-      await this.schedules.recordOutcome(
-        schedule.id,
-        'failed',
-        error instanceof Error ? error.message : String(error),
-      );
-      throw error;
-    }
-
-    await this.scheduler.kick();
-    return true;
-  }
-
-  /** Writes a terminal task result back to its schedule without re-dispatching. */
   private recordScheduleOutcome(task: TaskRecord): void {
-    if (task.scheduleId === undefined) {
-      return;
-    }
-    if (task.status !== 'completed' && task.status !== 'failed' && task.status !== 'cancelled') {
-      return;
-    }
-    const outcome =
-      task.status === 'completed'
-        ? 'completed'
-        : task.status === 'cancelled'
-          ? 'skipped'
-          : 'failed';
-    void this.schedules
-      .recordOutcome(task.scheduleId, outcome, task.error)
-      .then(() => this.publish())
+    void this.scheduleRunner
+      .recordOutcome(task)
+      .then((changed) => {
+        if (changed) {
+          void this.publish();
+        }
+      })
       .catch((error: unknown) => {
         console.error('[background] failed to record the schedule outcome', error);
       });
@@ -1274,6 +1212,32 @@ function openDesktopCode(status: ConnectionStatus): string {
     case 'connected':
       return 'DESKTOP_NOT_READY';
   }
+}
+
+/** Local scheduled tasks never produce desktop task/result envelopes. */
+export function shouldSendTaskEnvelope(task: Pick<TaskRecord, 'localOnly'>): boolean {
+  return task.localOnly !== true;
+}
+
+/** Terminal replay must skip local plans and quick-add pseudo tasks. */
+export function shouldReplayTerminalTask(task: TaskRecord): boolean {
+  return task.kind !== 'quick' && shouldSendTaskEnvelope(task);
+}
+
+/** Persisted chunks are desktop-addressed unless local, quick or cancelled. */
+export function shouldReplayResults(task: TaskRecord): boolean {
+  return task.kind !== 'quick' && task.status !== 'cancelled' && shouldSendTaskEnvelope(task);
+}
+
+/**
+ * Scheduled tabs stay in the background; manual tasks keep the historical
+ * foreground behavior.
+ */
+export function collectionTabPolicy(scheduleId: string | undefined): {
+  active: boolean;
+  focus: boolean;
+} {
+  return scheduleId === undefined ? { active: true, focus: true } : { active: false, focus: false };
 }
 
 function errorCodeOf(error: unknown): string {

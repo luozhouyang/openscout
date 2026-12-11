@@ -151,6 +151,17 @@ describe('ScheduleService', () => {
     expect(schedule?.lastError).toBe('CAPTCHA');
   });
 
+  it('reconciles a running schedule from a completed task', async () => {
+    const { service } = createService(new Date('2026-12-11T09:01:00.000Z'), [
+      { ...base, lastStatus: 'running', lastTaskId: 'task-1' },
+    ]);
+    await service.reconcile([{ taskId: 'task-1', status: 'completed' }]);
+    const schedule = (await service.list())[0];
+    expect(schedule?.lastStatus).toBe('completed');
+    expect(schedule?.lastError).toBeUndefined();
+    expect(schedule?.nextRunAt).toBe(base.nextRunAt);
+  });
+
   it('reconciles a running schedule whose task disappeared as skipped', async () => {
     const { service } = createService(new Date('2026-12-11T09:01:00.000Z'), [
       { ...base, lastStatus: 'running', lastTaskId: 'task-gone' },
@@ -267,5 +278,140 @@ describe('ScheduleService', () => {
       mode: 'auto',
       enabled: true,
     });
+  });
+  it('ignores a draft nextRunAt and preserves a future window on a rename edit', async () => {
+    const { service } = createService(new Date('2026-12-10T12:00:00.000Z'));
+    const schedule = await service.save({
+      ...base,
+      name: 'Renamed search',
+      nextRunAt: '2020-01-01T00:00:00.000Z',
+    });
+    expect(schedule.name).toBe('Renamed search');
+    expect(schedule.nextRunAt).toBe('2026-12-11T09:00:00.000Z');
+  });
+
+  it('recomputes nextRunAt when re-enabling a stale plan', async () => {
+    const stale = {
+      ...base,
+      enabled: false,
+      nextRunAt: '2026-12-01T09:00:00.000Z',
+    };
+    const { service } = createService(new Date('2026-12-10T12:00:00.000Z'), [stale]);
+    const schedule = await service.save({
+      ...stale,
+      enabled: true,
+      nextRunAt: '2026-12-01T09:00:00.000Z',
+    });
+    expect(schedule.enabled).toBe(true);
+    expect(schedule.nextRunAt).toBe('2026-12-11T09:00:00.000Z');
+  });
+
+  it('recomputes nextRunAt when the cadence changes', async () => {
+    const { service } = createService(new Date('2026-12-10T12:00:00.000Z'));
+    const schedule = await service.save({
+      ...base,
+      cadence: { type: 'daily', time: '10:00' },
+    });
+    expect(schedule.nextRunAt).toBe('2026-12-11T10:00:00.000Z');
+  });
+
+  it('recomputes nextRunAt when jitter changes', async () => {
+    const { service } = createService(new Date('2026-12-10T12:00:00.000Z'), [base], {
+      random: () => 0.5,
+    });
+    const schedule = await service.save({ ...base, jitterMinutes: 10 });
+    expect(schedule.nextRunAt).toBe('2026-12-11T09:05:00.000Z');
+  });
+
+  it('recomputes a stale nextRunAt even when only the name changes', async () => {
+    const stale = { ...base, nextRunAt: '2026-12-09T09:00:00.000Z' };
+    const { service } = createService(new Date('2026-12-10T12:00:00.000Z'), [stale]);
+    const schedule = await service.save({
+      ...stale,
+      name: 'Recovered search',
+      nextRunAt: '2026-12-09T09:00:00.000Z',
+    });
+    expect(schedule.nextRunAt).toBe('2026-12-11T09:00:00.000Z');
+  });
+
+  it('clears optional fields when the draft sends null', async () => {
+    const populated = {
+      ...base,
+      maxItems: 50,
+      maxPages: 2,
+      expectedAuthState: 'authenticated' as const,
+    };
+    const { service } = createService(new Date('2026-12-10T12:00:00.000Z'), [populated]);
+    const schedule = await service.save({
+      ...populated,
+      query: null,
+      maxItems: null,
+      maxPages: null,
+      expectedAuthState: null,
+    });
+    expect(schedule.query).toBeUndefined();
+    expect(schedule.maxItems).toBeUndefined();
+    expect(schedule.maxPages).toBeUndefined();
+    expect(schedule.expectedAuthState).toBeUndefined();
+  });
+
+  it('clears optional fields when the draft sends an empty string or undefined', async () => {
+    const populated = {
+      ...base,
+      maxItems: 50,
+      maxPages: 2,
+      expectedAuthState: 'authenticated' as const,
+    };
+    const { service } = createService(new Date('2026-12-10T12:00:00.000Z'), [populated]);
+    const schedule = await service.save({
+      ...populated,
+      query: '',
+      maxItems: undefined,
+      maxPages: '',
+      expectedAuthState: undefined,
+    });
+    expect(schedule.query).toBeUndefined();
+    expect(schedule.maxItems).toBeUndefined();
+    expect(schedule.maxPages).toBeUndefined();
+    expect(schedule.expectedAuthState).toBeUndefined();
+  });
+
+  it('clears optional fields that are omitted from a full draft edit', async () => {
+    const populated = {
+      ...base,
+      maxItems: 50,
+      maxPages: 2,
+      expectedAuthState: 'authenticated' as const,
+    };
+    const draft = { ...populated } as Record<string, unknown>;
+    delete draft['query'];
+    delete draft['maxItems'];
+    delete draft['maxPages'];
+    delete draft['expectedAuthState'];
+    const { service } = createService(new Date('2026-12-10T12:00:00.000Z'), [populated]);
+    const schedule = await service.save({ ...draft, name: 'No extras' });
+    expect(schedule.query).toBeUndefined();
+    expect(schedule.maxItems).toBeUndefined();
+    expect(schedule.maxPages).toBeUndefined();
+    expect(schedule.expectedAuthState).toBeUndefined();
+  });
+
+  it('preserves enabled when an edit does not change it', async () => {
+    const disabled = { ...base, enabled: false };
+    const { service } = createService(new Date('2026-12-10T12:00:00.000Z'), [disabled]);
+    const schedule = await service.save({ ...disabled, name: 'Still disabled' });
+    expect(schedule.enabled).toBe(false);
+  });
+
+  it('setEnabled recomputes a stale nextRunAt when enabling', async () => {
+    const disabled = {
+      ...base,
+      enabled: false,
+      nextRunAt: '2026-12-01T09:00:00.000Z',
+    };
+    const { service } = createService(new Date('2026-12-10T12:00:00.000Z'), [disabled]);
+    const schedule = await service.setEnabled(disabled.id, true);
+    expect(schedule?.enabled).toBe(true);
+    expect(schedule?.nextRunAt).toBe('2026-12-11T09:00:00.000Z');
   });
 });
