@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createTestDatabase } from '../../../../tests/fixtures/database/seed.ts';
 import { EventBus } from '../events/event-bus.ts';
-import { CollectionService, type CollectionTransport } from './collection-service.ts';
+import { CollectionService, searchUrlFor, type CollectionTransport } from './collection-service.ts';
 
 const NOW = '2026-12-07T00:00:00.000Z';
 
@@ -198,6 +198,18 @@ describe('CollectionService', () => {
       count: number;
     };
     expect(count.count).toBe(0);
+  });
+
+  it('builds search URLs from the shared platform catalog', () => {
+    expect(searchUrlFor('etsy', 'mug')).toBe('https://www.etsy.com/search?q=mug');
+    expect(searchUrlFor(' TEMU ', ' handmade mug ')).toBe(
+      'https://www.temu.com/search_result.html?search_key=handmade%20mug',
+    );
+  });
+
+  it('keeps the connector error for platforms outside the catalog', () => {
+    expect(() => searchUrlFor('amazon', 'mug')).toThrow(/Unsupported collection platform/);
+    expect(() => searchUrlFor('amazon', 'mug')).toThrow(AppError);
   });
 
   it('stores raw chunks after cancellation without writing marketplace rows', async () => {

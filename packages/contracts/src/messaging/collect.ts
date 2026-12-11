@@ -1,11 +1,12 @@
 import { z } from 'zod';
 
-import { IdSchema, IsoDateSchema, UrlSchema } from '../schemas/primitives.ts';
 import { AuthStateSchema } from '../domain/auth.ts';
+import { COLLECT_PLATFORMS, type CollectPlatform } from '../domain/platforms.ts';
+import { IdSchema, IsoDateSchema, UrlSchema } from '../schemas/primitives.ts';
 
-export const CollectPlatformSchema = z.enum(['etsy', 'temu']);
+export const CollectPlatformSchema = z.enum([...COLLECT_PLATFORMS]);
 
-export type CollectPlatform = z.infer<typeof CollectPlatformSchema>;
+export type { CollectPlatform };
 
 export const CollectActionSchema = z.enum(['search', 'listing_detail', 'seller_detail', 'reviews']);
 

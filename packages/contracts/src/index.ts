@@ -11,6 +11,7 @@ export * from './domain/niche.ts';
 export * from './domain/observation.ts';
 export * from './domain/opportunity.ts';
 export * from './domain/platform.ts';
+export * from './domain/platforms.ts';
 export * from './domain/product.ts';
 export * from './domain/profit.ts';
 export * from './domain/report.ts';

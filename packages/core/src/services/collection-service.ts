@@ -11,8 +11,10 @@ import type {
   TaskStatus,
 } from '@product-scout/contracts';
 import {
+  COLLECT_PLATFORMS,
   CollectResultPayloadSchema,
   ResearchTaskInputSchema,
+  buildSearchUrl,
   validateQuickCollectConsistency,
 } from '@product-scout/contracts';
 import {
@@ -132,7 +134,7 @@ const EXTENSION_TASK_SEPARATOR = '::';
 const COLLECT_STEP_PREFIX = 'collect_marketplace:';
 const NORMALIZE_STEP = 'normalize';
 const PERSIST_STEP = 'persist';
-const SUPPORTED_PLATFORMS: ReadonlySet<string> = new Set(['etsy', 'temu']);
+const SUPPORTED_PLATFORMS: ReadonlySet<string> = new Set(COLLECT_PLATFORMS);
 
 const TERMINAL_STATUSES: ReadonlySet<TaskStatus> = new Set([
   'completed',
@@ -329,15 +331,11 @@ export function platformOfExtensionTask(taskId: string): string | undefined {
 }
 
 export function searchUrlFor(platform: string, goal: string): string {
-  const query = encodeURIComponent(goal.trim());
-  switch (platform.trim().toLowerCase()) {
-    case 'etsy':
-      return `https://www.etsy.com/search?q=${query}`;
-    case 'temu':
-      return `https://www.temu.com/search_result.html?search_key=${query}`;
-    default:
-      throw new AppError('CONNECTOR_UNSUPPORTED', `Unsupported collection platform: ${platform}`);
+  const normalized = platform.trim().toLowerCase();
+  if (!SUPPORTED_PLATFORMS.has(normalized)) {
+    throw new AppError('CONNECTOR_UNSUPPORTED', `Unsupported collection platform: ${platform}`);
   }
+  return buildSearchUrl(normalized as CollectPlatform, goal);
 }
 
 export class CollectionService {
