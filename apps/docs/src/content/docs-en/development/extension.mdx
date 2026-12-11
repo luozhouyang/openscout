@@ -64,6 +64,27 @@ When a live page and a fixture disagree, update the fixture from a saved copy
 first, then adjust the selector map, then run the test. Do not patch the test
 expectation to match broken extraction.
 
+## User-assisted capture
+
+Supported search-results pages show a **Start capture** control:
+
+1. Start capture and keep browsing; the overlay shows the live record count.
+2. The extension observes only the current search-results container. An SPA
+   re-render is picked up in place; nothing scrolls, clicks or navigates for you.
+3. Stop capture when done. Leaving the search page or starting a background
+   collection task ends the session automatically.
+
+Each session de-duplicates by platform + listing id, so repeated or removed
+cards are never counted twice. Every batch is written to extension IndexedDB
+first and then synced to the desktop. If the desktop is offline, rows stay
+local; after reconnect they replay by `sessionId + batchIndex` and are ingested
+idempotently. Desktops that do not advertise `collect.session` keep the batches
+pending until upgraded instead of dropping them.
+
+A session stores the current search results and the page's signed-in/out state
+only to detect a scope change. It never collects credentials, cookies, tokens
+or content from other pages.
+
 ## Collection failures
 
 Captcha, sign-in walls, `403` and `429` stop the task and surface a reason:

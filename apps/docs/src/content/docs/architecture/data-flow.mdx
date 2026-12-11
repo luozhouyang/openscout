@@ -23,6 +23,10 @@ sidebar:
 
 扩展 Adapter 从当前页面提取搜索卡片、商品详情、店铺数据或评论，同时记录来源 URL、平台与采集时间。DOM 不匹配时返回 `EXTRACTION_FAILED`，而不是猜测字段。页面载荷通过回环通道发送，并在 main 进程中按 `contracts` 的 Schema 校验。
 
+### 用户手动采集
+
+搜索页的「开始采集」创建一条 `kind: 'session'` 的本地任务。事件只来自当前搜索结果容器，按 `平台 + 商品 ID` 去重后写入扩展 IndexedDB，再作为 `collect.session` 批次同步。桌面离线时批次留在本地，连接恢复后按 `sessionId + batchIndex` 补传并幂等入库；离开搜索页或开始后台任务会结束会话。
+
 ## 2. 归一化、去重与质量
 
 `packages/data-engine` 把平台字段映射为 `NormalizedListing` 与 `NormalizedReview`：币种、价格、时间戳、标识符与单位。重复采集会按平台 ID 加稳定属性合并到同一实体。质量检查为缺失字段、过期观测和可疑数值附加警告。

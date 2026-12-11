@@ -1,14 +1,6 @@
-import { chromium, expect, test, type BrowserContext } from '@playwright/test';
-import { existsSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { expect, test } from '@playwright/test';
 
-import {
-  routeMarketplaceRequest,
-  startFixtureServer,
-  type FixtureServer,
-} from './fixtures-server.ts';
+import { launchExtensionOrSkip } from './extension-harness.ts';
 
 /**
  * Extension collection E2E.
@@ -26,8 +18,6 @@ import {
  * still run the rest of the suite.
  */
 
-const PROJECT_ROOT = process.cwd();
-const EXTENSION_DIR = resolve(PROJECT_ROOT, 'apps/extension/dist/chrome-mv3');
 const ETSY_SEARCH_URL = 'https://www.etsy.com/search?q=wall+art+print';
 
 interface ChromeTab {
@@ -49,82 +39,21 @@ interface ChromeApi {
   };
 }
 
-function chromiumAvailable(): boolean {
-  try {
-    return existsSync(chromium.executablePath());
-  } catch {
-    return false;
-  }
-}
-
-function isUnavailableLaunchError(error: unknown): boolean {
-  const message = error instanceof Error ? error.message : String(error);
-  return /ENOENT|Executable doesn't exist|not found|Missing X server|cannot open display|missing dependencies|browser was not found/i.test(
-    message,
-  );
-}
-
 test('extension extracts a fixture Etsy search page and updates its overlay', async () => {
   test.setTimeout(90_000);
 
-  if (!existsSync(join(EXTENSION_DIR, 'manifest.json'))) {
-    test.skip(
-      true,
-      'Extension build is missing. Run `pnpm --filter @product-scout/extension build` first.',
-    );
+  const harness = await launchExtensionOrSkip(ETSY_SEARCH_URL);
+  if (harness === undefined) {
     return;
   }
-  if (!chromiumAvailable()) {
-    test.skip(
-      true,
-      'Playwright Chromium is not installed; skipping the extension E2E instead of downloading a browser.',
-    );
-    return;
-  }
-
-  const userDataDir = await mkdtemp(join(tmpdir(), 'product-intelligence-extension-e2e-'));
-  let context: BrowserContext | undefined;
-  let fixtures: FixtureServer | undefined;
 
   try {
-    fixtures = await startFixtureServer();
-    const fixtureServer = fixtures;
-
-    try {
-      context = await chromium.launchPersistentContext(userDataDir, {
-        headless: false,
-        args: [
-          `--disable-extensions-except=${EXTENSION_DIR}`,
-          `--load-extension=${EXTENSION_DIR}`,
-          '--no-first-run',
-          '--no-default-browser-check',
-        ],
-      });
-    } catch (error) {
-      if (isUnavailableLaunchError(error)) {
-        test.skip(
-          true,
-          `Chromium could not launch in this environment: ${
-            error instanceof Error ? error.message : String(error)
-          }`,
-        );
-        return;
-      }
-      throw error;
-    }
-
-    const browserContext = context;
-    await browserContext.route(/^https?:\/\//, (route) =>
-      routeMarketplaceRequest(route, browserContext, fixtureServer),
-    );
-
-    const page = await browserContext.newPage();
-    await page.goto(ETSY_SEARCH_URL, { waitUntil: 'domcontentloaded' });
+    const { fixtures, page } = harness;
 
     const fixtureVersion = await page.evaluate(() =>
       document.documentElement.getAttribute('data-fixture-version'),
     );
-    expect(fixtureVersion).toBe(fixtureServer.version);
+    expect(fixtureVersion).toBe(fixtures.version);
 
     const overlayHost = page.locator('product-intelligence-overlay');
     await expect(overlayHost).toBeAttached({ timeout: 20_000 });
@@ -134,15 +63,8 @@ test('extension extracts a fixture Etsy search page and updates its overlay', as
     await expect(panel).toContainText('etsy');
     await expect(panel).toContainText('search');
 
-    const worker =
-      browserContext.serviceWorkers()[0] ??
-      (await browserContext.waitForEvent('serviceworker', { timeout: 20_000 }));
-    const extensionId = new URL(worker.url()).host;
-    expect(extensionId.length).toBeGreaterThan(0);
-
-    const popup = await browserContext.newPage();
-    await popup.goto(`chrome-extension://${extensionId}/popup.html`);
-    await popup.waitForLoadState('domcontentloaded');
+    const { popup } = harness;
+    expect(harness.extensionId.length).toBeGreaterThan(0);
 
     // `pi.collect` is the extension's real content-script message. Driving it
     // from the popup exercises the same extraction path the background uses
@@ -232,85 +154,28 @@ test('extension extracts a fixture Etsy search page and updates its overlay', as
     await expect(panel).toContainText('已采集');
     await expect(panel).toContainText('6');
   } finally {
-    await context?.close().catch(() => undefined);
-    await fixtures?.close().catch(() => undefined);
-    await rm(userDataDir, { recursive: true, force: true });
+    await harness.close();
   }
 });
 
 test('quick add reconstructs a card from its listing URL on an unknown page type', async () => {
   test.setTimeout(90_000);
 
-  if (!existsSync(join(EXTENSION_DIR, 'manifest.json'))) {
-    test.skip(
-      true,
-      'Extension build is missing. Run `pnpm --filter @product-scout/extension build` first.',
-    );
+  const harness = await launchExtensionOrSkip(
+    'https://www.etsy.com/sg-en/r/curated/fresh-garden-finds',
+  );
+  if (harness === undefined) {
     return;
   }
-  if (!chromiumAvailable()) {
-    test.skip(
-      true,
-      'Playwright Chromium is not installed; skipping the extension E2E instead of downloading a browser.',
-    );
-    return;
-  }
-
-  const userDataDir = await mkdtemp(join(tmpdir(), 'product-intelligence-curated-e2e-'));
-  let context: BrowserContext | undefined;
-  let fixtures: FixtureServer | undefined;
 
   try {
-    fixtures = await startFixtureServer();
-    const fixtureServer = fixtures;
-
-    try {
-      context = await chromium.launchPersistentContext(userDataDir, {
-        headless: false,
-        args: [
-          `--disable-extensions-except=${EXTENSION_DIR}`,
-          `--load-extension=${EXTENSION_DIR}`,
-          '--no-first-run',
-          '--no-default-browser-check',
-        ],
-      });
-    } catch (error) {
-      if (isUnavailableLaunchError(error)) {
-        test.skip(
-          true,
-          `Chromium could not launch in this environment: ${
-            error instanceof Error ? error.message : String(error)
-          }`,
-        );
-        return;
-      }
-      throw error;
-    }
-
-    const browserContext = context;
-    await browserContext.route(/^https?:\/\//, (route) =>
-      routeMarketplaceRequest(route, browserContext, fixtureServer),
-    );
-
-    const page = await browserContext.newPage();
-    await page.goto('https://www.etsy.com/sg-en/r/curated/fresh-garden-finds', {
-      waitUntil: 'domcontentloaded',
-    });
+    const { page, popup } = harness;
     await page.waitForSelector('[data-listing-id="8123456001"] a.listing-link', {
       timeout: 20_000,
     });
     // The fixture deliberately has no search-results wrapper, so the adapter
     // cannot classify the page even though it renders listing cards.
     expect(await page.locator('[data-search-results]').count()).toBe(0);
-
-    const worker =
-      browserContext.serviceWorkers()[0] ??
-      (await browserContext.waitForEvent('serviceworker', { timeout: 20_000 }));
-    const extensionId = new URL(worker.url()).host;
-
-    const popup = await browserContext.newPage();
-    await popup.goto(`chrome-extension://${extensionId}/popup.html`);
-    await popup.waitForLoadState('domcontentloaded');
 
     await page
       .locator('[data-listing-id="8123456001"] a.listing-link')
@@ -359,8 +224,6 @@ test('quick add reconstructs a card from its listing URL on an unknown page type
       result: { warnings: ['页面结构未完全识别，已使用 URL 与基础信息保存'] },
     });
   } finally {
-    await context?.close().catch(() => undefined);
-    await fixtures?.close().catch(() => undefined);
-    await rm(userDataDir, { recursive: true, force: true });
+    await harness.close();
   }
 });

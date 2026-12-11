@@ -29,6 +29,15 @@ retrieval time. If the DOM does not match, it returns `EXTRACTION_FAILED`
 instead of guessing. The page payload travels over the loopback channel and
 is validated against the `contracts` schemas in the main process.
 
+### User-assisted capture
+
+**Start capture** on a search page creates a local `kind: 'session'` task.
+Events come only from the current search-results container, are de-duplicated
+by platform + listing id, written to extension IndexedDB, and then synced as
+`collect.session` batches. If the desktop is offline they stay local and
+replay by `sessionId + batchIndex` after reconnect, with idempotent ingestion.
+Leaving the search page or starting a background task ends the session.
+
 ### 2. Normalization, dedupe and quality
 
 `packages/data-engine` maps platform fields into `NormalizedListing` and

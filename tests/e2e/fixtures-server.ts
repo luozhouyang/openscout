@@ -206,6 +206,11 @@ export function resolveMarketplaceFixtureRoute(url: URL): FixtureRoute | undefin
     if (path.includes('/shop/') || path.includes('/people/')) {
       return { platform: 'etsy', name: 'seller' };
     }
+    // Dedicated page for the user-assisted capture E2E: the spec mutates this
+    // fixture in place, so it must not share the captured search page.
+    if (path === '/search/session-dedupe') {
+      return { platform: 'etsy', name: 'sessionSearch' };
+    }
     if (path === '/search' || path.startsWith('/search/')) {
       return { platform: 'etsy', name: 'search' };
     }

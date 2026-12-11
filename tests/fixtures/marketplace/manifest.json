@@ -15,6 +15,7 @@
         "partialSearch": "partial-search.html",
         "promoSearch": "promo-search.html",
         "saleSearch": "sale-search.html",
+        "sessionSearch": "session-search.html",
         "saleListing": "sale-listing.html"
       }
     },
