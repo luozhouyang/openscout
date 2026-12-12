@@ -28,7 +28,7 @@ export const SOCIAL_CAPTURE_BATCH_MAX_WARNINGS = 50;
 /** Maximum number of comments a single capture batch payload may carry. */
 export const SOCIAL_CAPTURE_BATCH_MAX_COMMENTS = 500;
 
-/** Extension → daemon capture task envelope type. */
+/** Daemon → extension capture task envelope type. */
 export const SOCIAL_CAPTURE_TASK_ENVELOPE_TYPE = 'social.capture.task';
 
 /** Extension → daemon capture batch envelope type. */
@@ -89,7 +89,7 @@ const boundedRawSchema = JsonValueSchema.refine(
   { message: `raw payload must serialize to at most ${SOCIAL_CAPTURE_RAW_MAX_CHARS} characters` },
 );
 
-/** Source-level normalized record shared by the extension and daemon importers. */
+/** Source-level normalized record carried through the extension capture pipeline. */
 export const SocialCaptureRecordSchema = z.object({
   schemaVersion: z.literal(1),
   captureId: IdSchema,

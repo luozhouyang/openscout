@@ -6,17 +6,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../../i18n';
 import { SocialPostsPage } from './import';
 
-const { useIpcQueryMock, invokeIpcMock } = vi.hoisted(() => ({
+const { useIpcQueryMock } = vi.hoisted(() => ({
   useIpcQueryMock: vi.fn(),
-  invokeIpcMock: vi.fn(),
 }));
 
 vi.mock('../../hooks/use-ipc-query', () => ({
   useIpcQuery: (...args: unknown[]) => useIpcQueryMock(...args),
-}));
-
-vi.mock('../../lib/ipc', () => ({
-  invokeIpc: (...args: unknown[]) => invokeIpcMock(...args),
 }));
 
 const POST: SocialPostSummary = {
@@ -64,7 +59,6 @@ function renderPage(locale: 'zh-CN' | 'en' = 'en'): ReturnType<typeof render> {
 
 beforeEach(() => {
   useIpcQueryMock.mockReset();
-  invokeIpcMock.mockReset();
 });
 
 describe('SocialPostsPage', () => {
@@ -100,7 +94,7 @@ describe('SocialPostsPage', () => {
     expect(screen.queryByLabelText('NDJSON file path')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Start import' })).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Import result' })).not.toBeInTheDocument();
-    expect(invokeIpcMock).not.toHaveBeenCalled();
+    expect(screen.getByText('Acrylic wall art')).toBeInTheDocument();
   });
 
   it('renders an honest empty feed', () => {

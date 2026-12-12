@@ -326,7 +326,7 @@ test('streams a research answer and keeps the session in history', async () => {
     // A fresh user-data directory means the default core budget: the 15 core
     // definitions plus `load_skill`, which the desktop adds beside the client's
     // tools. No live model or tool call is required to verify the wiring. The
-    // full 33-tool surface is covered by `toolset.test.ts`; flipping this run to
+    // full 37-tool surface is covered by `toolset.test.ts`; flipping this run to
     // it would duplicate the whole launch harness for one assertion.
     const advertised = advertisedToolNames(proxy.lastRequest());
     expect(advertised).toHaveLength(CORE_TOOL_NAMES.length + 1);

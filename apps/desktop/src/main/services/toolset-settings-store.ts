@@ -8,7 +8,7 @@ import type { Toolset, ToolsetSetting } from '@product-scout/contracts';
  * Persisted research-agent tool budget (§5.4).
  *
  * The desktop defaults to the 15-tool core surface; the settings toggle can
- * switch to the full 33-tool surface. The file is `<userData>/toolset.json`:
+ * switch to the full 37-tool surface. The file is `<userData>/toolset.json`:
  *
  * ```json
  * { "toolset": "core" }
