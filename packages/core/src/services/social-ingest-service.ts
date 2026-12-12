@@ -9,6 +9,7 @@ import {
   type SocialCaptureRecord,
   type SocialPlatform,
   type SocialPost,
+  type SocialSignal,
   type SocialSignalSubjectType,
 } from '@product-scout/contracts';
 import { parseZeeschuimerNdjson } from '@product-scout/data-engine';
@@ -30,7 +31,11 @@ import {
   type UpsertSocialPostInput,
   type UpsertSocialPostListingInput,
 } from '@product-scout/database';
-import { computeSocialSignals, type SocialMetricSnapshot } from '@product-scout/intelligence';
+import {
+  computeCommentSignals,
+  computeSocialSignals,
+  type SocialMetricSnapshot,
+} from '@product-scout/intelligence';
 import { AppError, newId } from '@product-scout/shared';
 
 import type {
@@ -171,16 +176,34 @@ export interface SocialIngestBatchResult {
   errors: SocialIngestError[];
 }
 
+/** Grounded comment text fed to the comment pain-point signal. */
+export interface SocialSignalCommentInput {
+  id: string;
+  text: string;
+  /** Comment text evidence id; an ungrounded comment cannot support a signal. */
+  evidenceId?: string | undefined;
+}
+
 export interface ComputeAndStoreSignalsInput {
   subject: SocialSignalSubject;
   posts: readonly SocialPost[];
+  /**
+   * Comments captured by the run. They produce the comment pain-point signal
+   * on their own, so a comment-only run is valid input.
+   */
+  comments?: readonly SocialSignalCommentInput[];
+  /**
+   * Platform the comments were captured from. Required when there is no post
+   * to derive it from; comment signals are platform-scoped.
+   */
+  platform?: SocialPlatform;
   /** Evidence id keyed by post id, as attached by the ingest stages. */
   evidenceByPostId?: Readonly<Record<string, string>>;
   snapshots?: readonly SocialMetricSnapshot[];
   window: SocialIngestWindow;
   /** Defaults to the service clock. */
   now?: string;
-  /** Minimum posts before a signal receives a score. */
+  /** Minimum posts/comments before a signal receives a score. */
   minSampleSize?: number;
   /** Receives skipped-signal and other non-fatal messages. */
   onWarning?: (message: string) => void;
@@ -570,6 +593,21 @@ function describeCommentValidationFailure(comment: SocialCaptureComment): string
   return parsed.success ? 'comment is valid' : `comment ${describeIssues(parsed.error.issues)}`;
 }
 
+/**
+ * Post and comment signals share one deterministic id space. A merge keeps the
+ * first signal per id, so a duplicated identity is emitted once; post signals
+ * come first and keep precedence over a comment signal with the same id.
+ */
+function dedupeSignals(signals: readonly SocialSignal[]): SocialSignal[] {
+  const byId = new Map<string, SocialSignal>();
+  for (const signal of signals) {
+    if (!byId.has(signal.id)) {
+      byId.set(signal.id, signal);
+    }
+  }
+  return [...byId.values()];
+}
+
 function emptyBatchOutcome(): BatchWriteOutcome {
   return {
     postCount: 0,
@@ -904,22 +942,30 @@ export class SocialIngestService {
    * Computes platform-scoped signals for a subject and persists the ones that
    * carry evidence. Signals that reference no evidence are skipped with a
    * warning: a conclusion without traceable evidence must not reach the store.
+   *
+   * Posts and comments are independent inputs: a comment-only capture still
+   * yields a pain point, and a post-only capture still yields demand, creator
+   * attention and momentum. Signals are deduplicated by id after merging.
    */
   computeAndStoreSignals(input: ComputeAndStoreSignalsInput): SocialSignalRecord[] {
-    if (input.posts.length === 0) {
-      return [];
-    }
-
-    const signals = computeSocialSignals({
-      subjectType: input.subject.type,
-      subjectId: input.subject.id,
-      posts: input.posts,
-      ...(input.snapshots === undefined ? {} : { snapshots: input.snapshots }),
-      ...(input.evidenceByPostId === undefined ? {} : { evidenceByPostId: input.evidenceByPostId }),
-      window: input.window,
-      now: input.now ?? this.timestamp(),
-      ...(input.minSampleSize === undefined ? {} : { minSampleSize: input.minSampleSize }),
-    });
+    const now = input.now ?? this.timestamp();
+    const postSignals =
+      input.posts.length === 0
+        ? []
+        : computeSocialSignals({
+            subjectType: input.subject.type,
+            subjectId: input.subject.id,
+            posts: input.posts,
+            ...(input.snapshots === undefined ? {} : { snapshots: input.snapshots }),
+            ...(input.evidenceByPostId === undefined
+              ? {}
+              : { evidenceByPostId: input.evidenceByPostId }),
+            window: input.window,
+            now,
+            ...(input.minSampleSize === undefined ? {} : { minSampleSize: input.minSampleSize }),
+          });
+    const commentSignals = this.computeCommentSignalsFor(input, now);
+    const signals = dedupeSignals([...postSignals, ...commentSignals]);
 
     const persistable = signals.filter((signal) => {
       if (signal.evidenceIds.length > 0) {
@@ -955,6 +1001,42 @@ export class SocialIngestService {
       }));
 
     return inserts.length === 0 ? [] : this.signals.insertMany(inserts);
+  }
+
+  /**
+   * Comment pain point for the same subject, platform and window as the post
+   * signals. Comment signals are platform-scoped, so a run without a post and
+   * without an explicit platform cannot be scored; the skip is reported as a
+   * warning instead of guessing a platform.
+   */
+  private computeCommentSignalsFor(
+    input: ComputeAndStoreSignalsInput,
+    now: string,
+  ): SocialSignal[] {
+    const comments = input.comments ?? [];
+    if (comments.length === 0) {
+      return [];
+    }
+
+    const platform = input.platform ?? input.posts[0]?.platform;
+    if (platform === undefined) {
+      input.onWarning?.('comment signals skipped: the capture platform is unknown');
+      return [];
+    }
+
+    return computeCommentSignals({
+      subjectType: input.subject.type,
+      subjectId: input.subject.id,
+      platform,
+      comments: comments.map((comment) => ({
+        id: comment.id,
+        text: comment.text,
+        ...(comment.evidenceId === undefined ? {} : { evidenceId: comment.evidenceId }),
+      })),
+      window: input.window,
+      now,
+      ...(input.minSampleSize === undefined ? {} : { minSampleSize: input.minSampleSize }),
+    });
   }
 
   /**

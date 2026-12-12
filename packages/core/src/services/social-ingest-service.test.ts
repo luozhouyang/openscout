@@ -922,6 +922,79 @@ describe('SocialIngestService.ingestBatch', () => {
 });
 
 describe('SocialIngestService.computeAndStoreSignals', () => {
+  it('emits a pain point for a comment-only run', async () => {
+    const database = testDatabase();
+    const service = createService(database);
+    await service.ingestBatch({ ...batchInput, batchId: 'batch-posts' });
+    const negative = 'The seal is weak and it leaks';
+    const ingested = await service.ingestBatch({
+      ...batchInput,
+      batchId: 'batch-comments',
+      records: [],
+      comments: ['c1', 'c2', 'c3'].map((externalId) => ({
+        ...redditComment,
+        captureId: `capture-${externalId}`,
+        externalId,
+        text: negative,
+      })),
+    });
+    expect(ingested.commentCount).toBe(3);
+
+    const stored = new SocialCommentRepository(database.db).listByRun('run-1');
+    expect(stored).toHaveLength(3);
+
+    const signals = service.computeAndStoreSignals({
+      subject: { type: 'keyword', id: 'keyword-ceramics' },
+      posts: [],
+      comments: stored.map((comment) => ({
+        id: comment.id,
+        text: comment.text ?? '',
+        evidenceId: comment.evidenceId,
+      })),
+      platform: 'reddit',
+      window: { from: '2026-12-01T00:00:00.000Z', to: NOW },
+      now: NOW,
+    });
+
+    expect(signals).toHaveLength(1);
+    expect(signals[0]).toMatchObject({
+      signalType: 'pain_point',
+      platform: 'reddit',
+      sampleSize: 3,
+    });
+    const evidenceIds = signals[0]?.evidenceIds ?? [];
+    expect([...evidenceIds].sort((left, right) => left.localeCompare(right))).toEqual(
+      stored
+        .map((comment) => comment.evidenceId)
+        .filter((id): id is string => id !== undefined)
+        .sort((left, right) => left.localeCompare(right)),
+    );
+    expect(countRows(database, 'social_signals')).toBe(1);
+  });
+
+  it('does not persist a comment signal whose comments carry no evidence', () => {
+    const database = testDatabase();
+    const service = createService(database);
+    const warnings: string[] = [];
+
+    const signals = service.computeAndStoreSignals({
+      subject: { type: 'keyword', id: 'keyword-ceramics' },
+      posts: [],
+      comments: Array.from({ length: 10 }, (_, index) => ({
+        id: `comment-${index}`,
+        text: 'The seal is weak and it leaks',
+      })),
+      platform: 'reddit',
+      window: { from: '2026-12-01T00:00:00.000Z', to: NOW },
+      now: NOW,
+      onWarning: (message) => warnings.push(message),
+    });
+
+    expect(signals).toEqual([]);
+    expect(countRows(database, 'social_signals')).toBe(0);
+    expect(warnings).toEqual([]);
+  });
+
   it('skips signals without evidence and warns', () => {
     const database = testDatabase();
     const service = createService(database);

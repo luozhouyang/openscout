@@ -12,6 +12,7 @@ import {
   EvidenceRepository,
   KeywordRepository,
   ListingRepository,
+  NicheRepository,
   ObservationRepository,
   OpportunityRepository,
   PlatformRepository,
@@ -74,6 +75,12 @@ import {
   SocialIngestService,
   type SocialProductLinkResolver,
 } from './services/social-ingest-service.ts';
+import {
+  SocialCaptureService,
+  type SocialCaptureTransport,
+} from './services/social-capture-service.ts';
+import { createSocialProductLinkResolver } from './services/social-product-link-resolver.ts';
+import { SocialSubjectResolver } from './services/social-subject-resolver.ts';
 
 /**
  * Composition root for the non-Electron application services.
@@ -102,8 +109,13 @@ export interface CoreContainerOptions {
   pipeline?: CollectionServiceOptions['pipeline'];
   /** Persists finalized research documents; defaults to a throwing stub. */
   reportWriter?: ReportWriterPort;
-  /** Optional social post → listing resolver; defaults to a no-op. */
+  /** Optional social post → listing resolver; defaults to the exact-URL resolver. */
   socialProductLinkResolver?: SocialProductLinkResolver;
+  /**
+   * Extension capture channel. Without it `startTask` reports
+   * BROWSER_DISCONNECTED while already-sent batches stay ingestable.
+   */
+  socialCaptureTransport?: SocialCaptureTransport;
 }
 
 export type {
@@ -111,6 +123,7 @@ export type {
   CollectionTransportRequest,
   CollectionTransportResult,
 } from './services/collection-service.ts';
+export type { SocialCaptureTransport } from './services/social-capture-service.ts';
 export type { CollectionGateway, CollectionGatewayRequest } from '@product-scout/connectors';
 export type {
   ListingRecord,
@@ -153,6 +166,7 @@ export interface CoreRepositories {
   evidence: EvidenceRepository;
   keywords: KeywordRepository;
   listings: ListingRepository;
+  niches: NicheRepository;
   observations: ObservationRepository;
   opportunities: OpportunityRepository;
   platforms: PlatformRepository;
@@ -183,6 +197,7 @@ export interface CoreContainer {
   researchService: ResearchService;
   researchRunService: ResearchRunService;
   socialIngestService: SocialIngestService;
+  socialCaptureService: SocialCaptureService;
   dataEngine: {
     runPipeline: typeof runDataPipeline;
     normalizeListing: typeof normalizeListing;
@@ -237,6 +252,7 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
       evidence: new EvidenceRepository(database.db),
       keywords: new KeywordRepository(database.db),
       listings: new ListingRepository(database.db),
+      niches: new NicheRepository(database.db),
       observations: new ObservationRepository(database.db),
       opportunities: new OpportunityRepository(database.db),
       platforms: new PlatformRepository(database.db),
@@ -280,6 +296,12 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
       ...(options.createId === undefined ? {} : { createId: options.createId }),
     });
 
+    // v1 links posts to listings only through an exact marketplace URL; the
+    // container wires the real resolver so batches never silently skip linking.
+    const socialProductLinkResolver =
+      options.socialProductLinkResolver ??
+      createSocialProductLinkResolver({ listings: repositories.listings });
+
     const socialIngestService = new SocialIngestService({
       database,
       repositories: {
@@ -291,12 +313,40 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
         runs: repositories.socialIngestRuns,
         evidence: repositories.evidence,
       },
-      ...(options.socialProductLinkResolver === undefined
-        ? {}
-        : { productLinkResolver: options.socialProductLinkResolver }),
+      productLinkResolver: socialProductLinkResolver,
       ...(options.now === undefined ? {} : { now: options.now }),
       ...(options.createId === undefined ? {} : { createId: options.createId }),
     });
+
+    const socialSubjectResolver = new SocialSubjectResolver({
+      listings: repositories.listings,
+      keywords: repositories.keywords,
+      niches: repositories.niches,
+      opportunities: repositories.opportunities,
+    });
+
+    const socialCaptureService = new SocialCaptureService({
+      ingest: socialIngestService,
+      subjectResolver: socialSubjectResolver,
+      repositories: {
+        runs: repositories.socialIngestRuns,
+        posts: repositories.socialPosts,
+        comments: repositories.socialComments,
+        metrics: repositories.socialMetrics,
+        postListings: repositories.socialPostListings,
+        listings: repositories.listings,
+        evidence: repositories.evidence,
+        trends: repositories.socialTrends,
+      },
+      ...(options.socialCaptureTransport === undefined
+        ? {}
+        : { transport: options.socialCaptureTransport }),
+      ...(options.now === undefined ? {} : { now: options.now }),
+      ...(options.createId === undefined ? {} : { createId: options.createId }),
+    });
+    // Startup recovery: sessions left running by a previous process are closed
+    // as partial instead of being resumed with a missing extension stream.
+    socialCaptureService.sweepIdleSessions();
 
     return {
       database,
@@ -311,6 +361,7 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
       researchService,
       researchRunService,
       socialIngestService,
+      socialCaptureService,
       dataEngine: {
         runPipeline: runDataPipeline,
         normalizeListing,
