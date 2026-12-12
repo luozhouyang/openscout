@@ -1,11 +1,14 @@
 import {
   MessageEnvelopeSchema,
   SessionCollectPayloadSchema,
+  SocialCaptureBatchPayloadSchema,
   type MessageEnvelope,
   type SessionCollectPayload,
+  type SocialCaptureBatchPayload,
 } from '@product-scout/contracts';
 import { describe, expect, it } from 'vitest';
 
+import { SocialWireValidationError } from '../social/wire.ts';
 import type { ChannelClient } from './channel-client.ts';
 import { OutboundMessenger } from './outbound.ts';
 
@@ -200,5 +203,127 @@ describe('OutboundMessenger', () => {
       correlationId: 'quick:9f4c1a2b-3d4e-4f50-8a9b-0c1d2e3f4a5b',
     });
     expect(MessageEnvelopeSchema.safeParse(sent[0]).success).toBe(true);
+  });
+
+  it('emits a social.capture.batch envelope correlated by task id', () => {
+    const sent: MessageEnvelope[] = [];
+    const client = {
+      send: (envelope: MessageEnvelope) => {
+        sent.push(envelope);
+      },
+    } as unknown as ChannelClient;
+    const messenger = new OutboundMessenger(client, () => TIMESTAMP);
+    const payload: SocialCaptureBatchPayload = {
+      batchId: 'batch-1',
+      taskId: 'task-1',
+      platform: 'reddit',
+      mode: 'task',
+      batchIndex: 0,
+      records: [
+        {
+          schemaVersion: 1,
+          captureId: 'capture-post-1',
+          platform: 'reddit',
+          externalId: 'post-1',
+          kind: 'post',
+          url: 'https://www.reddit.com/r/mugs/comments/post-1/demo/',
+          title: 'Travel mug leaks',
+          provenance: {
+            accessMethod: 'user-assisted',
+            provider: 'chrome-extension',
+            sourceUrl: 'https://www.reddit.com/r/mugs/comments/post-1/demo/',
+            capturedAt: TIMESTAMP,
+          },
+        },
+      ],
+      comments: [
+        {
+          schemaVersion: 1,
+          captureId: 'capture-comment-1',
+          platform: 'reddit',
+          postExternalId: 'post-1',
+          externalId: 'comment-1',
+          text: 'The lid leaks after a week.',
+          provenance: {
+            accessMethod: 'user-assisted',
+            provider: 'chrome-extension',
+            sourceUrl: 'https://www.reddit.com/r/mugs/comments/post-1/demo/',
+            capturedAt: TIMESTAMP,
+          },
+        },
+      ],
+      done: true,
+      warnings: [],
+      capturedAt: TIMESTAMP,
+    };
+
+    expect(SocialCaptureBatchPayloadSchema.safeParse(payload).success).toBe(true);
+    messenger.socialBatch(payload);
+
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({
+      type: 'social.capture.batch',
+      source: 'extension',
+      target: 'desktop',
+      correlationId: 'task-1',
+    });
+    expect(sent[0]?.payload).toEqual(payload);
+    expect(MessageEnvelopeSchema.safeParse(sent[0]).success).toBe(true);
+    expect(SocialCaptureBatchPayloadSchema.safeParse(sent[0]?.payload).success).toBe(true);
+  });
+
+  it('emits a social.capture.status envelope correlated by task id', () => {
+    const sent: MessageEnvelope[] = [];
+    const client = {
+      send: (envelope: MessageEnvelope) => {
+        sent.push(envelope);
+      },
+    } as unknown as ChannelClient;
+    const messenger = new OutboundMessenger(client, () => TIMESTAMP);
+
+    messenger.socialStatus({
+      taskId: 'task-1',
+      status: 'running',
+      progress: { posts: 3, comments: 1, pages: 1 },
+    });
+
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({
+      type: 'social.capture.status',
+      source: 'extension',
+      target: 'desktop',
+      correlationId: 'task-1',
+      payload: {
+        taskId: 'task-1',
+        status: 'running',
+        progress: { posts: 3, comments: 1, pages: 1 },
+      },
+    });
+    expect(MessageEnvelopeSchema.safeParse(sent[0]).success).toBe(true);
+  });
+
+  it('rejects an invalid social batch before sending', () => {
+    const sent: MessageEnvelope[] = [];
+    const client = {
+      send: (envelope: MessageEnvelope) => {
+        sent.push(envelope);
+      },
+    } as unknown as ChannelClient;
+    const messenger = new OutboundMessenger(client, () => TIMESTAMP);
+
+    expect(() =>
+      messenger.socialBatch({
+        batchId: 'batch-1',
+        taskId: 'task-1',
+        platform: 'reddit',
+        mode: 'task',
+        batchIndex: 0,
+        records: [],
+        done: false,
+        warnings: [],
+        capturedAt: TIMESTAMP,
+      }),
+    ).toThrow(SocialWireValidationError);
+    expect(sent).toHaveLength(0);
   });
 });

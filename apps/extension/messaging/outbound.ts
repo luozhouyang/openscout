@@ -5,8 +5,11 @@ import {
   type MessageEnvelope,
   type QuickCollectPayload,
   type SessionCollectPayload,
+  type SocialCaptureBatchPayload,
+  type SocialCaptureStatus,
 } from '@product-scout/contracts';
 
+import { socialBatchEnvelope, socialStatusEnvelope } from '../social/wire.ts';
 import type { ResultRecord, TaskRecord } from '../storage/db';
 import type { ChannelClient } from './channel-client';
 
@@ -75,6 +78,16 @@ export class OutboundMessenger {
   /** Sends one user-assisted session batch; never a task lifecycle envelope. */
   sessionCollect(payload: SessionCollectPayload): void {
     this.send(SESSION_COLLECT_ENVELOPE_TYPE, { ...payload }, payload.sessionId);
+  }
+
+  /** Sends one captured social batch to the desktop for ingestion. */
+  socialBatch(payload: SocialCaptureBatchPayload): void {
+    this.client.send(socialBatchEnvelope(payload));
+  }
+
+  /** Sends one social capture task status transition to the desktop. */
+  socialStatus(status: SocialCaptureStatus): void {
+    this.client.send(socialStatusEnvelope(status));
   }
 
   taskFailed(task: TaskRecord, error: string): void {
