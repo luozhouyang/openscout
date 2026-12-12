@@ -62,6 +62,10 @@ import {
   isSocialRuntimeMessage,
   type BackgroundSocial,
 } from '../social/background-social';
+import {
+  isSocialDebugCaptureEnabled,
+  SOCIAL_DEBUG_CAPTURE_STORAGE_KEY,
+} from '../social/debug-capture';
 import { ScheduleRunner } from '../schedules/schedule-runner';
 import { ScheduleStore } from '../schedules/schedule-store';
 import { ScheduleService } from '../schedules/schedule-service';
@@ -326,6 +330,31 @@ class ExtensionRuntime {
           );
           await this.publish();
           return { ok: true, state: await this.snapshot() };
+        }
+        case 'social.debug.status': {
+          // The raw buffer never passes through the background: only the
+          // persisted dev toggle is read here. The popup asks the active tab
+          // directly for counts and the export payload.
+          const stored = await browser.storage.local.get(SOCIAL_DEBUG_CAPTURE_STORAGE_KEY);
+          return {
+            ok: true,
+            state: await this.snapshot(),
+            debug: {
+              enabled: isSocialDebugCaptureEnabled(stored[SOCIAL_DEBUG_CAPTURE_STORAGE_KEY]),
+            },
+          };
+        }
+        case 'social.debug.setEnabled': {
+          // The content script observes this key through storage.onChanged and
+          // clears its buffer when recording is turned off.
+          await browser.storage.local.set({
+            [SOCIAL_DEBUG_CAPTURE_STORAGE_KEY]: request.enabled,
+          });
+          return {
+            ok: true,
+            state: await this.snapshot(),
+            debug: { enabled: request.enabled },
+          };
         }
         case 'social.session.start': {
           const started = await this.social.startSession(request.requestId);

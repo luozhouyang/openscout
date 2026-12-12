@@ -5,12 +5,17 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   sendInternalRequest: vi.fn(),
   onStateChanged: vi.fn(),
+  requestSocialDebugStatus: vi.fn(),
+  requestSocialDebugExport: vi.fn(),
+  createObjectURL: vi.fn((_blob: Blob) => 'blob:social-debug'),
 }));
 
 vi.mock('../../messaging/internal', () => ({
   INTERNAL_MESSAGE_TYPE: 'pi.internal',
   sendInternalRequest: mocks.sendInternalRequest,
   onStateChanged: mocks.onStateChanged,
+  requestSocialDebugStatus: mocks.requestSocialDebugStatus,
+  requestSocialDebugExport: mocks.requestSocialDebugExport,
 }));
 
 vi.mock('wxt/browser', () => ({
@@ -74,6 +79,30 @@ beforeEach(() => {
   permissions.request.mockReset().mockResolvedValue(true);
   mocks.onStateChanged.mockReturnValue(() => undefined);
   mocks.sendInternalRequest.mockResolvedValue({ ok: true, state: state('EXTRACTION_FAILED') });
+  mocks.requestSocialDebugStatus
+    .mockReset()
+    .mockResolvedValue({ ok: true, enabled: false, count: 0, bytes: 0, dropped: 0 });
+  mocks.requestSocialDebugExport
+    .mockReset()
+    .mockResolvedValue({ ok: false, code: 'DEBUG_UNAVAILABLE', error: 'not reachable' });
+  (browser.tabs.query as unknown as ReturnType<typeof vi.fn>).mockReset().mockResolvedValue([]);
+  (browser.tabs.sendMessage as unknown as ReturnType<typeof vi.fn>)
+    .mockReset()
+    .mockResolvedValue(undefined);
+  (browser.tabs.create as unknown as ReturnType<typeof vi.fn>)
+    .mockReset()
+    .mockResolvedValue(undefined);
+  (browser.tabs.update as unknown as ReturnType<typeof vi.fn>).mockReset().mockResolvedValue({});
+  (browser.windows.update as unknown as ReturnType<typeof vi.fn>).mockReset().mockResolvedValue({});
+  mocks.createObjectURL.mockClear();
+  Object.defineProperty(URL, 'createObjectURL', {
+    configurable: true,
+    value: mocks.createObjectURL,
+  });
+  Object.defineProperty(URL, 'revokeObjectURL', {
+    configurable: true,
+    value: vi.fn(),
+  });
 });
 
 describe('popup App', () => {
@@ -522,5 +551,327 @@ describe('popup platform status', () => {
 
     expect(browser.tabs.create).toHaveBeenCalledWith({ url: 'https://www.youtube.com/' });
     expect(await screen.findByText(/已打开 YouTube 页面/)).toBeInTheDocument();
+  });
+});
+
+describe('popup developer debug tools', () => {
+  function debugState(enabled: boolean) {
+    mocks.sendInternalRequest.mockImplementation(
+      (message: { action: string; enabled?: boolean }) => {
+        if (message.action === 'social.debug.status') {
+          return Promise.resolve({ ok: true, state: state(null), debug: { enabled } });
+        }
+        if (message.action === 'social.debug.setEnabled') {
+          return Promise.resolve({
+            ok: true,
+            state: state(null),
+            debug: { enabled: message.enabled === true },
+          });
+        }
+        return Promise.resolve({ ok: true, state: state(null) });
+      },
+    );
+  }
+
+  async function openPlatformsTab() {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await screen.findByRole('tab', { name: '平台' }));
+    return user;
+  }
+
+  it('stores the debug recording toggle through the background', async () => {
+    debugState(false);
+    const user = await openPlatformsTab();
+
+    await user.click(screen.getByLabelText('记录调试响应'));
+
+    expect(mocks.sendInternalRequest).toHaveBeenCalledWith({
+      type: 'pi.internal',
+      action: 'social.debug.setEnabled',
+      enabled: true,
+    });
+    expect(await screen.findByText(/已开启调试记录/)).toBeInTheDocument();
+  });
+
+  it('shows the content-script count when recording is on', async () => {
+    debugState(true);
+    (browser.tabs.query as unknown as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { id: 11, windowId: 1, url: 'https://www.reddit.com/r/mugs/' },
+    ]);
+    mocks.requestSocialDebugStatus.mockResolvedValue({
+      ok: true,
+      enabled: true,
+      count: 3,
+      bytes: 2048,
+      dropped: 1,
+    });
+
+    await openPlatformsTab();
+
+    expect(await screen.findByTestId('popup-debug-status')).toHaveTextContent(
+      '已记录 3 条 · 2.0 KiB · 已丢弃 1 条',
+    );
+    expect(mocks.requestSocialDebugStatus).toHaveBeenCalledWith(11);
+  });
+
+  it('downloads the exported debug buffer as a named JSON file', async () => {
+    debugState(true);
+    (browser.tabs.query as unknown as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { id: 11, windowId: 1, url: 'https://www.reddit.com/r/mugs/' },
+    ]);
+    mocks.requestSocialDebugStatus.mockResolvedValue({
+      ok: true,
+      enabled: true,
+      count: 1,
+      bytes: 10,
+      dropped: 0,
+    });
+    mocks.requestSocialDebugExport.mockResolvedValue({
+      ok: true,
+      platform: 'reddit',
+      pageUrl: 'https://www.reddit.com/r/mugs/',
+      capturedAt: '2026-12-12T00:00:00.000Z',
+      responses: [
+        {
+          url: 'https://www.reddit.com/svc/shreddit/search',
+          status: 200,
+          contentType: 'application/json',
+          body: { ok: true },
+          pageUrl: 'https://www.reddit.com/r/mugs/',
+          capturedAt: '2026-12-12T00:00:00.000Z',
+        },
+      ],
+      dropped: 0,
+    });
+    const downloads: { name: string; href: string }[] = [];
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      downloads.push({ name: this.download, href: this.href });
+    });
+
+    const user = await openPlatformsTab();
+    await user.click(screen.getByRole('button', { name: '导出最近响应' }));
+
+    expect(await screen.findByText('已导出 1 条响应。')).toBeInTheDocument();
+    expect(downloads).toHaveLength(1);
+    expect(downloads[0]?.name).toBe('social-debug-reddit-2026-12-12T00-00-00-000Z.json');
+    expect(downloads[0]?.href).toBe('blob:social-debug');
+    expect(mocks.createObjectURL).toHaveBeenCalledTimes(1);
+    expect(mocks.requestSocialDebugExport).toHaveBeenCalledWith(11);
+
+    // The downloaded document is the export shape, not the popup message
+    // wrapper: no ok:true.
+    const blob = mocks.createObjectURL.mock.calls[0]?.[0] as Blob;
+    const parsed = JSON.parse(await blob.text()) as Record<string, unknown>;
+    expect(parsed).toEqual({
+      platform: 'reddit',
+      pageUrl: 'https://www.reddit.com/r/mugs/',
+      capturedAt: '2026-12-12T00:00:00.000Z',
+      responses: [
+        {
+          url: 'https://www.reddit.com/svc/shreddit/search',
+          status: 200,
+          contentType: 'application/json',
+          body: { ok: true },
+          pageUrl: 'https://www.reddit.com/r/mugs/',
+          capturedAt: '2026-12-12T00:00:00.000Z',
+        },
+      ],
+      dropped: 0,
+    });
+    expect(parsed).not.toHaveProperty('ok');
+    click.mockRestore();
+  });
+
+  it('explains an empty debug buffer instead of downloading', async () => {
+    debugState(true);
+    (browser.tabs.query as unknown as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { id: 11, windowId: 1, url: 'https://www.reddit.com/r/mugs/' },
+    ]);
+    mocks.requestSocialDebugStatus.mockResolvedValue({
+      ok: true,
+      enabled: true,
+      count: 0,
+      bytes: 0,
+      dropped: 0,
+    });
+    mocks.requestSocialDebugExport.mockResolvedValue({
+      ok: true,
+      platform: 'reddit',
+      pageUrl: 'https://www.reddit.com/r/mugs/',
+      capturedAt: '2026-12-12T00:00:00.000Z',
+      responses: [],
+      dropped: 0,
+    });
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => undefined);
+
+    const user = await openPlatformsTab();
+    await user.click(screen.getByRole('button', { name: '导出最近响应' }));
+
+    expect(await screen.findByText(/还没有记录到响应/)).toBeInTheDocument();
+    expect(click).not.toHaveBeenCalled();
+    click.mockRestore();
+  });
+
+  it('rejects an export when the active tab is not a social page', async () => {
+    debugState(true);
+    (browser.tabs.query as unknown as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { id: 12, windowId: 1, url: 'https://example.com/' },
+    ]);
+
+    const user = await openPlatformsTab();
+    await user.click(screen.getByRole('button', { name: '导出最近响应' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '当前标签页不是支持的社交页面，无法记录或导出。',
+    );
+    expect(mocks.requestSocialDebugExport).not.toHaveBeenCalled();
+  });
+});
+
+describe('popup marketplace page probe', () => {
+  function probeState() {
+    mocks.sendInternalRequest.mockImplementation((message: { action: string }) => {
+      if (message.action === 'social.debug.status') {
+        return Promise.resolve({ ok: true, state: state(null), debug: { enabled: false } });
+      }
+      return Promise.resolve({ ok: true, state: state(null) });
+    });
+  }
+
+  const probeItems = Array.from({ length: 24 }, (_, index) => ({
+    id: `listing-${index}`,
+    title: `Mug ${index}`,
+    price: 10 + index,
+    currency: 'USD',
+    rating: 4.5,
+    reviewCount: 3,
+    image: true,
+    url: `https://www.etsy.com/listing/${index}/mug`,
+    seller: null,
+  }));
+
+  async function openEtsyTab() {
+    (browser.tabs.query as unknown as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { id: 21, windowId: 1, url: 'https://www.etsy.com/search?q=mug' },
+    ]);
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await screen.findByRole('tab', { name: '平台' }));
+    return user;
+  }
+
+  it('summarizes the active page and refreshes the row', async () => {
+    probeState();
+    (browser.tabs.sendMessage as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      ok: true,
+      platform: 'etsy',
+      pageType: 'search',
+      items: probeItems,
+      completeness: 0.78,
+      coverage: {
+        id: 24,
+        title: 24,
+        price: 24,
+        currency: 24,
+        rating: 24,
+        reviewCount: 24,
+        image: 24,
+        url: 24,
+        seller: 0,
+      },
+      warnings: ['search: one card skipped', 'search: image missing'],
+    });
+
+    const user = await openEtsyTab();
+    const etsy = screen.getByTestId('platform-row-etsy');
+    await user.click(within(etsy).getByRole('button', { name: '测试当前页' }));
+
+    expect(await screen.findByTestId('platform-probe-etsy')).toHaveTextContent(
+      '搜索页 · 24 条 · 完整度 78% · 字段 8/9 · 2 条警告',
+    );
+    expect(browser.tabs.sendMessage).toHaveBeenCalledWith(21, { type: 'platform.probe' });
+    const stateRequests = mocks.sendInternalRequest.mock.calls.filter(
+      ([message]) => (message as { action?: string }).action === 'state.request',
+    );
+    expect(stateRequests.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('localizes a blocked page error', async () => {
+    probeState();
+    (browser.tabs.sendMessage as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      ok: false,
+      errorCode: 'CAPTCHA',
+      message: 'The page requires human verification',
+      retryable: false,
+      reason: 'captcha',
+    });
+
+    const user = await openEtsyTab();
+    await user.click(
+      within(screen.getByTestId('platform-row-etsy')).getByRole('button', {
+        name: '测试当前页',
+      }),
+    );
+
+    expect(await screen.findByTestId('platform-probe-etsy')).toHaveTextContent(
+      '页面被验证码或访问限制拦截',
+    );
+  });
+
+  it('enables the probe only on the matching marketplace tab', async () => {
+    probeState();
+    (browser.tabs.query as unknown as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { id: 22, windowId: 1, url: 'https://www.temu.com/search_result.html?search_key=mug' },
+    ]);
+
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await screen.findByRole('tab', { name: '平台' }));
+
+    expect(
+      within(screen.getByTestId('platform-row-temu')).getByRole('button', {
+        name: '测试当前页',
+      }),
+    ).toBeEnabled();
+    expect(
+      within(screen.getByTestId('platform-row-etsy')).getByRole('button', {
+        name: '测试当前页',
+      }),
+    ).toBeDisabled();
+    expect(
+      within(screen.getByTestId('platform-row-amazon')).getByRole('button', {
+        name: '测试当前页',
+      }),
+    ).toBeDisabled();
+  });
+
+  it('keeps Amazon unavailable on its own tab without implying it can be enabled', async () => {
+    probeState();
+    (browser.tabs.query as unknown as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { id: 23, windowId: 1, url: 'https://www.amazon.com/s?k=mug' },
+    ]);
+
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await screen.findByRole('tab', { name: '平台' }));
+
+    const amazon = screen.getByTestId('platform-row-amazon');
+    expect(within(amazon).getByText('不可用')).toBeInTheDocument();
+    const amazonProbe = within(amazon).getByRole('button', { name: '测试当前页' });
+    expect(amazonProbe).toBeDisabled();
+    expect(amazonProbe).toHaveAttribute('title', '采集器尚未就绪，暂不能测试当前页');
+
+    for (const id of ['etsy', 'temu']) {
+      const row = screen.getByTestId(`platform-row-${id}`);
+      expect(within(row).queryByText('不可用')).not.toBeInTheDocument();
+      const probe = within(row).getByRole('button', { name: '测试当前页' });
+      expect(probe).toBeDisabled();
+      expect(probe).toHaveAttribute('title', '请先在当前标签页打开该平台的页面');
+    }
   });
 });

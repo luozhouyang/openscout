@@ -15,6 +15,64 @@ describe('extension i18n', () => {
     expect(translate('en', 'popup.records', { count: 3 })).toBe('3 records');
   });
 
+  it('has zh/en copy for the page tools', () => {
+    const keys = [
+      'popup.debugTitle',
+      'popup.debugDevOnly',
+      'popup.debugToggle',
+      'popup.debugHint',
+      'popup.debugOff',
+      'popup.debugCount',
+      'popup.debugCountDropped',
+      'popup.debugNoPage',
+      'popup.debugUnavailable',
+      'popup.debugExport',
+      'popup.debugExporting',
+      'popup.debugEnabledHint',
+      'popup.debugCleared',
+      'popup.debugEmpty',
+      'popup.debugExported',
+      'popup.debugExportFailed',
+      'popup.probe',
+      'popup.probeRunning',
+      'popup.probeOpenPage',
+      'popup.probeUnavailable',
+      'popup.probePageType.search',
+      'popup.probePageType.listing',
+      'popup.probePageType.seller',
+      'popup.probeSummary',
+      'popup.probeUnsupported',
+      'popup.probeUnknownPage',
+      'popup.probeBlocked',
+      'popup.probeNotImplemented',
+      'popup.probeFailed',
+      'popup.probeNoContent',
+      'popup.probeRefreshFailed',
+    ];
+    for (const key of keys) {
+      expect(hasMessage(key)).toBe(true);
+      expect(translate('en', key)).not.toBe(key);
+    }
+    expect(
+      translate('zh-CN', 'popup.probeSummary', {
+        count: 24,
+        completeness: 78,
+        fields: 8,
+        total: 9,
+        warnings: 2,
+      }),
+    ).toBe('24 条 · 完整度 78% · 字段 8/9 · 2 条警告');
+    expect(
+      translate('en', 'popup.probeSummary', {
+        count: 24,
+        completeness: 78,
+        fields: 8,
+        total: 9,
+        warnings: 2,
+      }),
+    ).toBe('24 items · 78% complete · fields 8/9 · 2 warnings');
+  });
+
   it('falls back to Chinese and reports known keys', () => {
     expect(translate('en', 'missing.key')).toBe('missing.key');
     expect(hasMessage('popup.title')).toBe(true);

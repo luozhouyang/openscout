@@ -23,6 +23,11 @@ import {
 } from '../extractors/extraction-runtime';
 import { NavigationWatcher } from '../extractors/navigation';
 import {
+  isPlatformProbeMessage,
+  probeCurrentPage,
+  type PlatformProbeResponse,
+} from '../extractors/page-probe';
+import {
   actionForPageType,
   detectPage,
   waitForDocumentReady,
@@ -84,6 +89,7 @@ type ContentMessageResponse =
   | ExtractionOutcome
   | QuickTargetResponse
   | QuickExtractResponse
+  | PlatformProbeResponse
   | { ok: boolean }
   | undefined;
 
@@ -971,6 +977,17 @@ export default defineContentScript({
 
       if (message['type'] === CONTENT_PING_MESSAGE) {
         return { ready: true, url: window.location.href };
+      }
+
+      if (isPlatformProbeMessage(message)) {
+        if (sender.id !== browser.runtime.id) return undefined;
+        // Read-only probe for the popup's dev action. It never persists and
+        // never touches the active collection controller or overlay.
+        return probeCurrentPage({
+          registry: adapterRegistry,
+          document,
+          url: window.location.href,
+        });
       }
 
       if (isPlatformStatusCheckMessage(message)) {

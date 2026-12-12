@@ -177,7 +177,7 @@ describe('SessionCaptureController', () => {
   });
 
   it('refuses to start outside a supported search page', async () => {
-    for (const options of [{ pageType: 'listing' }, { platform: 'amazon' }]) {
+    for (const options of [{ pageType: 'listing' }, { platform: 'walmart' }]) {
       const { controller, sent, states } = harness(options);
       expect(await controller.start()).toBe(false);
       expect(sent).toEqual([]);

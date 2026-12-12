@@ -15,10 +15,18 @@ import {
 import { Progress } from '@product-scout/ui/components/progress';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@product-scout/ui/components/tabs';
 
+import {
+  isPlatformProbeResponse,
+  PLATFORM_PROBE_MESSAGE,
+  PROBE_FIELDS,
+  type PlatformProbeFailure,
+  type PlatformProbeSuccess,
+} from '../../extractors/page-probe';
 import { describeResponseError, describeUiError } from '../../src/errors';
 import { useExtensionI18n, type Translate } from '../../src/i18n';
 import {
   PLATFORM_CATALOG,
+  platformForUrl,
   type PlatformCatalogEntry,
   type PlatformId,
 } from '../../platforms/catalog';
@@ -32,9 +40,12 @@ import { ensureSocialHostPermission } from '../../social/permissions';
 import {
   INTERNAL_MESSAGE_TYPE,
   onStateChanged,
+  requestSocialDebugExport,
+  requestSocialDebugStatus,
   sendInternalRequest,
   type ExtensionState,
 } from '../../messaging/internal';
+import type { SocialDebugStatusResponse } from '../../social/debug-capture';
 import type { TaskRecord, TaskStatus } from '../../storage/db';
 
 const STATUS_LABEL_KEY: Record<TaskStatus, string> = {
@@ -55,6 +66,67 @@ const CONNECTION_LABEL_KEY: Record<ExtensionState['connection'], string> = {
   disconnected: 'connection.disconnected',
 };
 
+interface ActiveTab {
+  id: number;
+  url: string;
+}
+
+interface ProbeView {
+  status: 'idle' | 'running' | 'done' | 'error';
+  message?: string;
+}
+
+function probeSummary(result: PlatformProbeSuccess, t: Translate): string {
+  const present = PROBE_FIELDS.filter((field) => result.coverage[field] > 0).length;
+  return `${t(`popup.probePageType.${result.pageType}`)} · ${t('popup.probeSummary', {
+    count: result.items.length,
+    completeness: Math.round(result.completeness * 100),
+    fields: present,
+    total: PROBE_FIELDS.length,
+    warnings: result.warnings.length,
+  })}`;
+}
+
+function probeErrorMessage(result: PlatformProbeFailure, t: Translate): string {
+  if (result.errorCode === 'CONNECTOR_UNSUPPORTED') {
+    return t('popup.probeUnsupported');
+  }
+  if (result.errorCode === 'CAPTCHA' || result.errorCode === 'FORBIDDEN') {
+    return t('popup.probeBlocked');
+  }
+  if (result.errorCode === 'NOT_IMPLEMENTED') {
+    return t('popup.probeNotImplemented');
+  }
+  if (result.errorCode === 'EXTRACTION_FAILED' && result.reason === 'unknown_page') {
+    return t('popup.probeUnknownPage');
+  }
+  return result.message.length > 0 ? result.message : t('popup.probeFailed');
+}
+
+function debugExportErrorMessage(code: string, error: string, t: Translate): string {
+  if (code === 'UNSUPPORTED_PAGE') {
+    return t('popup.debugNoPage');
+  }
+  if (code === 'DEBUG_UNAVAILABLE') {
+    return t('popup.debugUnavailable');
+  }
+  return error;
+}
+
+/** Dev-only download: a Blob URL is revoked right after the click. */
+function downloadJson(filename: string, data: unknown): void {
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  anchor.rel = 'noopener';
+  document.body.append(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(url);
+}
+
 export function App() {
   const { t } = useExtensionI18n();
   const [state, setState] = useState<ExtensionState | null>(null);
@@ -68,6 +140,12 @@ export function App() {
   >('idle');
   const [sessionError, setSessionError] = useState<string | null>(null);
   const [platformBusy, setPlatformBusy] = useState<PlatformId | null>(null);
+  const [activeTab, setActiveTab] = useState<ActiveTab | null>(null);
+  const [debugEnabled, setDebugEnabled] = useState(false);
+  const [debugStatus, setDebugStatus] = useState<SocialDebugStatusResponse | null>(null);
+  const [debugBusy, setDebugBusy] = useState(false);
+  const [debugRefresh, setDebugRefresh] = useState(0);
+  const [probeStates, setProbeStates] = useState<Record<string, ProbeView>>({});
   const sessionStarting = sessionPhase === 'requesting' || sessionPhase === 'granted';
 
   useEffect(() => {
@@ -109,6 +187,182 @@ export function App() {
       unsubscribe();
     };
   }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    void sendInternalRequest({
+      type: INTERNAL_MESSAGE_TYPE,
+      action: 'social.debug.status',
+    }).then((response) => {
+      if (!cancelled && response.ok) {
+        setDebugEnabled(response.debug?.enabled === true);
+      }
+    });
+
+    void browser.tabs.query({ active: true, currentWindow: true }).then((tabs) => {
+      const tab = tabs[0];
+      if (cancelled || tab?.id === undefined) {
+        return;
+      }
+      setActiveTab({ id: tab.id, url: tab.url ?? '' });
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const activeTabId = activeTab?.id;
+  const activeEntry = activeTab === null ? undefined : platformForUrl(activeTab.url);
+  const activeSocial = activeEntry?.kind === 'social';
+  const activeMarketplace = activeEntry?.kind === 'marketplace' ? activeEntry : undefined;
+
+  useEffect(() => {
+    if (!debugEnabled || activeTabId === undefined || !activeSocial) {
+      setDebugStatus(null);
+      return;
+    }
+    let cancelled = false;
+    void requestSocialDebugStatus(activeTabId).then((response) => {
+      if (cancelled) {
+        return;
+      }
+      setDebugStatus(response.ok ? response : null);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [debugEnabled, activeTabId, activeSocial, debugRefresh]);
+
+  async function refreshState(): Promise<void> {
+    const response = await sendInternalRequest({
+      type: INTERNAL_MESSAGE_TYPE,
+      action: 'state.request',
+    });
+    if (response.ok) {
+      setState(response.state);
+    }
+  }
+
+  async function setDebugCapture(enabled: boolean): Promise<void> {
+    setDebugBusy(true);
+    setError(null);
+    setNotice(null);
+    const response = await sendInternalRequest({
+      type: INTERNAL_MESSAGE_TYPE,
+      action: 'social.debug.setEnabled',
+      enabled,
+    });
+    setDebugBusy(false);
+    if (!response.ok) {
+      setError(describeUiError(response.error));
+      return;
+    }
+    setState(response.state);
+    setDebugEnabled(response.debug?.enabled ?? enabled);
+    if (enabled) {
+      setDebugRefresh((value) => value + 1);
+      setNotice(t('popup.debugEnabledHint'));
+    } else {
+      setDebugStatus(null);
+      setNotice(t('popup.debugCleared'));
+    }
+    await refreshState();
+  }
+
+  async function exportSocialDebug(): Promise<void> {
+    if (!debugEnabled) {
+      setError(t('popup.debugOff'));
+      return;
+    }
+    if (activeTab === null || !activeSocial) {
+      setError(t('popup.debugNoPage'));
+      return;
+    }
+
+    setDebugBusy(true);
+    setError(null);
+    setNotice(null);
+    const response = await requestSocialDebugExport(activeTab.id);
+    setDebugBusy(false);
+    if (!response.ok) {
+      setError(
+        t('popup.debugExportFailed') + debugExportErrorMessage(response.code, response.error, t),
+      );
+      return;
+    }
+    if (response.responses.length === 0) {
+      setNotice(t('popup.debugEmpty'));
+      return;
+    }
+
+    const timestamp = response.capturedAt.replace(/[:.]/gu, '-');
+    // The content response wraps the export with ok:true; the download must be
+    // exactly the documented document shape, not the popup message envelope.
+    downloadJson(`social-debug-${response.platform}-${timestamp}.json`, {
+      platform: response.platform,
+      pageUrl: response.pageUrl,
+      capturedAt: response.capturedAt,
+      responses: response.responses,
+      dropped: response.dropped,
+    });
+    setNotice(t('popup.debugExported', { count: response.responses.length }));
+    await refreshState();
+  }
+
+  async function runProbe(entry: PlatformCatalogEntry): Promise<void> {
+    setError(null);
+    setNotice(null);
+    if (
+      entry.kind !== 'marketplace' ||
+      entry.availability === 'unavailable' ||
+      activeTab === null ||
+      activeMarketplace?.id !== entry.id
+    ) {
+      setProbeStates((current) => ({
+        ...current,
+        [entry.id]: { status: 'error', message: t('popup.probeUnsupported') },
+      }));
+      return;
+    }
+
+    setProbeStates((current) => ({
+      ...current,
+      [entry.id]: { status: 'running' },
+    }));
+
+    let response: unknown;
+    try {
+      response = await browser.tabs.sendMessage(activeTab.id, {
+        type: PLATFORM_PROBE_MESSAGE,
+      });
+    } catch {
+      setProbeStates((current) => ({
+        ...current,
+        [entry.id]: { status: 'error', message: t('popup.probeNoContent') },
+      }));
+      await refreshState();
+      return;
+    }
+
+    if (!isPlatformProbeResponse(response)) {
+      setProbeStates((current) => ({
+        ...current,
+        [entry.id]: { status: 'error', message: t('popup.probeNoContent') },
+      }));
+      await refreshState();
+      return;
+    }
+
+    setProbeStates((current) => ({
+      ...current,
+      [entry.id]: response.ok
+        ? { status: 'done', message: probeSummary(response, t) }
+        : { status: 'error', message: probeErrorMessage(response, t) },
+    }));
+    await refreshState();
+  }
 
   async function runTaskAction(
     action: 'task.pause' | 'task.resume' | 'task.cancel',
@@ -394,6 +648,22 @@ export function App() {
   const offline =
     state_ !== null &&
     (state_.connection === 'desktop-offline' || state_.connection === 'disconnected');
+  const debugLine = !activeSocial
+    ? t('popup.debugNoPage')
+    : !debugEnabled
+      ? t('popup.debugOff')
+      : debugStatus === null
+        ? t('popup.debugUnavailable')
+        : debugStatus.dropped > 0
+          ? t('popup.debugCountDropped', {
+              count: debugStatus.count,
+              kib: (debugStatus.bytes / 1024).toFixed(1),
+              dropped: debugStatus.dropped,
+            })
+          : t('popup.debugCount', {
+              count: debugStatus.count,
+              kib: (debugStatus.bytes / 1024).toFixed(1),
+            });
 
   return (
     <div className="w-[360px] bg-background p-4 text-foreground">
@@ -608,8 +878,50 @@ export function App() {
                 onToggle={(enabled) => void setPlatformEnabled(entry, enabled)}
                 onOpenLogin={() => void openPlatformLogin(entry)}
                 onCheck={() => void checkPlatform(entry)}
+                probeAvailable={
+                  entry.availability === 'available' && activeMarketplace?.id === entry.id
+                }
+                probeTitle={
+                  entry.availability === 'unavailable'
+                    ? t('popup.probeUnavailable')
+                    : activeMarketplace?.id === entry.id
+                      ? undefined
+                      : t('popup.probeOpenPage')
+                }
+                probeState={probeStates[entry.id]}
+                onProbe={() => void runProbe(entry)}
               />
             ))}
+
+            <Card size="sm" data-testid="popup-debug">
+              <CardHeader>
+                <CardTitle>{t('popup.debugTitle')}</CardTitle>
+                <CardDescription>{t('popup.debugDevOnly')}</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-2">
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={debugEnabled}
+                    disabled={debugBusy}
+                    onChange={(event) => void setDebugCapture(event.target.checked)}
+                  />
+                  <span>{t('popup.debugToggle')}</span>
+                </label>
+                <p className="text-xs text-muted-foreground" data-testid="popup-debug-status">
+                  {debugLine}
+                </p>
+                <Button
+                  size="xs"
+                  variant="outline"
+                  disabled={debugBusy || !debugEnabled}
+                  onClick={() => void exportSocialDebug()}
+                >
+                  {debugBusy ? t('popup.debugExporting') : t('popup.debugExport')}
+                </Button>
+                <p className="text-xs text-muted-foreground">{t('popup.debugHint')}</p>
+              </CardContent>
+            </Card>
           </TabsContent>
         </Tabs>
       )}
@@ -673,9 +985,24 @@ interface PlatformRowProps {
   onToggle: (enabled: boolean) => void;
   onOpenLogin: () => void;
   onCheck: () => void;
+  probeAvailable: boolean;
+  probeTitle?: string | undefined;
+  probeState?: ProbeView | undefined;
+  onProbe: () => void;
 }
 
-function PlatformRow({ entry, status, busy, onToggle, onOpenLogin, onCheck }: PlatformRowProps) {
+function PlatformRow({
+  entry,
+  status,
+  busy,
+  onToggle,
+  onOpenLogin,
+  onCheck,
+  probeAvailable,
+  probeTitle,
+  probeState,
+  onProbe,
+}: PlatformRowProps) {
   const { t, locale } = useExtensionI18n();
   const waiting = isAwaitingLogin(status);
   const loginKey =
@@ -748,7 +1075,32 @@ function PlatformRow({ entry, status, busy, onToggle, onOpenLogin, onCheck }: Pl
           <Button size="xs" variant="ghost" disabled={busy || !checkSupported} onClick={onCheck}>
             {t('popup.platformCheck')}
           </Button>
+          {entry.kind === 'marketplace' ? (
+            <Button
+              size="xs"
+              variant="outline"
+              disabled={busy || !probeAvailable || probeState?.status === 'running'}
+              title={probeAvailable ? undefined : probeTitle}
+              onClick={onProbe}
+            >
+              {probeState?.status === 'running' ? t('popup.probeRunning') : t('popup.probe')}
+            </Button>
+          ) : null}
         </div>
+        {probeState === undefined ||
+        probeState.status === 'idle' ||
+        probeState.message === undefined ? null : (
+          <p
+            className={
+              probeState.status === 'error'
+                ? 'text-xs text-destructive'
+                : 'text-xs text-muted-foreground'
+            }
+            data-testid={`platform-probe-${entry.id}`}
+          >
+            {probeState.message}
+          </p>
+        )}
       </CardContent>
     </Card>
   );

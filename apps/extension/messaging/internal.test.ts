@@ -121,7 +121,9 @@ describe('session requests', () => {
 
     expect(isInternalRequest({ ...base, sessionId: 'session:bad' })).toBe(false);
     expect(isInternalRequest({ ...base, sessionId: undefined })).toBe(false);
-    expect(isInternalRequest({ ...base, platform: 'amazon' })).toBe(false);
+    // The platform tuple is owned by contracts; this validator only checks
+    // membership, so an unknown platform is the stable negative case.
+    expect(isInternalRequest({ ...base, platform: 'walmart' })).toBe(false);
     expect(isInternalRequest({ ...base, url: '' })).toBe(false);
     expect(isInternalRequest({ ...base, url: 'https://www.etsy.com/' + 'x'.repeat(2048) })).toBe(
       false,
@@ -194,6 +196,47 @@ describe('session requests', () => {
       isInternalRequest({ type: INTERNAL_MESSAGE_TYPE, action: 'session.retry-sync', sessionId }),
     ).toBe(true);
     expect(isInternalRequest({ type: INTERNAL_MESSAGE_TYPE, action: 'session.retry-sync' })).toBe(
+      false,
+    );
+  });
+});
+
+describe('social debug requests', () => {
+  it('accepts the stored debug flag request without a payload', () => {
+    expect(isInternalRequest({ type: INTERNAL_MESSAGE_TYPE, action: 'social.debug.status' })).toBe(
+      true,
+    );
+  });
+
+  it('requires a boolean for social.debug.setEnabled', () => {
+    expect(
+      isInternalRequest({
+        type: INTERNAL_MESSAGE_TYPE,
+        action: 'social.debug.setEnabled',
+        enabled: true,
+      }),
+    ).toBe(true);
+    expect(
+      isInternalRequest({
+        type: INTERNAL_MESSAGE_TYPE,
+        action: 'social.debug.setEnabled',
+        enabled: false,
+      }),
+    ).toBe(true);
+    expect(
+      isInternalRequest({ type: INTERNAL_MESSAGE_TYPE, action: 'social.debug.setEnabled' }),
+    ).toBe(false);
+    expect(
+      isInternalRequest({
+        type: INTERNAL_MESSAGE_TYPE,
+        action: 'social.debug.setEnabled',
+        enabled: 'true',
+      }),
+    ).toBe(false);
+  });
+
+  it('does not accept the direct-to-tab export action as a background request', () => {
+    expect(isInternalRequest({ type: INTERNAL_MESSAGE_TYPE, action: 'social.debug.export' })).toBe(
       false,
     );
   });

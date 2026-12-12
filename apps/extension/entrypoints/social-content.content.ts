@@ -12,6 +12,14 @@ import {
 import { socialAdapterRegistry } from '../social/adapters/registry';
 import { SOCIAL_CAPTURE_MATCHES } from '../social/allowlists';
 import {
+  buildSocialDebugExport,
+  isSocialDebugCaptureEnabled,
+  isSocialDebugExportRequest,
+  isSocialDebugStatusRequest,
+  SOCIAL_DEBUG_CAPTURE_STORAGE_KEY,
+  SocialDebugBuffer,
+} from '../social/debug-capture';
+import {
   isSocialCaptureStop,
   parseHookMessage,
   SOCIAL_CAPTURE_READY_MESSAGE,
@@ -91,6 +99,63 @@ export default defineContentScript({
     const pageUrl = new URL(window.location.href);
     const adapter = socialAdapterRegistry.forUrl(pageUrl);
     const queue = new SocialCaptureQueue();
+
+    // Dev-only recording. Off unless the popup toggle wrote the storage flag;
+    // the buffer stores only parsed hook fields and is cleared whenever the
+    // flag turns off, so nothing accumulates during normal capture.
+    const debugBuffer = new SocialDebugBuffer();
+    let debugCaptureEnabled = false;
+
+    const readDebugCaptureFlag = (): void => {
+      try {
+        void browser.storage.local
+          .get(SOCIAL_DEBUG_CAPTURE_STORAGE_KEY)
+          .then((stored) => {
+            debugCaptureEnabled = isSocialDebugCaptureEnabled(
+              stored[SOCIAL_DEBUG_CAPTURE_STORAGE_KEY],
+            );
+            if (!debugCaptureEnabled) {
+              debugBuffer.clear();
+            }
+          })
+          .catch(() => {
+            debugCaptureEnabled = false;
+            debugBuffer.clear();
+          });
+      } catch {
+        // A context without extension storage (tests, restricted pages) keeps
+        // debug recording off; normal capture does not depend on it.
+        debugCaptureEnabled = false;
+        debugBuffer.clear();
+      }
+    };
+
+    const onDebugStorageChanged = (
+      changes: Record<string, { newValue?: unknown }>,
+      areaName: string,
+    ): void => {
+      if (areaName !== 'local' || !(SOCIAL_DEBUG_CAPTURE_STORAGE_KEY in changes)) {
+        return;
+      }
+      debugCaptureEnabled = isSocialDebugCaptureEnabled(
+        changes[SOCIAL_DEBUG_CAPTURE_STORAGE_KEY]?.newValue,
+      );
+      if (!debugCaptureEnabled) {
+        debugBuffer.clear();
+      }
+    };
+
+    readDebugCaptureFlag();
+    let removeDebugStorageListener = (): void => undefined;
+    try {
+      browser.storage.onChanged.addListener(onDebugStorageChanged);
+      removeDebugStorageListener = () => {
+        browser.storage.onChanged.removeListener(onDebugStorageChanged);
+      };
+    } catch {
+      // Storage events are a convenience; recording still follows the flag
+      // read at load when the listener cannot be registered.
+    }
 
     // Bounded page-local bookkeeping. Nothing here survives a navigation.
     const bookkeeping = createPageBookkeeping(MAX_TRACKED_POST_URLS);
@@ -281,6 +346,18 @@ export default defineContentScript({
       const message = parseHookMessage(event, pageUrl);
       if (message === undefined) {
         return;
+      }
+      if (debugCaptureEnabled) {
+        // Only the parsed hook facts are kept: no headers, cookies or request
+        // bodies ever reach this buffer.
+        debugBuffer.record({
+          url: message.url,
+          status: message.status,
+          contentType: message.contentType,
+          body: message.body,
+          pageUrl: window.location.href,
+          capturedAt: message.capturedAt,
+        });
       }
       // The normalizer validates and dedupes, and never rejects.
       queueObservation(message);
@@ -759,6 +836,38 @@ export default defineContentScript({
         return undefined;
       }
 
+      if (isSocialDebugStatusRequest(message)) {
+        return {
+          ok: true,
+          enabled: debugCaptureEnabled,
+          count: debugBuffer.count,
+          bytes: debugBuffer.bytes,
+          dropped: debugBuffer.dropped,
+        };
+      }
+
+      if (isSocialDebugExportRequest(message)) {
+        // The export is only meaningful on a page whose adapter produced the
+        // recording; an unknown host keeps the stable unsupported code.
+        if (adapter === undefined) {
+          return {
+            ok: false,
+            code: 'UNSUPPORTED_PAGE',
+            error: 'Debug export is only available on a supported social page',
+          };
+        }
+        return {
+          ok: true,
+          ...buildSocialDebugExport({
+            platform: adapter.platform,
+            pageUrl: window.location.href,
+            capturedAt: new Date().toISOString(),
+            responses: debugBuffer.snapshot(),
+            dropped: debugBuffer.dropped,
+          }),
+        };
+      }
+
       if (isPlatformStatusCheckMessage(message)) {
         reportPlatformStatusNow();
         return { ok: true };
@@ -815,6 +924,8 @@ export default defineContentScript({
 
     ctx.onInvalidated(() => {
       disposePlatformStatus();
+      removeDebugStorageListener();
+      debugBuffer.clear();
       void sender?.dispose();
       resetGate.abort();
       stopActiveCapture();

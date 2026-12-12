@@ -8,6 +8,14 @@ import {
 import { browser, type Browser } from 'wxt/browser';
 
 import { isPlatformId, type PlatformId } from '../platforms/catalog';
+import {
+  isSocialDebugExportResponse,
+  isSocialDebugStatusResponse,
+  SOCIAL_DEBUG_EXPORT_REQUEST,
+  SOCIAL_DEBUG_STATUS_REQUEST,
+  type SocialDebugExportResult,
+  type SocialDebugResponse,
+} from '../social/debug-capture';
 import type { PlatformStatusTable } from '../platforms/status';
 import type { CollectionSchedule } from '../schedules/schedule';
 import type { PacingState } from '../task-engine/pacing';
@@ -41,7 +49,9 @@ export type InternalAction =
   | 'social.session.start'
   | 'platform.status.list'
   | 'platform.status.setEnabled'
-  | 'platform.status.loginOpened';
+  | 'platform.status.loginOpened'
+  | 'social.debug.status'
+  | 'social.debug.setEnabled';
 
 export interface TaskActionRequest {
   type: typeof INTERNAL_MESSAGE_TYPE;
@@ -57,7 +67,8 @@ export interface SimpleRequest {
     | 'desktop.open'
     | 'desktop.launch'
     | 'social.session.pending'
-    | 'platform.status.list';
+    | 'platform.status.list'
+    | 'social.debug.status';
 }
 
 export interface ScheduleSaveRequest {
@@ -134,6 +145,12 @@ export interface SessionRetrySyncRequest {
   sessionId: string;
 }
 
+export interface SocialDebugSetEnabledRequest {
+  type: typeof INTERNAL_MESSAGE_TYPE;
+  action: 'social.debug.setEnabled';
+  enabled: boolean;
+}
+
 export interface SocialSessionStartRequest {
   type: typeof INTERNAL_MESSAGE_TYPE;
   action: 'social.session.start';
@@ -173,7 +190,8 @@ export type InternalRequest =
   | SessionRequest
   | SocialSessionRequest
   | PlatformSetEnabledRequest
-  | PlatformLoginOpenedRequest;
+  | PlatformLoginOpenedRequest
+  | SocialDebugSetEnabledRequest;
 
 /** Serializable snapshot rendered by popup and options. */
 export interface ExtensionState {
@@ -222,6 +240,8 @@ export type InternalResponse =
       pending?: SocialCaptureSessionRequest | null;
       /** Set by a successful `social.session.start`. */
       session?: SocialSessionStarted;
+      /** Dev-only debug-recording flag read or written by the popup. */
+      debug?: { enabled: boolean };
     }
   | InternalFailure;
 
@@ -238,6 +258,7 @@ const SIMPLE_ACTIONS = new Set([
   'desktop.launch',
   'social.session.pending',
   'platform.status.list',
+  'social.debug.status',
 ]);
 const SESSION_ID_PATTERN =
   /^session:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
@@ -368,6 +389,9 @@ export function isInternalRequest(value: unknown): value is InternalRequest {
   if (action === 'platform.status.setEnabled') {
     return isPlatformId(record['platform']) && typeof record['enabled'] === 'boolean';
   }
+  if (action === 'social.debug.setEnabled') {
+    return typeof record['enabled'] === 'boolean';
+  }
   if (action === 'platform.status.loginOpened') {
     const tabId = record['tabId'];
     return (
@@ -432,6 +456,71 @@ export function onInternalRequest(
   return () => {
     browser.runtime.onMessage.removeListener(listener);
   };
+}
+
+/** Re-exported so the popup has one import site for debug message names. */
+export { SOCIAL_DEBUG_EXPORT_REQUEST, SOCIAL_DEBUG_STATUS_REQUEST };
+
+/**
+ * Asks the active social tab for its debug buffer counters.
+ *
+ * The popup talks to the content script directly. Routing the raw debug buffer
+ * through the background would add a second hop without any authorization
+ * benefit: the popup already has tabs.sendMessage and the content script
+ * validates the extension sender. The background only persists the toggle.
+ */
+export async function requestSocialDebugStatus(tabId: number): Promise<SocialDebugResponse> {
+  try {
+    const response: unknown = await browser.tabs.sendMessage(tabId, {
+      type: SOCIAL_DEBUG_STATUS_REQUEST,
+    });
+    if (isSocialDebugStatusResponse(response)) {
+      return response;
+    }
+    return {
+      ok: false,
+      code: 'DEBUG_UNAVAILABLE',
+      error: 'The page returned an invalid debug status',
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      code: 'DEBUG_UNAVAILABLE',
+      error: error instanceof Error ? error.message : 'The page is not reachable',
+    };
+  }
+}
+
+/** Asks the active social tab for a bounded export. Never routes it via the background. */
+export async function requestSocialDebugExport(tabId: number): Promise<SocialDebugExportResult> {
+  try {
+    const response: unknown = await browser.tabs.sendMessage(tabId, {
+      type: SOCIAL_DEBUG_EXPORT_REQUEST,
+    });
+    if (isSocialDebugExportResponse(response)) {
+      return response;
+    }
+    if (
+      typeof response === 'object' &&
+      response !== null &&
+      (response as Record<string, unknown>)['ok'] === false &&
+      typeof (response as Record<string, unknown>)['code'] === 'string' &&
+      typeof (response as Record<string, unknown>)['error'] === 'string'
+    ) {
+      return response as SocialDebugExportResult;
+    }
+    return {
+      ok: false,
+      code: 'DEBUG_UNAVAILABLE',
+      error: 'The page returned an invalid debug export',
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      code: 'DEBUG_UNAVAILABLE',
+      error: error instanceof Error ? error.message : 'The page is not reachable',
+    };
+  }
 }
 
 /** Broadcasts a state snapshot to any open popup/options page. */
