@@ -7,3 +7,4 @@ export * from './services/research-service.ts';
 export * from './services/opportunity-writer.ts';
 export * from './services/research-run-service.ts';
 export * from './services/social-ingest-service.ts';
+export * from './services/social-subject-resolver.ts';
