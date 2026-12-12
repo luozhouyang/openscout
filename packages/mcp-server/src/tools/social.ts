@@ -20,7 +20,14 @@ import type {
   SocialTrendRecord,
 } from '../services.ts';
 import { defineTool, type McpToolDefinition } from '../tool-registry.ts';
-import { clampLimit, recordArtifact, resultSchema, uniqueStrings, unsupported } from './helpers.ts';
+import {
+  clampLimit,
+  containsText,
+  recordArtifact,
+  resultSchema,
+  uniqueStrings,
+  unsupported,
+} from './helpers.ts';
 
 const engagementSchema = z.object({
   viewCount: z.number().int().nonnegative().optional(),
@@ -57,7 +64,7 @@ const socialCommentItemSchema = z.object({
   platform: SocialPlatformSchema,
   externalId: z.string().min(1),
   parentId: z.string().min(1).optional(),
-  text: z.string(),
+  text: z.string().optional(),
   authorHandle: z.string().optional(),
   publishedAt: z.string().min(1).optional(),
   collectedAt: z.string().min(1),
@@ -334,15 +341,21 @@ export function socialTools(services: McpServices): McpToolDefinition[] {
         }
         const commentsRepository = social.comments;
         const limit = clampLimit(input.limit, 20, 100);
+        const query = input.query;
         let records: SocialCommentRecord[];
-        if (input.query !== undefined) {
-          records = commentsRepository.search(input.query, limit);
-          if (input.postId !== undefined) {
-            records = records.filter((record) => record.postId === input.postId);
+        if (input.postId !== undefined) {
+          // Fetch one post's comments first; applying the text query after the
+          // repository limit would otherwise let a non-matching comment consume
+          // the whole limit and hide matching ones.
+          records = commentsRepository.listByPost(input.postId, limit);
+          if (query !== undefined) {
+            records = records.filter((record) => containsText(record.text, query));
           }
+        } else if (query !== undefined) {
+          records = commentsRepository.search(query, limit);
         } else {
           // The input refinement rejects this, but keep the handler total.
-          records = commentsRepository.listByPost(input.postId as string, limit);
+          throw new AppError('INVALID_INPUT', 'provide query or postId');
         }
         if (input.platform !== undefined) {
           records = records.filter((record) => record.platform === input.platform);
@@ -350,7 +363,12 @@ export function socialTools(services: McpServices): McpToolDefinition[] {
 
         const warnings: string[] = [];
         const comments = records.map((record) => {
-          const evidenceIds = uniqueStrings([record.evidenceId]);
+          // A comment with metrics has a second evidence row keyed by its
+          // platform-native source id; expose both ids behind the comment.
+          const metricEvidenceIds = services.evidence
+            .listBySource('user_provided', `comment:${record.platform}:${record.externalId}`)
+            .map((entry) => entry.id);
+          const evidenceIds = uniqueStrings([record.evidenceId, ...metricEvidenceIds]);
           if (evidenceIds.length === 0) {
             warnings.push(`social comment ${record.id} has no evidence`);
           }
@@ -360,7 +378,7 @@ export function socialTools(services: McpServices): McpToolDefinition[] {
             platform: record.platform,
             externalId: record.externalId,
             ...(record.parentId === undefined ? {} : { parentId: record.parentId }),
-            text: record.text ?? '',
+            ...(record.text === undefined ? {} : { text: record.text }),
             ...(record.authorHandle === undefined ? {} : { authorHandle: record.authorHandle }),
             ...(record.publishedAt === undefined ? {} : { publishedAt: record.publishedAt }),
             collectedAt: record.collectedAt,

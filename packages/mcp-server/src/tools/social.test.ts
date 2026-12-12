@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import type { Evidence } from '@product-scout/contracts';
+import { describe, expect, it, vi } from 'vitest';
 
 import type {
   SocialCommentRecord,
@@ -172,6 +173,29 @@ function servicesWithSocial(overrides: Partial<SocialServicePort> = {}) {
   return createFakeServices({ social: createFakeSocial(overrides) });
 }
 
+/** Comment A also has a metrics evidence row keyed by its platform-native id. */
+const testCommentMetricEvidence: Evidence = {
+  id: 'soc-ev-comment-metric-1',
+  sourceType: 'user_provided',
+  sourceId: 'comment:tiktok:tt-comment-1',
+  collectedAt: '2026-12-02T02:00:00.000Z',
+  metadata: {},
+};
+
+function servicesWithCommentMetricEvidence() {
+  return createFakeServices({
+    social: createFakeSocial(),
+    evidence: {
+      findById: () => undefined,
+      findByIds: () => [],
+      listBySource: (sourceType, sourceId) =>
+        sourceType === 'user_provided' && sourceId === testCommentMetricEvidence.sourceId
+          ? [testCommentMetricEvidence]
+          : [],
+    },
+  });
+}
+
 describe('social tools', () => {
   it('searches posts by query and returns engagement plus evidence', async () => {
     const registry = createToolRegistry(servicesWithSocial());
@@ -328,8 +352,8 @@ describe('social tools', () => {
     expect(trends.warnings.length).toBeGreaterThan(0);
   });
 
-  it('searches comments and returns evidence ids', async () => {
-    const registry = createToolRegistry(servicesWithSocial());
+  it('searches comments and returns every evidence id behind each one', async () => {
+    const registry = createToolRegistry(servicesWithCommentMetricEvidence());
     const result = (await registry.call(
       'search_social_comments',
       { query: 'leaks', limit: 10 },
@@ -343,9 +367,94 @@ describe('social tools', () => {
 
     expect(result.status).toBe('ok');
     expect(result.count).toBe(2);
-    expect(result.comments[0]).toMatchObject({ id: testCommentA.id, postId: testPostA.id });
-    expect(result.comments[0]?.evidenceIds).toContain('soc-ev-comment-1');
-    expect(result.evidenceIds).toEqual(['soc-ev-comment-1', 'soc-ev-comment-2']);
+    expect(result.comments[0]).toMatchObject({
+      id: testCommentA.id,
+      postId: testPostA.id,
+      evidenceIds: ['soc-ev-comment-1', 'soc-ev-comment-metric-1'],
+    });
+    expect(result.comments[1]?.evidenceIds).toEqual(['soc-ev-comment-2']);
+    expect(result.evidenceIds).toEqual([
+      'soc-ev-comment-1',
+      'soc-ev-comment-metric-1',
+      'soc-ev-comment-2',
+    ]);
+  });
+
+  it('fetches one post first and applies the text query locally', async () => {
+    const listByPost = vi.fn((postId: string, limit = 20) =>
+      [testCommentA, testCommentB].filter((comment) => comment.postId === postId).slice(0, limit),
+    );
+    const search = vi.fn(() => [testCommentB]);
+    const registry = createToolRegistry(servicesWithSocial({ comments: { search, listByPost } }));
+
+    const result = (await registry.call(
+      'search_social_comments',
+      { postId: testPostA.id, query: 'leaks', limit: 10 },
+      {},
+    )) as { status: string; comments: Array<{ id: string }> };
+
+    expect(result.status).toBe('ok');
+    expect(result.comments.map((comment) => comment.id)).toEqual([testCommentA.id]);
+    expect(listByPost).toHaveBeenCalledWith(testPostA.id, 10);
+    expect(search).not.toHaveBeenCalled();
+  });
+
+  it('omits comment text when the capture has none', async () => {
+    const textlessComment: SocialCommentRecord = {
+      id: 'sc-textless',
+      postId: testPostA.id,
+      platform: 'tiktok',
+      externalId: 'tt-comment-textless',
+      collectedAt: '2026-12-02T02:00:00.000Z',
+      evidenceId: 'soc-ev-comment-textless',
+    };
+    const registry = createToolRegistry(
+      servicesWithSocial({
+        comments: {
+          search: () => [textlessComment],
+          listByPost: () => [textlessComment],
+        },
+      }),
+    );
+
+    const result = (await registry.call(
+      'search_social_comments',
+      { postId: testPostA.id },
+      {},
+    )) as { status: string; comments: Array<Record<string, unknown>> };
+
+    expect(result.status).toBe('ok');
+    expect(result.comments[0]).not.toHaveProperty('text');
+    expect(result.comments[0]?.['evidenceIds']).toEqual(['soc-ev-comment-textless']);
+  });
+
+  it('warns when a comment has no evidence at all', async () => {
+    const bareComment: SocialCommentRecord = {
+      id: 'sc-bare',
+      postId: testPostA.id,
+      platform: 'tiktok',
+      externalId: 'tt-comment-bare',
+      text: 'Captured without provenance',
+      collectedAt: '2026-12-02T02:00:00.000Z',
+    };
+    const registry = createToolRegistry(
+      servicesWithSocial({
+        comments: {
+          search: () => [bareComment],
+          listByPost: () => [bareComment],
+        },
+      }),
+    );
+
+    const result = (await registry.call(
+      'search_social_comments',
+      { postId: testPostA.id },
+      {},
+    )) as { status: string; warnings: string[]; evidenceIds: string[] };
+
+    expect(result.status).toBe('ok');
+    expect(result.evidenceIds).toEqual([]);
+    expect(result.warnings).toContain(`social comment ${bareComment.id} has no evidence`);
   });
 
   it('lists the comments of one post and filters by platform', async () => {
