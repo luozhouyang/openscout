@@ -241,10 +241,10 @@ export function socialTools(services: McpServices): McpToolDefinition[] {
         const warnings: string[] = [];
         let posts: SocialPostRecord[];
         if (input.query !== undefined) {
-          posts = social.posts.search(input.query, limit);
-          if (input.platform !== undefined) {
-            posts = posts.filter((post) => post.platform === input.platform);
-          }
+          // Narrow by platform inside the repository so the limit applies to
+          // matching posts only; filtering afterwards would let the top hits of
+          // other platforms consume the whole limit.
+          posts = social.posts.search(input.query, limit, input.platform);
         } else if (input.platform !== undefined) {
           posts = social.posts.listByPlatform(input.platform, limit);
         } else {
@@ -348,17 +348,19 @@ export function socialTools(services: McpServices): McpToolDefinition[] {
           // repository limit would otherwise let a non-matching comment consume
           // the whole limit and hide matching ones.
           records = commentsRepository.listByPost(input.postId, limit);
+          if (input.platform !== undefined) {
+            records = records.filter((record) => record.platform === input.platform);
+          }
           if (query !== undefined) {
             records = records.filter((record) => containsText(record.text, query));
           }
         } else if (query !== undefined) {
-          records = commentsRepository.search(query, limit);
+          // Narrow by platform inside the repository so the limit applies to
+          // matching comments only, not to the top hits of other platforms.
+          records = commentsRepository.search(query, limit, input.platform);
         } else {
           // The input refinement rejects this, but keep the handler total.
           throw new AppError('INVALID_INPUT', 'provide query or postId');
-        }
-        if (input.platform !== undefined) {
-          records = records.filter((record) => record.platform === input.platform);
         }
 
         const warnings: string[] = [];

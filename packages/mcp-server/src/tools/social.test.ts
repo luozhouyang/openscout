@@ -1,4 +1,4 @@
-import type { Evidence } from '@product-scout/contracts';
+import type { Evidence, SocialPlatform } from '@product-scout/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
 import type {
@@ -118,11 +118,14 @@ function createFakeSocial(overrides: Partial<SocialServicePort> = {}): SocialSer
   const metricsByPost: Record<string, SocialMetricRecord[]> = { 'sp-1': [testMetricA] };
   return {
     posts: {
-      search: (query, limit = 20) =>
+      // Mirrors the repository: platform narrows the match set in SQL, so the
+      // limit applies to posts of that platform only.
+      search: (query, limit = 20, platform) =>
         [testPostA, testPostB]
           .filter((post) =>
             `${post.title ?? ''}\n${post.text ?? ''}`.toLowerCase().includes(query.toLowerCase()),
           )
+          .filter((post) => platform === undefined || post.platform === platform)
           .slice(0, limit),
       listByPlatform: (platform, limit = 20) =>
         [testPostA, testPostB].filter((post) => post.platform === platform).slice(0, limit),
@@ -132,9 +135,11 @@ function createFakeSocial(overrides: Partial<SocialServicePort> = {}): SocialSer
         ),
     },
     comments: {
-      search: (query, limit = 20) =>
+      // Same contract as the post search: platform narrows before the limit.
+      search: (query, limit = 20, platform) =>
         [testCommentA, testCommentB]
           .filter((comment) => (comment.text ?? '').toLowerCase().includes(query.toLowerCase()))
+          .filter((comment) => platform === undefined || comment.platform === platform)
           .slice(0, limit),
       listByPost: (postId, limit = 20) =>
         [testCommentA, testCommentB].filter((comment) => comment.postId === postId).slice(0, limit),
@@ -230,6 +235,65 @@ describe('social tools', () => {
 
     expect(result.status).toBe('ok');
     expect(result.items.map((item) => item.id)).toEqual([testPostB.id]);
+  });
+
+  it('applies the platform filter before the post limit', async () => {
+    const leakyTiktok: SocialPostRecord = {
+      ...testPostA,
+      id: 'sp-leak-tt',
+      externalId: 'tt-leak-1',
+      title: 'Leaky travel mug',
+      text: 'The travel mug leaks after one trip',
+      evidenceId: 'soc-ev-leak-tt',
+    };
+    const leakyPinterest: SocialPostRecord = {
+      ...testPostB,
+      id: 'sp-leak-pin',
+      externalId: 'pin-leak-1',
+      title: 'Leaky travel mug pin',
+      text: 'The travel mug leaks after one trip',
+      evidenceId: 'soc-ev-leak-pin',
+    };
+    const search = vi.fn((query: string, limit = 20, platform?: SocialPlatform) =>
+      [leakyTiktok, leakyPinterest]
+        .filter((post) =>
+          `${post.title ?? ''}\n${post.text ?? ''}`.toLowerCase().includes(query.toLowerCase()),
+        )
+        .filter((post) => platform === undefined || post.platform === platform)
+        .slice(0, limit),
+    );
+    const registry = createToolRegistry(
+      servicesWithSocial({ posts: { ...createFakeSocial().posts, search } }),
+    );
+
+    // The TikTok post ranks first; filtering after a limit of 1 would hide the
+    // Pinterest post even though it is the only one on the requested platform.
+    const result = (await registry.call(
+      'search_social_posts',
+      { query: 'leaks', platform: 'pinterest', limit: 1 },
+      {},
+    )) as { status: string; items: Array<{ id: string }> };
+
+    expect(result.status).toBe('ok');
+    expect(result.items.map((item) => item.id)).toEqual([leakyPinterest.id]);
+    expect(search).toHaveBeenCalledWith('leaks', 1, 'pinterest');
+  });
+
+  it('reports a tombstoned post as not_found without fabricating it', async () => {
+    const registry = createToolRegistry(
+      servicesWithSocial({
+        posts: { ...createFakeSocial().posts, search: () => [] },
+      }),
+    );
+
+    const result = (await registry.call('search_social_posts', { query: 'removed' }, {})) as {
+      status: string;
+      items: unknown[];
+      total: number;
+      evidenceIds: string[];
+    };
+
+    expect(result).toMatchObject({ status: 'not_found', items: [], total: 0, evidenceIds: [] });
   });
 
   it('returns not_found with a warning when filters match nothing', async () => {
@@ -378,6 +442,32 @@ describe('social tools', () => {
       'soc-ev-comment-metric-1',
       'soc-ev-comment-2',
     ]);
+  });
+
+  it('applies the platform filter before the comment limit', async () => {
+    const search = vi.fn((query: string, limit = 20, platform?: SocialPlatform) =>
+      [testCommentA, testCommentB]
+        .filter((comment) => (comment.text ?? '').toLowerCase().includes(query.toLowerCase()))
+        .filter((comment) => platform === undefined || comment.platform === platform)
+        .slice(0, limit),
+    );
+    const registry = createToolRegistry(
+      servicesWithSocial({
+        comments: { ...createFakeSocial().comments, search },
+      }),
+    );
+
+    // Comment A (TikTok) ranks first; filtering after the limit would return no
+    // Pinterest comment even though one matches.
+    const result = (await registry.call(
+      'search_social_comments',
+      { query: 'leaks', platform: 'pinterest', limit: 1 },
+      {},
+    )) as { status: string; comments: Array<{ id: string }> };
+
+    expect(result.status).toBe('ok');
+    expect(result.comments.map((comment) => comment.id)).toEqual([testCommentB.id]);
+    expect(search).toHaveBeenCalledWith('leaks', 1, 'pinterest');
   });
 
   it('fetches one post first and applies the text query locally', async () => {

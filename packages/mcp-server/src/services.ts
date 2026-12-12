@@ -76,7 +76,8 @@ export type SocialTrendQuery = NonNullable<
 >;
 
 export interface SocialPostRepositoryPort {
-  search(query: string, limit?: number): SocialPostRecord[];
+  /** Full-text search narrowed to one platform inside the query/limit. */
+  search(query: string, limit?: number, platform?: SocialPlatform): SocialPostRecord[];
   listByPlatform(platform: SocialPlatform, limit?: number): SocialPostRecord[];
   findByPlatformExternalId(
     platform: SocialPlatform,
@@ -85,7 +86,8 @@ export interface SocialPostRepositoryPort {
 }
 
 export interface SocialCommentRepositoryPort {
-  search(query: string, limit?: number): SocialCommentRecord[];
+  /** Full-text search narrowed to one platform inside the query/limit. */
+  search(query: string, limit?: number, platform?: SocialPlatform): SocialCommentRecord[];
   listByPost(postId: string, limit?: number): SocialCommentRecord[];
 }
 
