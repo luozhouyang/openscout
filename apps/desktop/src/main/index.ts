@@ -48,6 +48,7 @@ import { createOpportunitiesIpcHandlers } from './ipc/handlers/opportunities';
 import { createProfitIpcHandlers } from './ipc/handlers/profit';
 import { createReportsIpcHandlers } from './ipc/handlers/reports';
 import { createResearchIpcHandlers } from './ipc/handlers/research';
+import { createSocialIpcHandlers } from './ipc/handlers/social';
 import { createSourcingIpcHandlers } from './ipc/handlers/sourcing';
 import { registerIpcHandlers } from './ipc/router';
 import { registerLifecycle } from './lifecycle';
@@ -379,6 +380,13 @@ async function bootstrap(): Promise<void> {
     runs: researchRuns,
     reports: container.core.repositories.research,
     sellers: container.core.repositories.sellers,
+    social: {
+      posts: container.core.repositories.socialPosts,
+      metrics: container.core.repositories.socialMetrics,
+      signals: container.core.repositories.socialSignals,
+      trends: container.core.repositories.socialTrends,
+      ingest: container.core.socialIngestService,
+    },
     intelligence: container.core.intelligence,
     profitEngine: container.core.profitEngine,
     reportEngine: container.core.reportEngine,
@@ -599,6 +607,10 @@ async function bootstrap(): Promise<void> {
       }),
       listings: createListingsIpcHandlers({
         listings: container.core.repositories.listings,
+      }),
+      social: createSocialIpcHandlers({
+        ingest: container.core.socialIngestService,
+        posts: container.core.repositories.socialPosts,
       }),
       profit: createProfitIpcHandlers({
         profitEngine: container.core.profitEngine,

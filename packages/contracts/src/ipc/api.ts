@@ -31,6 +31,11 @@ import {
 import { PlatformListingSchema } from '../domain/product.ts';
 import { ResearchContextSchema, ResearchRunSchema } from '../domain/research-run.ts';
 import { ReportFormatSchema, ResearchReportSchema } from '../domain/report.ts';
+import {
+  SocialContentKindSchema,
+  SocialPlatformSchema,
+  SocialSignalSubjectTypeSchema,
+} from '../domain/social.ts';
 import { PricingStrategySchema, SupplierQuoteSchema, SupplierSchema } from '../domain/supplier.ts';
 import {
   ConfidenceSchema,
@@ -68,6 +73,115 @@ export const ListingsListResultSchema = z.object({
 });
 
 export type ListingsListResult = z.infer<typeof ListingsListResultSchema>;
+
+/**
+ * Subject that a social import should produce signals for.
+ *
+ * Both fields are required together: a subject type without an id cannot be
+ * scored, and an id without a type is ambiguous across listings, products and
+ * keywords.
+ */
+export const SocialImportSubjectSchema = z.object({
+  type: SocialSignalSubjectTypeSchema,
+  id: IdSchema,
+});
+
+export type SocialImportSubject = z.infer<typeof SocialImportSubjectSchema>;
+
+/** Observation window for the signals derived from an import. */
+export const SocialImportWindowSchema = z.object({
+  from: IsoDateSchema,
+  to: IsoDateSchema,
+});
+
+export type SocialImportWindow = z.infer<typeof SocialImportWindowSchema>;
+
+/**
+ * Import a user-assisted Zeeschuimer NDJSON export from this machine.
+ *
+ * The path is read by the main process only; the result never echoes it back,
+ * so a renderer cannot use the channel to probe arbitrary files.
+ */
+export const SocialImportInputSchema = z.object({
+  /** Absolute path to a Zeeschuimer `.ndjson` export. */
+  filePath: z.string().min(1),
+  subject: SocialImportSubjectSchema.optional(),
+  window: SocialImportWindowSchema.optional(),
+  /** Keep a bounded raw platform payload on each captured record. */
+  includeRaw: z.boolean().optional(),
+});
+
+export type SocialImportInput = z.infer<typeof SocialImportInputSchema>;
+
+export const SocialImportStatusSchema = z.enum([
+  'pending',
+  'running',
+  'completed',
+  'partial',
+  'failed',
+]);
+
+export type SocialImportStatus = z.infer<typeof SocialImportStatusSchema>;
+
+/** One rejected NDJSON line, with the source position when known. */
+export const SocialImportErrorSchema = z.object({
+  code: z.string().min(1),
+  message: z.string().min(1),
+  line: NonNegativeIntSchema.optional(),
+  platform: z.string().min(1).optional(),
+  externalId: z.string().min(1).optional(),
+});
+
+export type SocialImportError = z.infer<typeof SocialImportErrorSchema>;
+
+export const SocialImportResultSchema = z.object({
+  runId: z.string().min(1),
+  status: SocialImportStatusSchema,
+  recordCount: NonNegativeIntSchema,
+  importedCount: NonNegativeIntSchema,
+  updatedCount: NonNegativeIntSchema,
+  skippedCount: NonNegativeIntSchema,
+  errorCount: NonNegativeIntSchema,
+  warnings: z.array(z.string().min(1)).max(50),
+  errors: z.array(SocialImportErrorSchema).max(100),
+  /** Ids of the posts touched by the run; bounded for the IPC payload. */
+  postIds: z.array(z.string().min(1)).max(100),
+});
+
+export type SocialImportResult = z.infer<typeof SocialImportResultSchema>;
+
+/** Recent social posts, rendered in the import page's feed. */
+export const SocialPostSummarySchema = z.object({
+  id: IdSchema,
+  platform: SocialPlatformSchema,
+  externalId: z.string().min(1),
+  kind: SocialContentKindSchema,
+  url: UrlSchema,
+  title: z.string().max(500).optional(),
+  text: z.string().max(20_000).optional(),
+  authorHandle: z.string().max(200).optional(),
+  publishedAt: IsoDateSchema.optional(),
+  lastSeenAt: IsoDateSchema,
+});
+
+export type SocialPostSummary = z.infer<typeof SocialPostSummarySchema>;
+
+export const SocialPostsListInputSchema = PaginationSchema.extend({
+  platform: SocialPlatformSchema.optional(),
+  /** Case-insensitive full-text query over title and text. */
+  query: z.string().trim().min(1).max(200).optional(),
+});
+
+export type SocialPostsListInput = z.infer<typeof SocialPostsListInputSchema>;
+
+export const SocialPostsListResultSchema = z.object({
+  items: z.array(SocialPostSummarySchema),
+  /** Matching posts known to the bounded read; see `warnings` for the cap. */
+  total: NonNegativeIntSchema,
+  warnings: z.array(z.string()),
+});
+
+export type SocialPostsListResult = z.infer<typeof SocialPostsListResultSchema>;
 
 export const AppInfoSchema = z.object({
   name: z.string().min(1),
@@ -637,6 +751,8 @@ export const IpcMap = {
   },
   'dashboard.getSummary': { input: z.undefined(), output: DashboardSummarySchema },
   'listings.list': { input: ListingsListInputSchema, output: ListingsListResultSchema },
+  'social.importExport': { input: SocialImportInputSchema, output: SocialImportResultSchema },
+  'social.listPosts': { input: SocialPostsListInputSchema, output: SocialPostsListResultSchema },
   'evidence.get': {
     input: z.object({ evidenceId: IdSchema }),
     output: EvidenceSchema,

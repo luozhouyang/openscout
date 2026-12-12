@@ -27,6 +27,7 @@ import type { OpportunitiesIpcHandlers } from './handlers/opportunities';
 import type { ProfitIpcHandlers } from './handlers/profit';
 import type { ReportsIpcHandlers } from './handlers/reports';
 import type { ResearchIpcHandlers } from './handlers/research';
+import type { SocialIpcHandlers } from './handlers/social';
 import type { SourcingIpcHandlers } from './handlers/sourcing';
 import { getDashboardSummary, type DashboardService } from './handlers/dashboard';
 import { backupDatabase, getDatabaseInfo, type DatabaseService } from './handlers/database';
@@ -166,6 +167,8 @@ export interface IpcServices {
   market?: MarketIpcHandlers;
   /** `listings.list` (collected-listings page). */
   listings?: ListingsIpcHandlers;
+  /** `social.importExport` / `social.listPosts` (social import page). */
+  social?: SocialIpcHandlers;
   /** `profit.*` calculate, simulate and saveScenario. */
   profit?: ProfitIpcHandlers;
   /** `sourcing.*` supplier list and quotes. */
@@ -421,6 +424,16 @@ function buildHandlers(services: IpcServices): Record<IpcChannel, IpcHandler> {
     const listings = services.listings;
     handlers['listings.list'] = fromMap('listings.list', (input) =>
       listings['listings.list'](input),
+    );
+  }
+
+  if (services.social !== undefined) {
+    const social = services.social;
+    handlers['social.importExport'] = fromMap('social.importExport', (input) =>
+      social['social.importExport'](input),
+    );
+    handlers['social.listPosts'] = fromMap('social.listPosts', (input) =>
+      social['social.listPosts'](input),
     );
   }
 
