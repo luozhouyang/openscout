@@ -1,16 +1,11 @@
-import { mkdtemp, rm, truncate, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-
-import { IpcMap, type SocialImportInput } from '@product-scout/contracts';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { IpcMap } from '@product-scout/contracts';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   createSocialIpcHandlers,
-  SOCIAL_IMPORT_MAX_BYTES,
+  SOCIAL_IPC_CHANNELS,
   SOCIAL_POSTS_PAGE_SIZE,
   SOCIAL_POSTS_PAGE_SIZE_MAX,
-  type SocialIngestOutcome,
   type SocialPostRow,
   type SocialPostReadPort,
 } from './social.ts';
@@ -19,22 +14,6 @@ import { createIpcRouter, type IpcInvokeEvent } from '../router.ts';
 const FILE_EVENT: IpcInvokeEvent = {
   senderFrame: { url: 'file:///app/out/renderer/index.html' },
 };
-
-function ingestOutcome(overrides: Partial<SocialIngestOutcome> = {}): SocialIngestOutcome {
-  return {
-    runId: 'run-1',
-    status: 'completed',
-    recordCount: 2,
-    importedCount: 1,
-    updatedCount: 1,
-    skippedCount: 0,
-    errorCount: 0,
-    warnings: [],
-    errors: [],
-    postIds: ['post-1', 'post-2'],
-    ...overrides,
-  };
-}
 
 function postRow(overrides: Partial<SocialPostRow> = {}): SocialPostRow {
   return {
@@ -60,159 +39,9 @@ function fakePosts(overrides: Partial<SocialPostReadPort> = {}) {
   };
 }
 
-let tempDir: string;
-
-beforeEach(async () => {
-  tempDir = await mkdtemp(join(tmpdir(), 'product-intelligence-social-ipc-'));
-});
-
-afterEach(async () => {
-  await rm(tempDir, { recursive: true, force: true });
-});
-
-async function writeExport(name: string, contents: string): Promise<string> {
-  const filePath = join(tempDir, name);
-  await writeFile(filePath, contents, 'utf8');
-  return filePath;
-}
-
-describe('social.importExport', () => {
-  it('reads the export and returns the bounded ingest summary', async () => {
-    const ndjson = '{"item":1}\n{"item":2}\n';
-    const filePath = await writeExport('export.ndjson', ndjson);
-    const importZeeschuimer = vi.fn(async () => ({
-      ...ingestOutcome({
-        status: 'partial' as const,
-        errorCount: 1,
-        errors: [{ code: 'INVALID_LINE', message: 'bad line', line: 3 }],
-        warnings: ['line 2: missing title'],
-      }),
-      // The service also returns signals; the IPC contract must not leak them.
-      signals: [{ id: 'signal-1' }],
-    }));
-    const handlers = createSocialIpcHandlers({
-      ingest: { importZeeschuimer },
-      posts: fakePosts(),
-    });
-
-    const result = await handlers['social.importExport']({ filePath });
-
-    expect(importZeeschuimer).toHaveBeenCalledWith({ ndjson });
-    expect(result).toEqual({
-      runId: 'run-1',
-      status: 'partial',
-      recordCount: 2,
-      importedCount: 1,
-      updatedCount: 1,
-      skippedCount: 0,
-      errorCount: 1,
-      warnings: ['line 2: missing title'],
-      errors: [{ code: 'INVALID_LINE', message: 'bad line', line: 3 }],
-      postIds: ['post-1', 'post-2'],
-    });
-    expect(result).not.toHaveProperty('signals');
-  });
-
-  it('forwards the subject, window and includeRaw options', async () => {
-    const filePath = await writeExport('export.ndjson', '{}\n');
-    const importZeeschuimer = vi.fn(async () => ingestOutcome());
-    const handlers = createSocialIpcHandlers({
-      ingest: { importZeeschuimer },
-      posts: fakePosts(),
-    });
-
-    await handlers['social.importExport']({
-      filePath,
-      subject: { type: 'listing', id: 'listing-1' },
-      window: { from: '2026-12-01T00:00:00.000Z', to: '2026-12-10T00:00:00.000Z' },
-      includeRaw: true,
-    });
-
-    expect(importZeeschuimer).toHaveBeenCalledWith({
-      ndjson: '{}\n',
-      subject: { type: 'listing', id: 'listing-1' },
-      window: { from: '2026-12-01T00:00:00.000Z', to: '2026-12-10T00:00:00.000Z' },
-      includeRaw: true,
-    });
-  });
-
-  it('bounds the returned post ids, warnings and errors', async () => {
-    const filePath = await writeExport('export.ndjson', '{}\n');
-    const importZeeschuimer = vi.fn(async () =>
-      ingestOutcome({
-        warnings: Array.from({ length: 60 }, (_, index) => `warning-${index}`),
-        errors: Array.from({ length: 120 }, (_, index) => ({
-          code: 'INVALID_LINE',
-          message: `error-${index}`,
-          line: index + 1,
-        })),
-        postIds: Array.from({ length: 150 }, (_, index) => `post-${index}`),
-        errorCount: 120,
-      }),
-    );
-    const handlers = createSocialIpcHandlers({
-      ingest: { importZeeschuimer },
-      posts: fakePosts(),
-    });
-
-    const result = await handlers['social.importExport']({ filePath });
-
-    expect(result.warnings).toHaveLength(50);
-    expect(result.errors).toHaveLength(100);
-    expect(result.postIds).toHaveLength(100);
-    expect(result.errorCount).toBe(120);
-    // The router validates the output against the contract's bounds.
-    expect(IpcMap['social.importExport'].output.safeParse(result).success).toBe(true);
-  });
-
-  it('rejects a missing file without calling the ingest service', async () => {
-    const importZeeschuimer = vi.fn(async () => ingestOutcome());
-    const handlers = createSocialIpcHandlers({
-      ingest: { importZeeschuimer },
-      posts: fakePosts(),
-    });
-
-    const error = await handlers['social.importExport']({
-      filePath: join(tempDir, 'missing.ndjson'),
-    }).catch((caught: unknown) => caught);
-
-    expect(error).toMatchObject({
-      code: 'INVALID_INPUT',
-      context: { reason: 'file_not_found' },
-    });
-    expect(importZeeschuimer).not.toHaveBeenCalled();
-  });
-
-  it('rejects a directory', async () => {
-    const handlers = createSocialIpcHandlers({
-      ingest: { importZeeschuimer: vi.fn(async () => ingestOutcome()) },
-      posts: fakePosts(),
-    });
-
-    await expect(handlers['social.importExport']({ filePath: tempDir })).rejects.toMatchObject({
-      code: 'INVALID_INPUT',
-      context: { reason: 'not_a_file' },
-    });
-  });
-
-  it('rejects a file above the size cap', async () => {
-    const filePath = await writeExport('huge.ndjson', '');
-    await truncate(filePath, SOCIAL_IMPORT_MAX_BYTES + 1);
-    const importZeeschuimer = vi.fn(async () => ingestOutcome());
-    const handlers = createSocialIpcHandlers({
-      ingest: { importZeeschuimer },
-      posts: fakePosts(),
-    });
-
-    const error = await handlers['social.importExport']({ filePath }).catch(
-      (caught: unknown) => caught,
-    );
-
-    expect(error).toMatchObject({
-      code: 'INVALID_INPUT',
-      context: { reason: 'file_too_large', maxBytes: SOCIAL_IMPORT_MAX_BYTES },
-    });
-    expect(importZeeschuimer).not.toHaveBeenCalled();
+describe('social IPC surface', () => {
+  it('exposes only the list channel', () => {
+    expect(SOCIAL_IPC_CHANNELS).toEqual(['social.listPosts']);
   });
 });
 
@@ -220,7 +49,6 @@ describe('social.listPosts', () => {
   it('lists a platform newest first and clamps the page size', async () => {
     const listByPlatform = vi.fn<SocialPostReadPort['listByPlatform']>(() => [postRow()]);
     const handlers = createSocialIpcHandlers({
-      ingest: { importZeeschuimer: vi.fn(async () => ingestOutcome()) },
       posts: fakePosts({ listByPlatform }),
     });
 
@@ -250,7 +78,6 @@ describe('social.listPosts', () => {
   it('searches by query with the default page size', async () => {
     const search = vi.fn<SocialPostReadPort['search']>(() => [postRow()]);
     const handlers = createSocialIpcHandlers({
-      ingest: { importZeeschuimer: vi.fn(async () => ingestOutcome()) },
       posts: fakePosts({ search }),
     });
 
@@ -272,7 +99,6 @@ describe('social.listPosts', () => {
       (platform) => rows[platform] ?? [],
     );
     const handlers = createSocialIpcHandlers({
-      ingest: { importZeeschuimer: vi.fn(async () => ingestOutcome()) },
       posts: fakePosts({ listByPlatform }),
     });
 
@@ -292,7 +118,6 @@ describe('social.listPosts', () => {
 
   it('keeps an empty database empty and warns when the read was capped', async () => {
     const empty = createSocialIpcHandlers({
-      ingest: { importZeeschuimer: vi.fn(async () => ingestOutcome()) },
       posts: fakePosts(),
     });
     await expect(empty['social.listPosts']({})).resolves.toEqual({
@@ -302,7 +127,6 @@ describe('social.listPosts', () => {
     });
 
     const capped = createSocialIpcHandlers({
-      ingest: { importZeeschuimer: vi.fn(async () => ingestOutcome()) },
       posts: fakePosts({
         listByPlatform: (platform, limit) =>
           platform === 'tiktok'
@@ -328,7 +152,6 @@ describe('social.listPosts', () => {
         : [],
     );
     const handlers = createSocialIpcHandlers({
-      ingest: { importZeeschuimer: vi.fn(async () => ingestOutcome()) },
       posts: fakePosts({ listByPlatform }),
     });
 
@@ -342,7 +165,6 @@ describe('social.listPosts', () => {
   it('omits absent fields and truncates a long summary text', async () => {
     const longText = 'x'.repeat(900);
     const handlers = createSocialIpcHandlers({
-      ingest: { importZeeschuimer: vi.fn(async () => ingestOutcome()) },
       posts: fakePosts({
         listByPlatform: () => [
           postRow({
@@ -372,13 +194,10 @@ describe('social.listPosts', () => {
 });
 
 describe('social IPC registration', () => {
-  it('dispatches both channels through the router with contract validation', async () => {
-    const filePath = await writeExport('export.ndjson', '{}\n');
-    const importZeeschuimer = vi.fn(async () => ingestOutcome());
+  it('dispatches the list channel through the router with contract validation', async () => {
     const router = createIpcRouter(
       {
         social: createSocialIpcHandlers({
-          ingest: { importZeeschuimer },
           posts: fakePosts({ listByPlatform: () => [postRow()] }),
         }),
       },
@@ -386,17 +205,8 @@ describe('social IPC registration', () => {
     );
 
     await expect(
-      router.invoke('social.importExport', FILE_EVENT, { filePath }),
-    ).resolves.toMatchObject({ runId: 'run-1', status: 'completed' });
-    await expect(
       router.invoke('social.listPosts', FILE_EVENT, { platform: 'tiktok' }),
     ).resolves.toMatchObject({ total: 1 });
-
-    await expect(
-      router.invoke('social.importExport', FILE_EVENT, {
-        filePath: '',
-      } satisfies SocialImportInput),
-    ).rejects.toMatchObject({ code: 'INVALID_INPUT' });
   });
 
   it('reports an unwired social service as NOT_IMPLEMENTED', async () => {

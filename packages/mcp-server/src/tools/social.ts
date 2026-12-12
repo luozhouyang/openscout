@@ -173,13 +173,6 @@ function missingSocialOutput() {
   ];
 }
 
-function missingCommentsOutput() {
-  return [
-    'the social comment repository is not available in this deployment',
-    'no social comments were read',
-  ];
-}
-
 function describeFilters(input: {
   query?: string | undefined;
   postId?: string | undefined;
@@ -340,10 +333,6 @@ export function socialTools(services: McpServices): McpToolDefinition[] {
           return { ...unsupported(missingSocialOutput()), comments: [], count: 0 };
         }
         const commentsRepository = social.comments;
-        if (commentsRepository === undefined) {
-          return { ...unsupported(missingCommentsOutput()), comments: [], count: 0 };
-        }
-
         const limit = clampLimit(input.limit, 20, 100);
         let records: SocialCommentRecord[];
         if (input.query !== undefined) {

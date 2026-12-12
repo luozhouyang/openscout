@@ -382,10 +382,10 @@ async function bootstrap(): Promise<void> {
     sellers: container.core.repositories.sellers,
     social: {
       posts: container.core.repositories.socialPosts,
+      comments: container.core.repositories.socialComments,
       metrics: container.core.repositories.socialMetrics,
       signals: container.core.repositories.socialSignals,
       trends: container.core.repositories.socialTrends,
-      ingest: container.core.socialIngestService,
     },
     intelligence: container.core.intelligence,
     profitEngine: container.core.profitEngine,
@@ -609,7 +609,6 @@ async function bootstrap(): Promise<void> {
         listings: container.core.repositories.listings,
       }),
       social: createSocialIpcHandlers({
-        ingest: container.core.socialIngestService,
         posts: container.core.repositories.socialPosts,
       }),
       profit: createProfitIpcHandlers({

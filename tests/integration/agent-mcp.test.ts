@@ -76,12 +76,12 @@ async function callTool(
 }
 
 describe('in-process MCP tool set', () => {
-  it('exposes exactly the 33 research tools through the AI SDK adapter', async () => {
+  it('exposes exactly the 37 research tools through the AI SDK adapter', async () => {
     const { definitions, toolSet } = await createClient();
 
     expect(definitions.map((definition) => definition.name)).toEqual([...EXPECTED_TOOL_NAMES]);
     expect(Object.keys(toolSet)).toEqual([...EXPECTED_TOOL_NAMES]);
-    expect(new Set(definitions.map((definition) => definition.name)).size).toBe(33);
+    expect(new Set(definitions.map((definition) => definition.name)).size).toBe(37);
     expect(definitions.every((definition) => definition.input !== undefined)).toBe(true);
     expect(definitions.every((definition) => definition.output !== undefined)).toBe(true);
     expect(

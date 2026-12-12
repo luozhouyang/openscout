@@ -83,9 +83,9 @@ export const zh: Record<string, string> = {
   'agent.toolset.description':
     '核心工具集提供完成一次证据优先研究所需的最少工具；完整工具集暴露全部工具。修改在下次运行生效，无需重启。',
   'agent.toolset.coreBadge': '核心（15 个工具）',
-  'agent.toolset.fullBadge': '完整（33 个工具）',
+  'agent.toolset.fullBadge': '完整（37 个工具）',
   'agent.toolset.full': '完整工具集',
-  'agent.toolset.fullDescription': '开启后暴露全部 33 个工具；关闭后仅暴露 15 个核心工具。',
+  'agent.toolset.fullDescription': '开启后暴露全部 37 个工具；关闭后仅暴露 15 个核心工具。',
   'agent.error.title': '研究代理设置不可用',
   'agent.error.retry': '重试',
   'agent.error.update': '无法更新工具集设置。',
@@ -378,10 +378,10 @@ export const en: Record<string, string> = {
   'agent.toolset.description':
     'The core toolset is the minimum needed for one evidence-first research loop; the full toolset exposes every tool. Changes apply on the next run, without a restart.',
   'agent.toolset.coreBadge': 'Core (15 tools)',
-  'agent.toolset.fullBadge': 'Full (33 tools)',
+  'agent.toolset.fullBadge': 'Full (37 tools)',
   'agent.toolset.full': 'Full toolset',
   'agent.toolset.fullDescription':
-    'Expose all 33 tools when on; expose only the 15 core tools when off.',
+    'Expose all 37 tools when on; expose only the 15 core tools when off.',
   'agent.error.title': 'Research agent settings unavailable',
   'agent.error.retry': 'Retry',
   'agent.error.update': 'Could not update the toolset setting.',

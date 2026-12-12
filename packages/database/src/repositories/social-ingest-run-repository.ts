@@ -6,7 +6,7 @@ import type { DatabaseClient } from '../client.ts';
 import { socialIngestRuns } from '../schema/index.ts';
 import { nowIso, parseJson, stringifyJson } from './json.ts';
 
-export type SocialIngestRunKind = 'api' | 'zeeschuimer-import' | 'user-assisted' | 'provider';
+export type SocialIngestRunKind = 'api' | 'user-assisted' | 'provider';
 
 /** Capture runs are started by a task or streamed from a browsing session. */
 export type SocialCaptureRunMode = 'task' | 'session';

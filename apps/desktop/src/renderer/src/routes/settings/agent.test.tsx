@@ -51,7 +51,7 @@ describe('AgentSettingsPage', () => {
       expect(toggle).toBeChecked();
     });
     expect(invokeIpc).toHaveBeenCalledWith('settings.updateToolset', { toolset: 'full' });
-    expect(screen.getByText('完整（33 个工具）')).toBeInTheDocument();
+    expect(screen.getByText('完整（37 个工具）')).toBeInTheDocument();
   });
 
   it('toggles back to the core toolset', async () => {

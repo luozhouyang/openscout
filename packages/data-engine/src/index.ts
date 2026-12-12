@@ -7,5 +7,3 @@ export * from './quality/quality-assessor.ts';
 export * from './evidence/evidence-generator.ts';
 export * from './pipeline.ts';
 export * from './social/normalize.ts';
-export * from './social/zeeschuimer-mappers.ts';
-export * from './social/zeeschuimer.ts';

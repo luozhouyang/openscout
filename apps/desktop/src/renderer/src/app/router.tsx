@@ -24,7 +24,7 @@ import { ExtensionSettingsPage } from '../routes/settings/extension';
 import { McpServersSettingsPage } from '../routes/settings/mcp-servers';
 import { PlatformsSettingsPage } from '../routes/settings/platforms';
 import { SkillsSettingsPage } from '../routes/settings/skills';
-import { SocialImportPage } from '../routes/social/import';
+import { SocialPostsPage } from '../routes/social/import';
 import { SourcingPage } from '../routes/sourcing';
 
 const DEFAULT_PATH = '/dashboard';
@@ -56,7 +56,7 @@ const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/listings': ListingsPage,
   '/profit': ProfitCalculatorPage,
   '/sourcing': SourcingPage,
-  '/social': SocialImportPage,
+  '/social': SocialPostsPage,
   '/reports': ReportsPage,
   '/settings/platforms': PlatformsSettingsPage,
   '/settings/data-sources': DataSourcesSettingsPage,

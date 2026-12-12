@@ -24,7 +24,7 @@ function trendInput(
   return {
     id: 'trend-1',
     platform: 'tiktok',
-    provider: 'zeeschuimer',
+    provider: 'chrome-extension',
     term: 'linen tote',
     termKind: 'keyword',
     observedAt: '2026-12-02T00:00:00.000Z',
@@ -45,7 +45,7 @@ describe('SocialTrendRepository', () => {
     expect(record).toMatchObject({
       id: 'trend-1',
       platform: 'tiktok',
-      provider: 'zeeschuimer',
+      provider: 'chrome-extension',
       term: 'linen tote',
       termKind: 'keyword',
       region: '*',

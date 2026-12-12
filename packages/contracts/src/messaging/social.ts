@@ -62,10 +62,11 @@ export const SocialCaptureMediaSchema = z.object({
 export type SocialCaptureMedia = z.infer<typeof SocialCaptureMediaSchema>;
 
 /**
- * Provenance carried by the extension and by exported NDJSON imports.
+ * Provenance carried by the capture batch.
  *
- * The provider stays a free identifier because a record may originate from the
- * Chrome extension or from a Zeeschuimer export; both are user-assisted.
+ * The provider stays a free identifier so a future capture channel can be
+ * added without changing the contract; today every record comes from the
+ * Chrome extension and is user-assisted.
  */
 export const SocialCaptureProvenanceSchema = z.object({
   accessMethod: SocialAccessMethodSchema,

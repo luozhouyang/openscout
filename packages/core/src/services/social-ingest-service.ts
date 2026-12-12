@@ -4,7 +4,6 @@ import {
   SocialCaptureCommentSchema,
   SocialCaptureRecordSchema,
   type JsonObject,
-  type JsonValue,
   type SocialCaptureComment,
   type SocialCaptureRecord,
   type SocialPlatform,
@@ -12,7 +11,6 @@ import {
   type SocialSignal,
   type SocialSignalSubjectType,
 } from '@product-scout/contracts';
-import { parseZeeschuimerNdjson } from '@product-scout/data-engine';
 import {
   EvidenceRepository,
   SocialCommentRepository,
@@ -36,7 +34,7 @@ import {
   computeSocialSignals,
   type SocialMetricSnapshot,
 } from '@product-scout/intelligence';
-import { AppError, newId } from '@product-scout/shared';
+import { AppError } from '@product-scout/shared';
 
 import type {
   SocialProductLinkCandidate,
@@ -50,13 +48,13 @@ export type {
 } from './social-product-link-resolver.ts';
 
 /**
- * Social ingestion for user-assisted exports.
+ * Social ingestion for extension capture batches.
  *
- * Zeeschuimer NDJSON is parsed into `SocialCaptureRecord`s, then normalized,
- * deduplicated, evidenced and (optionally) scored without going through the
- * listing `runDataPipeline`. The listing pipeline expects prices, sellers and
- * reviews; social posts have none of those, so reusing it would fabricate
- * columns and mix comment/thread data into the marketplace tables.
+ * Capture records are validated, then normalized, deduplicated, evidenced and
+ * optionally scored without going through the listing `runDataPipeline`. The
+ * listing pipeline expects prices, sellers and reviews; social posts have none
+ * of those, so reusing it would fabricate columns and mix comment/thread data
+ * into the marketplace tables.
  *
  * Idempotency is enforced by the storage layer:
  * - posts use `(platform, external_id)`;
@@ -67,21 +65,13 @@ export type {
  * - product links use `(post_id, listing_id)`.
  */
 
-/** Provider recorded for every Zeeschuimer-derived run. */
-export const SOCIAL_INGEST_PROVIDER = 'zeeschuimer';
-
-/** How the data left the platform; Zeeschuimer exports are user-assisted. */
-export const SOCIAL_INGEST_ACCESS_METHOD = 'user-assisted';
-
-/** Methodology attached to every evidence row created from an import. */
-export const SOCIAL_EVIDENCE_METHODOLOGY = 'zeeschuimer-ndjson-v1';
+/** Methodology attached to every evidence row created from a capture batch. */
+export const SOCIAL_EVIDENCE_METHODOLOGY = 'extension-capture-v1';
 
 const SOCIAL_EVIDENCE_SOURCE_TYPE = 'user_provided';
-const SOCIAL_INGEST_KIND = 'zeeschuimer-import';
 const MAX_RUN_WARNINGS = 50;
 const MAX_RUN_ERRORS = 100;
 const MAX_EVIDENCE_VALUE_CHARS = 2_000;
-const PROGRESS_UPDATE_EVERY = 50;
 
 export interface SocialSignalSubject {
   type: SocialSignalSubjectType;
@@ -93,45 +83,12 @@ export interface SocialIngestWindow {
   to: string;
 }
 
-export interface SocialIngestRunOptions {
-  /** Explicit run id; defaults to the injected id generator. */
-  runId?: string;
-  /** Search term, hashtag or file description recorded on the run. */
-  query?: string;
-  /** When present, signals are computed and stored for this subject. */
-  subject?: SocialSignalSubject;
-  /** Observation window; defaults to the captured-at span of the imported records. */
-  window?: SocialIngestWindow;
-}
-
-export interface ImportZeeschuimerInput extends SocialIngestRunOptions {
-  ndjson: string | AsyncIterable<string>;
-  /** Keep a bounded platform payload on each parsed record. */
-  includeRaw?: boolean;
-}
-
 export interface SocialIngestError {
   code: string;
   message: string;
   line?: number;
   platform?: string;
   externalId?: string;
-}
-
-export type SocialIngestStatus = 'completed' | 'partial' | 'failed';
-
-export interface SocialIngestResult {
-  runId: string;
-  status: SocialIngestStatus;
-  recordCount: number;
-  importedCount: number;
-  updatedCount: number;
-  skippedCount: number;
-  errorCount: number;
-  warnings: string[];
-  errors: SocialIngestError[];
-  postIds: string[];
-  signals: SocialSignalRecord[];
 }
 
 /** One extension capture batch, already parsed from the wire envelope. */
@@ -226,29 +183,6 @@ export interface SocialIngestServiceOptions {
   /** Optional product-link stage; defaults to a no-op. */
   productLinkResolver?: SocialProductLinkResolver;
   now?: () => Date;
-  createId?: () => string;
-}
-
-interface RunImportParams {
-  runId?: string;
-  records: SocialCaptureRecord[];
-  parseErrors: SocialIngestError[];
-  /** Non-blank input lines, including lines that failed to parse. */
-  recordCount: number;
-  warnings: string[];
-  fileHash?: string;
-  query?: string;
-  subject?: SocialSignalSubject;
-  window?: SocialIngestWindow;
-}
-
-interface ProcessedRecord {
-  postId: string;
-  post: SocialPost;
-  evidenceId: string;
-  imported: boolean;
-  updated: boolean;
-  snapshot?: SocialMetricSnapshot;
 }
 
 interface BatchPostPlan {
@@ -430,93 +364,8 @@ function buildCommentEvidence(comment: SocialCaptureComment): EvidenceInput[] {
   return entries;
 }
 
-function toSocialPost(
-  record: SocialCaptureRecord,
-  postId: string,
-  attributes: JsonObject,
-): SocialPost {
-  return {
-    id: postId,
-    platform: record.platform,
-    externalId: record.externalId,
-    kind: record.kind,
-    url: record.url,
-    ...(record.title === undefined ? {} : { title: record.title }),
-    ...(record.text === undefined ? {} : { text: record.text }),
-    ...(record.language === undefined ? {} : { language: record.language }),
-    ...(record.author === undefined
-      ? {}
-      : { author: { platform: record.platform, ...record.author } }),
-    hashtags: record.hashtags ?? [],
-    mentions: record.mentions ?? [],
-    media: record.media ?? [],
-    productLinks: record.productLinks ?? [],
-    engagement: record.metrics ?? {},
-    ...(record.publishedAt === undefined ? {} : { publishedAt: record.publishedAt }),
-    provenance: {
-      accessMethod: record.provenance.accessMethod,
-      providerId: record.provenance.provider,
-      sourceUrl: record.provenance.sourceUrl,
-      ...(record.provenance.authState === undefined
-        ? {}
-        : { authState: record.provenance.authState }),
-      collectedAt: record.provenance.capturedAt,
-    },
-    qualityFlags: [],
-    attributes,
-  };
-}
-
 function hasMetrics(record: SocialCaptureRecord): boolean {
   return record.metrics !== undefined && Object.keys(record.metrics).length > 0;
-}
-
-function deriveWindow(records: readonly SocialCaptureRecord[]): SocialIngestWindow | undefined {
-  let from: string | undefined;
-  let to: string | undefined;
-  for (const record of records) {
-    const capturedAt = record.provenance.capturedAt;
-    if (from === undefined || capturedAt < from) {
-      from = capturedAt;
-    }
-    if (to === undefined || capturedAt > to) {
-      to = capturedAt;
-    }
-  }
-  return from === undefined || to === undefined ? undefined : { from, to };
-}
-
-function resolveStatus(
-  recordCount: number,
-  successCount: number,
-  errorCount: number,
-): SocialIngestStatus {
-  if (errorCount > 0) {
-    return successCount > 0 ? 'partial' : 'failed';
-  }
-  return recordCount === 0 ? 'failed' : 'completed';
-}
-
-function errorToJson(error: SocialIngestError): JsonObject {
-  const json: JsonObject = { code: error.code, message: error.message };
-  if (error.line !== undefined) {
-    json.line = error.line;
-  }
-  if (error.platform !== undefined) {
-    json.platform = error.platform;
-  }
-  if (error.externalId !== undefined) {
-    json.externalId = error.externalId;
-  }
-  return json;
-}
-
-function asWarningJson(warnings: readonly string[]): JsonValue[] {
-  return warnings.slice(0, MAX_RUN_WARNINGS);
-}
-
-function asErrorJson(errors: readonly SocialIngestError[]): JsonValue[] {
-  return errors.slice(0, MAX_RUN_ERRORS).map(errorToJson);
 }
 
 function recordKey(platform: string, externalId: string): string {
@@ -639,7 +488,6 @@ export class SocialIngestService {
   private readonly evidence: EvidenceRepository;
   private readonly productLinkResolver: SocialProductLinkResolver;
   private readonly now: () => Date;
-  private readonly createId: () => string;
 
   constructor(options: SocialIngestServiceOptions) {
     this.database = options.database;
@@ -654,95 +502,10 @@ export class SocialIngestService {
     this.evidence = options.repositories?.evidence ?? new EvidenceRepository(options.database.db);
     this.productLinkResolver = options.productLinkResolver ?? NO_PRODUCT_LINKS;
     this.now = options.now ?? (() => new Date());
-    this.createId = options.createId ?? newId;
   }
 
   private timestamp(): string {
     return this.now().toISOString();
-  }
-
-  /**
-   * Imports a Zeeschuimer NDJSON export.
-   *
-   * The SHA-256 file hash is computed while the parser streams, so a large
-   * export is never buffered twice and a run stays auditable/replayable.
-   * Parsing failures are recorded per line and never abort the remaining lines.
-   */
-  async importZeeschuimer(input: ImportZeeschuimerInput): Promise<SocialIngestResult> {
-    const hash = createHash('sha256');
-    const ndjson = input.ndjson;
-    let source: string | AsyncIterable<string>;
-
-    if (typeof ndjson === 'string') {
-      hash.update(ndjson);
-      source = ndjson;
-    } else {
-      source = (async function* tap(): AsyncGenerator<string> {
-        for await (const chunk of ndjson) {
-          hash.update(chunk);
-          yield chunk;
-        }
-      })();
-    }
-
-    const records: SocialCaptureRecord[] = [];
-    const errors: SocialIngestError[] = [];
-    const warnings: string[] = [];
-    let recordCount = 0;
-
-    for await (const result of parseZeeschuimerNdjson(
-      source,
-      input.includeRaw === true ? { includeRaw: true } : {},
-    )) {
-      recordCount += 1;
-      if (result.ok) {
-        records.push(result.record);
-        for (const warning of result.warnings) {
-          warnings.push(`line ${result.line}: ${warning.message}`);
-        }
-      } else {
-        errors.push({
-          code: result.code,
-          message: result.message,
-          line: result.line,
-        });
-      }
-    }
-
-    return this.runImport({
-      ...(input.runId === undefined ? {} : { runId: input.runId }),
-      records,
-      parseErrors: errors,
-      recordCount,
-      warnings,
-      fileHash: hash.digest('hex'),
-      ...(input.query === undefined ? {} : { query: input.query }),
-      ...(input.subject === undefined ? {} : { subject: input.subject }),
-      ...(input.window === undefined ? {} : { window: input.window }),
-    });
-  }
-
-  /**
-   * Ingests records that are already mapped to the capture contract.
-   *
-   * Use this for extension batches or tests; both paths share the same
-   * normalize → post → metrics → comments → product links → evidence → signals
-   * stages and the same run lifecycle.
-   */
-  async ingestRecords(
-    records: readonly SocialCaptureRecord[],
-    input: SocialIngestRunOptions = {},
-  ): Promise<SocialIngestResult> {
-    return this.runImport({
-      ...(input.runId === undefined ? {} : { runId: input.runId }),
-      records: [...records],
-      parseErrors: [],
-      recordCount: records.length,
-      warnings: [],
-      ...(input.query === undefined ? {} : { query: input.query }),
-      ...(input.subject === undefined ? {} : { subject: input.subject }),
-      ...(input.window === undefined ? {} : { window: input.window }),
-    });
   }
 
   /**
@@ -1429,288 +1192,5 @@ export class SocialIngestService {
         comment.provenance.capturedAt,
       ),
     };
-  }
-
-  private async runImport(params: RunImportParams): Promise<SocialIngestResult> {
-    const errors: SocialIngestError[] = [...params.parseErrors];
-    const warnings: string[] = [...params.warnings];
-    const validRecords: SocialCaptureRecord[] = [];
-
-    for (const record of params.records) {
-      const parsed = SocialCaptureRecordSchema.safeParse(record);
-      if (parsed.success) {
-        validRecords.push(parsed.data);
-      } else {
-        const candidate = record as Partial<SocialCaptureRecord>;
-        errors.push({
-          code: 'INVALID_RECORD',
-          message: describeValidationFailure(record),
-          ...(typeof candidate.platform === 'string' ? { platform: candidate.platform } : {}),
-          ...(typeof candidate.externalId === 'string' ? { externalId: candidate.externalId } : {}),
-        });
-      }
-    }
-
-    const platforms = [...new Set(validRecords.map((record) => record.platform))].sort();
-    const window = params.window ?? deriveWindow(validRecords);
-    const runId = params.runId ?? this.createId();
-
-    if (this.runs.findById(runId) !== undefined) {
-      throw new AppError('INVALID_INPUT', `social ingest run already exists: ${runId}`);
-    }
-
-    const startedAt = this.timestamp();
-    this.runs.create({
-      id: runId,
-      kind: SOCIAL_INGEST_KIND,
-      accessMethod: SOCIAL_INGEST_ACCESS_METHOD,
-      provider: SOCIAL_INGEST_PROVIDER,
-      ...(params.query === undefined ? {} : { query: params.query }),
-      platforms,
-      ...(window === undefined ? {} : { windowFrom: window.from, windowTo: window.to }),
-      ...(params.fileHash === undefined ? {} : { fileHash: params.fileHash }),
-      status: 'pending',
-      startedAt,
-      createdAt: startedAt,
-    });
-    this.runs.update(runId, { status: 'running' });
-
-    let importedCount = 0;
-    let updatedCount = 0;
-    let skippedCount = 0;
-    const postIds: string[] = [];
-    const postsById = new Map<string, SocialPost>();
-    const evidenceByPostId: Record<string, string> = {};
-    const snapshotsByKey = new Map<string, SocialMetricSnapshot>();
-
-    let processed = 0;
-    for (const record of validRecords) {
-      try {
-        const outcome = await this.processRecord(record, runId);
-        if (outcome.imported) {
-          importedCount += 1;
-        } else if (outcome.updated) {
-          updatedCount += 1;
-        } else {
-          skippedCount += 1;
-        }
-
-        postsById.set(outcome.postId, outcome.post);
-        evidenceByPostId[outcome.postId] = outcome.evidenceId;
-        if (!postIds.includes(outcome.postId)) {
-          postIds.push(outcome.postId);
-        }
-        if (outcome.snapshot !== undefined) {
-          snapshotsByKey.set(
-            `${outcome.snapshot.postId}\u0000${outcome.snapshot.observedAt}`,
-            outcome.snapshot,
-          );
-        }
-      } catch (error) {
-        errors.push({
-          code: 'RECORD_FAILED',
-          message: error instanceof Error ? error.message : String(error),
-          platform: record.platform,
-          externalId: record.externalId,
-        });
-      }
-
-      processed += 1;
-      if (processed % PROGRESS_UPDATE_EVERY === 0) {
-        this.runs.update(runId, {
-          recordCount: params.recordCount,
-          importedCount,
-          updatedCount,
-          skippedCount,
-          errorCount: errors.length,
-        });
-      }
-    }
-
-    let signals: SocialSignalRecord[] = [];
-    if (params.subject !== undefined && postsById.size > 0) {
-      if (window === undefined) {
-        warnings.push('signals skipped: no observation window is available');
-      } else {
-        try {
-          signals = this.computeAndStoreSignals({
-            subject: params.subject,
-            posts: [...postsById.values()],
-            evidenceByPostId,
-            snapshots: [...snapshotsByKey.values()],
-            window,
-            now: this.timestamp(),
-            onWarning: (message) => warnings.push(message),
-          });
-        } catch (error) {
-          warnings.push(
-            `signals skipped: ${error instanceof Error ? error.message : String(error)}`,
-          );
-        }
-      }
-    }
-
-    if (params.recordCount === 0) {
-      errors.push({
-        code: 'NO_RECORDS',
-        message: 'the import contained no non-blank NDJSON lines',
-      });
-    }
-
-    const successCount = importedCount + updatedCount + skippedCount;
-    const status = resolveStatus(params.recordCount, successCount, errors.length);
-    const completedAt = this.timestamp();
-
-    const run = this.runs.complete(runId, {
-      status,
-      completedAt,
-      recordCount: params.recordCount,
-      importedCount,
-      updatedCount,
-      skippedCount,
-      errorCount: errors.length,
-      warnings: asWarningJson(warnings),
-      errors: asErrorJson(errors),
-    });
-    if (run === undefined) {
-      throw new AppError('INTERNAL_ERROR', `social ingest run disappeared: ${runId}`);
-    }
-
-    return {
-      runId,
-      status,
-      recordCount: params.recordCount,
-      importedCount,
-      updatedCount,
-      skippedCount,
-      errorCount: errors.length,
-      warnings: warnings.slice(0, MAX_RUN_WARNINGS),
-      errors: errors.slice(0, MAX_RUN_ERRORS),
-      postIds,
-      signals,
-    };
-  }
-
-  private async processRecord(
-    record: SocialCaptureRecord,
-    runId: string,
-  ): Promise<ProcessedRecord> {
-    const capturedAt = record.provenance.capturedAt;
-    const existing = this.posts.findByPlatformExternalId(record.platform, record.externalId);
-    const lastSeenAt =
-      existing !== undefined && existing.lastSeenAt > capturedAt ? existing.lastSeenAt : capturedAt;
-    const attributes = postAttributes(record);
-    const contentHash = contentHashFor(record);
-    const evidenceId = evidenceIdFor('post', record.platform, record.externalId, 'url', capturedAt);
-
-    const postInput: UpsertSocialPostInput = {
-      id: postIdFor(record.platform, record.externalId),
-      platform: record.platform,
-      externalId: record.externalId,
-      kind: record.kind,
-      url: record.url,
-      title: record.title,
-      text: record.text,
-      language: record.language,
-      authorExternalId: record.author?.externalId,
-      authorHandle: record.author?.handle,
-      authorDisplayName: record.author?.displayName,
-      authorFollowerCount: record.author?.followerCount,
-      lastIngestRunId: runId,
-      publishedAt: record.publishedAt,
-      firstSeenAt: capturedAt,
-      lastSeenAt,
-      contentHash,
-      authState: record.provenance.authState,
-      attributes,
-      qualityFlags: [],
-      evidenceId,
-    };
-
-    const storedPost = this.posts.upsert(postInput);
-
-    // 2. Append a platform-native metric snapshot. The unique key makes a
-    // repeated observation of the same post at the same time a no-op.
-    let metricInserted = false;
-    if (hasMetrics(record)) {
-      const inserted = this.metrics.insertOrIgnore({
-        id: metricIdFor(storedPost.id, capturedAt),
-        postId: storedPost.id,
-        observedAt: capturedAt,
-        collectedAt: capturedAt,
-        ...record.metrics,
-        sourceRunId: runId,
-        evidenceId: evidenceIdFor(
-          'post',
-          record.platform,
-          record.externalId,
-          'metrics',
-          capturedAt,
-        ),
-      });
-      metricInserted = inserted !== undefined;
-    }
-
-    // 3. Comments are a v1 hook: Zeeschuimer exports carry posts only.
-    const commentsInserted = this.upsertComments(record, storedPost.id, runId);
-
-    // 4. Product links. Unresolved URLs remain in `attributes_json.productLinks`.
-    const candidates = await this.productLinkResolver({
-      record,
-      postId: storedPost.id,
-    });
-    for (const candidate of candidates) {
-      this.postListings.upsert({
-        postId: storedPost.id,
-        listingId: candidate.listingId,
-        mentionType: candidate.mentionType ?? 'product_link',
-        method: candidate.method ?? 'url',
-        confidence: clampConfidence(candidate.confidence),
-        evidenceId,
-      });
-    }
-
-    // 5. Evidence: deterministic ids keep replays from duplicating rows.
-    const evidenceInputs = buildEvidence(record);
-    const insertedEvidence =
-      evidenceInputs.length === 0 ? [] : this.evidence.insertMany(evidenceInputs);
-    const evidenceInserted = insertedEvidence.length > 0;
-
-    const imported = existing === undefined;
-    const postChanged =
-      existing !== undefined &&
-      (existing.contentHash !== contentHash ||
-        existing.url !== record.url ||
-        existing.kind !== record.kind ||
-        existing.publishedAt !== record.publishedAt);
-    const updated =
-      !imported && (postChanged || metricInserted || commentsInserted > 0 || evidenceInserted);
-
-    return {
-      postId: storedPost.id,
-      post: toSocialPost(record, storedPost.id, attributes ?? {}),
-      evidenceId,
-      imported,
-      updated,
-      ...(hasMetrics(record)
-        ? {
-            snapshot: {
-              postId: storedPost.id,
-              observedAt: capturedAt,
-              engagement: record.metrics ?? {},
-            },
-          }
-        : {}),
-    };
-  }
-
-  /**
-   * Placeholder for comment ingestion.
-   *
-   * v1 Zeeschuimer exports contain posts only. The hook keeps the stage order
-   * used by future extension batches without inventing comment rows.
-   */
-  private upsertComments(_record: SocialCaptureRecord, _postId: string, _runId: string): number {
-    return 0;
   }
 }

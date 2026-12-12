@@ -315,7 +315,6 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
       },
       productLinkResolver: socialProductLinkResolver,
       ...(options.now === undefined ? {} : { now: options.now }),
-      ...(options.createId === undefined ? {} : { createId: options.createId }),
     });
 
     const socialSubjectResolver = new SocialSubjectResolver({

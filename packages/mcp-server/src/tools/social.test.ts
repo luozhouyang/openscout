@@ -99,7 +99,7 @@ const testSignal: SocialSignalRecord = {
 const testTrend: SocialTrendRecord = {
   id: 'tr-1',
   platform: 'tiktok',
-  provider: 'zeeschuimer',
+  provider: 'chrome-extension',
   term: '#cozydesk',
   termKind: 'hashtag',
   region: 'US',
@@ -137,13 +137,6 @@ function createFakeSocial(overrides: Partial<SocialServicePort> = {}): SocialSer
           .slice(0, limit),
       listByPost: (postId, limit = 20) =>
         [testCommentA, testCommentB].filter((comment) => comment.postId === postId).slice(0, limit),
-    },
-    // The legacy Zeeschuimer port stays on the interface until Task 11 removes
-    // it; no MCP tool reaches it any more.
-    ingest: {
-      importZeeschuimer: async () => {
-        throw new Error('legacy import is not exposed by MCP');
-      },
     },
     metrics: {
       latestForPost: (postId) => metricsByPost[postId]?.[0],
@@ -396,20 +389,6 @@ describe('social tools', () => {
 
   it('is unsupported for comments without the social service', async () => {
     const registry = createToolRegistry(createFakeServices());
-    const result = (await registry.call('search_social_comments', { query: 'leaks' }, {})) as {
-      status: string;
-      warnings: string[];
-      comments: unknown[];
-    };
-
-    expect(result).toMatchObject({ status: 'unsupported', comments: [] });
-    expect(result.warnings.length).toBeGreaterThan(0);
-  });
-
-  it('is unsupported for comments when the comment repository is absent', async () => {
-    const social = createFakeSocial();
-    delete (social as { comments?: unknown }).comments;
-    const registry = createToolRegistry(createFakeServices({ social }));
     const result = (await registry.call('search_social_comments', { query: 'leaks' }, {})) as {
       status: string;
       warnings: string[];

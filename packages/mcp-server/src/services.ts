@@ -17,13 +17,11 @@ import type {
   AddOpportunityEvidenceInput,
   AppendOpportunityScoreInput,
   CoreContainer,
-  ImportZeeschuimerInput,
   ListingRecord,
   OpportunityScoreRecord,
   ResearchRunServicePort,
   SellerRecord,
   SellerStats,
-  SocialIngestResult,
   UpsertOpportunityInput,
 } from '@product-scout/core';
 
@@ -108,10 +106,6 @@ export interface SocialTrendRepositoryPort {
   listLatest(query?: SocialTrendQuery): SocialTrendRecord[];
 }
 
-export interface SocialIngestServicePort {
-  importZeeschuimer(input: ImportZeeschuimerInput): Promise<SocialIngestResult>;
-}
-
 /**
  * Narrow social-signal application services used by the four social tools.
  *
@@ -121,16 +115,11 @@ export interface SocialIngestServicePort {
  */
 export interface SocialServicePort {
   posts: SocialPostRepositoryPort;
-  /**
-   * Captured comments. Optional only while the desktop composition root does
-   * not pass it yet; until then `search_social_comments` answers
-   * `unsupported` instead of failing. Task 11 wires the real repository.
-   */
-  comments?: SocialCommentRepositoryPort;
+  /** Captured comments. */
+  comments: SocialCommentRepositoryPort;
   metrics: SocialMetricRepositoryPort;
   signals: SocialSignalRepositoryPort;
   trends: SocialTrendRepositoryPort;
-  ingest: SocialIngestServicePort;
 }
 
 export interface ObservationRepositoryPort {
@@ -198,7 +187,7 @@ export interface McpServices {
   reports: ReportRepositoryPort;
   /** Seller repository is optional so a trimmed deployment can still expose all other tools. */
   sellers?: SellerRepositoryPort;
-  /** Social repositories and ingest service; optional for the same reason as `sellers`. */
+  /** Social repositories; optional for the same reason as `sellers`. */
   social?: SocialServicePort;
   intelligence: IntelligencePort;
   profitEngine: ProfitEnginePort;

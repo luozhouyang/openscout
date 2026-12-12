@@ -167,7 +167,7 @@ export interface IpcServices {
   market?: MarketIpcHandlers;
   /** `listings.list` (collected-listings page). */
   listings?: ListingsIpcHandlers;
-  /** `social.importExport` / `social.listPosts` (social import page). */
+  /** `social.listPosts` (social posts page). */
   social?: SocialIpcHandlers;
   /** `profit.*` calculate, simulate and saveScenario. */
   profit?: ProfitIpcHandlers;
@@ -429,9 +429,6 @@ function buildHandlers(services: IpcServices): Record<IpcChannel, IpcHandler> {
 
   if (services.social !== undefined) {
     const social = services.social;
-    handlers['social.importExport'] = fromMap('social.importExport', (input) =>
-      social['social.importExport'](input),
-    );
     handlers['social.listPosts'] = fromMap('social.listPosts', (input) =>
       social['social.listPosts'](input),
     );

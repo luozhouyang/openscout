@@ -21,9 +21,9 @@ afterEach(() => {
 function runInput(overrides: Partial<CreateSocialIngestRunInput> = {}): CreateSocialIngestRunInput {
   return {
     id: 'run-1',
-    kind: 'zeeschuimer-import',
+    kind: 'user-assisted',
     accessMethod: 'user-assisted',
-    provider: 'zeeschuimer',
+    provider: 'chrome-extension',
     platforms: ['tiktok'],
     filePath: '/tmp/tiktok.ndjson',
     fileHash: 'abc123',
@@ -38,9 +38,9 @@ describe('SocialIngestRunRepository', () => {
 
     expect(record).toEqual({
       id: 'run-1',
-      kind: 'zeeschuimer-import',
+      kind: 'user-assisted',
       accessMethod: 'user-assisted',
-      provider: 'zeeschuimer',
+      provider: 'chrome-extension',
       platforms: ['tiktok'],
       status: 'pending',
       filePath: '/tmp/tiktok.ndjson',
@@ -129,7 +129,7 @@ describe('SocialIngestRunRepository', () => {
     repository.update('run-a', { status: 'completed' });
 
     expect(repository.list().map((run) => run.id)).toEqual(['run-api', 'run-a', 'run-b']);
-    expect(repository.list({ provider: 'zeeschuimer' })).toHaveLength(2);
+    expect(repository.list({ provider: 'chrome-extension' })).toHaveLength(2);
     expect(repository.list({ kind: 'api' }).map((run) => run.id)).toEqual(['run-api']);
     expect(repository.list({ status: 'completed' }).map((run) => run.id)).toEqual(['run-a']);
     expect(repository.list({ limit: 2 }).map((run) => run.id)).toEqual(['run-api', 'run-a']);

@@ -117,7 +117,6 @@ function createHarness(
     repositories: { posts, comments, metrics, postListings, signals, runs, evidence },
     productLinkResolver: createSocialProductLinkResolver({ listings }),
     now: () => new Date(NOW),
-    createId: () => `ingest-run-${++counter}`,
   });
 
   const subjectResolver = new SocialSubjectResolver({
