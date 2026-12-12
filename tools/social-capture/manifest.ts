@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
+import { existsSync, type Dirent } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
-import type { Dirent } from 'node:fs';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -17,12 +17,51 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
  * raw capture path: fixture `path` values are bare file names.
  */
 
+/** Markers that identify the repository root when walking up from cwd. */
+const REPO_ROOT_MARKERS = [
+  'pnpm-workspace.yaml',
+  join('tests', 'fixtures', 'social', 'captured'),
+] as const;
+
+/** Maximum number of parent directories inspected by `findRepoRoot`. */
+export const REPO_ROOT_MAX_DEPTH = 6;
+
+/**
+ * Finds the repository root by walking up from `startDir` (bounded to
+ * `REPO_ROOT_MAX_DEPTH` parents). A directory is the root when it contains
+ * `pnpm-workspace.yaml` or the committed social fixture directory. When no
+ * marker is found, returns the resolved start directory so loaders fail with a
+ * useful path instead of walking to the filesystem root.
+ *
+ * This is exported for tests; normal consumers use `REPO_ROOT`.
+ */
+export function findRepoRoot(startDir: string): string {
+  const start = resolve(startDir);
+  let current = start;
+
+  for (let depth = 0; depth <= REPO_ROOT_MAX_DEPTH; depth += 1) {
+    if (REPO_ROOT_MARKERS.some((marker) => existsSync(join(current, marker)))) {
+      return current;
+    }
+
+    const parent = dirname(current);
+    if (parent === current) {
+      break;
+    }
+    current = parent;
+  }
+
+  return start;
+}
+
 /**
  * Repository root, resolved from this file so scripts work from any cwd.
  *
- * jsdom (used by the extension test project) can expose a non-file
- * `import.meta.url`, so fall back to the process working directory, which is
- * the repository root for every workspace test run.
+ * `import.meta.url` is a file URL under Node/vpx and resolves two levels above
+ * this file. jsdom (used by the extension test project) can expose a non-file
+ * URL, so fall back to walking up from `process.cwd()`; package-local commands
+ * such as `pnpm --filter @product-scout/extension test` start in the package
+ * directory, not the repository root.
  */
 function resolveRepoRoot(): string {
   try {
@@ -31,12 +70,12 @@ function resolveRepoRoot(): string {
       return fileURLToPath(url);
     }
   } catch {
-    // Fall through to the cwd-based root.
+    // Fall through to the cwd-based resolver.
   }
-  return process.cwd();
+  return findRepoRoot(process.cwd());
 }
 
-/** Repository root, resolved from this file or the process cwd. */
+/** Repository root, resolved from this file or by walking up from the cwd. */
 export const REPO_ROOT = resolveRepoRoot();
 
 /** Committed fixture root. */

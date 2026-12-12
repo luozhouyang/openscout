@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import {
+  findRepoRoot,
   loadCapturedFixture,
   loadCapturedFixtures,
   sha256,
@@ -86,6 +87,47 @@ async function writeFixture(
 
   return { root, platformDirectory, fixturePath, manifestPath, entry, manifest };
 }
+
+describe('findRepoRoot', () => {
+  it('walks up to a directory containing pnpm-workspace.yaml', async () => {
+    const root = await makeTempDirectory();
+    await writeFile(join(root, 'pnpm-workspace.yaml'), 'packages: []\n');
+    const nested = join(root, 'apps', 'extension', 'src');
+    await mkdir(nested, { recursive: true });
+
+    expect(findRepoRoot(nested)).toBe(root);
+  });
+
+  it('walks up to a directory containing the committed fixture directory', async () => {
+    const root = await makeTempDirectory();
+    await mkdir(join(root, 'tests', 'fixtures', 'social', 'captured'), { recursive: true });
+    const nested = join(root, 'packages', 'connectors', 'src');
+    await mkdir(nested, { recursive: true });
+
+    expect(findRepoRoot(nested)).toBe(root);
+  });
+
+  it('returns the start directory when no marker is found', async () => {
+    const root = await makeTempDirectory();
+    const nested = join(root, 'isolated', 'deeper');
+    await mkdir(nested, { recursive: true });
+
+    expect(findRepoRoot(nested)).toBe(nested);
+  });
+
+  it('stops after the bounded number of parent directories', async () => {
+    const root = await makeTempDirectory();
+    await writeFile(join(root, 'pnpm-workspace.yaml'), 'packages: []\n');
+
+    let nested = root;
+    for (let depth = 0; depth < 7; depth += 1) {
+      nested = join(nested, `level-${depth}`);
+    }
+    await mkdir(nested, { recursive: true });
+
+    expect(findRepoRoot(nested)).toBe(nested);
+  });
+});
 
 describe('validateCapturedManifest', () => {
   it('accepts a manifest whose hashes, files and paths are valid', async () => {
