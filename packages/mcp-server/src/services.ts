@@ -8,6 +8,8 @@ import type {
   ResearchTaskInput,
   ResearchTaskStep,
   SellerObservation,
+  SocialPlatform,
+  SocialSignalSubjectType,
   Supplier,
   SupplierQuote,
 } from '@product-scout/contracts';
@@ -15,11 +17,13 @@ import type {
   AddOpportunityEvidenceInput,
   AppendOpportunityScoreInput,
   CoreContainer,
+  ImportZeeschuimerInput,
   ListingRecord,
   OpportunityScoreRecord,
   ResearchRunServicePort,
   SellerRecord,
   SellerStats,
+  SocialIngestResult,
   UpsertOpportunityInput,
 } from '@product-scout/core';
 
@@ -41,6 +45,78 @@ export interface SellerRepositoryPort {
   findByPlatformExternalId(platform: string, externalId: string): SellerRecord | undefined;
   statsForSeller(sellerId: string): SellerStats;
   listObservations(sellerId: string): SellerObservation[];
+}
+
+/**
+ * Exact row shapes of the committed social repositories.
+ *
+ * The MCP package may depend only on contracts, shared and core (see
+ * tools/check-boundaries), so the record types are derived from the core
+ * composition root rather than imported from @product-scout/database. Any
+ * signature change in core/database still breaks compilation here.
+ */
+type SocialRepositories = CoreContainer['repositories'];
+
+export type SocialPostRecord = ReturnType<SocialRepositories['socialPosts']['search']>[number];
+export type SocialMetricRecord = ReturnType<
+  SocialRepositories['socialMetrics']['listForPost']
+>[number];
+export type SocialSignalRecord = ReturnType<
+  SocialRepositories['socialSignals']['listLatestForSubject']
+>[number];
+export type SocialTrendRecord = ReturnType<
+  SocialRepositories['socialTrends']['listLatest']
+>[number];
+export type SocialSignalListOptions = NonNullable<
+  Parameters<SocialRepositories['socialSignals']['listLatestForSubject']>[2]
+>;
+export type SocialTrendQuery = NonNullable<
+  Parameters<SocialRepositories['socialTrends']['listLatest']>[0]
+>;
+
+export interface SocialPostRepositoryPort {
+  search(query: string, limit?: number): SocialPostRecord[];
+  listByPlatform(platform: SocialPlatform, limit?: number): SocialPostRecord[];
+  findByPlatformExternalId(
+    platform: SocialPlatform,
+    externalId: string,
+  ): SocialPostRecord | undefined;
+}
+
+export interface SocialMetricRepositoryPort {
+  latestForPost(postId: string): SocialMetricRecord | undefined;
+  listForPost(postId: string, limit?: number): SocialMetricRecord[];
+}
+
+export interface SocialSignalRepositoryPort {
+  listLatestForSubject(
+    subjectType: SocialSignalSubjectType,
+    subjectId: string,
+    options?: SocialSignalListOptions,
+  ): SocialSignalRecord[];
+}
+
+export interface SocialTrendRepositoryPort {
+  listLatest(query?: SocialTrendQuery): SocialTrendRecord[];
+}
+
+export interface SocialIngestServicePort {
+  importZeeschuimer(input: ImportZeeschuimerInput): Promise<SocialIngestResult>;
+}
+
+/**
+ * Narrow social-signal application services used by the four social tools.
+ *
+ * Optional like `sellers`: a deployment without the social repositories still
+ * exposes every other tool, and the social tools answer `unsupported` rather
+ * than fabricating posts, metrics, signals or trends.
+ */
+export interface SocialServicePort {
+  posts: SocialPostRepositoryPort;
+  metrics: SocialMetricRepositoryPort;
+  signals: SocialSignalRepositoryPort;
+  trends: SocialTrendRepositoryPort;
+  ingest: SocialIngestServicePort;
 }
 
 export interface ObservationRepositoryPort {
@@ -108,6 +184,8 @@ export interface McpServices {
   reports: ReportRepositoryPort;
   /** Seller repository is optional so a trimmed deployment can still expose all other tools. */
   sellers?: SellerRepositoryPort;
+  /** Social repositories and ingest service; optional for the same reason as `sellers`. */
+  social?: SocialServicePort;
   intelligence: IntelligencePort;
   profitEngine: ProfitEnginePort;
   reportEngine: ReportEnginePort;

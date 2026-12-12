@@ -315,9 +315,9 @@ describe('research run tools', () => {
     expect(runs.taskIds).toEqual(['t2']);
   });
 
-  it('inventories 33 tools', () => {
+  it('inventories 37 tools', () => {
     const registry = createToolRegistry(createFakeServices());
-    expect(registry.names).toHaveLength(33);
-    expect(new Set(registry.names).size).toBe(33);
+    expect(registry.names).toHaveLength(37);
+    expect(new Set(registry.names).size).toBe(37);
   });
 });

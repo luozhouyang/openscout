@@ -493,4 +493,8 @@ export const EXPECTED_TOOL_NAMES = [
   'check_research',
   'note_finding',
   'finalize_research',
+  'search_social_posts',
+  'get_product_social_signals',
+  'get_social_trends',
+  'import_social_export',
 ] as const;

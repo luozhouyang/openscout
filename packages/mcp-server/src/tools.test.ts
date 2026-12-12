@@ -12,10 +12,10 @@ import {
 const now = { now: () => new Date('2026-12-08T00:00:00.000Z') };
 
 describe('research tool definitions', () => {
-  it('registers exactly the 33 §13.3 tools', () => {
+  it('registers exactly the 37 §13.3 tools', () => {
     const registry = createToolRegistry(createFakeServices());
     expect(registry.names).toEqual([...EXPECTED_TOOL_NAMES]);
-    expect(new Set(registry.names).size).toBe(33);
+    expect(new Set(registry.names).size).toBe(37);
   });
 
   it('returns listing evidence from marketplace search', async () => {

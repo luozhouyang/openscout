@@ -9,7 +9,7 @@ import { createToolRegistry } from './tools/index.ts';
 import type { ToolsetName } from './toolset.ts';
 
 export interface InProcessMcpClientOptions {
-  /** Which tool-surface budget to expose; defaults to the full 33-tool set. */
+  /** Which tool-surface budget to expose; defaults to the full 37-tool set. */
   toolset?: ToolsetName;
 }
 

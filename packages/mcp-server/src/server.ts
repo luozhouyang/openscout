@@ -17,7 +17,7 @@ export interface ResearchMcpServerOptions {
   services: McpServices;
   name?: string;
   version?: string;
-  /** Which tool-surface budget to advertise; defaults to the full 33-tool set. */
+  /** Which tool-surface budget to advertise; defaults to the full 37-tool set. */
   toolset?: ToolsetName;
 }
 
