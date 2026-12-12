@@ -1,6 +1,6 @@
-import { asc, desc, eq } from 'drizzle-orm';
+import { asc, desc, eq, inArray, sql } from 'drizzle-orm';
 
-import type { DatabaseClient } from '../client.ts';
+import type { DatabaseClient, DatabaseExecutor } from '../client.ts';
 import { socialPostListings } from '../schema/index.ts';
 import { nowIso } from './json.ts';
 
@@ -43,34 +43,71 @@ export class SocialPostListingRepository {
   constructor(private readonly db: DatabaseClient) {}
 
   upsert(input: UpsertSocialPostListingInput): SocialPostListingRecord {
-    const values = {
-      postId: input.postId,
-      listingId: input.listingId,
-      mentionType: input.mentionType,
-      method: input.method,
-      confidence: input.confidence,
-      evidenceId: input.evidenceId ?? null,
-      reviewedAt: input.reviewedAt ?? null,
-      createdAt: input.createdAt ?? nowIso(),
-    };
+    const record = this.upsertMany([input])[0];
+    if (record === undefined) {
+      throw new Error(`social post listing ${input.postId}/${input.listingId} was not persisted`);
+    }
+    return record;
+  }
 
-    const row = this.db
+  /**
+   * Upsert a batch of post ↔ listing links in one statement, deduplicated by
+   * `(postId, listingId)` and returned in the deduplicated input order.
+   */
+  upsertMany(
+    inputs: readonly UpsertSocialPostListingInput[],
+    executor: DatabaseExecutor = this.db,
+  ): SocialPostListingRecord[] {
+    const unique = uniqueByKey(inputs, (input) => listingKey(input.postId, input.listingId));
+    if (unique.length === 0) {
+      return [];
+    }
+
+    const rows = executor
       .insert(socialPostListings)
-      .values(values)
+      .values(unique.map(toValues))
       .onConflictDoUpdate({
         target: [socialPostListings.postId, socialPostListings.listingId],
+        // The original createdAt survives a replay.
         set: {
-          mentionType: values.mentionType,
-          method: values.method,
-          confidence: values.confidence,
-          evidenceId: values.evidenceId,
-          reviewedAt: values.reviewedAt,
+          mentionType: sql`excluded.mention_type`,
+          method: sql`excluded.method`,
+          confidence: sql`excluded.confidence`,
+          evidenceId: sql`excluded.evidence_id`,
+          reviewedAt: sql`excluded.reviewed_at`,
         },
       })
       .returning()
-      .get();
+      .all();
 
-    return toRecord(row);
+    const byKey = new Map(rows.map((row) => [listingKey(row.postId, row.listingId), row]));
+    return unique.map((input) => {
+      const row = byKey.get(listingKey(input.postId, input.listingId));
+      if (row === undefined) {
+        throw new Error(`social post listing ${input.postId}/${input.listingId} was not persisted`);
+      }
+      return toRecord(row);
+    });
+  }
+
+  /** Links for any of the listings, newest created first, then post id ascending. */
+  listByListingIds(listingIds: readonly string[]): SocialPostListingRecord[] {
+    const ids = uniqueStrings(listingIds);
+    if (ids.length === 0) {
+      return [];
+    }
+
+    return this.db
+      .select()
+      .from(socialPostListings)
+      .where(inArray(socialPostListings.listingId, ids))
+      .orderBy(
+        desc(socialPostListings.createdAt),
+        asc(socialPostListings.postId),
+        asc(socialPostListings.listingId),
+      )
+      .all()
+      .map(toRecord);
   }
 
   /** Posts linked to a listing, newest link first, then post id ascending. */
@@ -89,6 +126,35 @@ export class SocialPostListingRepository {
     }
     return statement.all().map(toRecord);
   }
+}
+
+function toValues(input: UpsertSocialPostListingInput) {
+  return {
+    postId: input.postId,
+    listingId: input.listingId,
+    mentionType: input.mentionType,
+    method: input.method,
+    confidence: input.confidence,
+    evidenceId: input.evidenceId ?? null,
+    reviewedAt: input.reviewedAt ?? null,
+    createdAt: input.createdAt ?? nowIso(),
+  };
+}
+
+function listingKey(postId: string, listingId: string): string {
+  return `${postId}\u0000${listingId}`;
+}
+
+function uniqueByKey<T>(items: readonly T[], key: (item: T) => string): T[] {
+  const byKey = new Map<string, T>();
+  for (const item of items) {
+    byKey.set(key(item), item);
+  }
+  return [...byKey.values()];
+}
+
+function uniqueStrings(values: readonly string[]): string[] {
+  return [...new Set(values.filter((value) => value.length > 0))];
 }
 
 function toRecord(row: SocialPostListingRow): SocialPostListingRecord {

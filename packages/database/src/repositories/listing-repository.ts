@@ -135,6 +135,20 @@ export class ListingRepository {
     return row ? toRecord(row) : undefined;
   }
 
+  /** Listings canonically grouped under a product, newest seen first, then id ascending. */
+  listByProduct(productId: string, limit?: number): ListingRecord[] {
+    let statement = this.db
+      .select()
+      .from(platformListings)
+      .where(eq(platformListings.productId, productId))
+      .$dynamic();
+    statement = statement.orderBy(desc(platformListings.lastSeenAt), asc(platformListings.id));
+    if (limit !== undefined) {
+      statement = statement.limit(limit);
+    }
+    return statement.all().map(toRecord);
+  }
+
   /**
    * Every persisted listing, newest first, id ascending as the tie-break.
    *

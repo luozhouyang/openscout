@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 
 import type {
   AuthState,
@@ -7,7 +7,7 @@ import type {
   SocialPlatform,
 } from '@product-scout/contracts';
 
-import type { DatabaseClient } from '../client.ts';
+import type { DatabaseClient, DatabaseExecutor } from '../client.ts';
 import { socialPosts } from '../schema/index.ts';
 import { escapeFtsQuery } from '../schema/fts.ts';
 import { parseJson, stringifyJson } from './json.ts';
@@ -75,38 +75,93 @@ export class SocialPostRepository {
   constructor(private readonly db: DatabaseClient) {}
 
   upsert(input: UpsertSocialPostInput): SocialPostRecord {
-    const values = toValues(input);
     const row = this.db
       .insert(socialPosts)
-      .values(values)
+      .values(toValues(input))
       .onConflictDoUpdate({
         target: [socialPosts.platform, socialPosts.externalId],
-        // Keep the original surrogate id and first observation time.
-        set: {
-          kind: values.kind,
-          url: values.url,
-          title: values.title,
-          text: values.text,
-          language: values.language,
-          authorExternalId: values.authorExternalId,
-          authorHandle: values.authorHandle,
-          authorDisplayName: values.authorDisplayName,
-          authorFollowerCount: values.authorFollowerCount,
-          lastIngestRunId: values.lastIngestRunId,
-          publishedAt: values.publishedAt,
-          lastSeenAt: values.lastSeenAt,
-          contentHash: values.contentHash,
-          authState: values.authState,
-          attributesJson: values.attributesJson,
-          qualityFlagsJson: values.qualityFlagsJson,
-          evidenceId: values.evidenceId,
-          deletedAt: values.deletedAt,
-        },
+        set: conflictUpdateSet(),
       })
       .returning()
       .get();
 
     return toRecord(row);
+  }
+
+  /**
+   * Upsert a batch of posts in one statement, deduplicated by
+   * `(platform, externalId)`. A duplicate keeps the last input's values at the
+   * position where the key first appears.
+   *
+   * A replay keeps the original surrogate id and `firstSeenAt`; `lastSeenAt`
+   * only moves forward so an older replay cannot hide a newer observation.
+   */
+  upsertMany(
+    inputs: readonly UpsertSocialPostInput[],
+    executor: DatabaseExecutor = this.db,
+  ): SocialPostRecord[] {
+    const unique = uniqueByKey(inputs, postKey);
+    if (unique.length === 0) {
+      return [];
+    }
+
+    const rows = executor
+      .insert(socialPosts)
+      .values(unique.map(toValues))
+      .onConflictDoUpdate({
+        target: [socialPosts.platform, socialPosts.externalId],
+        set: conflictUpdateSet(),
+      })
+      .returning()
+      .all();
+
+    const byKey = new Map(rows.map((row) => [postKey(row), row]));
+    return unique.map((input) => {
+      const row = byKey.get(postKey(input));
+      if (row === undefined) {
+        throw new Error(`social post ${input.platform}/${input.externalId} was not persisted`);
+      }
+      return toRecord(row);
+    });
+  }
+
+  /** Posts for one platform matching any of the external ids, in id order. */
+  findByPlatformExternalIds(
+    platform: SocialPlatform,
+    externalIds: readonly string[],
+    executor: DatabaseExecutor = this.db,
+  ): SocialPostRecord[] {
+    const ids = uniqueStrings(externalIds);
+    if (ids.length === 0) {
+      return [];
+    }
+
+    const rows = executor
+      .select()
+      .from(socialPosts)
+      .where(and(eq(socialPosts.platform, platform), inArray(socialPosts.externalId, ids)))
+      .all();
+
+    const byExternalId = new Map(rows.map((row) => [row.externalId, row]));
+    return ids
+      .map((id) => byExternalId.get(id))
+      .filter((row): row is SocialPostRow => row !== undefined)
+      .map(toRecord);
+  }
+
+  /** Posts matching any of the ids, in the caller's id order; unknown ids are omitted. */
+  findByIds(ids: readonly string[]): SocialPostRecord[] {
+    const unique = uniqueStrings(ids);
+    if (unique.length === 0) {
+      return [];
+    }
+
+    const rows = this.db.select().from(socialPosts).where(inArray(socialPosts.id, unique)).all();
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    return unique
+      .map((id) => byId.get(id))
+      .filter((row): row is SocialPostRow => row !== undefined)
+      .map(toRecord);
   }
 
   findByPlatformExternalId(
@@ -165,6 +220,46 @@ export class SocialPostRepository {
       .filter((row): row is SocialPostRow => row !== undefined)
       .map(toRecord);
   }
+}
+
+function conflictUpdateSet() {
+  return {
+    kind: sql`excluded.kind`,
+    url: sql`excluded.url`,
+    title: sql`excluded.title`,
+    text: sql`excluded.text`,
+    language: sql`excluded.language`,
+    authorExternalId: sql`excluded.author_external_id`,
+    authorHandle: sql`excluded.author_handle`,
+    authorDisplayName: sql`excluded.author_display_name`,
+    authorFollowerCount: sql`excluded.author_follower_count`,
+    lastIngestRunId: sql`excluded.last_ingest_run_id`,
+    publishedAt: sql`excluded.published_at`,
+    // Keep the surrogate id and firstSeenAt untouched; time only moves forward.
+    lastSeenAt: sql`max(excluded.last_seen_at, ${socialPosts.lastSeenAt})`,
+    contentHash: sql`excluded.content_hash`,
+    authState: sql`excluded.auth_state`,
+    attributesJson: sql`excluded.attributes_json`,
+    qualityFlagsJson: sql`excluded.quality_flags_json`,
+    evidenceId: sql`excluded.evidence_id`,
+    deletedAt: sql`excluded.deleted_at`,
+  };
+}
+
+function postKey(input: { platform: string; externalId: string }): string {
+  return `${input.platform}\u0000${input.externalId}`;
+}
+
+function uniqueByKey<T>(items: readonly T[], key: (item: T) => string): T[] {
+  const byKey = new Map<string, T>();
+  for (const item of items) {
+    byKey.set(key(item), item);
+  }
+  return [...byKey.values()];
+}
+
+function uniqueStrings(values: readonly string[]): string[] {
+  return [...new Set(values.filter((value) => value.length > 0))];
 }
 
 function toValues(input: UpsertSocialPostInput) {

@@ -12,6 +12,16 @@ export type DatabaseClient = BetterSQLite3Database<DatabaseSchema> & {
   $client: Database.Database;
 };
 
+/** The transaction handle better-sqlite3 hands to a `db.transaction` callback. */
+export type DatabaseTransaction = Parameters<Parameters<DatabaseClient['transaction']>[0]>[0];
+
+/**
+ * Any handle that can run Drizzle statements: the client itself or a
+ * transaction created from it. Batch repository methods accept one so a
+ * service can join several writes into a single transaction.
+ */
+export type DatabaseExecutor = DatabaseClient | DatabaseTransaction;
+
 export interface DatabaseOptions {
   /** SQLite file path or `:memory:`. */
   path: string;

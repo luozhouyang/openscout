@@ -229,6 +229,46 @@ describe('KeywordRepository', () => {
     expect(repository.listTrends({ keywordIds: ['missing'] })).toEqual([]);
   });
 
+  it('ensures one keyword per normalized term and market', () => {
+    const repository = new KeywordRepository(handle.db);
+
+    const first = repository.ensureKeyword('  Stoneware   Mug ', 'US');
+    const second = repository.ensureKeyword('stoneware mug', 'US');
+
+    expect(second.id).toBe(first.id);
+    expect(first.normalizedTerm).toBe('stoneware mug');
+    expect(second.normalizedTerm).toBe('stoneware mug');
+    expect(repository.findById(first.id)?.term).toBe('Stoneware   Mug');
+    expect(repository.countKeywords('US')).toBe(1);
+    expect(repository.findById('missing')).toBeUndefined();
+  });
+
+  it('treats a missing market as its own keyword scope', () => {
+    const repository = new KeywordRepository(handle.db);
+
+    const us = repository.ensureKeyword('stoneware mug', 'US');
+    const untagged = repository.ensureKeyword('  STONEWARE   MUG  ');
+    const replay = repository.ensureKeyword('stoneware mug');
+
+    expect(untagged.id).not.toBe(us.id);
+    expect(replay.id).toBe(untagged.id);
+    expect(untagged.marketId).toBeUndefined();
+    expect(repository.countKeywords()).toBe(2);
+  });
+
+  it('returns an existing keyword row instead of its derived id', () => {
+    insertKeyword({ id: 'kw-us-1', term: 'Wall Art', normalizedTerm: 'wall art', marketId: 'US' });
+    const repository = new KeywordRepository(handle.db);
+
+    expect(repository.ensureKeyword('wall art', 'US').id).toBe('kw-us-1');
+    expect(repository.countKeywords('US')).toBe(1);
+  });
+
+  it('rejects an empty keyword term', () => {
+    const repository = new KeywordRepository(handle.db);
+    expect(() => repository.ensureKeyword('   ', 'US')).toThrow(/must not be empty/i);
+  });
+
   it('returns empty collections on an empty database', () => {
     const repository = new KeywordRepository(handle.db);
 

@@ -1,9 +1,12 @@
-import { asc, count, desc, eq, inArray, type SQL } from 'drizzle-orm';
+import { createHash } from 'node:crypto';
+
+import { and, asc, count, desc, eq, inArray, isNull, type SQL } from 'drizzle-orm';
 
 import type { Keyword, KeywordObservation, TrendObservation } from '@product-scout/contracts';
 
 import type { DatabaseClient } from '../client.ts';
 import { keywordObservations, keywords, trendObservations } from '../schema/index.ts';
+import { nowIso } from './json.ts';
 
 export interface KeywordObservationQuery {
   /** Restrict observations to these keyword ids when supplied. */
@@ -30,6 +33,71 @@ type TrendObservationRow = typeof trendObservations.$inferSelect;
  */
 export class KeywordRepository {
   constructor(private readonly db: DatabaseClient) {}
+
+  findById(id: string): Keyword | undefined {
+    const row = this.db.select().from(keywords).where(eq(keywords.id, id)).get();
+    return row ? toKeyword(row) : undefined;
+  }
+
+  /**
+   * Return the keyword for `(normalizedTerm, marketId)`, creating it on first
+   * use. The id is derived from the same pair, so a replay returns the row that
+   * already exists instead of inserting a duplicate.
+   *
+   * A missing or blank market is its own scope: SQLite unique indexes treat
+   * NULLs as distinct, so the lookup compares `market_id IS NULL` explicitly.
+   * The stored `term` keeps the caller's inner spacing (outer space trimmed)
+   * while `normalizedTerm` collapses whitespace and lowercases.
+   */
+  ensureKeyword(term: string, marketId?: string): Keyword {
+    const displayTerm = term.trim();
+    const normalizedTerm = displayTerm.replace(/\s+/gu, ' ').toLowerCase();
+    if (normalizedTerm.length === 0) {
+      throw new Error('keyword term must not be empty');
+    }
+    const trimmedMarket = marketId?.trim();
+    const market =
+      trimmedMarket === undefined || trimmedMarket.length === 0 ? undefined : trimmedMarket;
+
+    const findExisting = (): KeywordRow | undefined => {
+      const marketCondition =
+        market === undefined ? isNull(keywords.marketId) : eq(keywords.marketId, market);
+      return this.db
+        .select()
+        .from(keywords)
+        .where(and(eq(keywords.normalizedTerm, normalizedTerm), marketCondition))
+        .orderBy(asc(keywords.id))
+        .get();
+    };
+
+    const existing = findExisting();
+    if (existing !== undefined) {
+      return toKeyword(existing);
+    }
+
+    const id = `keyword-${createHash('sha256')
+      .update(`${normalizedTerm}\u0000${market ?? ''}`)
+      .digest('hex')
+      .slice(0, 32)}`;
+    this.db
+      .insert(keywords)
+      .values({
+        id,
+        term: displayTerm,
+        normalizedTerm,
+        marketId: market ?? null,
+        createdAt: nowIso(),
+      })
+      .onConflictDoNothing()
+      .returning()
+      .get();
+
+    const created = findExisting();
+    if (created === undefined) {
+      throw new Error(`keyword ${normalizedTerm} could not be ensured`);
+    }
+    return toKeyword(created);
+  }
 
   listKeywords(marketId?: string): Keyword[] {
     const condition = marketId === undefined ? undefined : eq(keywords.marketId, marketId);

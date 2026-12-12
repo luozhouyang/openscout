@@ -104,6 +104,91 @@ describe('SocialCommentRepository', () => {
     expect(repository.listByPost('missing')).toEqual([]);
   });
 
+  it('finds comments by platform/external ids in id order', () => {
+    repository.upsertMany([
+      commentInput({ id: 'comment-1', externalId: 'tc-1' }),
+      commentInput({ id: 'comment-2', platform: 'reddit', externalId: 'rc-1' }),
+    ]);
+
+    expect(
+      repository
+        .findByPlatformExternalIds('tiktok', ['tc-1', 'missing'])
+        .map((comment) => comment.id),
+    ).toEqual(['comment-1']);
+    expect(repository.findByPlatformExternalIds('reddit', ['tc-1'])).toEqual([]);
+    expect(repository.findByPlatformExternalIds('tiktok', [])).toEqual([]);
+  });
+
+  it('lists a run cohort newest published first, then id ascending', () => {
+    repository.upsertMany([
+      commentInput({
+        id: 'comment-run-old',
+        externalId: 'tc-run-old',
+        sourceRunId: 'run-1',
+        publishedAt: '2026-12-01T00:00:00.000Z',
+      }),
+      commentInput({
+        id: 'comment-run-new',
+        externalId: 'tc-run-new',
+        sourceRunId: 'run-1',
+        publishedAt: '2026-12-03T00:00:00.000Z',
+      }),
+      commentInput({ id: 'comment-run-2', externalId: 'tc-run-2', sourceRunId: 'run-2' }),
+      commentInput({ id: 'comment-untagged', externalId: 'tc-untagged', sourceRunId: undefined }),
+    ]);
+
+    expect(repository.listByRun('run-1').map((comment) => comment.id)).toEqual([
+      'comment-run-new',
+      'comment-run-old',
+    ]);
+    expect(repository.listByRun('run-1', 1).map((comment) => comment.id)).toEqual([
+      'comment-run-new',
+    ]);
+    expect(repository.listByRun('missing')).toEqual([]);
+  });
+
+  it('searches comment text through FTS and refreshes on upsert', () => {
+    repository.upsertMany([
+      commentInput({ id: 'comment-leak', externalId: 'tc-leak', text: 'The lid leaks' }),
+      commentInput({ id: 'comment-size', externalId: 'tc-size', text: 'Fits a laptop' }),
+    ]);
+
+    expect(repository.search('leaks').map((comment) => comment.id)).toEqual(['comment-leak']);
+    expect(repository.search('laptop').map((comment) => comment.id)).toEqual(['comment-size']);
+    expect(repository.search('   ')).toEqual([]);
+
+    repository.upsertMany([
+      commentInput({ id: 'comment-leak', externalId: 'tc-leak', text: 'The lid is sealed' }),
+    ]);
+    expect(repository.search('leaks')).toEqual([]);
+    expect(repository.search('sealed').map((comment) => comment.id)).toEqual(['comment-leak']);
+  });
+
+  it('joins a caller transaction and deduplicates a comment batch', () => {
+    const records = handle.db.transaction((tx) =>
+      repository.upsertMany(
+        [
+          commentInput({ id: 'comment-a', externalId: 'tc-a', text: 'first' }),
+          commentInput({ id: 'comment-a-again', externalId: 'tc-a', text: 'last wins' }),
+        ],
+        tx,
+      ),
+    );
+    expect(records).toHaveLength(1);
+    expect(records[0]?.id).toBe('comment-a-again');
+    expect(records[0]?.text).toBe('last wins');
+
+    expect(() =>
+      handle.db.transaction((tx) => {
+        repository.upsertMany([commentInput({ id: 'comment-tx', externalId: 'tc-tx' })], tx);
+        throw new Error('rollback');
+      }),
+    ).toThrow('rollback');
+    expect(repository.listByPost('post-1').map((comment) => comment.id)).toEqual([
+      'comment-a-again',
+    ]);
+  });
+
   it('returns an empty list for an empty batch', () => {
     expect(repository.upsertMany([])).toEqual([]);
   });

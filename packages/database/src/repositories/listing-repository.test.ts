@@ -17,6 +17,7 @@ afterEach(() => {
 
 function seed(input: {
   id: string;
+  productId?: string;
   platformId?: string;
   externalId?: string;
   title: string;
@@ -24,6 +25,7 @@ function seed(input: {
 }): void {
   repository.upsert({
     id: input.id,
+    productId: input.productId,
     platformId: input.platformId ?? 'etsy',
     externalId: input.externalId ?? `ext-${input.id}`,
     url: `https://www.etsy.com/listing/${input.externalId ?? input.id}`,
@@ -36,6 +38,47 @@ function seed(input: {
     lastSeenAt: input.lastSeenAt,
   });
 }
+
+describe('ListingRepository.listByProduct', () => {
+  it('returns a product cohort newest seen first, then id ascending', () => {
+    seed({
+      id: 'l-b',
+      productId: 'product-1',
+      title: 'Linen tote b',
+      lastSeenAt: '2026-12-03T00:00:00.000Z',
+    });
+    seed({
+      id: 'l-a',
+      productId: 'product-1',
+      title: 'Linen tote a',
+      lastSeenAt: '2026-12-03T00:00:00.000Z',
+    });
+    seed({
+      id: 'l-old',
+      productId: 'product-1',
+      title: 'Linen tote old',
+      lastSeenAt: '2026-12-01T00:00:00.000Z',
+    });
+    seed({
+      id: 'l-other',
+      productId: 'product-2',
+      title: 'Other product',
+      lastSeenAt: '2026-12-04T00:00:00.000Z',
+    });
+    seed({ id: 'l-none', title: 'Unmatched listing', lastSeenAt: '2026-12-05T00:00:00.000Z' });
+
+    expect(repository.listByProduct('product-1').map((listing) => listing.id)).toEqual([
+      'l-a',
+      'l-b',
+      'l-old',
+    ]);
+    expect(repository.listByProduct('product-1', 2).map((listing) => listing.id)).toEqual([
+      'l-a',
+      'l-b',
+    ]);
+    expect(repository.listByProduct('missing')).toEqual([]);
+  });
+});
 
 describe('ListingRepository.listPage', () => {
   it('returns newest listings first with a filtered total', () => {

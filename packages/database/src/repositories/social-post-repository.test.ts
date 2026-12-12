@@ -186,8 +186,81 @@ describe('SocialPostRepository', () => {
     expect(repository.search('wool').map((post) => post.id)).toEqual(['post-linen']);
   });
 
+  it('upserts a post batch idempotently and finds it by external ids', () => {
+    const input = postInput({
+      id: 'sp-1',
+      platform: 'reddit',
+      externalId: 'r-1',
+      kind: 'post',
+      url: 'https://www.reddit.com/r/demo/comments/r-1/',
+      firstSeenAt: '2026-12-02T00:00:00.000Z',
+      lastSeenAt: '2026-12-02T00:00:00.000Z',
+    });
+
+    const first = repository.upsertMany([input]);
+    const second = repository.upsertMany([
+      { ...input, id: 'sp-ignored', title: 'updated', lastSeenAt: '2026-12-01T00:00:00.000Z' },
+    ]);
+
+    expect(first).toHaveLength(1);
+    expect(first[0]?.id).toBe('sp-1');
+    expect(second[0]?.id).toBe('sp-1');
+    expect(second[0]?.title).toBe('updated');
+    // A replay keeps the original id/firstSeenAt and never moves lastSeenAt backwards.
+    expect(second[0]?.firstSeenAt).toBe('2026-12-02T00:00:00.000Z');
+    expect(second[0]?.lastSeenAt).toBe('2026-12-02T00:00:00.000Z');
+    expect(repository.findByPlatformExternalIds('reddit', ['r-1'])).toHaveLength(1);
+    expect(repository.findByIds(['sp-1'])).toHaveLength(1);
+    expect(repository.findByIds(['sp-1'])[0]?.title).toBe('updated');
+  });
+
+  it('deduplicates a post batch by platform/external id in input order', () => {
+    const records = repository.upsertMany([
+      postInput({ id: 'post-1', externalId: 'tt-1', title: 'first' }),
+      postInput({ id: 'post-2', externalId: 'tt-2', title: 'second' }),
+      postInput({ id: 'post-3', externalId: 'tt-1', title: 'last wins' }),
+    ]);
+
+    expect(records.map((record) => record.id)).toEqual(['post-3', 'post-2']);
+    expect(records[0]?.title).toBe('last wins');
+    expect(repository.listByPlatform('tiktok')).toHaveLength(2);
+
+    expect(
+      repository
+        .findByPlatformExternalIds('tiktok', ['tt-2', 'missing', 'tt-1'])
+        .map((record) => record.externalId),
+    ).toEqual(['tt-2', 'tt-1']);
+    expect(repository.findByPlatformExternalIds('reddit', ['tt-1'])).toEqual([]);
+
+    expect(
+      repository.findByIds(['post-2', 'missing', 'post-2']).map((record) => record.id),
+    ).toEqual(['post-2']);
+  });
+
+  it('joins a caller transaction when writing a post batch', () => {
+    const written = handle.db.transaction((tx) => {
+      const records = repository.upsertMany([postInput()], tx);
+      // Reads can join the same transaction and see the uncommitted batch.
+      expect(repository.findByPlatformExternalIds('tiktok', ['tt-1'], tx)).toHaveLength(1);
+      return records;
+    });
+    expect(written).toHaveLength(1);
+    expect(repository.findByPlatformExternalId('tiktok', 'tt-1')).toBeDefined();
+
+    expect(() =>
+      handle.db.transaction((tx) => {
+        repository.upsertMany([postInput({ id: 'post-tx', externalId: 'tt-tx' })], tx);
+        throw new Error('rollback');
+      }),
+    ).toThrow('rollback');
+    expect(repository.findByPlatformExternalId('tiktok', 'tt-tx')).toBeUndefined();
+  });
+
   it('returns empty collections on an empty database', () => {
     expect(repository.listByPlatform('tiktok')).toEqual([]);
     expect(repository.search('linen')).toEqual([]);
+    expect(repository.upsertMany([])).toEqual([]);
+    expect(repository.findByPlatformExternalIds('reddit', [])).toEqual([]);
+    expect(repository.findByIds([])).toEqual([]);
   });
 });

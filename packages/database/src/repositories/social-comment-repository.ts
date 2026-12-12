@@ -1,9 +1,10 @@
-import { asc, desc, eq, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 
 import type { SocialPlatform } from '@product-scout/contracts';
 
-import type { DatabaseClient } from '../client.ts';
+import type { DatabaseClient, DatabaseExecutor } from '../client.ts';
 import { socialComments } from '../schema/index.ts';
+import { escapeFtsQuery } from '../schema/fts.ts';
 
 export interface UpsertSocialCommentInput {
   id: string;
@@ -57,46 +58,124 @@ type SocialCommentRow = typeof socialComments.$inferSelect;
 export class SocialCommentRepository {
   constructor(private readonly db: DatabaseClient) {}
 
-  upsertMany(inputs: UpsertSocialCommentInput[]): SocialCommentRecord[] {
-    if (inputs.length === 0) {
+  /**
+   * Upsert a batch of comments in one statement, deduplicated by
+   * `(platform, externalId)` and returned in the deduplicated input order.
+   *
+   * Pass `executor` to join a caller's transaction. On replay the text and
+   * counters refresh while the original surrogate id is kept.
+   */
+  upsertMany(
+    inputs: readonly UpsertSocialCommentInput[],
+    executor: DatabaseExecutor = this.db,
+  ): SocialCommentRecord[] {
+    const unique = uniqueByKey(inputs, (input) => commentKey(input.platform, input.externalId));
+    if (unique.length === 0) {
       return [];
     }
 
-    const rows = this.db.transaction((tx) =>
-      tx
-        .insert(socialComments)
-        .values(inputs.map(toValues))
-        .onConflictDoUpdate({
-          target: [socialComments.platform, socialComments.externalId],
-          set: {
-            postId: sql`excluded.post_id`,
-            parentId: sql`excluded.parent_id`,
-            authorExternalId: sql`excluded.author_external_id`,
-            authorHandle: sql`excluded.author_handle`,
-            authorDisplayName: sql`excluded.author_display_name`,
-            text: sql`excluded.text`,
-            language: sql`excluded.language`,
-            likeCount: sql`excluded.like_count`,
-            replyCount: sql`excluded.reply_count`,
-            publishedAt: sql`excluded.published_at`,
-            collectedAt: sql`excluded.collected_at`,
-            sourceRunId: sql`excluded.source_run_id`,
-            evidenceId: sql`excluded.evidence_id`,
-            deletedAt: sql`excluded.deleted_at`,
-          },
-        })
-        .returning()
-        .all(),
-    );
+    const rows = executor
+      .insert(socialComments)
+      .values(unique.map(toValues))
+      .onConflictDoUpdate({
+        target: [socialComments.platform, socialComments.externalId],
+        set: {
+          postId: sql`excluded.post_id`,
+          parentId: sql`excluded.parent_id`,
+          authorExternalId: sql`excluded.author_external_id`,
+          authorHandle: sql`excluded.author_handle`,
+          authorDisplayName: sql`excluded.author_display_name`,
+          text: sql`excluded.text`,
+          language: sql`excluded.language`,
+          likeCount: sql`excluded.like_count`,
+          replyCount: sql`excluded.reply_count`,
+          publishedAt: sql`excluded.published_at`,
+          collectedAt: sql`excluded.collected_at`,
+          sourceRunId: sql`excluded.source_run_id`,
+          evidenceId: sql`excluded.evidence_id`,
+          deletedAt: sql`excluded.deleted_at`,
+        },
+      })
+      .returning()
+      .all();
 
     const byKey = new Map(rows.map((row) => [commentKey(row.platform, row.externalId), row]));
-    return inputs.map((input) => {
+    return unique.map((input) => {
       const row = byKey.get(commentKey(input.platform, input.externalId));
       if (row === undefined) {
         throw new Error(`social comment ${input.platform}/${input.externalId} was not persisted`);
       }
       return toRecord(row);
     });
+  }
+
+  /** Comments for one platform matching any of the external ids, in id order. */
+  findByPlatformExternalIds(
+    platform: SocialPlatform,
+    externalIds: readonly string[],
+    executor: DatabaseExecutor = this.db,
+  ): SocialCommentRecord[] {
+    const ids = uniqueStrings(externalIds);
+    if (ids.length === 0) {
+      return [];
+    }
+
+    const rows = executor
+      .select()
+      .from(socialComments)
+      .where(and(eq(socialComments.platform, platform), inArray(socialComments.externalId, ids)))
+      .all();
+
+    const byExternalId = new Map(rows.map((row) => [row.externalId, row]));
+    return ids
+      .map((id) => byExternalId.get(id))
+      .filter((row): row is SocialCommentRow => row !== undefined)
+      .map(toRecord);
+  }
+
+  /** Comments captured by one ingest run, newest published first, then id ascending. */
+  listByRun(runId: string, limit?: number): SocialCommentRecord[] {
+    let statement = this.db
+      .select()
+      .from(socialComments)
+      .where(eq(socialComments.sourceRunId, runId))
+      .$dynamic();
+    statement = statement.orderBy(desc(socialComments.publishedAt), asc(socialComments.id));
+    if (limit !== undefined) {
+      statement = statement.limit(limit);
+    }
+    return statement.all().map(toRecord);
+  }
+
+  /** Full-text search over comment text, best match first. */
+  search(query: string, limit = 20): SocialCommentRecord[] {
+    const escaped = escapeFtsQuery(query);
+    if (escaped.length === 0) {
+      return [];
+    }
+
+    const hits = this.db.$client
+      .prepare(
+        `SELECT c.id AS id
+           FROM social_comment_fts
+           JOIN social_comments AS c ON c.rowid = social_comment_fts.rowid
+          WHERE social_comment_fts MATCH ?
+          ORDER BY bm25(social_comment_fts)
+          LIMIT ?`,
+      )
+      .all(escaped, limit) as Array<{ id: string }>;
+
+    const ids = hits.map((hit) => hit.id);
+    if (ids.length === 0) {
+      return [];
+    }
+
+    const rows = this.db.select().from(socialComments).where(inArray(socialComments.id, ids)).all();
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    return ids
+      .map((id) => byId.get(id))
+      .filter((row): row is SocialCommentRow => row !== undefined)
+      .map(toRecord);
   }
 
   /** Comments on a post, newest published first, then id ascending. */
@@ -116,6 +195,18 @@ export class SocialCommentRepository {
 
 function commentKey(platform: string, externalId: string): string {
   return `${platform}\u0000${externalId}`;
+}
+
+function uniqueByKey<T>(items: readonly T[], key: (item: T) => string): T[] {
+  const byKey = new Map<string, T>();
+  for (const item of items) {
+    byKey.set(key(item), item);
+  }
+  return [...byKey.values()];
+}
+
+function uniqueStrings(values: readonly string[]): string[] {
+  return [...new Set(values.filter((value) => value.length > 0))];
 }
 
 function toValues(input: UpsertSocialCommentInput) {

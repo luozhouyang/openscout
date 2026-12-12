@@ -1,6 +1,6 @@
-import { asc, desc, eq } from 'drizzle-orm';
+import { asc, desc, eq, inArray } from 'drizzle-orm';
 
-import type { DatabaseClient } from '../client.ts';
+import type { DatabaseClient, DatabaseExecutor } from '../client.ts';
 import { socialPostMetrics } from '../schema/index.ts';
 
 export interface InsertSocialMetricInput {
@@ -64,6 +64,57 @@ export class SocialMetricRepository {
     return row === undefined ? undefined : toRecord(row);
   }
 
+  /**
+   * Append a batch of snapshots in one statement.
+   *
+   * `(postId, observedAt)` is the unique key: rows already on disk are skipped
+   * and only genuinely inserted records come back, in deduplicated input order.
+   */
+  insertMany(
+    inputs: readonly InsertSocialMetricInput[],
+    executor: DatabaseExecutor = this.db,
+  ): SocialMetricRecord[] {
+    const unique = uniqueByKey(inputs, metricKey);
+    if (unique.length === 0) {
+      return [];
+    }
+
+    const rows = executor
+      .insert(socialPostMetrics)
+      .values(unique.map(toValues))
+      .onConflictDoNothing({
+        target: [socialPostMetrics.postId, socialPostMetrics.observedAt],
+      })
+      .returning()
+      .all();
+
+    const byKey = new Map(rows.map((row) => [metricKey(row), row]));
+    return unique
+      .map((input) => byKey.get(metricKey(input)))
+      .filter((row): row is SocialMetricRow => row !== undefined)
+      .map(toRecord);
+  }
+
+  /** Snapshots for any of the posts, grouped by post id, newest observed first. */
+  listByPostIds(postIds: readonly string[]): SocialMetricRecord[] {
+    const ids = uniqueStrings(postIds);
+    if (ids.length === 0) {
+      return [];
+    }
+
+    return this.db
+      .select()
+      .from(socialPostMetrics)
+      .where(inArray(socialPostMetrics.postId, ids))
+      .orderBy(
+        asc(socialPostMetrics.postId),
+        desc(socialPostMetrics.observedAt),
+        asc(socialPostMetrics.id),
+      )
+      .all()
+      .map(toRecord);
+  }
+
   /** Most recent snapshot for a post. */
   latestForPost(postId: string): SocialMetricRecord | undefined {
     const row = this.db
@@ -90,6 +141,22 @@ export class SocialMetricRepository {
     }
     return statement.all().map(toRecord);
   }
+}
+
+function metricKey(input: { postId: string; observedAt: string }): string {
+  return `${input.postId}\u0000${input.observedAt}`;
+}
+
+function uniqueByKey<T>(items: readonly T[], key: (item: T) => string): T[] {
+  const byKey = new Map<string, T>();
+  for (const item of items) {
+    byKey.set(key(item), item);
+  }
+  return [...byKey.values()];
+}
+
+function uniqueStrings(values: readonly string[]): string[] {
+  return [...new Set(values.filter((value) => value.length > 0))];
 }
 
 function toValues(input: InsertSocialMetricInput) {

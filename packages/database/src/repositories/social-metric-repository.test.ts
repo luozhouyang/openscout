@@ -101,8 +101,60 @@ describe('SocialMetricRepository', () => {
     expect(repository.latestForPost('post-1')?.id).toBe('metric-new');
   });
 
+  it('inserts a metric batch, skips replays, and returns only inserted rows', () => {
+    const first = repository.insertMany([
+      metricInput(),
+      metricInput({ id: 'metric-2', observedAt: '2026-12-03T00:00:00.000Z' }),
+    ]);
+    expect(first.map((metric) => metric.id)).toEqual(['metric-1', 'metric-2']);
+
+    const replay = repository.insertMany([
+      metricInput({ id: 'metric-1-retry', likeCount: 999 }),
+      metricInput({
+        id: 'metric-3',
+        observedAt: '2026-12-04T00:00:00.000Z',
+        likeCount: 200,
+      }),
+    ]);
+    expect(replay.map((metric) => metric.id)).toEqual(['metric-3']);
+    expect(repository.listForPost('post-1').map((metric) => metric.id)).toEqual([
+      'metric-3',
+      'metric-2',
+      'metric-1',
+    ]);
+    expect(
+      repository.listForPost('post-1').find((metric) => metric.id === 'metric-1')?.likeCount,
+    ).toBe(80);
+  });
+
+  it('lists metrics for a set of posts grouped by post id and newest first', () => {
+    repository.insertMany([
+      metricInput({ id: 'm-a-old', postId: 'post-a', observedAt: '2026-12-01T00:00:00.000Z' }),
+      metricInput({ id: 'm-a-new', postId: 'post-a', observedAt: '2026-12-03T00:00:00.000Z' }),
+      metricInput({ id: 'm-b', postId: 'post-b', observedAt: '2026-12-02T00:00:00.000Z' }),
+      metricInput({ id: 'm-c', postId: 'post-c', observedAt: '2026-12-02T00:00:00.000Z' }),
+    ]);
+
+    expect(
+      repository.listByPostIds(['post-b', 'post-a', 'post-a']).map((metric) => metric.id),
+    ).toEqual(['m-a-new', 'm-a-old', 'm-b']);
+    expect(repository.listByPostIds([])).toEqual([]);
+  });
+
+  it('joins a caller transaction when inserting a metric batch', () => {
+    expect(() =>
+      handle.db.transaction((tx) => {
+        repository.insertMany([metricInput()], tx);
+        throw new Error('rollback');
+      }),
+    ).toThrow('rollback');
+    expect(repository.listForPost('post-1')).toEqual([]);
+  });
+
   it('returns empty results on an empty database', () => {
     expect(repository.latestForPost('post-1')).toBeUndefined();
     expect(repository.listForPost('post-1')).toEqual([]);
+    expect(repository.insertMany([])).toEqual([]);
+    expect(repository.listByPostIds([])).toEqual([]);
   });
 });

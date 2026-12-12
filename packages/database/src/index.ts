@@ -9,6 +9,7 @@ export * from './repositories/fts-repository.ts';
 export * from './repositories/keyword-repository.ts';
 export * from './repositories/listing-repository.ts';
 export * from './repositories/match-repository.ts';
+export * from './repositories/niche-repository.ts';
 export * from './repositories/observation-repository.ts';
 export * from './repositories/opportunity-repository.ts';
 export * from './repositories/platform-repository.ts';
