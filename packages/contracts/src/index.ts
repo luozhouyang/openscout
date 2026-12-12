@@ -19,6 +19,7 @@ export * from './domain/research.ts';
 export * from './domain/research-run.ts';
 export * from './domain/review.ts';
 export * from './domain/seller.ts';
+export * from './domain/social-capture.ts';
 export * from './domain/social.ts';
 export * from './domain/supplier.ts';
 

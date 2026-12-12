@@ -31,6 +31,12 @@ import {
 import { PlatformListingSchema } from '../domain/product.ts';
 import { ResearchContextSchema, ResearchRunSchema } from '../domain/research-run.ts';
 import { ReportFormatSchema, ResearchReportSchema } from '../domain/report.ts';
+import {
+  SocialCaptureRunStatusSchema,
+  SocialCaptureRunSummarySchema,
+  SocialCommentSummarySchema,
+  SocialStartCaptureInputSchema,
+} from '../domain/social-capture.ts';
 import { SocialContentKindSchema, SocialPlatformSchema } from '../domain/social.ts';
 import { PricingStrategySchema, SupplierQuoteSchema, SupplierSchema } from '../domain/supplier.ts';
 import {
@@ -102,6 +108,16 @@ export const SocialPostsListResultSchema = z.object({
 });
 
 export type SocialPostsListResult = z.infer<typeof SocialPostsListResultSchema>;
+
+/** One capture run with its bounded recent posts and comments. */
+export const SocialCaptureRunDetailSchema = z.object({
+  run: SocialCaptureRunSummarySchema,
+  posts: z.array(SocialPostSummarySchema),
+  comments: z.array(SocialCommentSummarySchema),
+  truncated: z.boolean(),
+});
+
+export type SocialCaptureRunDetail = z.infer<typeof SocialCaptureRunDetailSchema>;
 
 export const AppInfoSchema = z.object({
   name: z.string().min(1),
@@ -672,6 +688,33 @@ export const IpcMap = {
   'dashboard.getSummary': { input: z.undefined(), output: DashboardSummarySchema },
   'listings.list': { input: ListingsListInputSchema, output: ListingsListResultSchema },
   'social.listPosts': { input: SocialPostsListInputSchema, output: SocialPostsListResultSchema },
+  'social.startCapture': {
+    input: SocialStartCaptureInputSchema,
+    output: SocialCaptureRunSummarySchema,
+  },
+  'social.cancelCapture': {
+    input: z.object({ runId: IdSchema }),
+    output: SocialCaptureRunSummarySchema,
+  },
+  'social.getCapture': {
+    input: z.object({
+      runId: IdSchema,
+      postLimit: PositiveIntSchema.optional(),
+      commentLimit: PositiveIntSchema.optional(),
+    }),
+    output: SocialCaptureRunDetailSchema,
+  },
+  'social.listCaptures': {
+    input: z.object({
+      limit: PositiveIntSchema.optional(),
+      status: SocialCaptureRunStatusSchema.optional(),
+    }),
+    output: z.object({ runs: z.array(SocialCaptureRunSummarySchema), truncated: z.boolean() }),
+  },
+  'social.listComments': {
+    input: z.object({ postId: IdSchema, limit: PositiveIntSchema.optional() }),
+    output: z.object({ comments: z.array(SocialCommentSummarySchema), truncated: z.boolean() }),
+  },
   'evidence.get': {
     input: z.object({ evidenceId: IdSchema }),
     output: EvidenceSchema,

@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { ResearchTaskSchema, TaskStatusSchema } from '../domain/research.ts';
 import { ResearchRunSchema } from '../domain/research-run.ts';
+import { SocialCaptureRunSummarySchema } from '../domain/social-capture.ts';
 import { IdSchema, IsoDateSchema } from '../schemas/primitives.ts';
 import { AgentStreamEventSchema, ExtensionStatusSchema } from './api.ts';
 import { UpdateStatusSchema } from './update.ts';
@@ -29,6 +30,7 @@ export const IpcEventMap = {
   'research.task.updated': ResearchTaskSchema,
   'research.task.progress': ResearchTaskProgressEventSchema,
   'research.run.updated': ResearchRunSchema,
+  'social.capture.updated': SocialCaptureRunSummarySchema,
   'agent.stream': AgentStreamEventSchema,
   'extension.pairingRequest': ExtensionPairingRequestSchema,
   'extension.statusChanged': ExtensionStatusSchema,
