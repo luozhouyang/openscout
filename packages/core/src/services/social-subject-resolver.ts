@@ -1,6 +1,10 @@
 import type { SocialSignalSubjectType } from '@product-scout/contracts';
 import { AppError } from '@product-scout/shared';
 
+import type { SocialSignalSubject } from './social-ingest-service.ts';
+
+export type { SocialSignalSubject } from './social-ingest-service.ts';
+
 /** A validated capture subject plus the display fields derived from local data. */
 export interface ResolvedSocialSubject {
   type: SocialSignalSubjectType;
@@ -11,16 +15,9 @@ export interface ResolvedSocialSubject {
   label?: string;
 }
 
-/** Subject reference sent by the desktop or the extension. */
-export interface SocialSubjectRef {
-  type: SocialSignalSubjectType;
-  id: string;
-}
-
 /** Fields the resolver reads from a persisted listing. */
 export interface SocialSubjectListingRecord {
   id: string;
-  title: string;
 }
 
 /** Fields the resolver reads from a persisted keyword. */
@@ -38,7 +35,6 @@ export interface SocialSubjectNicheRecord {
 /** Fields the resolver reads from a persisted opportunity. */
 export interface SocialSubjectOpportunityRecord {
   id: string;
-  name: string;
 }
 
 /** Read surface needed from `ListingRepository`. */
@@ -51,13 +47,11 @@ export interface SocialSubjectListingPort {
 /**
  * Read surface needed from `KeywordRepository`.
  *
- * `ensureKeyword` is part of the keyword dependency because callers register a
- * capture query as a keyword subject before resolving its id. `resolve` itself
- * never writes, so it only reads through `findById`.
+ * `resolve` never writes; a caller that registers a capture query as a keyword
+ * subject does that on the repository before resolving its id.
  */
 export interface SocialSubjectKeywordPort {
   findById(id: string): SocialSubjectKeywordRecord | undefined;
-  ensureKeyword(term: string, marketId?: string): SocialSubjectKeywordRecord;
 }
 
 /** Read surface needed from `NicheRepository`. */
@@ -81,7 +75,7 @@ export interface SocialSubjectResolverOptions {
   opportunities: SocialSubjectOpportunityPort;
 }
 
-function invalidInput(message: string, subject: SocialSubjectRef): AppError {
+function invalidInput(message: string, subject: SocialSignalSubject): AppError {
   return new AppError('INVALID_INPUT', message, {
     context: { type: subject.type, id: subject.id },
   });
@@ -110,7 +104,7 @@ export class SocialSubjectResolver {
   }
 
   /** Validates the subject and derives its display fields. Never writes. */
-  resolve(input: SocialSubjectRef): ResolvedSocialSubject {
+  resolve(input: SocialSignalSubject): ResolvedSocialSubject {
     const { type, id } = input;
     if (id.trim().length === 0) {
       throw invalidInput('Social subject id must not be empty', input);

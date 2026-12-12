@@ -96,6 +96,32 @@ describe('createSocialProductLinkResolver', () => {
     expect(links.map((link) => link.listingId)).toEqual([bowl.id, mug.id]);
   });
 
+  it('looks up a listing once for two URLs that canonicalize to it', async () => {
+    const mug = listing('etsy', '123');
+    let lookups = 0;
+    const resolver = createSocialProductLinkResolver({
+      listings: {
+        findByPlatformExternalId(platform, externalId) {
+          lookups += 1;
+          return platform === mug.platformId && externalId === mug.externalId
+            ? { id: mug.id }
+            : undefined;
+        },
+      },
+    });
+
+    const links = await resolver({
+      record: recordWithLinks(
+        'https://www.etsy.com/listing/123/ceramic-mug',
+        'https://www.etsy.com/us/listing/123/ceramic-mug?ref=share',
+      ),
+      postId: 'sp-1',
+    });
+
+    expect(links.map((link) => link.listingId)).toEqual([mug.id]);
+    expect(lookups).toBe(1);
+  });
+
   it('links an exact Temu product URL', async () => {
     const organizer = listing('temu', '2001', 'Bamboo desk organizer');
     const resolver = resolverFor([organizer]);

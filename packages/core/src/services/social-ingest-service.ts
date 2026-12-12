@@ -618,20 +618,12 @@ export class SocialIngestService {
     const records = this.validateBatchRecords(input, warnings, errors);
     const validatedComments = this.validateBatchComments(input, warnings, errors);
     const plannedLinks = await this.resolveBatchProductLinks(records);
-    const existingLinkKeys = this.existingProductLinkKeys(plannedLinks);
 
     const outcome =
       records.length === 0 && validatedComments.comments.length === 0
         ? emptyBatchOutcome()
         : this.database.db.transaction((tx) =>
-            this.writeBatch(
-              input,
-              records,
-              validatedComments.comments,
-              plannedLinks,
-              existingLinkKeys,
-              tx,
-            ),
+            this.writeBatch(input, records, validatedComments.comments, plannedLinks, tx),
           );
 
     return {
@@ -690,8 +682,9 @@ export class SocialIngestService {
 
   /**
    * Existing `(postId, listingId)` keys for the listings this batch resolves
-   * to. Read before the upsert so the writer can count inserted versus updated
-   * links without querying inside the synchronous transaction.
+   * to. The writer calls this inside the batch transaction, immediately before
+   * the link upsert, so the inserted/updated counts describe the rows that
+   * actually exist at write time rather than at resolver time.
    */
   private existingProductLinkKeys(
     plannedLinks: ReadonlyMap<string, readonly SocialProductLinkCandidate[]>,
@@ -917,7 +910,6 @@ export class SocialIngestService {
     records: readonly SocialCaptureRecord[],
     comments: readonly SocialCaptureComment[],
     plannedLinks: ReadonlyMap<string, readonly SocialProductLinkCandidate[]>,
-    existingLinkKeys: ReadonlySet<string>,
     tx: DatabaseTransaction,
   ): BatchWriteOutcome {
     const postRecords = uniqueBatchRecords(records);
@@ -1030,8 +1022,8 @@ export class SocialIngestService {
         const link: UpsertSocialPostListingInput = {
           postId: stored.id,
           listingId: candidate.listingId,
-          mentionType: candidate.mentionType ?? 'product_link',
-          method: candidate.method ?? 'url',
+          mentionType: candidate.mentionType,
+          method: candidate.method,
           confidence,
           evidenceId: plan.evidenceId,
         };
@@ -1041,6 +1033,10 @@ export class SocialIngestService {
       }
     }
     const linkInputs = [...linkInputsByKey.values()];
+    // Read inside the transaction: another writer may have inserted a link
+    // between resolution and this batch's write, and the counts must reflect
+    // the rows present when the upsert runs.
+    const existingLinkKeys = this.existingProductLinkKeys(plannedLinks);
     if (linkInputs.length > 0) {
       this.postListings.upsertMany(linkInputs, tx);
     }

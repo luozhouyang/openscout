@@ -57,6 +57,7 @@ type CountableTable =
   | 'social_posts'
   | 'social_post_metrics'
   | 'social_post_listings'
+  | 'social_comments'
   | 'evidence'
   | 'social_signals';
 
@@ -310,6 +311,34 @@ describe('SocialIngestService.ingestBatch', () => {
     expect(postListings.listByListing(listing.id)).toHaveLength(1);
   });
 
+  it('keeps the earliest observation as firstSeenAt regardless of record order', async () => {
+    const database = testDatabase();
+    const service = createService(database);
+    const earlier = '2026-12-12T11:00:00.000Z';
+    const later = '2026-12-12T13:00:00.000Z';
+
+    const result = await service.ingestBatch({
+      ...batchInput,
+      records: [
+        {
+          ...redditPost,
+          provenance: { ...redditPost.provenance, capturedAt: later },
+          metrics: { likeCount: 20 },
+        },
+        {
+          ...redditPost,
+          provenance: { ...redditPost.provenance, capturedAt: earlier },
+        },
+      ],
+    });
+
+    expect(result.postCount).toBe(1);
+    expect(result.importedCount).toBe(1);
+    const post = new SocialPostRepository(database.db).findByPlatformExternalId('reddit', 'r-1');
+    expect(post?.firstSeenAt).toBe(earlier);
+    expect(post?.lastSeenAt).toBe(later);
+  });
+
   it('uses the stored post id for metric and comment foreign keys', async () => {
     const database = testDatabase();
     const service = createService(database);
@@ -352,6 +381,25 @@ describe('SocialIngestService.ingestBatch', () => {
       result.warnings.some((warning) => warning.includes('does not match batch platform')),
     ).toBe(true);
     expect(countRows(database, 'social_posts')).toBe(0);
+  });
+
+  it('rejects a comment from another platform without writing it', async () => {
+    const database = testDatabase();
+    const service = createService(database);
+
+    const result = await service.ingestBatch({
+      ...batchInput,
+      comments: [{ ...redditComment, platform: 'x' }],
+    });
+
+    expect(result.commentCount).toBe(0);
+    expect(result.commentsSkippedCount).toBe(1);
+    expect(result.errorCount).toBe(1);
+    expect(result.errors[0]?.code).toBe('PLATFORM_MISMATCH');
+    expect(
+      result.warnings.some((warning) => warning.includes('does not match batch platform')),
+    ).toBe(true);
+    expect(countRows(database, 'social_comments')).toBe(0);
   });
 
   it('processes a comments-only batch against a stored post', async () => {
@@ -692,7 +740,14 @@ describe('SocialIngestService.ingestBatch', () => {
       // mean the batch awaited it inside the transaction.
       transactionStates.push(database.sqlite.inTransaction);
       await Promise.resolve();
-      return [{ listingId: listing.id, confidence: 1 }];
+      return [
+        {
+          listingId: listing.id,
+          mentionType: 'product_link',
+          method: 'url',
+          confidence: 1,
+        },
+      ];
     };
     const service = createService(database, { productLinkResolver: resolver });
 
@@ -704,6 +759,75 @@ describe('SocialIngestService.ingestBatch', () => {
     expect(transactionStates).toEqual([false]);
     expect(result.linksInserted).toBe(1);
     expect(new SocialPostListingRepository(database.db).listByListing(listing.id)).toHaveLength(1);
+  });
+
+  it('reads existing link keys inside the write transaction', async () => {
+    const database = testDatabase();
+    const listing = seedEtsyListing(database);
+    const postListings = new SocialPostListingRepository(database.db);
+    const original = postListings.listByListingIds.bind(postListings);
+    const readStates: boolean[] = [];
+    postListings.listByListingIds = (listingIds) => {
+      readStates.push(database.sqlite.inTransaction);
+      return original(listingIds);
+    };
+    const service = new SocialIngestService({
+      database,
+      repositories: { postListings },
+      productLinkResolver: () => [
+        {
+          listingId: listing.id,
+          mentionType: 'product_link',
+          method: 'url',
+          confidence: 1,
+        },
+      ],
+      now: () => new Date(NOW),
+    });
+
+    const result = await service.ingestBatch({
+      ...batchInput,
+      records: [{ ...redditPost, productLinks: ['https://www.etsy.com/listing/123/ceramic-mug'] }],
+    });
+
+    // The read must see the transaction that writes the links, not the state
+    // before it opened.
+    expect(readStates).toEqual([true]);
+    expect(result.linksInserted).toBe(1);
+  });
+
+  it('rolls the whole batch back when a link write fails', async () => {
+    const database = testDatabase();
+    seedEtsyListing(database);
+    class FailingPostListings extends SocialPostListingRepository {
+      override upsertMany(): never {
+        throw new Error('product link write failed');
+      }
+    }
+    const service = new SocialIngestService({
+      database,
+      repositories: { postListings: new FailingPostListings(database.db) },
+      productLinkResolver: createListingResolver(database),
+      now: () => new Date(NOW),
+    });
+
+    await expect(
+      service.ingestBatch({
+        ...batchInput,
+        records: [
+          { ...redditPost, productLinks: ['https://www.etsy.com/listing/123/ceramic-mug'] },
+        ],
+        comments: [redditComment],
+      }),
+    ).rejects.toThrow('product link write failed');
+
+    // The failure happens after posts, metrics, comments and evidence were
+    // written, so only a real transaction rollback leaves nothing behind.
+    expect(countRows(database, 'social_posts')).toBe(0);
+    expect(countRows(database, 'social_post_metrics')).toBe(0);
+    expect(countRows(database, 'social_comments')).toBe(0);
+    expect(countRows(database, 'social_post_listings')).toBe(0);
+    expect(countRows(database, 'evidence')).toBe(0);
   });
 
   it('updates a replayed product link instead of inserting a duplicate', async () => {

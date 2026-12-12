@@ -26,6 +26,23 @@ const comment = {
   },
 };
 
+function captureRecord(index: number) {
+  return {
+    schemaVersion: 1 as const,
+    captureId: `capture-record-${index}`,
+    platform: 'reddit' as const,
+    externalId: `post-${index}`,
+    kind: 'post' as const,
+    url: `https://www.reddit.com/r/demo/comments/post-${index}/`,
+    provenance: {
+      accessMethod: 'user-assisted' as const,
+      provider: 'chrome-extension',
+      sourceUrl: `https://www.reddit.com/r/demo/comments/post-${index}/`,
+      capturedAt: '2026-12-12T00:05:00.000Z',
+    },
+  };
+}
+
 describe('social capture contracts', () => {
   it('accepts a comment with a parent and rejects a missing post reference', () => {
     expect(SocialCaptureCommentSchema.safeParse(comment).success).toBe(true);
@@ -86,6 +103,84 @@ describe('social capture contracts', () => {
       capturedAt: '2026-12-12T00:00:00.000Z',
     };
     expect(SocialCaptureBatchPayloadSchema.safeParse(base).success).toBe(false);
+  });
+
+  it('bounds a batch payload to 100 records', () => {
+    const base = {
+      batchId: 'batch-records',
+      taskId: 'task-1',
+      platform: 'reddit' as const,
+      mode: 'task' as const,
+      batchIndex: 0,
+      done: true,
+      warnings: [],
+      capturedAt: '2026-12-12T00:00:00.000Z',
+    };
+    const records = Array.from({ length: 101 }, (_, index) => captureRecord(index));
+
+    expect(
+      SocialCaptureBatchPayloadSchema.safeParse({ ...base, records: records.slice(0, 100) })
+        .success,
+    ).toBe(true);
+    expect(SocialCaptureBatchPayloadSchema.safeParse({ ...base, records }).success).toBe(false);
+  });
+
+  it('bounds a batch payload to 500 comments', () => {
+    const base = {
+      batchId: 'batch-comments',
+      taskId: 'task-1',
+      platform: 'reddit' as const,
+      mode: 'task' as const,
+      batchIndex: 0,
+      records: [],
+      done: true,
+      warnings: [],
+      capturedAt: '2026-12-12T00:00:00.000Z',
+    };
+    const comments = Array.from({ length: 501 }, (_, index) => ({
+      ...comment,
+      captureId: `capture-comment-${index}`,
+      externalId: `comment-${index}`,
+    }));
+
+    expect(
+      SocialCaptureBatchPayloadSchema.safeParse({ ...base, comments: comments.slice(0, 500) })
+        .success,
+    ).toBe(true);
+    expect(SocialCaptureBatchPayloadSchema.safeParse({ ...base, comments }).success).toBe(false);
+  });
+
+  it('rejects a batch that carries both a taskId and a sessionId', () => {
+    const batch = {
+      batchId: 'batch-mixed',
+      taskId: 'task-1',
+      sessionId: 'session-1',
+      platform: 'reddit' as const,
+      mode: 'task' as const,
+      batchIndex: 0,
+      records: [captureRecord(0)],
+      done: true,
+      warnings: [],
+      capturedAt: '2026-12-12T00:00:00.000Z',
+    };
+
+    expect(SocialCaptureBatchPayloadSchema.safeParse(batch).success).toBe(false);
+  });
+
+  it('rejects a record whose platform differs from the batch platform', () => {
+    const batch = {
+      batchId: 'batch-platform',
+      taskId: 'task-1',
+      platform: 'reddit' as const,
+      mode: 'task' as const,
+      batchIndex: 0,
+      records: [{ ...captureRecord(0), platform: 'x' as const }],
+      done: true,
+      warnings: [],
+      capturedAt: '2026-12-12T00:00:00.000Z',
+    };
+
+    expect(SocialCaptureBatchPayloadSchema.safeParse(batch).success).toBe(false);
   });
 
   it('validates terminal status values', () => {

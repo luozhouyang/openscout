@@ -824,14 +824,17 @@ export class SocialCaptureService {
     if (runFrom === undefined || runTo === undefined || run.windowFrom === undefined) {
       return batchWindow;
     }
-    // Only the end of a derived window grows: the start stays the first
-    // observation the run accepted, so a late record with older provenance
-    // cannot rewind it.
+    // A derived window spans every observation the run accepted. A batch may
+    // carry provenance older than the first batch's capture time, so the start
+    // moves backwards as well as forwards.
+    const batchFrom = timestampOf(batchWindow.from);
     const batchTo = timestampOf(batchWindow.to);
-    if (batchTo === undefined) {
+    if (batchFrom === undefined || batchTo === undefined) {
       return undefined;
     }
-    return batchTo > runTo ? { from: run.windowFrom, to: batchWindow.to } : undefined;
+    const from = batchFrom < runFrom ? batchWindow.from : run.windowFrom;
+    const to = batchTo > runTo ? batchWindow.to : run.windowTo;
+    return from === run.windowFrom && to === run.windowTo ? undefined : { from, to };
   }
 
   /**
@@ -956,12 +959,25 @@ export class SocialCaptureService {
     // boundary, so a post published outside it never feeds the signals.
     const postRecords = filterDeclaredWindowPosts(run, subject, loadedPosts);
     const posts = postRecords.map(toSignalPost);
+    const postCohortSet = new Set(postRecords.map((post) => post.id));
+    // Only a declared window that actually removed posts narrows the comment
+    // cohort. Without that boundary a run-cohort subject still uses comments
+    // on posts stored by an earlier run, so a comments-only capture can emit
+    // a pain point.
+    const declaredWindowNarrowedPosts =
+      run.windowDeclared && postRecords.length < loadedPosts.length;
     const runComments = this.comments
       .listByRun(run.id)
       .filter((comment) => comment.deletedAt === undefined);
-    const comments = runComments.filter(
-      (comment) => !commentCohort || cohortSet.has(comment.postId),
-    );
+    // Listing/product comments stay scoped to the linked-post cohort. A
+    // run-cohort subject with a narrowing declared window may only use
+    // comments on posts that survived the window filter.
+    const comments = runComments.filter((comment) => {
+      if (commentCohort) {
+        return cohortSet.has(comment.postId);
+      }
+      return declaredWindowNarrowedPosts ? postCohortSet.has(comment.postId) : true;
+    });
     const snapshots = this.metrics
       .listByPostIds(postRecords.map((post) => post.id))
       .map(toMetricSnapshot);
@@ -1002,10 +1018,12 @@ export class SocialCaptureService {
     // one post, while a keyword run's cohort is already the run post set.
     const runPostCount = uniqueStrings(run.postIds).length;
 
-    // Success counts actual rows written by the run, not extension progress
-    // reports and not the subject cohort: a capture that streamed comments on
-    // pre-existing posts still succeeded even though it added no post rows.
-    const successRows = runPostCount + runComments.length;
+    // Success counts the accepted rows the run wrote, not the live cohort and
+    // not extension progress: a comment that was later tombstoned still made
+    // the capture succeed, and a capture that streamed comments on pre-existing
+    // posts still succeeded even though it added no post rows. Signals and
+    // trends below still read only the live rows.
+    const successRows = run.postCount + run.commentCount;
 
     // An empty capture with a query is still a failure; writing a "0 mentions"
     // trend point would present a failed run as a valid observation.

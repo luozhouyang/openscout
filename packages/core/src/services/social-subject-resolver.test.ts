@@ -1,6 +1,6 @@
 import type { SocialSignalSubjectType } from '@product-scout/contracts';
 import { AppError } from '@product-scout/shared';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import {
   SocialSubjectResolver,
@@ -18,7 +18,6 @@ interface ResolverOverrides {
 }
 
 function createResolver(overrides: ResolverOverrides = {}) {
-  const ensureKeyword = vi.fn(() => ({ id: 'keyword-1', term: 'ceramic mug' }));
   const resolver = new SocialSubjectResolver({
     listings: {
       findById: () => undefined,
@@ -27,7 +26,6 @@ function createResolver(overrides: ResolverOverrides = {}) {
     },
     keywords: {
       findById: () => undefined,
-      ensureKeyword,
       ...overrides.keywords,
     },
     niches: {
@@ -39,7 +37,7 @@ function createResolver(overrides: ResolverOverrides = {}) {
       ...overrides.opportunities,
     },
   });
-  return { resolver, ensureKeyword };
+  return { resolver };
 }
 
 function expectInvalidInput(run: () => unknown): AppError {
@@ -59,7 +57,7 @@ describe('SocialSubjectResolver', () => {
   it('resolves a persisted listing', () => {
     const { resolver } = createResolver({
       listings: {
-        findById: (id) => (id === 'listing-1' ? { id, title: 'Ceramic mug' } : undefined),
+        findById: (id) => (id === 'listing-1' ? { id } : undefined),
       },
     });
 
@@ -72,18 +70,15 @@ describe('SocialSubjectResolver', () => {
   it('rejects an unknown listing', () => {
     const { resolver } = createResolver();
 
-    const error = expectInvalidInput(() =>
-      resolver.resolve({ type: 'listing', id: 'listing-missing' }),
-    );
+    const error = expectInvalidInput(() => resolver.resolve({ type: 'listing', id: 'missing-1' }));
 
-    expect(error.message).toMatch(/listing/i);
+    expect(error.message).toMatch(/unknown listing/i);
   });
 
   it('resolves a product with canonical listings', () => {
     const { resolver } = createResolver({
       listings: {
-        listByProduct: (id) =>
-          id === 'product-1' ? [{ id: 'listing-1', title: 'Ceramic mug' }] : [],
+        listByProduct: (id) => (id === 'product-1' ? [{ id: 'listing-1' }] : []),
       },
     });
 
@@ -102,7 +97,7 @@ describe('SocialSubjectResolver', () => {
   });
 
   it('resolves a keyword and returns its term', () => {
-    const { resolver, ensureKeyword } = createResolver({
+    const { resolver } = createResolver({
       keywords: {
         findById: (id) => (id === 'keyword-1' ? { id, term: 'Stoneware   Mug' } : undefined),
       },
@@ -113,17 +108,14 @@ describe('SocialSubjectResolver', () => {
       id: 'keyword-1',
       keywordTerm: 'Stoneware   Mug',
     });
-    expect(ensureKeyword).not.toHaveBeenCalled();
   });
 
   it('rejects an unknown keyword', () => {
     const { resolver } = createResolver();
 
-    const error = expectInvalidInput(() =>
-      resolver.resolve({ type: 'keyword', id: 'keyword-missing' }),
-    );
+    const error = expectInvalidInput(() => resolver.resolve({ type: 'keyword', id: 'missing-2' }));
 
-    expect(error.message).toMatch(/keyword/i);
+    expect(error.message).toMatch(/unknown keyword/i);
   });
 
   it('resolves a niche and labels it with its name', () => {
@@ -143,17 +135,15 @@ describe('SocialSubjectResolver', () => {
   it('rejects an unknown niche', () => {
     const { resolver } = createResolver();
 
-    const error = expectInvalidInput(() =>
-      resolver.resolve({ type: 'niche', id: 'niche-missing' }),
-    );
+    const error = expectInvalidInput(() => resolver.resolve({ type: 'niche', id: 'missing-3' }));
 
-    expect(error.message).toMatch(/niche/i);
+    expect(error.message).toMatch(/unknown niche/i);
   });
 
   it('resolves a persisted opportunity', () => {
     const { resolver } = createResolver({
       opportunities: {
-        findById: (id) => (id === 'opportunity-1' ? { id, name: 'Mug bundle' } : undefined),
+        findById: (id) => (id === 'opportunity-1' ? { id } : undefined),
       },
     });
 
@@ -167,10 +157,10 @@ describe('SocialSubjectResolver', () => {
     const { resolver } = createResolver();
 
     const error = expectInvalidInput(() =>
-      resolver.resolve({ type: 'opportunity', id: 'opportunity-missing' }),
+      resolver.resolve({ type: 'opportunity', id: 'missing-4' }),
     );
 
-    expect(error.message).toMatch(/opportunity/i);
+    expect(error.message).toMatch(/unknown opportunity/i);
   });
 
   it('rejects category subjects until a category repository exists', () => {

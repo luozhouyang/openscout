@@ -585,6 +585,38 @@ describe('SocialCaptureService.handleBatch', () => {
     });
   });
 
+  it('extends a session window back to the earliest observed provenance', async () => {
+    const harness = createHarness();
+    const keyword = harness.keywords.ensureKeyword('ceramic mugs');
+    const earlier = '2026-12-10T09:00:00.000Z';
+    const earlyRecord = redditRecord('r-early');
+
+    const ack = await harness.service.handleBatch(
+      payload({
+        batchId: 'b1',
+        mode: 'session',
+        sessionId: 'session-1',
+        taskId: undefined,
+        session: { subject: { type: 'keyword', id: keyword.id } },
+        capturedAt: NOW,
+        records: [
+          {
+            ...earlyRecord,
+            provenance: { ...earlyRecord.provenance, capturedAt: earlier },
+          },
+        ],
+      }),
+    );
+
+    expect(ack.status).toBe('accepted');
+    // The first batch's capture time is NOW, but its record was observed
+    // earlier; the derived window must cover the observation.
+    expect(harness.runs.findById('session-1')).toMatchObject({
+      windowFrom: earlier,
+      windowTo: NOW,
+    });
+  });
+
   it('rejects a task batch that points at a session run', async () => {
     const harness = createHarness();
     const keyword = harness.keywords.ensureKeyword('ceramic mugs');
@@ -1153,6 +1185,72 @@ describe('SocialCaptureService finalization', () => {
     expect(demand?.sampleSize).toBe(1);
   });
 
+  it('does not feed comments on an out-of-window post to keyword signals', async () => {
+    const harness = createHarness();
+    const keyword = harness.keywords.ensureKeyword('ceramic mugs');
+    const started = await harness.service.startTask({
+      ...taskInput({ type: 'keyword', id: keyword.id }),
+      window: { from: '2026-12-10T00:00:00.000Z', to: '2026-12-12T00:00:00.000Z' },
+    });
+    const negative = 'The seal is weak and it leaks';
+
+    await harness.service.handleBatch(
+      payload({
+        batchId: 'b1',
+        taskId: started.runId,
+        records: [
+          { ...redditRecord('r-inside'), publishedAt: '2026-12-11T10:00:00.000Z' },
+          { ...redditRecord('r-outside'), publishedAt: '2026-12-01T10:00:00.000Z' },
+        ],
+        comments: ['c1', 'c2', 'c3'].map((externalId) => ({
+          ...redditComment(externalId, negative),
+          postExternalId: 'r-outside',
+        })),
+        done: true,
+      }),
+    );
+
+    const run = harness.runs.findById(started.runId);
+    expect(run?.status).toBe('completed');
+    expect(run?.commentCount).toBe(3);
+    // The comments belong to the run but their post is outside the declared
+    // window, so the keyword cohort must not use them for a pain point.
+    const painPoints = harness.signals
+      .listBySubject('keyword', keyword.id)
+      .filter((signal) => signal.signalType === 'pain_point');
+    expect(painPoints).toEqual([]);
+  });
+
+  it('excludes an out-of-window comment when the declared window filters its only post', async () => {
+    const harness = createHarness();
+    const keyword = harness.keywords.ensureKeyword('ceramic mugs');
+    const started = await harness.service.startTask({
+      ...taskInput({ type: 'keyword', id: keyword.id }),
+      window: { from: '2026-12-10T00:00:00.000Z', to: '2026-12-12T00:00:00.000Z' },
+    });
+    const negative = 'The seal is weak and it leaks';
+
+    await harness.service.handleBatch(
+      payload({
+        batchId: 'b1',
+        taskId: started.runId,
+        records: [{ ...redditRecord('r-outside'), publishedAt: '2026-12-01T10:00:00.000Z' }],
+        comments: ['c1', 'c2', 'c3'].map((externalId) => ({
+          ...redditComment(externalId, negative),
+          postExternalId: 'r-outside',
+        })),
+        done: true,
+      }),
+    );
+
+    const run = harness.runs.findById(started.runId);
+    expect(run).toMatchObject({ status: 'completed', postCount: 1, commentCount: 3 });
+    const painPoints = harness.signals
+      .listBySubject('keyword', keyword.id)
+      .filter((signal) => signal.signalType === 'pain_point');
+    expect(painPoints).toEqual([]);
+  });
+
   it('keeps every captured post for a session without a declared window', async () => {
     const harness = createHarness();
     const keyword = harness.keywords.ensureKeyword('ceramic mugs');
@@ -1180,6 +1278,25 @@ describe('SocialCaptureService finalization', () => {
       .listBySubject('keyword', keyword.id)
       .find((signal) => signal.signalType === 'demand');
     expect(demand?.sampleSize).toBe(2);
+  });
+
+  it('keeps signal and trend counts stable when the done batch is replayed', async () => {
+    const harness = createHarness();
+    const keyword = harness.keywords.ensureKeyword('ceramic mugs');
+    const started = await harness.service.startTask(taskInput({ type: 'keyword', id: keyword.id }));
+    const done = payload({ batchId: 'b1', taskId: started.runId, done: true });
+
+    await harness.service.handleBatch(done);
+    const signalCount = countRows(harness.database, 'social_signals');
+    const trendCount = countRows(harness.database, 'social_trend_points');
+    expect(signalCount).toBeGreaterThan(0);
+    expect(trendCount).toBe(1);
+
+    const replay = await harness.service.handleBatch(done);
+
+    expect(replay.status).toBe('accepted');
+    expect(countRows(harness.database, 'social_signals')).toBe(signalCount);
+    expect(countRows(harness.database, 'social_trend_points')).toBe(trendCount);
   });
 
   it('keeps one trend row when a deterministic point already exists', async () => {
@@ -1343,6 +1460,70 @@ describe('SocialCaptureService finalization', () => {
     expect(painPoints).toEqual([]);
   });
 
+  it('finalizes a comment-only run whose comments are tombstoned', async () => {
+    const harness = createHarness();
+    const listing = harness.listings.upsert({
+      id: 'listing-a',
+      platformId: 'etsy',
+      externalId: '111',
+      url: 'https://www.etsy.com/listing/111/ceramic-mug',
+      title: 'Ceramic Mug A',
+      firstSeenAt: NOW,
+      lastSeenAt: NOW,
+    });
+    const post = harness.posts.upsert({
+      id: 'stored-post',
+      platform: 'reddit',
+      externalId: 'r-1',
+      kind: 'post',
+      url: redditRecord('r-1').url,
+      firstSeenAt: NOW,
+      lastSeenAt: NOW,
+    });
+    new SocialPostListingRepository(harness.database.db).upsert({
+      postId: post.id,
+      listingId: listing.id,
+      mentionType: 'product_link',
+      method: 'url',
+      confidence: 1,
+    });
+
+    const started = await harness.service.startTask(taskInput({ type: 'listing', id: listing.id }));
+    const negative = 'The seal is weak and it leaks';
+    await harness.service.handleBatch(
+      payload({
+        batchId: 'b1',
+        taskId: started.runId,
+        records: [],
+        comments: ['c1', 'c2', 'c3'].map((externalId) => ({
+          ...redditComment(externalId, negative),
+          postExternalId: post.externalId,
+        })),
+      }),
+    );
+    expect(harness.runs.findById(started.runId)?.commentCount).toBe(3);
+
+    harness.database.sqlite
+      .prepare('UPDATE social_comments SET deleted_at = ? WHERE source_run_id = ?')
+      .run(NOW, started.runId);
+
+    const ack = await harness.service.handleBatch(
+      payload({ batchId: 'b2', taskId: started.runId, records: [], done: true }),
+    );
+
+    expect(ack.status).toBe('accepted');
+    // The accepted comment count decides success even though the live cohort
+    // is empty after tombstoning.
+    expect(harness.runs.findById(started.runId)).toMatchObject({
+      status: 'completed',
+      commentCount: 3,
+    });
+    const painPoints = harness.signals
+      .listBySubject('listing', listing.id)
+      .filter((signal) => signal.signalType === 'pain_point');
+    expect(painPoints).toEqual([]);
+  });
+
   it('emits a comment pain point for a comment-only capture', async () => {
     const harness = createHarness();
     const keyword = harness.keywords.ensureKeyword('ceramic mugs');
@@ -1381,6 +1562,43 @@ describe('SocialCaptureService finalization', () => {
       .filter((signal) => signal.signalType === 'pain_point');
     expect(painPoints).toHaveLength(1);
     expect(painPoints[0]?.platform).toBe('reddit');
+    expect(painPoints[0]?.sampleSize).toBe(3);
+    expect(painPoints[0]?.evidenceIds).toHaveLength(3);
+  });
+
+  it('emits a pain point when a comments-only keyword run targets an earlier post', async () => {
+    const harness = createHarness();
+    const keyword = harness.keywords.ensureKeyword('ceramic mugs');
+
+    // The post is stored by an earlier run; the second run captures only
+    // comments on it and has no declared window.
+    const first = await harness.service.startTask(taskInput({ type: 'keyword', id: keyword.id }));
+    await harness.service.handleBatch(
+      payload({ batchId: 'b1', taskId: first.runId, records: [redditRecord('r-1')], done: true }),
+    );
+    expect(harness.runs.findById(first.runId)?.status).toBe('completed');
+
+    const second = await harness.service.startTask(taskInput({ type: 'keyword', id: keyword.id }));
+    const negative = 'The seal is weak and it leaks';
+    await harness.service.handleBatch(
+      payload({
+        batchId: 'b1',
+        taskId: second.runId,
+        records: [],
+        comments: ['c1', 'c2', 'c3'].map((externalId) => redditComment(externalId, negative)),
+        done: true,
+      }),
+    );
+
+    expect(harness.runs.findById(second.runId)).toMatchObject({
+      status: 'completed',
+      postCount: 0,
+      commentCount: 3,
+    });
+    const painPoints = harness.signals
+      .listBySubject('keyword', keyword.id)
+      .filter((signal) => signal.signalType === 'pain_point');
+    expect(painPoints).toHaveLength(1);
     expect(painPoints[0]?.sampleSize).toBe(3);
     expect(painPoints[0]?.evidenceIds).toHaveLength(3);
   });

@@ -4,8 +4,10 @@ import type { SocialLinkMethod, SocialMentionType } from '@product-scout/databas
 /** One post ↔ listing match produced by a pluggable resolver. */
 export interface SocialProductLinkCandidate {
   listingId: string;
-  mentionType?: SocialMentionType;
-  method?: SocialLinkMethod;
+  /** How the listing was mentioned. Required so the writer never guesses. */
+  mentionType: SocialMentionType;
+  /** How the link was found (for v1 always an exact URL). */
+  method: SocialLinkMethod;
   /**
    * Required on purpose: a resolver must state its confidence, and the writer
    * skips a candidate whose confidence is not a finite number instead of
@@ -43,7 +45,8 @@ export interface SocialProductLinkResolverOptions {
  * `social_posts.attributes.productLinks` and produce no link.
  *
  * URLs are deduplicated, and two URLs that canonicalize to the same listing
- * yield one candidate. Candidates are returned in first-seen URL order.
+ * trigger a single lookup and yield one candidate. Candidates are returned in
+ * first-seen URL order.
  */
 export function createSocialProductLinkResolver(
   options: SocialProductLinkResolverOptions,
@@ -64,11 +67,18 @@ export function createSocialProductLinkResolver(
         continue;
       }
 
-      const listing = options.listings.findByPlatformExternalId(parsed.platform, parsed.externalId);
-      if (listing === undefined || seenListings.has(listing.id)) {
+      // Canonicalize before the lookup: two URLs for the same platform listing
+      // must not hit the listing repository twice.
+      const listingKey = `${parsed.platform}\u0000${parsed.externalId}`;
+      if (seenListings.has(listingKey)) {
         continue;
       }
-      seenListings.add(listing.id);
+      seenListings.add(listingKey);
+
+      const listing = options.listings.findByPlatformExternalId(parsed.platform, parsed.externalId);
+      if (listing === undefined) {
+        continue;
+      }
       candidates.push({
         listingId: listing.id,
         mentionType: 'product_link',
