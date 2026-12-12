@@ -23,7 +23,12 @@ export default defineConfig({
     // Nimbus scaffolds its own formatting (double quotes, `.astro`/`.mdx`
     // layout). Leave the docs site to its own tooling rather than rewriting
     // generated files from the repository root.
-    ignorePatterns: ['apps/docs/**'],
+    ignorePatterns: [
+      'apps/docs/**',
+      // Captured fixtures are machine-generated and hashed byte-for-byte in
+      // their manifest; reformatting them would invalidate every SHA-256.
+      'tests/fixtures/social/captured/**/*.json',
+    ],
   },
   run: {
     cache: true,

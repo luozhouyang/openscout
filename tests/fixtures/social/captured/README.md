@@ -100,11 +100,11 @@ payloads, not wrappers, so an adapter consumes `body` directly.
 
 A platform is only testable after it has at least:
 
-| Kind       | Purpose                                         |
-| ---------- | ----------------------------------------------- |
-| `search`   | list/search response with pagination metadata   |
-| `detail`   | single post/video/pin detail response           |
-| `comments` | comment list or continuation response           |
+| Kind       | Purpose                                       |
+| ---------- | --------------------------------------------- |
+| `search`   | list/search response with pagination metadata |
+| `detail`   | single post/video/pin detail response         |
+| `comments` | comment list or continuation response         |
 
 Add more fixtures for edge cases (empty results, missing optional fields,
 duplicate ids, second page). Keep each fixture limited to one response so the
@@ -126,19 +126,19 @@ for text under unknown keys. Numeric values under id keys are replaced with
 deterministic integers. Empty strings stay empty so missing-field behavior
 remains testable.
 
-| Raw value / field hint                                        | Replacement                                   |
-| ------------------------------------------------------------- | --------------------------------------------- |
-| absolute `http(s)` value, or a `url`/`media`/`image`/... key   | `https://example.invalid/<hash12>`            |
-| relative URL-like value                                       | `url:<hash12>`                                |
-| `token`, `secret`, `auth`, `session`, `cookie`, `signature`, … | `token:<hash12>`                              |
-| cursor / pagination keys (`cursor`, `after`, `next`, …)        | `cursor:<hash12>`                             |
-| `t3_*` value                                                  | `<platform>:post:<hash12>`                    |
-| `t1_*` value                                                  | `<platform>:comment:<hash12>`                 |
-| any other id-ish key                                          | `id:<hash12>`                                 |
-| names, usernames, handles, authors, owners, emails             | `name:<hash12>`                               |
-| titles, descriptions, body text, captions                     | `text:<hash12>`                               |
-| numeric id keys                                                | deterministic 12-digit integer                |
-| every other non-empty string                                  | `str:<hash12>`                                |
+| Raw value / field hint                                         | Replacement                        |
+| -------------------------------------------------------------- | ---------------------------------- |
+| absolute `http(s)` value, or a `url`/`media`/`image`/... key   | `https://example.invalid/<hash12>` |
+| relative URL-like value                                        | `url:<hash12>`                     |
+| `token`, `secret`, `auth`, `session`, `cookie`, `signature`, … | `token:<hash12>`                   |
+| cursor / pagination keys (`cursor`, `after`, `next`, …)        | `cursor:<hash12>`                  |
+| `t3_*` value                                                   | `<platform>:post:<hash12>`         |
+| `t1_*` value                                                   | `<platform>:comment:<hash12>`      |
+| any other id-ish key                                           | `id:<hash12>`                      |
+| names, usernames, handles, authors, owners, emails             | `name:<hash12>`                    |
+| titles, descriptions, body text, captions                      | `text:<hash12>`                    |
+| numeric id keys                                                | deterministic 12-digit integer     |
+| every other non-empty string                                   | `str:<hash12>`                     |
 
 `<hash12>` is the first 12 hex characters of SHA-256 over the sanitizer
 version, platform, hint class and raw value. Values are key-independent within
@@ -195,7 +195,10 @@ references are rejected by the validator.
 ## Loading fixtures in tests
 
 ```ts
-import { loadCapturedFixture, loadCapturedFixtures } from '../../../tools/social-capture/manifest.ts';
+import {
+  loadCapturedFixture,
+  loadCapturedFixtures,
+} from '../../../tools/social-capture/manifest.ts';
 
 const { entry, body } = await loadCapturedFixture('reddit', 'search');
 const comments = await loadCapturedFixtures('reddit', 'comments');
