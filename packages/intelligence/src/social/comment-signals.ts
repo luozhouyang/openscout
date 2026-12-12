@@ -29,8 +29,13 @@ const FULL_CONFIDENCE_SAMPLE = 20;
 /** Distinct negative themes at which the theme-count confidence factor saturates. */
 const FULL_CONFIDENCE_THEMES = 3;
 
-/** Unbounded candidate cap; negative-theme selection happens after extraction. */
-const MAX_COMMENT_THEMES = Number.MAX_SAFE_INTEGER;
+/**
+ * Candidate theme cap for one subject's grounded comments. It must stay well
+ * above the extractor's default of 20 so a real but low-frequency negative
+ * theme is not crowded out by frequent praise before sentiment filtering. It is
+ * finite so a pathological capture cannot make extraction unbounded.
+ */
+const MAX_COMMENT_THEMES = 500;
 
 const COMMENT_PAIN_POINT_METHODOLOGY =
   'repeated negative comment themes; not market-wide prevalence';

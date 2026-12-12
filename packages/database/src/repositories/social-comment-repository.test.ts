@@ -70,6 +70,38 @@ describe('SocialCommentRepository', () => {
     expect(repository.listByPost('post-1')).toHaveLength(1);
   });
 
+  it('keeps stored metadata on a text-only recapture', () => {
+    repository.upsertMany([commentInput()]);
+    const replay = repository.upsertMany([
+      commentInput({
+        text: 'Updated comment',
+        parentId: undefined,
+        authorExternalId: undefined,
+        authorHandle: undefined,
+        authorDisplayName: undefined,
+        language: undefined,
+        likeCount: undefined,
+        replyCount: undefined,
+        publishedAt: undefined,
+        evidenceId: undefined,
+        deletedAt: undefined,
+      }),
+    ]);
+
+    expect(replay[0]?.text).toBe('Updated comment');
+    expect(replay[0]?.parentId).toBe('tc-0');
+    expect(replay[0]?.authorExternalId).toBe('author-1');
+    expect(replay[0]?.authorHandle).toBe('commenter');
+    expect(replay[0]?.authorDisplayName).toBe('Commenter');
+    expect(replay[0]?.language).toBe('en');
+    expect(replay[0]?.likeCount).toBe(12);
+    expect(replay[0]?.replyCount).toBe(2);
+    expect(replay[0]?.publishedAt).toBe('2026-12-02T10:00:00.000Z');
+    expect(replay[0]?.evidenceId).toBe('evidence-1');
+    expect(replay[0]?.collectedAt).toBe('2026-12-03T00:00:00.000Z');
+    expect(replay[0]?.sourceRunId).toBe('run-1');
+  });
+
   it('lists a post newest published first, then id ascending, nulls last', () => {
     repository.upsertMany([
       commentInput({

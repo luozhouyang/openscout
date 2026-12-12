@@ -69,6 +69,13 @@ describe('SocialTrendRepository', () => {
     expect(repository.listLatest()).toHaveLength(1);
   });
 
+  it('finds a stored point by id for an idempotent retry', () => {
+    const [record] = repository.upsertPoints([trendInput()]);
+
+    expect(repository.findById('trend-1')).toEqual(record);
+    expect(repository.findById('trend-missing')).toBeUndefined();
+  });
+
   it('treats region and granularity as part of the identity', () => {
     repository.upsertPoints([trendInput()]);
     repository.upsertPoints([

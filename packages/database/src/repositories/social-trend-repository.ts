@@ -122,6 +122,15 @@ export class SocialTrendRepository {
     );
   }
 
+  /**
+   * Reads one trend point by its stored id. A retry after a lost acknowledgement
+   * can use this to avoid re-inserting evidence that already exists.
+   */
+  findById(id: string): SocialTrendPointRecord | undefined {
+    const row = this.db.select().from(socialTrendPoints).where(eq(socialTrendPoints.id, id)).get();
+    return row ? toRecord(row) : undefined;
+  }
+
   /** Trend points newest observed first, then platform, provider, term, id. */
   listLatest(query: ListSocialTrendPointsInput = {}): SocialTrendPointRecord[] {
     const conditions: SQL[] = [];

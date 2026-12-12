@@ -54,6 +54,12 @@ type SocialCommentRow = typeof socialComments.$inferSelect;
  * Comments are upserted on `(platform, externalId)` so replaying a capture
  * refreshes the text and counters while keeping the original surrogate id.
  * The result keeps the caller's input order.
+ *
+ * A recapture may be text-only: nullable columns use the newer value when it is
+ * present and otherwise keep the stored one, so a partial capture cannot erase
+ * an author, a counter or a publication timestamp. `text` and `sourceRunId`
+ * always come from the newest capture; the run id therefore names the last
+ * capture that wrote the row, not the first one.
  */
 export class SocialCommentRepository {
   constructor(private readonly db: DatabaseClient) {}
@@ -63,7 +69,9 @@ export class SocialCommentRepository {
    * `(platform, externalId)` and returned in the deduplicated input order.
    *
    * Pass `executor` to join a caller's transaction. On replay the text and
-   * counters refresh while the original surrogate id is kept.
+   * counters refresh while the original surrogate id is kept. Nullable data
+   * that the replay omits keeps its stored value; the run id always moves to
+   * the latest capture.
    */
   upsertMany(
     inputs: readonly UpsertSocialCommentInput[],
@@ -81,19 +89,19 @@ export class SocialCommentRepository {
         target: [socialComments.platform, socialComments.externalId],
         set: {
           postId: sql`excluded.post_id`,
-          parentId: sql`excluded.parent_id`,
-          authorExternalId: sql`excluded.author_external_id`,
-          authorHandle: sql`excluded.author_handle`,
-          authorDisplayName: sql`excluded.author_display_name`,
+          parentId: sql`coalesce(excluded.parent_id, ${socialComments.parentId})`,
+          authorExternalId: sql`coalesce(excluded.author_external_id, ${socialComments.authorExternalId})`,
+          authorHandle: sql`coalesce(excluded.author_handle, ${socialComments.authorHandle})`,
+          authorDisplayName: sql`coalesce(excluded.author_display_name, ${socialComments.authorDisplayName})`,
           text: sql`excluded.text`,
-          language: sql`excluded.language`,
-          likeCount: sql`excluded.like_count`,
-          replyCount: sql`excluded.reply_count`,
-          publishedAt: sql`excluded.published_at`,
+          language: sql`coalesce(excluded.language, ${socialComments.language})`,
+          likeCount: sql`coalesce(excluded.like_count, ${socialComments.likeCount})`,
+          replyCount: sql`coalesce(excluded.reply_count, ${socialComments.replyCount})`,
+          publishedAt: sql`coalesce(excluded.published_at, ${socialComments.publishedAt})`,
           collectedAt: sql`excluded.collected_at`,
           sourceRunId: sql`excluded.source_run_id`,
-          evidenceId: sql`excluded.evidence_id`,
-          deletedAt: sql`excluded.deleted_at`,
+          evidenceId: sql`coalesce(excluded.evidence_id, ${socialComments.evidenceId})`,
+          deletedAt: sql`coalesce(excluded.deleted_at, ${socialComments.deletedAt})`,
         },
       })
       .returning()

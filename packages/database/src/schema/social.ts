@@ -37,6 +37,8 @@ export const socialIngestRuns = sqliteTable(
     platformsJson: text('platforms_json').notNull().default('[]'),
     windowFrom: text('window_from'),
     windowTo: text('window_to'),
+    /** Whether the caller declared an explicit observation window (0/1 boolean). */
+    windowDeclared: integer('window_declared').notNull().default(0),
     status: text('status').notNull(),
     filePath: text('file_path'),
     fileHash: text('file_hash'),
@@ -144,6 +146,8 @@ export const socialComments = sqliteTable(
   (table) => [
     uniqueIndex('ux_social_comments_platform_external').on(table.platform, table.externalId),
     index('idx_social_comments_post').on(table.postId, table.publishedAt),
+    /** Finalize reads a run's captured comments in published order without a scan. */
+    index('idx_social_comments_source_run').on(table.sourceRunId, table.publishedAt),
     index('idx_social_comments_author').on(table.authorExternalId),
   ],
 );

@@ -1,0 +1,2 @@
+ALTER TABLE `social_ingest_runs` ADD `window_declared` integer DEFAULT 0 NOT NULL;--> statement-breakpoint
+CREATE INDEX `idx_social_comments_source_run` ON `social_comments` (`source_run_id`,`published_at`);

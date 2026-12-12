@@ -14,6 +14,13 @@ export type SocialCaptureRunMode = 'task' | 'session';
 /** Upper bound for the idempotency batch ids carried on a run. */
 const SOCIAL_INGEST_RUN_BATCH_ID_LIMIT = 1000;
 
+/**
+ * Upper bound for the post ids carried on a run. A session can observe more
+ * posts than a run should ever serialize; only the newest ids are kept so a
+ * later update still reflects the tail of the capture.
+ */
+export const SOCIAL_INGEST_RUN_POST_ID_LIMIT = 5000;
+
 export type SocialIngestRunStatus =
   | 'pending'
   | 'running'
@@ -46,6 +53,8 @@ export interface CreateSocialIngestRunInput {
   platforms?: string[] | undefined;
   windowFrom?: string | undefined;
   windowTo?: string | undefined;
+  /** Whether the caller explicitly declared the observation window; defaults to false. */
+  windowDeclared?: boolean | undefined;
   /** Defaults to `pending`; callers normally move it to `running` next. */
   status?: SocialIngestRunStatus | undefined;
   filePath?: string | undefined;
@@ -69,6 +78,11 @@ export interface UpdateSocialIngestRunInput {
   commentCount?: number | undefined;
   postIds?: string[] | undefined;
   batchIds?: string[] | undefined;
+  /** Activity window lower bound; undefined leaves the stored value unchanged. */
+  windowFrom?: string | undefined;
+  /** Activity window upper bound; undefined leaves the stored value unchanged. */
+  windowTo?: string | undefined;
+  windowDeclared?: boolean | undefined;
   recordCount?: number | undefined;
   importedCount?: number | undefined;
   updatedCount?: number | undefined;
@@ -121,6 +135,7 @@ export interface SocialIngestRunRecord {
   platforms: string[];
   windowFrom?: string | undefined;
   windowTo?: string | undefined;
+  windowDeclared: boolean;
   status: SocialIngestRunStatus;
   filePath?: string | undefined;
   fileHash?: string | undefined;
@@ -164,9 +179,16 @@ export class SocialIngestRunRepository {
       ...(input.extensionVersion !== undefined ? { extensionVersion: input.extensionVersion } : {}),
       ...(input.postCount !== undefined ? { postCount: input.postCount } : {}),
       ...(input.commentCount !== undefined ? { commentCount: input.commentCount } : {}),
-      ...(input.postIds !== undefined ? { postIdsJson: JSON.stringify(input.postIds) } : {}),
+      ...(input.postIds !== undefined
+        ? { postIdsJson: JSON.stringify(boundPostIds(input.postIds)) }
+        : {}),
       ...(input.batchIds !== undefined
         ? { batchIdsJson: JSON.stringify(boundBatchIds(input.batchIds)) }
+        : {}),
+      ...(input.windowFrom !== undefined ? { windowFrom: input.windowFrom } : {}),
+      ...(input.windowTo !== undefined ? { windowTo: input.windowTo } : {}),
+      ...(input.windowDeclared !== undefined
+        ? { windowDeclared: input.windowDeclared ? 1 : 0 }
         : {}),
       ...(input.recordCount !== undefined ? { recordCount: input.recordCount } : {}),
       ...(input.importedCount !== undefined ? { importedCount: input.importedCount } : {}),
@@ -255,13 +277,14 @@ function toValues(input: CreateSocialIngestRunInput): typeof socialIngestRuns.$i
     extensionVersion: input.extensionVersion ?? null,
     postCount: input.postCount ?? 0,
     commentCount: input.commentCount ?? 0,
-    postIdsJson: JSON.stringify(input.postIds ?? []),
+    postIdsJson: JSON.stringify(boundPostIds(input.postIds ?? [])),
     batchIdsJson: JSON.stringify(boundBatchIds(input.batchIds ?? [])),
     sourceId: input.sourceId ?? null,
     query: input.query ?? null,
     platformsJson: JSON.stringify(input.platforms ?? []),
     windowFrom: input.windowFrom ?? null,
     windowTo: input.windowTo ?? null,
+    windowDeclared: input.windowDeclared === true ? 1 : 0,
     status: input.status ?? 'pending',
     filePath: input.filePath ?? null,
     fileHash: input.fileHash ?? null,
@@ -279,6 +302,13 @@ function boundBatchIds(ids: string[]): string[] {
   return ids.length <= SOCIAL_INGEST_RUN_BATCH_ID_LIMIT
     ? ids
     : ids.slice(ids.length - SOCIAL_INGEST_RUN_BATCH_ID_LIMIT);
+}
+
+/** Keeps the newest post ids; a run never stores more than the cap. */
+function boundPostIds(ids: string[]): string[] {
+  return ids.length <= SOCIAL_INGEST_RUN_POST_ID_LIMIT
+    ? ids
+    : ids.slice(ids.length - SOCIAL_INGEST_RUN_POST_ID_LIMIT);
 }
 
 function toRecord(row: SocialIngestRunRow): SocialIngestRunRecord {
@@ -305,6 +335,7 @@ function toRecord(row: SocialIngestRunRow): SocialIngestRunRecord {
     platforms: parseJson<string[]>(row.platformsJson, []),
     ...(row.windowFrom === null ? {} : { windowFrom: row.windowFrom }),
     ...(row.windowTo === null ? {} : { windowTo: row.windowTo }),
+    windowDeclared: row.windowDeclared !== 0,
     status: row.status as SocialIngestRunStatus,
     ...(row.filePath === null ? {} : { filePath: row.filePath }),
     ...(row.fileHash === null ? {} : { fileHash: row.fileHash }),

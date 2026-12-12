@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createDatabase } from '../client.ts';
 import {
+  SOCIAL_INGEST_RUN_POST_ID_LIMIT,
   SocialIngestRunRepository,
   type CreateSocialIngestRunInput,
 } from './social-ingest-run-repository.ts';
@@ -25,7 +26,7 @@ function runInput(overrides: Partial<CreateSocialIngestRunInput> = {}): CreateSo
     accessMethod: 'user-assisted',
     provider: 'chrome-extension',
     platforms: ['tiktok'],
-    filePath: '/tmp/tiktok.ndjson',
+    filePath: 'captures/tiktok.ndjson',
     fileHash: 'abc123',
     createdAt: '2026-12-02T00:00:00.000Z',
     ...overrides,
@@ -42,8 +43,9 @@ describe('SocialIngestRunRepository', () => {
       accessMethod: 'user-assisted',
       provider: 'chrome-extension',
       platforms: ['tiktok'],
+      windowDeclared: false,
       status: 'pending',
-      filePath: '/tmp/tiktok.ndjson',
+      filePath: 'captures/tiktok.ndjson',
       fileHash: 'abc123',
       recordCount: 0,
       importedCount: 0,
@@ -135,6 +137,32 @@ describe('SocialIngestRunRepository', () => {
     expect(repository.list({ limit: 2 }).map((run) => run.id)).toEqual(['run-api', 'run-a']);
   });
 
+  it('roundtrips a declared window as a boolean', () => {
+    const created = repository.create(runInput({ windowDeclared: true }));
+
+    expect(created.windowDeclared).toBe(true);
+    expect(repository.findById('run-1')?.windowDeclared).toBe(true);
+
+    expect(repository.update('run-1', { windowDeclared: false })?.windowDeclared).toBe(false);
+    expect(repository.findById('run-1')?.windowDeclared).toBe(false);
+  });
+
+  it('updates one window bound without touching the other', () => {
+    const created = repository.create(
+      runInput({
+        windowFrom: '2026-12-01T00:00:00.000Z',
+        windowTo: '2026-12-02T00:00:00.000Z',
+      }),
+    );
+    expect(created.windowFrom).toBe('2026-12-01T00:00:00.000Z');
+    expect(created.windowTo).toBe('2026-12-02T00:00:00.000Z');
+
+    const updated = repository.update('run-1', { windowTo: '2026-12-03T00:00:00.000Z' });
+    expect(updated?.windowFrom).toBe('2026-12-01T00:00:00.000Z');
+    expect(updated?.windowTo).toBe('2026-12-03T00:00:00.000Z');
+    expect(repository.findById('run-1')).toEqual(updated);
+  });
+
   it('keeps at most the newest 1,000 batch ids', () => {
     repository.create(runInput());
     const ids = Array.from({ length: 1_005 }, (_, index) => `batch-${index}`);
@@ -143,6 +171,24 @@ describe('SocialIngestRunRepository', () => {
     expect(updated?.batchIds).toHaveLength(1_000);
     expect(updated?.batchIds[0]).toBe('batch-5');
     expect(updated?.batchIds.at(-1)).toBe('batch-1004');
+  });
+
+  it('keeps at most the newest 5,000 post ids on create and update', () => {
+    const ids = Array.from(
+      { length: SOCIAL_INGEST_RUN_POST_ID_LIMIT + 5 },
+      (_, index) => `post-${index}`,
+    );
+
+    const created = repository.create(runInput({ postIds: ids }));
+    expect(created.postIds).toHaveLength(SOCIAL_INGEST_RUN_POST_ID_LIMIT);
+    expect(created.postIds[0]).toBe('post-5');
+    expect(created.postIds.at(-1)).toBe(`post-${SOCIAL_INGEST_RUN_POST_ID_LIMIT + 4}`);
+
+    repository.create(runInput({ id: 'run-2' }));
+    const updated = repository.update('run-2', { postIds: ids });
+    expect(updated?.postIds).toHaveLength(SOCIAL_INGEST_RUN_POST_ID_LIMIT);
+    expect(updated?.postIds[0]).toBe('post-5');
+    expect(updated?.postIds.at(-1)).toBe(`post-${SOCIAL_INGEST_RUN_POST_ID_LIMIT + 4}`);
   });
 
   it('returns empty results on an empty database', () => {

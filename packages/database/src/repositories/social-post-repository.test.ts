@@ -94,6 +94,57 @@ describe('SocialPostRepository', () => {
     expect(repository.listByPlatform('tiktok')).toHaveLength(1);
   });
 
+  it('keeps stored content when a replay omits its optional fields', () => {
+    const first = repository.upsert(postInput());
+    const replay = repository.upsert(
+      postInput({
+        title: undefined,
+        text: undefined,
+        language: undefined,
+        authorExternalId: undefined,
+        authorHandle: undefined,
+        authorDisplayName: undefined,
+        authorFollowerCount: undefined,
+        lastIngestRunId: undefined,
+        publishedAt: undefined,
+        contentHash: undefined,
+        authState: undefined,
+        evidenceId: undefined,
+        attributes: { music: 'updated' },
+        lastSeenAt: '2026-12-05T00:00:00.000Z',
+      }),
+    );
+
+    expect(replay.id).toBe(first.id);
+    expect(replay.title).toBe('Linen tote review');
+    expect(replay.text).toBe('An honest review of the linen tote');
+    expect(replay.language).toBe('en');
+    expect(replay.authorExternalId).toBe('creator-1');
+    expect(replay.authorHandle).toBe('creator');
+    expect(replay.authorDisplayName).toBe('Creator');
+    expect(replay.authorFollowerCount).toBe(1200);
+    expect(replay.lastIngestRunId).toBe('run-1');
+    expect(replay.publishedAt).toBe('2026-12-01T10:00:00.000Z');
+    expect(replay.contentHash).toBe('hash-1');
+    expect(replay.authState).toBe('anonymous');
+    // Provenance columns still come from the newest observation.
+    expect(replay.attributes).toEqual({ music: 'updated' });
+    expect(replay.lastSeenAt).toBe('2026-12-05T00:00:00.000Z');
+    expect(replay.firstSeenAt).toBe('2026-12-02T00:00:00.000Z');
+  });
+
+  it('merges replayed attributes so a partial capture cannot erase productLinks', () => {
+    const productLinks = [{ listingId: 'listing-1', confidence: 0.9 }];
+    repository.upsert(postInput({ attributes: { productLinks, music: 'original' } }));
+
+    const partial = repository.upsert(postInput({ attributes: undefined }));
+    expect(partial.attributes).toEqual({ productLinks, music: 'original' });
+
+    const patchedLinks = [{ listingId: 'listing-2', confidence: 0.8 }];
+    const patched = repository.upsert(postInput({ attributes: { productLinks: patchedLinks } }));
+    expect(patched.attributes).toEqual({ productLinks: patchedLinks, music: 'original' });
+  });
+
   it('lists a platform newest published first, then id ascending, nulls last', () => {
     repository.upsert(
       postInput({

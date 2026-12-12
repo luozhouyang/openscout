@@ -69,7 +69,9 @@ type SocialPostRow = typeof socialPosts.$inferSelect;
  *
  * Writes are idempotent on the platform's external id: a replay updates the
  * content fields and `lastSeenAt` while keeping the original surrogate id and
- * `firstSeenAt`. Reads never invent fields; an absent column stays omitted.
+ * `firstSeenAt`. A partial recapture only writes the content it carries, so a
+ * replay cannot erase a title, an author or a timestamp it did not observe.
+ * Reads never invent fields; an absent column stays omitted.
  */
 export class SocialPostRepository {
   constructor(private readonly db: DatabaseClient) {}
@@ -226,23 +228,25 @@ function conflictUpdateSet() {
   return {
     kind: sql`excluded.kind`,
     url: sql`excluded.url`,
-    title: sql`excluded.title`,
-    text: sql`excluded.text`,
-    language: sql`excluded.language`,
-    authorExternalId: sql`excluded.author_external_id`,
-    authorHandle: sql`excluded.author_handle`,
-    authorDisplayName: sql`excluded.author_display_name`,
-    authorFollowerCount: sql`excluded.author_follower_count`,
-    lastIngestRunId: sql`excluded.last_ingest_run_id`,
-    publishedAt: sql`excluded.published_at`,
+    title: sql`coalesce(excluded.title, ${socialPosts.title})`,
+    text: sql`coalesce(excluded.text, ${socialPosts.text})`,
+    language: sql`coalesce(excluded.language, ${socialPosts.language})`,
+    authorExternalId: sql`coalesce(excluded.author_external_id, ${socialPosts.authorExternalId})`,
+    authorHandle: sql`coalesce(excluded.author_handle, ${socialPosts.authorHandle})`,
+    authorDisplayName: sql`coalesce(excluded.author_display_name, ${socialPosts.authorDisplayName})`,
+    authorFollowerCount: sql`coalesce(excluded.author_follower_count, ${socialPosts.authorFollowerCount})`,
+    lastIngestRunId: sql`coalesce(excluded.last_ingest_run_id, ${socialPosts.lastIngestRunId})`,
+    publishedAt: sql`coalesce(excluded.published_at, ${socialPosts.publishedAt})`,
     // Keep the surrogate id and firstSeenAt untouched; time only moves forward.
     lastSeenAt: sql`max(excluded.last_seen_at, ${socialPosts.lastSeenAt})`,
-    contentHash: sql`excluded.content_hash`,
-    authState: sql`excluded.auth_state`,
-    attributesJson: sql`excluded.attributes_json`,
+    contentHash: sql`coalesce(excluded.content_hash, ${socialPosts.contentHash})`,
+    authState: sql`coalesce(excluded.auth_state, ${socialPosts.authState})`,
+    // JSON merge patch: keys absent from a partial recapture survive, while
+    // keys it carries (productLinks, music, ...) replace the stored values.
+    attributesJson: sql`json_patch(${socialPosts.attributesJson}, excluded.attributes_json)`,
     qualityFlagsJson: sql`excluded.quality_flags_json`,
-    evidenceId: sql`excluded.evidence_id`,
-    deletedAt: sql`excluded.deleted_at`,
+    evidenceId: sql`coalesce(excluded.evidence_id, ${socialPosts.evidenceId})`,
+    deletedAt: sql`coalesce(excluded.deleted_at, ${socialPosts.deletedAt})`,
   };
 }
 
