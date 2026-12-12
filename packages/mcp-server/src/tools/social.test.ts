@@ -1,7 +1,7 @@
-import type { SocialIngestResult } from '@product-scout/core';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import type {
+  SocialCommentRecord,
   SocialMetricRecord,
   SocialPostRecord,
   SocialServicePort,
@@ -55,6 +55,29 @@ const testMetricA: SocialMetricRecord = {
   evidenceId: 'soc-ev-metric-1',
 };
 
+const testCommentA: SocialCommentRecord = {
+  id: 'sc-1',
+  postId: 'sp-1',
+  platform: 'tiktok',
+  externalId: 'tt-comment-1',
+  authorHandle: 'leaky.lid',
+  text: 'The lid leaks after two weeks',
+  publishedAt: '2026-12-02T01:00:00.000Z',
+  collectedAt: '2026-12-02T02:00:00.000Z',
+  evidenceId: 'soc-ev-comment-1',
+};
+
+const testCommentB: SocialCommentRecord = {
+  id: 'sc-2',
+  postId: 'sp-2',
+  platform: 'pinterest',
+  externalId: 'pin-comment-1',
+  parentId: 'pin-comment-0',
+  text: 'Mine leaks too',
+  collectedAt: '2026-12-02T02:00:00.000Z',
+  evidenceId: 'soc-ev-comment-2',
+};
+
 const testSignal: SocialSignalRecord = {
   id: 'ss-1',
   subjectType: 'listing',
@@ -90,20 +113,6 @@ const testTrend: SocialTrendRecord = {
   createdAt: NOW,
 };
 
-const testIngestResult: SocialIngestResult = {
-  runId: 'run-2',
-  status: 'completed',
-  recordCount: 2,
-  importedCount: 2,
-  updatedCount: 0,
-  skippedCount: 0,
-  errorCount: 0,
-  warnings: [],
-  errors: [],
-  postIds: ['sp-1', 'sp-2'],
-  signals: [testSignal],
-};
-
 function createFakeSocial(overrides: Partial<SocialServicePort> = {}): SocialServicePort {
   const metricsByPost: Record<string, SocialMetricRecord[]> = { 'sp-1': [testMetricA] };
   return {
@@ -120,6 +129,21 @@ function createFakeSocial(overrides: Partial<SocialServicePort> = {}): SocialSer
         [testPostA, testPostB].find(
           (post) => post.platform === platform && post.externalId === externalId,
         ),
+    },
+    comments: {
+      search: (query, limit = 20) =>
+        [testCommentA, testCommentB]
+          .filter((comment) => (comment.text ?? '').toLowerCase().includes(query.toLowerCase()))
+          .slice(0, limit),
+      listByPost: (postId, limit = 20) =>
+        [testCommentA, testCommentB].filter((comment) => comment.postId === postId).slice(0, limit),
+    },
+    // The legacy Zeeschuimer port stays on the interface until Task 11 removes
+    // it; no MCP tool reaches it any more.
+    ingest: {
+      importZeeschuimer: async () => {
+        throw new Error('legacy import is not exposed by MCP');
+      },
     },
     metrics: {
       latestForPost: (postId) => metricsByPost[postId]?.[0],
@@ -146,9 +170,6 @@ function createFakeSocial(overrides: Partial<SocialServicePort> = {}): SocialSer
               (query.granularity === undefined || point.granularity === query.granularity),
           )
           .slice(0, query.limit ?? 200),
-    },
-    ingest: {
-      importZeeschuimer: async () => testIngestResult,
     },
     ...overrides,
   };
@@ -314,117 +335,101 @@ describe('social tools', () => {
     expect(trends.warnings.length).toBeGreaterThan(0);
   });
 
-  it('requires confirmation and exactly one import source', async () => {
-    const registry = createToolRegistry(servicesWithSocial());
-
-    await expect(registry.call('import_social_export', { ndjson: '{}' }, {})).rejects.toMatchObject(
-      { code: 'INVALID_INPUT' },
-    );
-
-    await expect(
-      registry.call(
-        'import_social_export',
-        { filePath: '/tmp/a.ndjson', ndjson: '{}' },
-        { confirmed: true },
-      ),
-    ).rejects.toMatchObject({ code: 'INVALID_INPUT' });
-
-    await expect(
-      registry.call('import_social_export', {}, { confirmed: true }),
-    ).rejects.toMatchObject({ code: 'INVALID_INPUT' });
-  });
-
-  it('imports inline NDJSON and mirrors the ingest result', async () => {
+  it('searches comments and returns evidence ids', async () => {
     const registry = createToolRegistry(servicesWithSocial());
     const result = (await registry.call(
-      'import_social_export',
-      { ndjson: '{"platform":"tiktok"}\n', includeRaw: false },
-      { confirmed: true },
+      'search_social_comments',
+      { query: 'leaks', limit: 10 },
+      {},
     )) as {
       status: string;
-      ingestStatus: string;
-      runId: string;
-      recordCount: number;
-      importedCount: number;
-      postIds: string[];
-      postIdsTotal: number;
-      signalCount: number;
+      comments: Array<{ id: string; postId: string; evidenceIds: string[] }>;
       evidenceIds: string[];
+      count: number;
     };
 
-    expect(result).toMatchObject({
-      status: 'ok',
-      ingestStatus: 'completed',
-      runId: 'run-2',
-      recordCount: 2,
-      importedCount: 2,
-      postIds: ['sp-1', 'sp-2'],
-      postIdsTotal: 2,
-      signalCount: 1,
-    });
-    expect(result.evidenceIds).toEqual(testSignal.evidenceIds);
+    expect(result.status).toBe('ok');
+    expect(result.count).toBe(2);
+    expect(result.comments[0]).toMatchObject({ id: testCommentA.id, postId: testPostA.id });
+    expect(result.comments[0]?.evidenceIds).toContain('soc-ev-comment-1');
+    expect(result.evidenceIds).toEqual(['soc-ev-comment-1', 'soc-ev-comment-2']);
   });
 
-  it('passes the import options through to the ingest service', async () => {
-    const importZeeschuimer = vi.fn(async () => testIngestResult);
-    const registry = createToolRegistry(servicesWithSocial({ ingest: { importZeeschuimer } }));
+  it('lists the comments of one post and filters by platform', async () => {
+    const registry = createToolRegistry(servicesWithSocial());
+    const byPost = (await registry.call(
+      'search_social_comments',
+      { postId: testPostB.id },
+      {},
+    )) as { status: string; comments: Array<{ id: string }> };
 
-    await registry.call(
-      'import_social_export',
-      {
-        ndjson: '{}',
-        runId: 'run-9',
-        query: 'cozy desk',
-        subject: { type: 'niche', id: 'n1' },
-        window: { from: '2026-12-01T00:00:00.000Z', to: '2026-12-02T00:00:00.000Z' },
-        includeRaw: true,
-      },
-      { confirmed: true },
-    );
+    expect(byPost.status).toBe('ok');
+    expect(byPost.comments.map((comment) => comment.id)).toEqual([testCommentB.id]);
 
-    expect(importZeeschuimer).toHaveBeenCalledWith({
-      ndjson: '{}',
-      runId: 'run-9',
-      query: 'cozy desk',
-      subject: { type: 'niche', id: 'n1' },
-      window: { from: '2026-12-01T00:00:00.000Z', to: '2026-12-02T00:00:00.000Z' },
-      includeRaw: true,
-    });
+    const filtered = (await registry.call(
+      'search_social_comments',
+      { query: 'leaks', platform: 'pinterest' },
+      {},
+    )) as { comments: Array<{ id: string }> };
+
+    expect(filtered.comments.map((comment) => comment.id)).toEqual([testCommentB.id]);
   });
 
-  it('returns unsupported without importing when the social service is absent', async () => {
-    const registry = createToolRegistry(createFakeServices());
+  it('reports missing comments as not_found', async () => {
+    const registry = createToolRegistry(servicesWithSocial());
     const result = (await registry.call(
-      'import_social_export',
-      { ndjson: '{}' },
-      { confirmed: true },
-    )) as { status: string; warnings: string[]; recordCount: number; postIds: string[] };
+      'search_social_comments',
+      { query: 'no-such-comment' },
+      {},
+    )) as { status: string; warnings: string[]; comments: unknown[]; evidenceIds: string[] };
 
-    expect(result).toMatchObject({
-      status: 'unsupported',
-      recordCount: 0,
-      postIds: [],
-    });
+    expect(result).toMatchObject({ status: 'not_found', comments: [], evidenceIds: [] });
     expect(result.warnings.length).toBeGreaterThan(0);
   });
 
-  it('returns unsupported for a missing export file instead of throwing', async () => {
+  it('requires a query or post id for comment search', async () => {
     const registry = createToolRegistry(servicesWithSocial());
-    const result = (await registry.call(
-      'import_social_export',
-      { filePath: '/definitely/missing/social-export.ndjson' },
-      { confirmed: true },
-    )) as { status: string; warnings: string[] };
+    await expect(registry.call('search_social_comments', {}, {})).rejects.toMatchObject({
+      code: 'INVALID_INPUT',
+    });
+  });
 
-    expect(result.status).toBe('unsupported');
-    expect(result.warnings[0]).toContain('could not read');
+  it('is unsupported for comments without the social service', async () => {
+    const registry = createToolRegistry(createFakeServices());
+    const result = (await registry.call('search_social_comments', { query: 'leaks' }, {})) as {
+      status: string;
+      warnings: string[];
+      comments: unknown[];
+    };
+
+    expect(result).toMatchObject({ status: 'unsupported', comments: [] });
+    expect(result.warnings.length).toBeGreaterThan(0);
+  });
+
+  it('is unsupported for comments when the comment repository is absent', async () => {
+    const social = createFakeSocial();
+    delete (social as { comments?: unknown }).comments;
+    const registry = createToolRegistry(createFakeServices({ social }));
+    const result = (await registry.call('search_social_comments', { query: 'leaks' }, {})) as {
+      status: string;
+      warnings: string[];
+      comments: unknown[];
+    };
+
+    expect(result).toMatchObject({ status: 'unsupported', comments: [] });
+    expect(result.warnings.length).toBeGreaterThan(0);
+  });
+
+  it('does not expose import_social_export', async () => {
+    const registry = createToolRegistry(servicesWithSocial());
+    await expect(registry.call('import_social_export', {})).rejects.toThrow(/unknown tool/i);
   });
 
   it('keeps the social tools out of the core budget', () => {
     const registry = createToolRegistry(servicesWithSocial(), { toolset: 'core' });
     expect(registry.get('search_social_posts')).toBeUndefined();
+    expect(registry.get('search_social_comments')).toBeUndefined();
     expect(registry.get('get_product_social_signals')).toBeUndefined();
     expect(registry.get('get_social_trends')).toBeUndefined();
-    expect(registry.get('import_social_export')).toBeUndefined();
   });
 });

@@ -1,5 +1,3 @@
-import { readFile, stat } from 'node:fs/promises';
-
 import {
   SocialContentKindSchema,
   SocialPlatformSchema,
@@ -9,12 +7,12 @@ import {
   SocialTrendGranularitySchema,
   SocialTrendKindSchema,
 } from '@product-scout/contracts';
-import type { SocialIngestResult } from '@product-scout/core';
 import { AppError } from '@product-scout/shared';
 import { z } from 'zod';
 
 import type {
   McpServices,
+  SocialCommentRecord,
   SocialMetricRecord,
   SocialPostRecord,
   SocialSignalRecord,
@@ -22,20 +20,7 @@ import type {
   SocialTrendRecord,
 } from '../services.ts';
 import { defineTool, type McpToolDefinition } from '../tool-registry.ts';
-import {
-  clampLimit,
-  recordArtifact,
-  resultSchema,
-  type ToolStatus,
-  uniqueStrings,
-  unsupported,
-} from './helpers.ts';
-
-/** Hard cap on the export accepted by one import call, before it is read. */
-const MAX_IMPORT_BYTES = 50 * 1024 * 1024;
-
-/** Bound on the post ids echoed by an import result. */
-const MAX_RESULT_POST_IDS = 100;
+import { clampLimit, recordArtifact, resultSchema, uniqueStrings, unsupported } from './helpers.ts';
 
 const engagementSchema = z.object({
   viewCount: z.number().int().nonnegative().optional(),
@@ -63,6 +48,19 @@ const socialPostItemSchema = z.object({
   lastSeenAt: z.string().min(1),
   authorHandle: z.string().optional(),
   engagement: engagementSchema.optional(),
+  evidenceIds: z.array(z.string().min(1)),
+});
+
+const socialCommentItemSchema = z.object({
+  id: z.string().min(1),
+  postId: z.string().min(1),
+  platform: SocialPlatformSchema,
+  externalId: z.string().min(1),
+  parentId: z.string().min(1).optional(),
+  text: z.string(),
+  authorHandle: z.string().optional(),
+  publishedAt: z.string().min(1).optional(),
+  collectedAt: z.string().min(1),
   evidenceIds: z.array(z.string().min(1)),
 });
 
@@ -95,28 +93,6 @@ const socialTrendPointSchema = z.object({
   sourceRunId: z.string().min(1).optional(),
   evidenceIds: z.array(z.string().min(1)),
 });
-
-const importErrorSchema = z.object({
-  code: z.string().min(1),
-  message: z.string(),
-  line: z.number().int().positive().optional(),
-  platform: z.string().optional(),
-  externalId: z.string().optional(),
-});
-
-const importResultShape = {
-  runId: z.string().min(1).optional(),
-  ingestStatus: z.enum(['completed', 'partial', 'failed']).optional(),
-  recordCount: z.number().int().nonnegative(),
-  importedCount: z.number().int().nonnegative(),
-  updatedCount: z.number().int().nonnegative(),
-  skippedCount: z.number().int().nonnegative(),
-  errorCount: z.number().int().nonnegative(),
-  errors: z.array(importErrorSchema),
-  postIds: z.array(z.string().min(1)),
-  postIdsTotal: z.number().int().nonnegative(),
-  signalCount: z.number().int().nonnegative(),
-} as const;
 
 function toEngagement(metric: SocialMetricRecord | undefined): EngagementOutput | undefined {
   if (metric === undefined) {
@@ -193,40 +169,26 @@ function toTrendPoint(record: SocialTrendRecord) {
 function missingSocialOutput() {
   return [
     'social repositories are not available in this deployment',
-    'no social posts, metrics, signals or trends were read or synthesized',
+    'no social posts, comments, metrics, signals or trends were read or synthesized',
   ];
 }
 
-function unsupportedImport(warnings: string[]) {
-  return {
-    ...unsupported(warnings),
-    recordCount: 0,
-    importedCount: 0,
-    updatedCount: 0,
-    skippedCount: 0,
-    errorCount: 0,
-    errors: [],
-    postIds: [],
-    postIdsTotal: 0,
-    signalCount: 0,
-  };
-}
-
-function importToolStatus(result: SocialIngestResult): ToolStatus {
-  if (result.status === 'completed' || result.status === 'partial') {
-    return 'ok';
-  }
-  const successes = result.importedCount + result.updatedCount + result.skippedCount;
-  return successes > 0 ? 'ok' : 'not_found';
+function missingCommentsOutput() {
+  return [
+    'the social comment repository is not available in this deployment',
+    'no social comments were read',
+  ];
 }
 
 function describeFilters(input: {
   query?: string | undefined;
+  postId?: string | undefined;
   platform?: string | undefined;
   kind?: string | undefined;
 }): string {
   const parts = [
     ...(input.query === undefined ? [] : [`query "${input.query}"`]),
+    ...(input.postId === undefined ? [] : [`post "${input.postId}"`]),
     ...(input.platform === undefined ? [] : [`platform "${input.platform}"`]),
     ...(input.kind === undefined ? [] : [`kind "${input.kind}"`]),
   ];
@@ -354,6 +316,84 @@ export function socialTools(services: McpServices): McpToolDefinition[] {
     }),
 
     defineTool({
+      name: 'search_social_comments',
+      description:
+        'Search captured social comments by full-text query and/or the comments on one captured post, optionally filtered by platform. Returns comment text, authorship and every evidence id behind it.',
+      mutates: false,
+      input: z
+        .object({
+          query: z.string().min(1).optional(),
+          postId: z.string().min(1).optional(),
+          platform: SocialPlatformSchema.optional(),
+          limit: z.number().int().min(1).max(100).optional(),
+        })
+        .refine((input) => input.query !== undefined || input.postId !== undefined, {
+          message: 'provide query or postId',
+        }),
+      output: resultSchema({
+        comments: z.array(socialCommentItemSchema),
+        count: z.number().int().nonnegative(),
+      }),
+      handler: (input) => {
+        const social = services.social;
+        if (social === undefined) {
+          return { ...unsupported(missingSocialOutput()), comments: [], count: 0 };
+        }
+        const commentsRepository = social.comments;
+        if (commentsRepository === undefined) {
+          return { ...unsupported(missingCommentsOutput()), comments: [], count: 0 };
+        }
+
+        const limit = clampLimit(input.limit, 20, 100);
+        let records: SocialCommentRecord[];
+        if (input.query !== undefined) {
+          records = commentsRepository.search(input.query, limit);
+          if (input.postId !== undefined) {
+            records = records.filter((record) => record.postId === input.postId);
+          }
+        } else {
+          // The input refinement rejects this, but keep the handler total.
+          records = commentsRepository.listByPost(input.postId as string, limit);
+        }
+        if (input.platform !== undefined) {
+          records = records.filter((record) => record.platform === input.platform);
+        }
+
+        const warnings: string[] = [];
+        const comments = records.map((record) => {
+          const evidenceIds = uniqueStrings([record.evidenceId]);
+          if (evidenceIds.length === 0) {
+            warnings.push(`social comment ${record.id} has no evidence`);
+          }
+          return {
+            id: record.id,
+            postId: record.postId,
+            platform: record.platform,
+            externalId: record.externalId,
+            ...(record.parentId === undefined ? {} : { parentId: record.parentId }),
+            text: record.text ?? '',
+            ...(record.authorHandle === undefined ? {} : { authorHandle: record.authorHandle }),
+            ...(record.publishedAt === undefined ? {} : { publishedAt: record.publishedAt }),
+            collectedAt: record.collectedAt,
+            evidenceIds,
+          };
+        });
+
+        if (comments.length === 0) {
+          warnings.unshift(`no social comments matched ${describeFilters(input)}`);
+        }
+
+        return {
+          status: comments.length > 0 ? ('ok' as const) : ('not_found' as const),
+          warnings,
+          evidenceIds: uniqueStrings(comments.flatMap((comment) => comment.evidenceIds)),
+          comments,
+          count: comments.length,
+        };
+      },
+    }),
+
+    defineTool({
       name: 'get_product_social_signals',
       description:
         'Load the latest computed social signal per (platform, signal type) for a listing, product, niche, keyword, opportunity or category. Signals are read from the database; missing scores stay absent.',
@@ -441,109 +481,6 @@ export function socialTools(services: McpServices): McpToolDefinition[] {
           evidenceIds: uniqueStrings(points.flatMap((point) => point.evidenceIds)),
           points,
           count: points.length,
-        };
-      },
-    }),
-
-    defineTool({
-      name: 'import_social_export',
-      description:
-        'Import a user-assisted Zeeschuimer NDJSON export from a local file path or inline NDJSON. Never fetches the network. Writes posts, metric snapshots, evidence and optional signals; returns the ingest run counters and evidence ids. This mutates application state and must be explicitly confirmed.',
-      mutates: true,
-      timeoutMs: 120_000,
-      input: z.object({
-        filePath: z.string().min(1).optional(),
-        ndjson: z.string().optional(),
-        runId: z.string().min(1).optional(),
-        query: z.string().min(1).optional(),
-        subject: z
-          .object({
-            type: SocialSignalSubjectTypeSchema,
-            id: z.string().min(1),
-          })
-          .optional(),
-        window: z.object({ from: z.string().min(1), to: z.string().min(1) }).optional(),
-        includeRaw: z.boolean().optional(),
-      }),
-      output: resultSchema(importResultShape),
-      handler: async (input) => {
-        const social = services.social;
-        if (social === undefined) {
-          return unsupportedImport(missingSocialOutput());
-        }
-        if ((input.filePath === undefined) === (input.ndjson === undefined)) {
-          throw new AppError('INVALID_INPUT', 'provide exactly one of filePath or ndjson');
-        }
-
-        let ndjson: string;
-        if (input.ndjson !== undefined) {
-          if (Buffer.byteLength(input.ndjson, 'utf8') > MAX_IMPORT_BYTES) {
-            return unsupportedImport([
-              `social export exceeds the ${MAX_IMPORT_BYTES / (1024 * 1024)} MiB import limit`,
-              'no file or NDJSON was read or imported',
-            ]);
-          }
-          ndjson = input.ndjson;
-        } else {
-          const filePath = input.filePath as string;
-          try {
-            const info = await stat(filePath);
-            if (!info.isFile()) {
-              return unsupportedImport([`social export is not a regular file: ${filePath}`]);
-            }
-            if (info.size > MAX_IMPORT_BYTES) {
-              return unsupportedImport([
-                `social export exceeds the ${MAX_IMPORT_BYTES / (1024 * 1024)} MiB import limit`,
-                'the file was not read or imported',
-              ]);
-            }
-            ndjson = await readFile(filePath, 'utf8');
-          } catch {
-            return unsupportedImport([`could not read social export file: ${filePath}`]);
-          }
-          if (Buffer.byteLength(ndjson, 'utf8') > MAX_IMPORT_BYTES) {
-            return unsupportedImport([
-              `social export exceeds the ${MAX_IMPORT_BYTES / (1024 * 1024)} MiB import limit`,
-              'the file was not imported',
-            ]);
-          }
-        }
-
-        const result = await social.ingest.importZeeschuimer({
-          ndjson,
-          ...(input.runId === undefined ? {} : { runId: input.runId }),
-          ...(input.query === undefined ? {} : { query: input.query }),
-          ...(input.subject === undefined ? {} : { subject: input.subject }),
-          ...(input.window === undefined ? {} : { window: input.window }),
-          ...(input.includeRaw === undefined ? {} : { includeRaw: input.includeRaw }),
-        });
-
-        const warnings = [...result.warnings];
-        if (result.errorCount > 0) {
-          warnings.push(`${result.errorCount} record line(s) reported errors`);
-        }
-        if (result.postIds.length > MAX_RESULT_POST_IDS) {
-          warnings.push(`postIds truncated to ${MAX_RESULT_POST_IDS} of ${result.postIds.length}`);
-        }
-        if (result.status === 'failed' && warnings.length === 0) {
-          warnings.push('social import failed');
-        }
-
-        return {
-          status: importToolStatus(result),
-          warnings,
-          evidenceIds: uniqueStrings(result.signals.flatMap((signal) => signal.evidenceIds)),
-          runId: result.runId,
-          ingestStatus: result.status,
-          recordCount: result.recordCount,
-          importedCount: result.importedCount,
-          updatedCount: result.updatedCount,
-          skippedCount: result.skippedCount,
-          errorCount: result.errorCount,
-          errors: result.errors,
-          postIds: result.postIds.slice(0, MAX_RESULT_POST_IDS),
-          postIdsTotal: result.postIds.length,
-          signalCount: result.signals.length,
         };
       },
     }),

@@ -58,6 +58,9 @@ export interface SellerRepositoryPort {
 type SocialRepositories = CoreContainer['repositories'];
 
 export type SocialPostRecord = ReturnType<SocialRepositories['socialPosts']['search']>[number];
+export type SocialCommentRecord = ReturnType<
+  SocialRepositories['socialComments']['search']
+>[number];
 export type SocialMetricRecord = ReturnType<
   SocialRepositories['socialMetrics']['listForPost']
 >[number];
@@ -81,6 +84,11 @@ export interface SocialPostRepositoryPort {
     platform: SocialPlatform,
     externalId: string,
   ): SocialPostRecord | undefined;
+}
+
+export interface SocialCommentRepositoryPort {
+  search(query: string, limit?: number): SocialCommentRecord[];
+  listByPost(postId: string, limit?: number): SocialCommentRecord[];
 }
 
 export interface SocialMetricRepositoryPort {
@@ -109,10 +117,16 @@ export interface SocialIngestServicePort {
  *
  * Optional like `sellers`: a deployment without the social repositories still
  * exposes every other tool, and the social tools answer `unsupported` rather
- * than fabricating posts, metrics, signals or trends.
+ * than fabricating posts, comments, metrics, signals or trends.
  */
 export interface SocialServicePort {
   posts: SocialPostRepositoryPort;
+  /**
+   * Captured comments. Optional only while the desktop composition root does
+   * not pass it yet; until then `search_social_comments` answers
+   * `unsupported` instead of failing. Task 11 wires the real repository.
+   */
+  comments?: SocialCommentRepositoryPort;
   metrics: SocialMetricRepositoryPort;
   signals: SocialSignalRepositoryPort;
   trends: SocialTrendRepositoryPort;
