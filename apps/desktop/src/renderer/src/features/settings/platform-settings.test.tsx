@@ -81,7 +81,7 @@ describe('PlatformSettings', () => {
 
     expect(screen.getByText('连接器能力矩阵')).toBeInTheDocument();
     expect(screen.getByText('卖家详情')).toBeInTheDocument();
-    expect(screen.getByText(/不提取卖家页面/)).toBeInTheDocument();
+    expect(screen.getByText('不提取卖家页面，也不提供搜索指标或销售指标。')).toBeInTheDocument();
     expect(screen.getAllByText('不支持').length).toBeGreaterThan(0);
     expect(container.querySelectorAll('[data-slot="skeleton"]')).toHaveLength(0);
   });
@@ -100,6 +100,25 @@ describe('PlatformSettings', () => {
     expect(screen.getByText('Connector capability matrix')).toBeInTheDocument();
     expect(screen.getByText('Seller detail')).toBeInTheDocument();
     expect(screen.getAllByText('Not supported').length).toBeGreaterThan(0);
+  });
+
+  it('documents Amazon as search and listing detail only', () => {
+    mockPlatforms(PLATFORMS);
+
+    renderSettings('en');
+
+    const row = screen.getByText('Amazon').closest('tr');
+    expect(row).not.toBeNull();
+    const cells = within(row as HTMLElement).getAllByRole('cell');
+    expect(cells).toHaveLength(7);
+    expect(within(cells[1] as HTMLElement).getByText('Supported')).toBeInTheDocument();
+    expect(within(cells[2] as HTMLElement).getByText('Supported')).toBeInTheDocument();
+    for (const cell of cells.slice(3)) {
+      expect(within(cell as HTMLElement).getByText('Not supported')).toBeInTheDocument();
+    }
+    expect(
+      screen.getByText(/Search and listing detail only; seller pages, reviews/),
+    ).toBeInTheDocument();
   });
 
   it('enables a platform through IPC and refetches the catalogue', async () => {

@@ -58,7 +58,7 @@ describe('TaskMonitor', () => {
           status: 'running',
           retryCount: 1,
           durationMs: 65_000,
-          sources: ['google-trends', 'reddit'],
+          sources: ['google-trends', 'reddit', 'amazon'],
           confidence: 0.5,
         }}
       />,
@@ -70,6 +70,7 @@ describe('TaskMonitor', () => {
     expect(screen.getByText('1m 5s')).toBeInTheDocument();
     expect(screen.getByText('google-trends')).toBeInTheDocument();
     expect(screen.getByText('reddit')).toBeInTheDocument();
+    expect(screen.getByText('amazon')).toBeInTheDocument();
     expect(screen.getByText('50% confidence')).toBeInTheDocument();
   });
 

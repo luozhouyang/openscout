@@ -4,7 +4,11 @@ import { browser } from 'wxt/browser';
 import { menuStateFor, type Capability } from './menu-state.ts';
 
 export const QUICK_ADD_MENU_ID = 'quick-add';
-const DOCUMENT_URL_PATTERNS = ['https://www.etsy.com/*', 'https://www.temu.com/*'];
+const DOCUMENT_URL_PATTERNS = [
+  'https://www.etsy.com/*',
+  'https://www.temu.com/*',
+  'https://www.amazon.com/*',
+];
 const MENU_OPTIONS = {
   id: QUICK_ADD_MENU_ID,
   title: '添加到 ProductScout',

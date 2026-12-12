@@ -21,6 +21,7 @@ import {
   type ExtractionOutcome,
   type ExtractionSuccess,
 } from '../extractors/extraction-runtime';
+import { evaluateCollectGate } from '../extractors/collect-gate';
 import { NavigationWatcher } from '../extractors/navigation';
 import {
   isPlatformProbeMessage,
@@ -112,7 +113,7 @@ function reportPlatformStatusNow(): void {
 function captureContextTarget(event: MouseEvent): void {
   const element = event.target instanceof Element ? event.target : null;
   const anchor = element?.closest<HTMLAnchorElement>(
-    'a[href*="/listing/"], a[href*="goods_id="], a[href*="goodsId="], a[href*="product_id="]',
+    'a[href*="/listing/"], a[href*="goods_id="], a[href*="goodsId="], a[href*="product_id="], a[href*="/dp/"], a[href*="/gp/product/"], a[href*="/gp/aw/d/"]',
   );
   const parsed =
     anchor === null || anchor === undefined ? undefined : parseMarketplaceListing(anchor.href);
@@ -157,7 +158,7 @@ function findAnchorByListing(
   externalId: string,
 ): HTMLAnchorElement | undefined {
   const anchors = document.querySelectorAll<HTMLAnchorElement>(
-    'a[href*="/listing/"], a[href*="goods_id="], a[href*="goodsId="], a[href*="product_id="]',
+    'a[href*="/listing/"], a[href*="goods_id="], a[href*="goodsId="], a[href*="product_id="], a[href*="/dp/"], a[href*="/gp/product/"], a[href*="/gp/aw/d/"]',
   );
   for (const anchor of anchors) {
     if (parseMarketplaceListing(anchor.href)?.externalId === externalId) {
@@ -313,6 +314,7 @@ export default defineContentScript({
     const SEARCH_RESULT_CONTAINER_SELECTORS: Record<string, string> = {
       etsy: '[data-search-results]',
       temu: '[data-testid="search-results"], main',
+      amazon: '[data-component-type="s-search-results"]',
     };
 
     function currentDetection(): PageDetection | undefined {
@@ -864,29 +866,43 @@ export default defineContentScript({
       detection = current;
       unsupportedUrl = current === undefined ? canonicalizeUrl(liveUrl) : undefined;
 
-      // Login state is an expectation, not a credential: a task that asked for
-      // a signed-in page must fail (without retrying) instead of collecting
-      // anonymous markup that looks similar.
-      if (
-        request.expectedAuthState !== undefined &&
-        current !== undefined &&
-        current.page.authState !== request.expectedAuthState
-      ) {
+      // Block classification must precede the expected-login gate: a
+      // captcha/403 page has no meaningful auth state, and reporting
+      // AUTH_STATE_MISMATCH would hide CAPTCHA/FORBIDDEN from pacing.
+      const gate = evaluateCollectGate({
+        expectedAuthState: request.expectedAuthState,
+        detection: current,
+        document,
+      });
+      if (gate.kind === 'blocked') {
         activeTaskId = request.taskId;
         activeController?.abort();
         activeController = null;
         clearScrollCapture();
-        const message =
-          'Expected ' +
-          request.expectedAuthState +
-          ' page but detected ' +
-          (current.page.authState ?? 'unknown');
+        setOverlay({
+          status: 'error',
+          errorCode: gate.block.code,
+          message: gate.block.message,
+        });
+        return extractionFailure(
+          gate.block.code,
+          gate.block.message,
+          false,
+          liveUrl,
+          gate.block.reason,
+        );
+      }
+      if (gate.kind === 'auth_mismatch') {
+        activeTaskId = request.taskId;
+        activeController?.abort();
+        activeController = null;
+        clearScrollCapture();
         setOverlay({
           status: 'error',
           errorCode: 'AUTH_STATE_MISMATCH',
-          message,
+          message: gate.message,
         });
-        return extractionFailure('AUTH_STATE_MISMATCH', message, false, liveUrl);
+        return extractionFailure('AUTH_STATE_MISMATCH', gate.message, false, liveUrl);
       }
 
       // Continue an in-progress scroll capture: the same document already

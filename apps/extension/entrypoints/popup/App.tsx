@@ -91,7 +91,11 @@ function probeErrorMessage(result: PlatformProbeFailure, t: Translate): string {
   if (result.errorCode === 'CONNECTOR_UNSUPPORTED') {
     return t('popup.probeUnsupported');
   }
-  if (result.errorCode === 'CAPTCHA' || result.errorCode === 'FORBIDDEN') {
+  if (
+    result.errorCode === 'CAPTCHA' ||
+    result.errorCode === 'FORBIDDEN' ||
+    result.errorCode === 'RATE_LIMITED'
+  ) {
     return t('popup.probeBlocked');
   }
   if (result.errorCode === 'NOT_IMPLEMENTED') {

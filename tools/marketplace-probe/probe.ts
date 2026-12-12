@@ -8,6 +8,7 @@ import { JSDOM } from 'jsdom';
 import { chromium, type BrowserContext, type Page } from 'playwright';
 
 import type { PageType, PlatformAdapter } from '../../apps/extension/adapters/base/adapter.ts';
+import { AmazonAdapter, detectAmazonPageType } from '../../apps/extension/adapters/amazon/index.ts';
 import { EtsyAdapter, detectEtsyPageType } from '../../apps/extension/adapters/etsy/index.ts';
 import { TemuAdapter, detectTemuPageType } from '../../apps/extension/adapters/temu/index.ts';
 import { readinessSelectors } from '../../apps/extension/platform-manifest.ts';
@@ -29,7 +30,7 @@ import { readinessSelectors } from '../../apps/extension/platform-manifest.ts';
  * Run: vpx tools/marketplace-probe/probe.ts --platform etsy --url <url>
  */
 
-export const PROBE_PLATFORMS = ['etsy', 'temu'] as const;
+export const PROBE_PLATFORMS = ['etsy', 'temu', 'amazon'] as const;
 
 export type ProbePlatform = (typeof PROBE_PLATFORMS)[number];
 
@@ -54,7 +55,13 @@ export const COVERAGE_FIELDS = [
 
 export type CoverageField = (typeof COVERAGE_FIELDS)[number];
 
-export type BlockedKind = 'captcha' | 'login' | 'forbidden' | 'rate_limit' | 'challenge';
+export type BlockedKind =
+  | 'captcha'
+  | 'login'
+  | 'forbidden'
+  | 'rate_limit'
+  | 'challenge'
+  | 'region_redirect';
 
 export type ProbeItemType = 'search' | 'listing' | 'none';
 
@@ -181,6 +188,7 @@ const MAX_SCROLL_WAIT_MS = 3_000;
 
 const ETSY_ADAPTER = new EtsyAdapter();
 const TEMU_ADAPTER = new TemuAdapter();
+const AMAZON_ADAPTER = new AmazonAdapter();
 
 const PROBES: Readonly<
   Record<
@@ -202,14 +210,19 @@ const PROBES: Readonly<
     detectUrlPageType: (url) => detectTemuPageType(url),
     extractionMethod: 'adapter-dom',
   },
+  amazon: {
+    adapter: AMAZON_ADAPTER,
+    detectUrlPageType: (url) => detectAmazonPageType(url),
+    extractionMethod: 'adapter-dom-selector',
+  },
 };
 
 const CAPTCHA_URL_PATTERN = /captcha|\/challenge\b|\/verify\b|\/sorry\b|px\/captcha|robot-check/i;
 const LOGIN_URL_PATTERN = /\/(?:signin|sign_in|login|account\/login)\b/i;
 const CAPTCHA_TITLE_PATTERN =
-  /captcha|verify (that )?you are (a )?human|are you a robot|checking your browser|just a moment|enable javascript and cookies|unusual traffic|security verification|access to this page has been denied/i;
+  /captcha|verify (that )?you are (a )?human|are you a robot|robot check|enter the characters you see below|checking your browser|just a moment|enable javascript and cookies|unusual traffic|security verification|access to this page has been denied/i;
 const FORBIDDEN_TITLE_PATTERN =
-  /access denied|403 forbidden|request blocked|too many requests|rate limit/i;
+  /access denied|403 forbidden|request blocked|too many requests|rate limit|service unavailable|sorry! something went wrong|automated access to amazon data/i;
 const LOGIN_TITLE_PATTERN =
   /^(?:sign in|log in|login)\b|sign in to (?:continue|see|view)|log in to (?:continue|see|view)/i;
 
@@ -572,9 +585,14 @@ export function searchUrl(platform: ProbePlatform, query: string): string {
     throw new Error('search query must not be empty');
   }
   const encoded = encodeURIComponent(trimmed).replace(/%20/g, '+');
-  return platform === 'etsy'
-    ? `https://www.etsy.com/search?q=${encoded}`
-    : `https://www.temu.com/search_result.html?search_key=${encoded}`;
+  switch (platform) {
+    case 'etsy':
+      return `https://www.etsy.com/search?q=${encoded}`;
+    case 'temu':
+      return `https://www.temu.com/search_result.html?search_key=${encoded}`;
+    case 'amazon':
+      return `https://www.amazon.com/s?k=${encoded}`;
+  }
 }
 
 /** Non-negative scroll delay in [1.5s, 3s], injectable for deterministic tests. */
@@ -632,6 +650,30 @@ export function detectBlocked(signals: BlockedSignals): BlockedKind | undefined 
     default:
       return undefined;
   }
+}
+
+/**
+ * Whether the final document still belongs to the requested platform's
+ * registrable domain.
+ *
+ * Amazon redirects amazon.com to a ccTLD (amazon.co.jp, amazon.co.uk) for some
+ * delivery countries. v1 has no region matrix, so a ccTLD render must not be
+ * extracted as if it were the US store; the probe reports the redirect instead.
+ * Apex and www forms of the same domain stay equivalent.
+ */
+export function samePlatformHost(requestedUrl: string, finalUrl: string): boolean {
+  const registrableDomain = (value: string): string | undefined => {
+    try {
+      const host = new URL(value).hostname.toLowerCase().replace(/\.$/u, '');
+      const parts = host.split('.');
+      return parts.length >= 2 ? parts.slice(-2).join('.') : host;
+    } catch {
+      return undefined;
+    }
+  };
+  const requested = registrableDomain(requestedUrl);
+  const final = registrableDomain(finalUrl);
+  return requested !== undefined && final !== undefined && requested === final;
 }
 
 /**
@@ -1010,6 +1052,7 @@ async function openBrowserSession(options: ProbeOptions): Promise<BrowserSession
     const context = await browser.newContext({
       acceptDownloads: false,
       locale: 'en-US',
+      extraHTTPHeaders: { 'Accept-Language': 'en-US,en;q=0.9' },
       viewport: { width: 1280, height: 900 },
     });
     const page = await context.newPage();
@@ -1217,27 +1260,40 @@ export async function runProbe(options: ProbeOptions): Promise<MarketplaceProbeR
     // Check block signals before paying the hydration wait or scrolling. A
     // 403, a captcha interstitial or a login redirect is already terminal.
     await readPageIdentity();
+    if (!samePlatformHost(target.url.href, finalUrl)) {
+      blocked = 'region_redirect';
+      warnings.push(
+        `Redirected outside the requested platform host (${finalUrl}); region redirects are out of scope`,
+      );
+    }
     const preHydrationSignals: BlockedSignals = {
       finalUrl,
       ...(pageTitle === undefined ? {} : { title: pageTitle }),
       ...(documentStatus === undefined ? {} : { documentStatus }),
     };
-    const preHydrationBlock = shouldSkipHydration(preHydrationSignals)
-      ? detectBlocked(preHydrationSignals)
-      : undefined;
+    const preHydrationBlock =
+      blocked === undefined && shouldSkipHydration(preHydrationSignals)
+        ? detectBlocked(preHydrationSignals)
+        : undefined;
 
     if (preHydrationBlock !== undefined) {
       blocked = preHydrationBlock;
-    } else {
+    } else if (blocked === undefined) {
       await waitForHydration(page, options.platform, target.pageType, warnings);
       await readPageIdentity();
+      if (!samePlatformHost(target.url.href, finalUrl)) {
+        blocked = 'region_redirect';
+        warnings.push(
+          `Redirected outside the requested platform host (${finalUrl}); region redirects are out of scope`,
+        );
+      }
 
       const postHydrationSignals: BlockedSignals = {
         finalUrl,
         ...(pageTitle === undefined ? {} : { title: pageTitle }),
         ...(documentStatus === undefined ? {} : { documentStatus }),
       };
-      blocked = detectBlocked(postHydrationSignals);
+      blocked = blocked ?? detectBlocked(postHydrationSignals);
     }
 
     if (blocked === undefined) {
@@ -1259,7 +1315,9 @@ export async function runProbe(options: ProbeOptions): Promise<MarketplaceProbeR
         ...(pageTitle === undefined ? {} : { title: pageTitle }),
         ...(documentStatus === undefined ? {} : { documentStatus }),
       };
-      blocked = detectBlocked(postScrollSignals);
+      blocked = samePlatformHost(target.url.href, finalUrl)
+        ? detectBlocked(postScrollSignals)
+        : 'region_redirect';
     }
 
     try {
@@ -1351,7 +1409,7 @@ export async function runProbe(options: ProbeOptions): Promise<MarketplaceProbeR
 
 function usage(): string {
   return [
-    'Usage: vpx tools/marketplace-probe/probe.ts --platform <etsy|temu> --url <url> [options]',
+    'Usage: vpx tools/marketplace-probe/probe.ts --platform <etsy|temu|amazon> --url <url> [options]',
     '',
     'Options:',
     `  --scroll <n>   Scroll steps after hydration (default: ${DEFAULT_SCROLL_STEPS}, max: ${MAX_SCROLL_STEPS})`,

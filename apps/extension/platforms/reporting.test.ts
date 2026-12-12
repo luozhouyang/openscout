@@ -29,6 +29,27 @@ describe('buildPlatformStatusReport', () => {
     });
   });
 
+  it('reports Amazon login state on amazon.com', () => {
+    const signedIn = buildPlatformStatusReport(
+      page('<a id="nav-item-signout" href="/gp/sign-in.html">Sign Out</a>'),
+      'https://www.amazon.com/s?k=ceramic+mug',
+      'marketplace',
+    );
+    expect(signedIn).toEqual({
+      type: PLATFORM_STATUS_REPORT_MESSAGE,
+      platform: 'amazon',
+      login: 'logged_in',
+      pageUrl: 'https://www.amazon.com/s?k=ceramic+mug',
+    });
+
+    const signedOut = buildPlatformStatusReport(
+      page('<a data-nav-role="signin" href="/ap/signin">Hello, sign in</a>'),
+      'https://www.amazon.com/dp/B0DCGLKZCQ',
+      'marketplace',
+    );
+    expect(signedOut).toMatchObject({ platform: 'amazon', login: 'logged_out' });
+  });
+
   it('ignores hosts outside the requested platform kind', () => {
     expect(
       buildPlatformStatusReport(page('<main></main>'), 'https://www.reddit.com/', 'marketplace'),
@@ -53,6 +74,27 @@ describe('parsePlatformStatusReport', () => {
 
   it('rejects unknown platforms, invalid login states and foreign hosts', () => {
     expect(parsePlatformStatusReport({ ...valid, platform: 'facebook' })).toBeUndefined();
+    expect(
+      parsePlatformStatusReport({
+        ...valid,
+        platform: 'amazon',
+        pageUrl: 'https://www.amazon.com/s?k=ceramic+mug',
+      }),
+    ).toMatchObject({ platform: 'amazon', pageUrl: 'https://www.amazon.com/s?k=ceramic+mug' });
+    expect(
+      parsePlatformStatusReport({
+        ...valid,
+        platform: 'amazon',
+        pageUrl: 'https://www.amazon.co.jp/dp/B0DCGLKZCQ',
+      }),
+    ).toBeUndefined();
+    expect(
+      parsePlatformStatusReport({
+        ...valid,
+        platform: 'amazon',
+        pageUrl: 'https://www.amazon.com.example.net/dp/B0DCGLKZCQ',
+      }),
+    ).toBeUndefined();
     expect(parsePlatformStatusReport({ ...valid, login: 'signed-in' })).toBeUndefined();
     expect(
       parsePlatformStatusReport({ ...valid, pageUrl: 'https://example.com/' }),

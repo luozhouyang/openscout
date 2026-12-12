@@ -9,8 +9,16 @@ import {
 
 describe('platform manifest', () => {
   it('has one match and host permission per platform host', () => {
-    expect(PLATFORM_MATCHES).toEqual(['https://www.etsy.com/*', 'https://www.temu.com/*']);
-    expect(PLATFORM_HOST_PERMISSIONS).toEqual(['https://www.etsy.com/*', 'https://www.temu.com/*']);
+    expect(PLATFORM_MATCHES).toEqual([
+      'https://www.etsy.com/*',
+      'https://www.temu.com/*',
+      'https://www.amazon.com/*',
+    ]);
+    expect(PLATFORM_HOST_PERMISSIONS).toEqual([
+      'https://www.etsy.com/*',
+      'https://www.temu.com/*',
+      'https://www.amazon.com/*',
+    ]);
   });
 
   it('does not duplicate host lists or grant per-path permissions', () => {
@@ -20,7 +28,7 @@ describe('platform manifest', () => {
   });
 
   it('registers every platform with auth and readiness data', () => {
-    expect(PLATFORM_MANIFESTS.map((entry) => entry.platform)).toEqual(['etsy', 'temu']);
+    expect(PLATFORM_MANIFESTS.map((entry) => entry.platform)).toEqual(['etsy', 'temu', 'amazon']);
     for (const entry of PLATFORM_MANIFESTS) {
       expect(entry.auth.authenticated.length).toBeGreaterThan(0);
       expect(entry.auth.anonymous.length).toBeGreaterThan(0);
@@ -43,6 +51,21 @@ describe('platform manifest', () => {
     });
   });
 
+  it('keeps the calibrated Amazon nav and readiness hooks', () => {
+    const amazon = PLATFORM_MANIFESTS.find((entry) => entry.platform === 'amazon');
+    expect(amazon?.auth.authenticated).toContain('#nav-item-signout');
+    expect(amazon?.auth.authenticated).toContain(
+      'a#nav-link-accountList[href*="/gp/css/homepage.html"]',
+    );
+    expect(amazon?.auth.anonymous).toContain('a[data-nav-role="signin"]');
+    expect(readinessSelectors('amazon', 'search')).toContain(
+      '[data-component-type="s-search-results"]',
+    );
+    expect(readinessSelectors('amazon', 'listing')).toEqual(
+      expect.arrayContaining(['span#productTitle', 'input#ASIN']),
+    );
+  });
+
   it('returns readiness selectors without a platform switch in the caller', () => {
     expect(readinessSelectors('etsy', 'search')).toContain(
       '[data-search-results] [data-listing-id], [data-search-results] li.wt-list-unstyled',
@@ -60,6 +83,6 @@ describe('platform manifest', () => {
   });
 
   it('returns no selectors for an unregistered platform', () => {
-    expect(readinessSelectors('amazon', 'search')).toEqual([]);
+    expect(readinessSelectors('walmart', 'search')).toEqual([]);
   });
 });

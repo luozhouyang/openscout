@@ -40,6 +40,7 @@ export const zh: Record<string, string> = {
   'platforms.capability.getSalesMetrics': '销售指标',
   'platforms.limitation.etsy': '搜索与销售指标仍不受支持；绝不会根据结果推断。',
   'platforms.limitation.temu': '不提取卖家页面，也不提供搜索指标或销售指标。',
+  'platforms.limitation.amazon': '仅支持搜索与商品详情；不提取卖家页面、评价、搜索指标或销售指标。',
 
   'database.title': '数据库',
   'database.description': '检查本地 SQLite 存储并按需创建备份。',
@@ -335,6 +336,8 @@ export const en: Record<string, string> = {
   'platforms.limitation.etsy':
     'Search and sales metrics stay unsupported; they are never inferred from results.',
   'platforms.limitation.temu': 'No seller page extraction, search metrics or sales metrics.',
+  'platforms.limitation.amazon':
+    'Search and listing detail only; seller pages, reviews, search metrics and sales metrics are not extracted.',
 
   'database.title': 'Database',
   'database.description': 'Inspect the local SQLite store and create an on-demand backup.',

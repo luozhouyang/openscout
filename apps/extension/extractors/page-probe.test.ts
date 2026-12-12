@@ -230,7 +230,20 @@ describe('probeCurrentPage', () => {
     expect(result.retryable).toBe(true);
   });
 
-  it('reports Amazon as unavailable until its adapter lands', async () => {
+  it('reports an unsupported marketplace host', async () => {
+    const result = await probeCurrentPage({
+      registry: registry(undefined),
+      document: documentWith(),
+      url: 'https://www.walmart.com/search?q=mug',
+    });
+
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.errorCode).toBe('CONNECTOR_UNSUPPORTED');
+    expect(result.reason).toBe('unsupported_platform');
+  });
+
+  it('distinguishes a known Amazon host with no registered adapter', async () => {
     const result = await probeCurrentPage({
       registry: registry(undefined),
       document: documentWith(),
@@ -239,8 +252,9 @@ describe('probeCurrentPage', () => {
 
     expect(result.ok).toBe(false);
     if (result.ok) return;
-    expect(result.errorCode).toBe('CONNECTOR_UNSUPPORTED');
-    expect(result.reason).toBe('unsupported_platform');
+    expect(result.errorCode).toBe('EXTRACTION_FAILED');
+    expect(result.reason).toBe('unknown_page');
+    expect(result.retryable).toBe(true);
   });
 
   it('rejects a blocked captcha page before adapter detection', async () => {
@@ -258,6 +272,8 @@ describe('probeCurrentPage', () => {
     if (result.ok) return;
     expect(result.errorCode).toBe('CAPTCHA');
     expect(result.reason).toBe('captcha');
+    expect(result.blocked).toBe('captcha');
+    expect(result.retryable).toBe(false);
   });
 
   it('reports a page type without an adapter method as not implemented', async () => {
@@ -295,6 +311,7 @@ describe('probeCurrentPage', () => {
       message: 'Etsy denied access',
       retryable: false,
       reason: 'access_denied',
+      blocked: 'access_denied',
     });
   });
 });
@@ -337,6 +354,24 @@ describe('platform probe protocol', () => {
         reason: 'unsupported_platform',
       }),
     ).toBe(true);
+    expect(
+      isPlatformProbeResponse({
+        ok: false,
+        errorCode: 'CAPTCHA',
+        message: 'blocked',
+        retryable: false,
+        blocked: 'captcha',
+      }),
+    ).toBe(true);
+    expect(
+      isPlatformProbeResponse({
+        ok: false,
+        errorCode: 'CAPTCHA',
+        message: 'blocked',
+        retryable: false,
+        blocked: 'unknown-block',
+      }),
+    ).toBe(false);
     expect(isPlatformProbeResponse({ ok: true, platform: 'etsy' })).toBe(false);
   });
 });

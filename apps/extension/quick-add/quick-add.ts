@@ -2,6 +2,7 @@ import {
   QUICK_ADD_FEATURE,
   QuickCollectPayloadSchema,
   parseMarketplaceListing,
+  type CollectPlatform,
   type QuickCollectAckPayload,
   type QuickCollectPayload,
 } from '@product-scout/contracts';
@@ -29,7 +30,7 @@ export interface QuickAddPorts {
   }): Promise<ExtractionOutcome>;
   toast(tabId: number, message: string, tone?: QuickToastTone): Promise<void>;
   /** Capture gate from the popup platform status list; absent means enabled. */
-  isPlatformEnabled?: (platform: 'etsy' | 'temu') => Promise<boolean>;
+  isPlatformEnabled?: (platform: CollectPlatform) => Promise<boolean>;
   now?: () => string;
   createId?: () => string;
 }

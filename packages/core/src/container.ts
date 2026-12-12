@@ -102,7 +102,7 @@ export interface CoreContainerOptions {
   events?: EventBus;
   /** Pre-built registry; when supplied the caller owns connector registration. */
   connectors?: ConnectorRegistry;
-  /** Extension collection port used by the default Etsy/Temu registration. */
+  /** Extension collection port used by the default Etsy/Temu/Amazon registration. */
   marketplaceGateway?: CollectionGateway;
   now?: () => Date;
   createId?: () => string;

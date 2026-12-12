@@ -1,6 +1,7 @@
 import type { CollectPlatform } from '@product-scout/contracts';
 
 import type { PageType } from './adapters/base/adapter';
+import { AMAZON_READINESS } from './adapters/amazon/selectors';
 import { etsySelectors } from './adapters/etsy/selectors';
 import { TEMU_SELECTORS } from './adapters/temu/selectors';
 
@@ -113,9 +114,41 @@ const TEMU_MANIFEST: PlatformManifest = {
   },
 };
 
+/**
+ * Amazon v1 covers search results and product detail on `amazon.com` /
+ * `www.amazon.com`. Seller storefronts, reviews and ccTLDs are deliberately
+ * out of scope, so their pages detect as `unknown`.
+ *
+ * The signed-out nav was observed live on 2026-12-13 and renders
+ * `a[data-nav-role="signin"]`. The signed-in account link points at
+ * `/gp/css/homepage.html`; `#nav-item-signout` and
+ * `a[data-nav-role="signout"]` are the account flyout fallbacks. Authenticated
+ * markers are checked first, so a shared `data-nav-role="signin"` anchor on a
+ * signed-in page cannot win.
+ */
+const AMAZON_MANIFEST: PlatformManifest = {
+  platform: 'amazon',
+  matches: ['https://www.amazon.com/*'],
+  hostPermissions: ['https://www.amazon.com/*'],
+  readiness: {
+    search: [...AMAZON_READINESS.search],
+    listing: [...AMAZON_READINESS.listing],
+  },
+  auth: {
+    authenticated: [
+      'a[data-nav-role="signin"][href*="/gp/css/homepage.html"]',
+      'a#nav-link-accountList[href*="/gp/css/homepage.html"]',
+      '#nav-item-signout',
+      'a[data-nav-role="signout"]',
+    ],
+    anonymous: ['a[data-nav-role="signin"][href*="/ap/signin"]', 'a[data-nav-role="signin"]'],
+  },
+};
+
 export const PLATFORM_MANIFESTS = [
   ETSY_MANIFEST,
   TEMU_MANIFEST,
+  AMAZON_MANIFEST,
 ] as const satisfies readonly PlatformManifest[];
 
 /** Content-script match patterns for every registered platform host. */

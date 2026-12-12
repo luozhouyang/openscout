@@ -58,6 +58,17 @@ export const DEFAULT_PACING_POLICY: PacingPolicy = {
 export const DEFAULT_PACING_POLICIES: Record<string, PacingPolicy> = {
   etsy: { ...DEFAULT_PACING_POLICY, platform: 'etsy' },
   temu: { ...DEFAULT_PACING_POLICY, platform: 'temu' },
+  // Amazon challenges automated access more aggressively than the other two
+  // marketplaces, so it gets a wider interval and a smaller budget.
+  amazon: {
+    ...DEFAULT_PACING_POLICY,
+    platform: 'amazon',
+    minIntervalMs: 4_000,
+    maxIntervalMs: 9_000,
+    hourlyBudget: 15,
+    dailyBudget: 60,
+    cooldownMs: 30 * 60_000,
+  },
 };
 
 function dayKey(date: Date): string {

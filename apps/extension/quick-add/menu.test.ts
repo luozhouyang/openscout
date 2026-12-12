@@ -28,7 +28,11 @@ const EXPECTED = {
   id: 'quick-add',
   title: '添加到 ProductScout',
   contexts: ['link', 'image', 'page', 'selection'],
-  documentUrlPatterns: ['https://www.etsy.com/*', 'https://www.temu.com/*'],
+  documentUrlPatterns: [
+    'https://www.etsy.com/*',
+    'https://www.temu.com/*',
+    'https://www.amazon.com/*',
+  ],
 };
 
 beforeEach(() => {

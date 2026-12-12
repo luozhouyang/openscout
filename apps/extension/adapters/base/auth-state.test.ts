@@ -26,6 +26,26 @@ describe('detectAuthState', () => {
     expect(detectAuthState('temu', html('<a href="/login">Log in</a>'))).toBe('anonymous');
   });
 
+  it('detects the real Amazon nav markers', () => {
+    expect(
+      detectAuthState(
+        'amazon',
+        html('<a data-nav-role="signin" href="/ap/signin">Hello, sign in</a>'),
+      ),
+    ).toBe('anonymous');
+    expect(
+      detectAuthState(
+        'amazon',
+        html(
+          '<a id="nav-link-accountList" href="/gp/css/homepage.html?ref_=nav_ya_signin">Hello, Sam</a>',
+        ),
+      ),
+    ).toBe('authenticated');
+    expect(detectAuthState('amazon', html('<a id="nav-item-signout">Sign Out</a>'))).toBe(
+      'authenticated',
+    );
+  });
+
   it('returns unknown when neither marker is present', () => {
     expect(detectAuthState('etsy', html('<main>Search</main>'))).toBe('unknown');
     expect(detectAuthState('temu', html('<main>Search</main>'))).toBe('unknown');
@@ -44,10 +64,18 @@ describe('detectAuthState', () => {
         html('<div data-user-id="42">Account</div><a href="/login">Log in</a>'),
       ),
     ).toBe('authenticated');
+    expect(
+      detectAuthState(
+        'amazon',
+        html(
+          '<a id="nav-item-signout">Sign Out</a><a data-nav-role="signin" href="/ap/signin">Sign in</a>',
+        ),
+      ),
+    ).toBe('authenticated');
   });
 
   it('returns unknown for an unregistered platform', () => {
-    expect(detectAuthState('amazon', html('<a data-account-menu href="/you">You</a>'))).toBe(
+    expect(detectAuthState('walmart', html('<a data-account-menu href="/you">You</a>'))).toBe(
       'unknown',
     );
   });

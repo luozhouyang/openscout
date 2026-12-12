@@ -53,7 +53,7 @@ describe('AdapterRegistry', () => {
 
   it('returns undefined for unsupported platforms', () => {
     const registry = new AdapterRegistry();
-    expect(registry.resolve('https://www.amazon.com/dp/1', document)).toBeUndefined();
+    expect(registry.resolve('https://www.walmart.com/ip/1', document)).toBeUndefined();
   });
 
   it('detects the page type together with the adapter', () => {

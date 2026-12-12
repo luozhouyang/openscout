@@ -104,5 +104,14 @@ describe('PacingService', () => {
       maxConcurrent: 1,
     });
     expect(DEFAULT_PACING_POLICIES['temu']?.platform).toBe('temu');
+    expect(DEFAULT_PACING_POLICIES['amazon']).toMatchObject({
+      platform: 'amazon',
+      minIntervalMs: 4_000,
+      maxIntervalMs: 9_000,
+      hourlyBudget: 15,
+      dailyBudget: 60,
+      cooldownMs: 30 * 60_000,
+      maxConcurrent: 1,
+    });
   });
 });

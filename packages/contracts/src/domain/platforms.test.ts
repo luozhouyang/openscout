@@ -4,7 +4,7 @@ import { COLLECT_PLATFORMS, buildSearchUrl } from './platforms.ts';
 
 describe('platform catalog', () => {
   it('lists the supported platforms', () => {
-    expect(COLLECT_PLATFORMS).toEqual(['etsy', 'temu']);
+    expect(COLLECT_PLATFORMS).toEqual(['etsy', 'temu', 'amazon']);
   });
 
   it('builds encoded search URLs', () => {
@@ -13,6 +13,9 @@ describe('platform catalog', () => {
     );
     expect(buildSearchUrl('temu', 'handmade mug')).toBe(
       'https://www.temu.com/search_result.html?search_key=handmade%20mug',
+    );
+    expect(buildSearchUrl('amazon', 'handmade mug')).toBe(
+      'https://www.amazon.com/s?k=handmade%20mug',
     );
   });
 
@@ -23,7 +26,7 @@ describe('platform catalog', () => {
   });
 
   it('rejects unknown platforms at runtime', () => {
-    expect(() => buildSearchUrl('amazon' as never, 'mug')).toThrow(
+    expect(() => buildSearchUrl('walmart' as never, 'mug')).toThrow(
       /Unsupported collection platform/,
     );
   });

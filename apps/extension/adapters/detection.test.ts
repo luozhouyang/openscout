@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { detectAmazonPageType } from './amazon/index';
 import { adapterRegistry } from './base/registry';
 import { detectEtsyPageType } from './etsy/index';
 import { detectTemuPageType } from './temu/index';
@@ -25,9 +26,36 @@ describe('adapter page detection', () => {
     expect(detectTemuPageType('https://not-temu.com/search')).toBe('unknown');
   });
 
-  it('registers both built-in adapters', () => {
+  it('classifies Amazon search and product paths and rejects unknown pages', () => {
+    expect(detectAmazonPageType('https://www.amazon.com/s?k=ceramic+mug')).toBe('search');
+    expect(detectAmazonPageType('https://www.amazon.com/-/zh/s?k=ceramic+mug')).toBe('search');
+    expect(detectAmazonPageType('https://www.amazon.com/s?k=ceramic+mug&page=2')).toBe('search');
+    expect(detectAmazonPageType('https://www.amazon.com/dp/B0DCGLKZCQ')).toBe('listing');
+    expect(detectAmazonPageType('https://amazon.com/dp/B0DCGLKZCQ?th=1')).toBe('listing');
+    expect(detectAmazonPageType('https://www.amazon.com/gp/product/B0DCGLKZCQ')).toBe('listing');
+    expect(detectAmazonPageType('https://www.amazon.com/gp/aw/d/B0DCGLKZCQ')).toBe('listing');
+    expect(
+      detectAmazonPageType(
+        'https://www.amazon.com/NOVA-CERAMICS-Coffee-Tumbler/dp/B0DCGLKZCQ/ref=sr_1_1',
+      ),
+    ).toBe('listing');
+    expect(detectAmazonPageType('https://www.amazon.com/-/zh/dp/B0DCGLKZCQ')).toBe('listing');
+    expect(detectAmazonPageType('https://www.amazon.com/product-reviews/B0DCGLKZCQ')).toBe(
+      'unknown',
+    );
+    expect(detectAmazonPageType('https://www.amazon.com/gp/customer-reviews/R123')).toBe('unknown');
+    expect(detectAmazonPageType('https://www.amazon.com/sp?seller=A298HLTSQGKDEB')).toBe('unknown');
+    expect(detectAmazonPageType('https://www.amazon.co.jp/dp/B0DCGLKZCQ')).toBe('unknown');
+    expect(detectAmazonPageType('https://www.amazon.com.example.net/dp/B0DCGLKZCQ')).toBe(
+      'unknown',
+    );
+    expect(detectAmazonPageType('https://www.amazon.com/')).toBe('unknown');
+  });
+
+  it('registers all three built-in adapters', () => {
     expect(adapterRegistry.get('etsy')?.platform).toBe('etsy');
     expect(adapterRegistry.get('temu')?.platform).toBe('temu');
-    expect(adapterRegistry.list()).toHaveLength(2);
+    expect(adapterRegistry.get('amazon')?.platform).toBe('amazon');
+    expect(adapterRegistry.list()).toHaveLength(3);
   });
 });

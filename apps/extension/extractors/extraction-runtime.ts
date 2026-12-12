@@ -3,8 +3,12 @@ import { AppError, isAppError, type AppErrorCode } from '@product-scout/shared';
 
 import type { ExtractionResult, PageContext, PlatformAdapter } from '../adapters/base/adapter';
 import type { AdapterRegistry } from '../adapters/base/registry';
-import { detectBlockedPage } from './blocked-page';
-import { actionForPageType, requiredSelectors, type PageDetection } from './page-detector';
+import {
+  actionForPageType,
+  blockForDetection,
+  requiredSelectors,
+  type PageDetection,
+} from './page-detector';
 import { waitForElements } from './page-observer';
 import { isSameDocumentTarget } from './url-match';
 
@@ -260,15 +264,14 @@ export async function runExtraction(options: ExtractionRuntimeOptions): Promise<
     );
   }
 
-  // Block interstitials have no adapter-ready content: check them before
-  // detection/readiness so a captcha page fails fast with the right code
-  // instead of waiting for selectors that will never render.
-  const blocked = detectBlockedPage(options.document);
-  if (blocked !== undefined) {
-    return failure(blocked.code, blocked.message, false, pageUrl, extractedAt, blocked.reason);
-  }
-
+  // Blocked pages have no adapter-ready content. Resolve detection first so a
+  // platform-aware adapter can classify the block (and so a collectable page
+  // is never blocked by a product title that happens to say "Access Denied").
   const detection = options.detection ?? options.registry.detect(pageUrl, options.document);
+  const block = blockForDetection(detection, options.document);
+  if (block !== undefined) {
+    return failure(block.code, block.message, false, pageUrl, extractedAt, block.reason);
+  }
 
   if (detection === undefined) {
     return failure(

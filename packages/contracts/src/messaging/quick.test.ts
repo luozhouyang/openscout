@@ -36,6 +36,46 @@ describe('parseMarketplaceListing', () => {
         canonicalUrl: 'https://www.temu.com/goods.html?goods_id=987',
       },
     ],
+    [
+      'https://www.amazon.com/dp/B0DCGLKZCQ',
+      {
+        platform: 'amazon',
+        externalId: 'B0DCGLKZCQ',
+        canonicalUrl: 'https://www.amazon.com/dp/B0DCGLKZCQ',
+      },
+    ],
+    [
+      'https://www.amazon.com/Ceramic-Mug-12oz/dp/B0DCGLKZCQ/ref=sr_1_1?keywords=mug',
+      {
+        platform: 'amazon',
+        externalId: 'B0DCGLKZCQ',
+        canonicalUrl: 'https://www.amazon.com/dp/B0DCGLKZCQ',
+      },
+    ],
+    [
+      'https://amazon.com/gp/product/B0DCGLKZCQ/ref=ppx_yo_dt_b_asin_title_o00_s00',
+      {
+        platform: 'amazon',
+        externalId: 'B0DCGLKZCQ',
+        canonicalUrl: 'https://www.amazon.com/dp/B0DCGLKZCQ',
+      },
+    ],
+    [
+      'https://www.amazon.com/gp/aw/d/B0DCGLKZCQ?ref=share',
+      {
+        platform: 'amazon',
+        externalId: 'B0DCGLKZCQ',
+        canonicalUrl: 'https://www.amazon.com/dp/B0DCGLKZCQ',
+      },
+    ],
+    [
+      'https://www.amazon.com/-/zh/dp/b0dcglkzcq',
+      {
+        platform: 'amazon',
+        externalId: 'B0DCGLKZCQ',
+        canonicalUrl: 'https://www.amazon.com/dp/B0DCGLKZCQ',
+      },
+    ],
   ])('parses %s', (raw, expected) => {
     expect(parseMarketplaceListing(raw)).toEqual(expected);
   });
@@ -49,6 +89,16 @@ describe('parseMarketplaceListing', () => {
     'https://user:x@www.etsy.com/listing/1',
     'https://www.etsy.com/search?q=wall+art',
     'https://example.com/listing/1',
+    'https://www.amazon.com/s?k=mug',
+    'https://www.amazon.com/product-reviews/B0DCGLKZCQ',
+    'https://www.amazon.com/dp/B0DCGLKZC',
+    'https://www.amazon.com/dp/B0DCGLKZCQQ',
+    'https://www.amazon.com.evil.com/dp/B0DCGLKZCQ',
+    'https://www.amazon.com.example.net/dp/B0DCGLKZCQ',
+    'https://smile.amazon.com/dp/B0DCGLKZCQ',
+    'https://www.amazon.co.jp/dp/B0DCGLKZCQ',
+    'https://www.amazon.com./dp/B0DCGLKZCQ',
+    'https://user@www.amazon.com/dp/B0DCGLKZCQ',
   ])('rejects %s', (raw) => {
     expect(parseMarketplaceListing(raw)).toBeUndefined();
   });
@@ -61,6 +111,14 @@ describe('URL schemas', () => {
       false,
     );
     expect(MarketplaceUrlSchema.safeParse('javascript:alert(1)').success).toBe(false);
+    expect(MarketplaceUrlSchema.safeParse('https://www.amazon.com/s?k=mug').success).toBe(true);
+    expect(MarketplaceUrlSchema.safeParse('https://amazon.com/dp/B0DCGLKZCQ').success).toBe(true);
+    expect(MarketplaceUrlSchema.safeParse('https://www.amazon.com.example.net/dp/1').success).toBe(
+      false,
+    );
+    expect(MarketplaceUrlSchema.safeParse('https://smile.amazon.com/dp/B0DCGLKZCQ').success).toBe(
+      false,
+    );
   });
 
   it('requires a listing shape for ListingUrlSchema', () => {
@@ -69,5 +127,13 @@ describe('URL schemas', () => {
     expect(ListingUrlSchema.safeParse('https://www.temu.com/goods.html?goods_id=1').success).toBe(
       true,
     );
+    expect(ListingUrlSchema.safeParse('https://www.amazon.com/dp/B0DCGLKZCQ').success).toBe(true);
+    expect(ListingUrlSchema.safeParse('https://www.amazon.com/gp/product/B0DCGLKZCQ').success).toBe(
+      true,
+    );
+    expect(ListingUrlSchema.safeParse('https://www.amazon.com/s?k=mug').success).toBe(false);
+    expect(
+      ListingUrlSchema.safeParse('https://www.amazon.com/product-reviews/B0DCGLKZCQ').success,
+    ).toBe(false);
   });
 });

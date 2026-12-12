@@ -5,7 +5,7 @@
  * `SUPPORTED_PLATFORMS` set and `searchUrlFor` all derive from this tuple, so
  * the platform name only needs to be declared once.
  */
-export const COLLECT_PLATFORMS = ['etsy', 'temu'] as const;
+export const COLLECT_PLATFORMS = ['etsy', 'temu', 'amazon'] as const;
 
 export type CollectPlatform = (typeof COLLECT_PLATFORMS)[number];
 
@@ -17,6 +17,8 @@ export function buildSearchUrl(platform: CollectPlatform, query: string): string
       return `https://www.etsy.com/search?q=${encoded}`;
     case 'temu':
       return `https://www.temu.com/search_result.html?search_key=${encoded}`;
+    case 'amazon':
+      return `https://www.amazon.com/s?k=${encoded}`;
     default:
       throw new Error(`Unsupported collection platform: ${String(platform)}`);
   }

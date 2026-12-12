@@ -61,6 +61,18 @@ describe('PlatformStatusStore', () => {
     await expect(store.isEnabled('reddit')).resolves.toBe(true);
   });
 
+  it('records an Amazon login report without enabling collection', async () => {
+    const store = new PlatformStatusStore();
+    await store.recordReport('amazon', 'logged_in', '2026-12-12T10:00:00.000Z');
+
+    const table = await store.load();
+    expect(table.amazon).toEqual({
+      enabled: false,
+      login: 'logged_in',
+      checkedAt: '2026-12-12T10:00:00.000Z',
+    });
+  });
+
   it('keeps the waiting window through unknown and logged_out reports', async () => {
     const store = new PlatformStatusStore();
     await store.markLoginOpened('reddit', '2026-12-12T10:00:00.000Z', 77);

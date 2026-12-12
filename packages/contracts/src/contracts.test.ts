@@ -87,7 +87,7 @@ describe('contracts', () => {
     expect(() =>
       CollectTaskPayloadSchema.parse({
         taskId: 'task-1',
-        platform: 'amazon',
+        platform: 'walmart',
         action: 'search',
         url: 'https://example.com',
       }),

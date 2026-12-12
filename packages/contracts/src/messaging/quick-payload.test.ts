@@ -45,6 +45,27 @@ describe('QuickCollectPayloadSchema', () => {
     expect(QuickCollectPayloadSchema.safeParse(payload()).success).toBe(true);
   });
 
+  it('accepts an Amazon detail payload and canonicalizes the ASIN', () => {
+    const parsed = QuickCollectPayloadSchema.parse(
+      payload({
+        platform: 'amazon',
+        url: 'https://www.amazon.com/dp/B0DCGLKZCQ',
+        pageUrl: 'https://www.amazon.com/dp/B0DCGLKZCQ',
+        records: [
+          record({
+            platform: 'amazon',
+            externalId: 'B0DCGLKZCQ',
+            title: 'Ceramic mug',
+            url: 'https://www.amazon.com/dp/B0DCGLKZCQ',
+            images: ['https://m.media-amazon.com/images/I/mug.jpg'],
+          }),
+        ],
+      }),
+    );
+
+    expect(validateQuickCollectConsistency(parsed)).toEqual({ ok: true });
+  });
+
   it('requires exactly one record', () => {
     expect(QuickCollectPayloadSchema.safeParse(payload({ records: [] })).success).toBe(false);
     expect(

@@ -17,6 +17,8 @@ export {
   type CollectionGatewayFailureStatus,
   type CollectionGatewayRequest,
 } from './collection-gateway.ts';
+export { AMAZON_CAPABILITIES } from './amazon/capabilities.ts';
+export { AmazonConnector, type AmazonConnectorOptions } from './amazon/connector.ts';
 export { ETSY_CAPABILITIES } from './etsy/capabilities.ts';
 export { EtsyConnector, type EtsyConnectorOptions } from './etsy/connector.ts';
 export {

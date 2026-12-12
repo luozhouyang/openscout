@@ -38,7 +38,7 @@ export interface SocialProductLinkResolverOptions {
 /**
  * Builds the v1 product-link stage: exact marketplace URL → stored listing.
  *
- * Only a URL that `parseMarketplaceListing` accepts (Etsy/Temu listing URLs)
+ * Only a URL that `parseMarketplaceListing` accepts (Etsy/Temu/Amazon listing URLs)
  * and whose `platform + externalId` resolves to a persisted listing produces a
  * candidate. Titles, brands and post text are never inspected, so a post cannot
  * silently acquire a low-confidence listing. Unknown URLs stay in

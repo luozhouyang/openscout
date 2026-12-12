@@ -159,7 +159,7 @@ const zh: Record<string, string> = {
   'options.platformsDescription': '采集每次只运行一个浏览器任务，其余任务会在扩展数据库中排队。',
   'options.platformSupported': '支持采集',
   'options.platformsNote':
-    '采集在 Etsy、Temu 的页面内完成；页面结构变化时会返回错误码，不会猜测数据。扩展需要标签页、脚本、存储和定时器权限，页面访问仅限 Etsy 和 Temu。',
+    '采集在 Etsy、Temu、Amazon 的页面内完成；页面结构变化时会返回错误码，不会猜测数据。扩展需要标签页、脚本、存储和定时器权限，页面访问仅限 Etsy、Temu 和 Amazon。',
   'options.aboutTitle': '关于此扩展',
   'options.aboutDescription': '产品情报采集器：用于浏览器辅助选品研究的 Manifest V3 扩展。',
   'options.version': '版本',
@@ -498,7 +498,7 @@ const en: Record<string, string> = {
     'Collection runs one browser task at a time. Additional tasks queue in the extension database.',
   'options.platformSupported': 'Collection enabled',
   'options.platformsNote':
-    'Collection runs inside Etsy and Temu pages and returns an error code instead of guessing when the page structure changes. The extension needs tabs, scripting, storage and alarms permissions; page access is limited to Etsy and Temu.',
+    'Collection runs inside Etsy, Temu and Amazon pages and returns an error code instead of guessing when the page structure changes. The extension needs tabs, scripting, storage and alarms permissions; page access is limited to Etsy, Temu and Amazon.',
   'options.aboutTitle': 'About this extension',
   'options.aboutDescription':
     'Product Intelligence Collector — a Manifest V3 extension for browser-assisted product research.',

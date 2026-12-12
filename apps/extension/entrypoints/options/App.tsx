@@ -1,3 +1,4 @@
+import { buildSearchUrl } from '@product-scout/contracts';
 import { useEffect, useState, type ReactNode } from 'react';
 import { browser } from 'wxt/browser';
 
@@ -18,6 +19,7 @@ import { adapterRegistry } from '../../adapters/base/registry';
 import { describeConnectionError, describeUiError } from '../../src/errors';
 import { hasMessage, useExtensionI18n, type Translate } from '../../src/i18n';
 import { useThemePreference } from '../../src/theme';
+import { SCHEDULE_PLATFORM_OPTIONS } from './platform-options';
 import {
   INTERNAL_MESSAGE_TYPE,
   onStateChanged,
@@ -96,13 +98,6 @@ const EMPTY_DRAFT: ScheduleDraft = {
   expectedAuthState: '',
   riskAccepted: false,
 };
-
-function searchUrl(platform: Platform, query: string): string {
-  const encoded = encodeURIComponent(query.trim());
-  return platform === 'etsy'
-    ? `https://www.etsy.com/search?q=${encoded}`
-    : `https://www.temu.com/search_result.html?search_key=${encoded}`;
-}
 
 function draftFromSchedule(schedule: CollectionSchedule): ScheduleDraft {
   return {
@@ -270,7 +265,7 @@ export function App() {
       setError(t('options.scheduleUrlRequired'));
       return;
     }
-    const url = explicitUrl === '' ? searchUrl(draft.platform, draft.query) : explicitUrl;
+    const url = explicitUrl === '' ? buildSearchUrl(draft.platform, draft.query) : explicitUrl;
     const now = new Date().toISOString();
     const cadence = cadenceFromDraft(draft);
     const schedule = {
@@ -454,10 +449,7 @@ export function App() {
                     onChange={(value) =>
                       setDraft((current) => ({ ...current, platform: value as Platform }))
                     }
-                    options={[
-                      { value: 'etsy', label: 'Etsy' },
-                      { value: 'temu', label: 'Temu' },
-                    ]}
+                    options={[...SCHEDULE_PLATFORM_OPTIONS]}
                   />
                 </Field>
                 <Field label={t('options.scheduleAction')}>
@@ -500,7 +492,7 @@ export function App() {
               <Field label={t('options.scheduleUrl')}>
                 <Input
                   value={draft.url}
-                  placeholder={searchUrl(draft.platform, draft.query)}
+                  placeholder={buildSearchUrl(draft.platform, draft.query)}
                   onChange={(event) =>
                     setDraft((current) => ({ ...current, url: event.target.value }))
                   }

@@ -4,6 +4,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { defaultPlatformStatusTable } from './platforms/status';
 import type { TaskRecord } from './storage/db';
+import { toPageResult } from './task-engine/page-runtime';
+import type { ExtractPageInput } from './task-engine/dispatcher';
 import {
   canSendSessionEnvelopes,
   collectionTabPolicy,
@@ -46,6 +48,53 @@ describe('pacingFailureCode', () => {
         }),
       ),
     ).toBe('FORBIDDEN');
+  });
+
+  it('maps rate-limit reasons to RATE_LIMITED', () => {
+    expect(
+      pacingFailureCode(
+        new AppError('EXTRACTION_FAILED', 'Amazon is rate limiting', {
+          context: { reason: 'rate_limited' },
+        }),
+      ),
+    ).toBe('RATE_LIMITED');
+  });
+
+  it('keeps a content-script CAPTCHA failure on the pacing path', () => {
+    const input = {
+      taskId: 'task-amazon-block',
+      platform: 'amazon',
+      action: 'search',
+      url: 'https://www.amazon.com/s?k=ceramic+mug',
+      pageIndex: 0,
+    } as ExtractPageInput;
+    let error: unknown;
+    try {
+      toPageResult(
+        {
+          ok: false,
+          errorCode: 'CAPTCHA',
+          message: 'Amazon requires human verification',
+          retryable: false,
+          reason: 'captcha',
+          pageUrl: input.url,
+          result: {
+            data: [],
+            records: [],
+            warnings: [],
+            sourceUrl: input.url,
+            extractedAt: '2026-12-13T00:00:00.000Z',
+            completeness: 0,
+          },
+        },
+        input,
+      );
+    } catch (value) {
+      error = value;
+    }
+
+    expect(error).toMatchObject({ code: 'CAPTCHA', retryable: false });
+    expect(pacingFailureCode(error)).toBe('CAPTCHA');
   });
 
   it('preserves explicit pacing codes over the page reason', () => {

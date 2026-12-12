@@ -19,6 +19,25 @@ describe('research run tools', () => {
     expect(result.taskId).toBe('t1');
   });
 
+  it('accepts an Amazon platform through the research run validator', async () => {
+    const services = createFakeServices();
+    const created: string[][] = [];
+    services.research.create = async (input) => {
+      created.push(input.platforms);
+      return { ...testCreatedTask, input, platforms: input.platforms };
+    };
+    const registry = createToolRegistry(services);
+
+    const result = (await registry.call(
+      'start_research',
+      { goal: 'ceramic mug', platforms: ['amazon'], markets: ['US'] },
+      { confirmed: true },
+    )) as { status: string };
+
+    expect(result.status).toBe('ok');
+    expect(created).toEqual([['amazon']]);
+  });
+
   it('returns context gaps as structured affordances', async () => {
     const registry = createToolRegistry(createFakeServices());
     const result = (await registry.call('get_research_context', { researchId: 'r1' }, {})) as {

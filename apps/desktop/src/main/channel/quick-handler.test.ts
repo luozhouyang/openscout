@@ -59,7 +59,7 @@ describe('createQuickHandler', () => {
 
   it('rejects invalid fields permanently without ingesting', async () => {
     const { handler, acks, ingest } = harness();
-    await handler.handle(envelope({ platform: 'amazon' }));
+    await handler.handle(envelope({ platform: 'walmart' }));
     expect(ingest).not.toHaveBeenCalled();
     expect(acks[0]).toMatchObject({ status: 'rejected', retryable: false });
   });

@@ -67,7 +67,8 @@ function queryFromUrl(rawUrl: string): string | undefined {
       url.searchParams.get('q') ??
       url.searchParams.get('search_query') ??
       url.searchParams.get('search_key') ??
-      url.searchParams.get('_nkw');
+      url.searchParams.get('_nkw') ??
+      url.searchParams.get('k');
     const trimmed = query?.trim().slice(0, 500);
     return trimmed === undefined || trimmed.length === 0 ? undefined : trimmed;
   } catch {

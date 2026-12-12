@@ -1819,6 +1819,9 @@ export function pacingFailureCode(error: unknown): string {
   if (reason === 'access_denied' || reason === 'forbidden') {
     return 'FORBIDDEN';
   }
+  if (reason === 'rate_limited' || reason === 'too_many_requests') {
+    return 'RATE_LIMITED';
+  }
   return code;
 }
 

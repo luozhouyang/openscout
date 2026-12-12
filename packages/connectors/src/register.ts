@@ -1,5 +1,6 @@
 import type { ConnectorRegistry } from '@product-scout/connector-sdk';
 
+import { AmazonConnector, type AmazonConnectorOptions } from './amazon/connector.ts';
 import type { CollectionGateway } from './collection-gateway.ts';
 import { EtsyConnector, type EtsyConnectorOptions } from './etsy/connector.ts';
 import {
@@ -10,7 +11,7 @@ import {
 import { TemuConnector, type TemuConnectorOptions } from './temu/connector.ts';
 
 export interface MarketplaceConnectorRegistrationOptions {
-  /** Injectable clock forwarded to both connectors. */
+  /** Injectable clock forwarded to every marketplace connector. */
   now?: () => Date;
 }
 
@@ -39,9 +40,11 @@ export function registerMarketplaceConnectors(
 
   const etsyOptions: EtsyConnectorOptions = { ...shared };
   const temuOptions: TemuConnectorOptions = { ...shared };
+  const amazonOptions: AmazonConnectorOptions = { ...shared };
 
   registry.registerMarketplace(new EtsyConnector(etsyOptions));
   registry.registerMarketplace(new TemuConnector(temuOptions));
+  registry.registerMarketplace(new AmazonConnector(amazonOptions));
   return registry;
 }
 

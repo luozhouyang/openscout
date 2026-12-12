@@ -1,7 +1,7 @@
-import { parseMarketplaceListing } from '@product-scout/contracts';
+import { parseMarketplaceListing, type CollectPlatform } from '@product-scout/contracts';
 
 export interface QuickTarget {
-  platform: 'etsy' | 'temu';
+  platform: CollectPlatform;
   url: string;
   externalId: string;
 }

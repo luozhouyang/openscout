@@ -232,6 +232,41 @@ describe('ScheduleService', () => {
     ).rejects.toMatchObject({ code: 'INVALID_INPUT' });
   });
 
+  it('accepts an Amazon schedule URL and rejects lookalikes', async () => {
+    const { service } = createService(new Date('2026-12-10T12:00:00.000Z'), []);
+    const schedule = await service.save({
+      name: 'Amazon mugs',
+      platform: 'amazon',
+      action: 'search',
+      url: 'https://www.amazon.com/s?k=ceramic+mug',
+      mode: 'remind',
+      cadence: { type: 'daily', time: '09:00' },
+    });
+    expect(schedule.platform).toBe('amazon');
+
+    await expect(
+      service.save({
+        name: 'Lookalike',
+        platform: 'amazon',
+        action: 'search',
+        url: 'https://www.amazon.com.example.net/s?k=ceramic+mug',
+        mode: 'remind',
+        cadence: { type: 'daily', time: '09:00' },
+      }),
+    ).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+
+    await expect(
+      service.save({
+        name: 'Japan',
+        platform: 'amazon',
+        action: 'search',
+        url: 'https://www.amazon.co.jp/s?k=ceramic+mug',
+        mode: 'remind',
+        cadence: { type: 'daily', time: '09:00' },
+      }),
+    ).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+  });
+
   it('requires a risk confirmation for automatic schedules', async () => {
     const { service } = createService(new Date('2026-12-10T12:00:00.000Z'), []);
     await expect(service.save(autoDraft({ autoConfirmedAt: undefined }))).rejects.toMatchObject({

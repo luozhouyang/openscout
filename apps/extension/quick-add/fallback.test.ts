@@ -92,6 +92,82 @@ describe('buildFallbackQuickRecord', () => {
     expect(payload.warnings).toEqual([QUICK_FALLBACK_WARNING]);
   });
 
+  it('cleans Amazon document titles and keeps real product subtitles', () => {
+    const documentTitle = buildFallbackQuickRecord({
+      platform: 'amazon',
+      externalId: 'B0DCGLKZCQ',
+      url: 'https://www.amazon.com/dp/B0DCGLKZCQ',
+      candidates: [
+        {
+          title: 'Amazon.com | NOVA CERAMICS Coffee Tumbler – Travel Mug: Coffee Cups & Mugs',
+        },
+      ],
+    });
+    expect(documentTitle.record).toEqual({
+      platform: 'amazon',
+      externalId: 'B0DCGLKZCQ',
+      url: 'https://www.amazon.com/dp/B0DCGLKZCQ',
+      title: 'NOVA CERAMICS Coffee Tumbler – Travel Mug',
+    });
+
+    const productTitle = buildFallbackQuickRecord({
+      platform: 'amazon',
+      externalId: 'B0DCGLKZCQ',
+      url: 'https://www.amazon.com/dp/B0DCGLKZCQ',
+      candidates: [
+        {
+          title: 'NOVA CERAMICS Coffee Tumbler – Travel Mug - Gift Set: Monsoon Edition',
+        },
+      ],
+    });
+    expect(productTitle.record.title).toBe(
+      'NOVA CERAMICS Coffee Tumbler – Travel Mug - Gift Set: Monsoon Edition',
+    );
+  });
+
+  it('derives an Amazon title from the slug before /dp/', () => {
+    const { record } = buildFallbackQuickRecord({
+      platform: 'amazon',
+      externalId: 'B0DCGLKZCQ',
+      url: 'https://www.amazon.com/dp/B0DCGLKZCQ',
+      candidates: [{ title: 'Amazon.com' }, { title: 'Robot Check' }],
+    });
+    expect(record.title).toBe('Listing B0DCGLKZCQ');
+
+    const slugged = buildFallbackQuickRecord({
+      platform: 'amazon',
+      externalId: 'B0DCGLKZCQ',
+      url: 'https://www.amazon.com/NOVA-CERAMICS-Coffee-Tumbler/dp/B0DCGLKZCQ',
+      candidates: [{ title: 'amazon.com' }],
+    });
+    expect(slugged.record.title).toBe('NOVA CERAMICS Coffee Tumbler');
+  });
+
+  it('produces an Amazon record the quick collect schema accepts', () => {
+    const { record, warning } = buildFallbackQuickRecord({
+      platform: 'amazon',
+      externalId: 'B0DCGLKZCQ',
+      url: 'https://www.amazon.com/dp/B0DCGLKZCQ',
+      candidates: [{ title: 'Amazon.com | Ceramic Mug: Home & Kitchen' }],
+    });
+
+    const payload = QuickCollectPayloadSchema.parse({
+      quickId: 'quick:9f4c1a2b-3d4e-4f50-8a9b-0c1d2e3f4a5b',
+      platform: 'amazon',
+      action: 'listing_detail',
+      targetKind: 'listing',
+      url: record.url,
+      pageUrl: 'https://www.amazon.com/dp/B0DCGLKZCQ',
+      records: [record],
+      extractedAt: '2026-12-12T08:00:00.000Z',
+      warnings: [warning],
+      completeness: 0.25,
+    });
+
+    expect(payload.records[0]?.title).toBe('Ceramic Mug');
+    expect(payload.warnings).toEqual([QUICK_FALLBACK_WARNING]);
+  });
+
   it('rejects a non-listing URL instead of inventing an identity', () => {
     expect(() =>
       buildFallbackQuickRecord({

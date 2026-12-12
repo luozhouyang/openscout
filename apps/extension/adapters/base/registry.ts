@@ -1,3 +1,4 @@
+import { amazonAdapter } from '../amazon/index';
 import { etsyAdapter } from '../etsy/index';
 import { temuAdapter } from '../temu/index';
 import type { PageContext, PlatformAdapter } from './adapter';
@@ -36,8 +37,12 @@ export class AdapterRegistry {
   }
 
   /**
-   * Returns the adapter that recognizes `url`, ignoring unknown pages.
+   * Returns the adapter that recognizes `url` or an explicit block page.
    *
+   * A blocked page has no collectable `pageType`, but the adapter's page
+   * context carries `blocked` only after the adapter has verified the host.
+   * Keeping that detection is what lets the content runtime, probe and pacing
+   * report CAPTCHA/FORBIDDEN/RATE_LIMITED instead of an unsupported page.
    * Adapters are inspected in registration order, so when two platforms share
    * a host the first registration wins deterministically.
    */
@@ -47,7 +52,7 @@ export class AdapterRegistry {
   ): { adapter: PlatformAdapter; page: PageContext } | undefined {
     for (const adapter of this.adapters.values()) {
       const page = adapter.detectPage(url, document);
-      if (page.pageType !== 'unknown') {
+      if (page.pageType !== 'unknown' || page.blocked !== undefined) {
         return { adapter, page };
       }
     }
@@ -66,6 +71,7 @@ export const adapterRegistry = new AdapterRegistry();
 export function registerBuiltInAdapters(): void {
   adapterRegistry.register(etsyAdapter);
   adapterRegistry.register(temuAdapter);
+  adapterRegistry.register(amazonAdapter);
 }
 
 registerBuiltInAdapters();

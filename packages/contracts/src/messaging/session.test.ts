@@ -146,6 +146,56 @@ describe('SessionCollectPayloadSchema', () => {
     expect(parsed.success).toBe(true);
   });
 
+  it('accepts a consistent amazon batch', () => {
+    const parsed = SessionCollectPayloadSchema.safeParse({
+      sessionId: SESSION_ID,
+      platform: 'amazon',
+      query: 'ceramic mug',
+      pageUrl: 'https://www.amazon.com/s?k=ceramic+mug',
+      batchIndex: 0,
+      records: [
+        {
+          platform: 'amazon',
+          externalId: 'B0DCGLKZCQ',
+          title: 'Ceramic mug',
+          url: 'https://www.amazon.com/dp/B0DCGLKZCQ',
+          source: {
+            sourceUrl: 'https://www.amazon.com/s?k=ceramic+mug',
+            collectedAt: '2026-12-11T00:00:00.000Z',
+            extractionMethod: 'dom-selector',
+          },
+        },
+      ],
+      extractedAt: '2026-12-11T00:00:00.000Z',
+      warnings: [],
+      completeness: 1,
+      done: false,
+    });
+    expect(parsed.success).toBe(true);
+  });
+
+  it('rejects a lookalike Amazon page url', () => {
+    const parsed = SessionCollectPayloadSchema.safeParse({
+      sessionId: SESSION_ID,
+      platform: 'amazon',
+      pageUrl: 'https://www.amazon.com.evil.com/s?k=ceramic+mug',
+      batchIndex: 0,
+      records: [
+        {
+          platform: 'amazon',
+          externalId: 'B0DCGLKZCQ',
+          title: 'Ceramic mug',
+          url: 'https://www.amazon.com/dp/B0DCGLKZCQ',
+        },
+      ],
+      extractedAt: '2026-12-11T00:00:00.000Z',
+      warnings: [],
+      completeness: 1,
+      done: false,
+    });
+    expect(parsed.success).toBe(false);
+  });
+
   it('rejects a non-session id, a foreign page url and an oversized batch', () => {
     const base = {
       sessionId: SESSION_ID,

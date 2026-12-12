@@ -13,7 +13,7 @@ import { SOCIAL_HOST_PATTERNS } from '../social/hosts';
 
 export type PlatformKind = 'social' | 'marketplace';
 
-/** Marketplaces the catalog knows; Amazon has no collector yet. */
+/** Marketplaces the catalog knows. */
 export type MarketplacePlatformId = 'etsy' | 'temu' | 'amazon';
 
 export type PlatformId = SocialPlatform | MarketplacePlatformId;
@@ -66,8 +66,8 @@ export interface MarketplacePlatformEntry extends BasePlatformEntry {
 
 export type PlatformCatalogEntry = SocialPlatformEntry | MarketplacePlatformEntry;
 
-/** Etsy/Temu reuse the adapter manifest's login markers instead of drifting. */
-function manifestMarkers(platform: 'etsy' | 'temu'): PlatformMarkers {
+/** Marketplace rows reuse the adapter manifest's login markers instead of drifting. */
+function manifestMarkers(platform: MarketplacePlatformId): PlatformMarkers {
   const manifest = PLATFORM_MANIFESTS.find((entry) => entry.platform === platform);
   if (manifest === undefined) {
     throw new Error(`platform catalog is missing the ${platform} manifest`);
@@ -233,20 +233,13 @@ const AMAZON: MarketplacePlatformEntry = {
   hostPattern: 'https://www.amazon.com/*',
   homeUrl: 'https://www.amazon.com/',
   loginUrl: 'https://www.amazon.com/ap/signin',
-  markers: {
-    // Both states share one container; the greeting distinguishes them.
-    authenticated: [{ selector: '#nav-link-accountList', text: 'hello,(?!\\s*sign in)' }],
-    anonymous: [{ selector: '#nav-link-accountList', text: 'sign in' }],
-  },
-  searchUrl: encodedSearchUrl('https://www.amazon.com/s?k='),
+  markers: manifestMarkers('amazon'),
+  searchUrl: (query) => buildSearchUrl('amazon', query),
+  // Amazon participation is opt-in: login and status checks work, but the
+  // user must enable it before any collection or schedule can run.
   enabledByDefault: false,
-  // No Amazon content script is registered yet, so a check cannot produce a
-  // report. The login page action stays available.
-  statusCheck: false,
-  // The collector adapter has not landed yet; the row still shows status and
-  // login so the platform is visible before capture is possible.
-  availability: 'unavailable',
-  unavailableReason: 'the Amazon collector adapter has not landed yet',
+  statusCheck: true,
+  availability: 'available',
 };
 
 /** Popup order; matches the user-facing platform list. */

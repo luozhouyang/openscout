@@ -6,6 +6,7 @@ describe('platformDisplayName', () => {
   it('title-cases a single-word platform key', () => {
     expect(platformDisplayName('etsy')).toBe('Etsy');
     expect(platformDisplayName('Temu')).toBe('Temu');
+    expect(platformDisplayName('amazon')).toBe('Amazon');
   });
 
   it('title-cases each word of a compound platform key', () => {

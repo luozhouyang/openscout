@@ -73,6 +73,15 @@ describe('extension i18n', () => {
     ).toBe('24 items · 78% complete · fields 8/9 · 2 warnings');
   });
 
+  it('names Amazon in the supported-platform copy for both locales', () => {
+    for (const locale of ['zh-CN', 'en'] as const) {
+      const note = translate(locale, 'options.platformsNote');
+      expect(note).toContain('Amazon');
+      expect(note).toContain('Etsy');
+      expect(note).toContain('Temu');
+    }
+  });
+
   it('falls back to Chinese and reports known keys', () => {
     expect(translate('en', 'missing.key')).toBe('missing.key');
     expect(hasMessage('popup.title')).toBe(true);

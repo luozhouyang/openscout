@@ -43,7 +43,7 @@ describe('SkillRegistry', () => {
   it('returns only the core skill for an unknown platform', () => {
     const registry = new SkillRegistry(BUILTIN_SKILLS);
 
-    expect(registry.resolve('product-discovery', 'amazon').map((entry) => entry.name)).toEqual([
+    expect(registry.resolve('product-discovery', 'walmart').map((entry) => entry.name)).toEqual([
       'product-discovery',
     ]);
     expect(registry.resolve('product-discovery').map((entry) => entry.name)).toEqual([

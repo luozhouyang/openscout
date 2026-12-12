@@ -191,7 +191,7 @@ describe('CollectionService', () => {
 
   it('rejects unsupported platforms before creating task rows', async () => {
     await expect(
-      service.createTask({ goal: 'wall art', platforms: ['amazon'] }),
+      service.createTask({ goal: 'wall art', platforms: ['walmart'] }),
     ).rejects.toMatchObject({ code: 'CONNECTOR_UNSUPPORTED' });
 
     const count = handle.sqlite.prepare('SELECT COUNT(*) AS count FROM research_tasks').get() as {
@@ -205,11 +205,42 @@ describe('CollectionService', () => {
     expect(searchUrlFor(' TEMU ', ' handmade mug ')).toBe(
       'https://www.temu.com/search_result.html?search_key=handmade%20mug',
     );
+    expect(searchUrlFor('amazon', 'mug')).toBe('https://www.amazon.com/s?k=mug');
   });
 
   it('keeps the connector error for platforms outside the catalog', () => {
-    expect(() => searchUrlFor('amazon', 'mug')).toThrow(/Unsupported collection platform/);
-    expect(() => searchUrlFor('amazon', 'mug')).toThrow(AppError);
+    expect(() => searchUrlFor('walmart', 'mug')).toThrow(/Unsupported collection platform/);
+    expect(() => searchUrlFor('walmart', 'mug')).toThrow(AppError);
+  });
+
+  it('creates and dispatches an Amazon search task', async () => {
+    const sendTask = vi.fn(async () => ({ taskId: 'ext-amazon', chunkCount: 0 }));
+    const amazon = new CollectionService({
+      database: handle,
+      transport: { sendTask },
+      now: () => new Date(NOW),
+      createId: createIds('amazon'),
+    });
+
+    const task = await amazon.createTask({ goal: 'ceramic mug', platforms: ['amazon'] });
+    expect(task.platforms).toEqual(['amazon']);
+    expect(amazon.steps(task.id).map((step) => step.name)).toEqual([
+      'collect_marketplace:amazon',
+      'normalize',
+      'persist',
+    ]);
+
+    await amazon.start(task.id);
+    await amazon.whenIdle(task.id);
+
+    expect(sendTask).toHaveBeenCalledWith(
+      expect.objectContaining({
+        platform: 'amazon',
+        action: 'search',
+        query: 'ceramic mug',
+        url: 'https://www.amazon.com/s?k=ceramic%20mug',
+      }),
+    );
   });
 
   it('stores raw chunks after cancellation without writing marketplace rows', async () => {

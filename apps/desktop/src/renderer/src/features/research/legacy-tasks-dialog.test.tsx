@@ -30,7 +30,7 @@ const TASK = {
     targetProfitMargin: 0.35,
     competitionPreference: 'medium',
   },
-  platforms: ['etsy', 'temu'],
+  platforms: ['etsy', 'temu', 'amazon'],
   progress: 1,
   startedAt: '2026-12-01T00:00:00.000Z',
   completedAt: '2026-12-01T01:00:00.000Z',
@@ -113,6 +113,7 @@ describe('LegacyTasksDialog', () => {
     await user.click(screen.getByRole('button', { name: /Botanical wall art validation/ }));
 
     expect(await screen.findByText('Collect marketplace listings')).toBeInTheDocument();
+    expect(screen.getByText('amazon')).toBeInTheDocument();
     expect(screen.getByText('1.2 s')).toBeInTheDocument();
     expect(screen.getByText(/markdown/)).toBeInTheDocument();
 

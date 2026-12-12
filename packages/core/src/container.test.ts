@@ -40,12 +40,12 @@ afterEach(() => {
 });
 
 describe('createCoreContainer marketplace registration', () => {
-  it('registers Etsy and Temu in the shared connector registry', () => {
+  it('registers Etsy, Temu and Amazon in the shared connector registry', () => {
     const database = createTestDatabase();
     container = createCoreContainer({ database });
 
     try {
-      expect(container.connectors.listMarketplaces()).toEqual(['etsy', 'temu']);
+      expect(container.connectors.listMarketplaces()).toEqual(['etsy', 'temu', 'amazon']);
       expect(container.connectors.getMarketplace('etsy')?.capabilities).toMatchObject({
         searchProducts: true,
         getSellerDetail: true,
@@ -53,6 +53,13 @@ describe('createCoreContainer marketplace registration', () => {
       });
       expect(container.connectors.getMarketplace('temu')?.capabilities).toMatchObject({
         getSellerDetail: false,
+        getSalesMetrics: false,
+      });
+      expect(container.connectors.getMarketplace('amazon')?.capabilities).toMatchObject({
+        searchProducts: true,
+        getProductDetail: true,
+        getSellerDetail: false,
+        getReviews: false,
         getSalesMetrics: false,
       });
     } finally {
@@ -120,6 +127,7 @@ describe('createCoreContainer marketplace registration', () => {
       ).toEqual([
         { name: 'etsy', displayName: 'Etsy', enabled: true },
         { name: 'temu', displayName: 'Temu', enabled: true },
+        { name: 'amazon', displayName: 'Amazon', enabled: true },
       ]);
     } finally {
       container.close();
@@ -143,7 +151,7 @@ describe('createCoreContainer marketplace registration', () => {
         displayName: 'Etsy US',
         enabled: false,
       });
-      expect(container.repositories.platforms.list()).toHaveLength(2);
+      expect(container.repositories.platforms.list()).toHaveLength(3);
     } finally {
       container.close();
       container = undefined;
@@ -192,7 +200,7 @@ describe('createCoreContainer sourcing registration', () => {
     container = createCoreContainer({ database, now: () => new Date(NOW) });
 
     try {
-      expect(container.connectors.listMarketplaces()).toEqual(['etsy', 'temu']);
+      expect(container.connectors.listMarketplaces()).toEqual(['etsy', 'temu', 'amazon']);
       expect(container.connectors.listSourcing()).toEqual(['alibaba', '1688']);
       expect(container.connectors.getSourcing('alibaba')).toMatchObject({
         id: 'alibaba',

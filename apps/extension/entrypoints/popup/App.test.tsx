@@ -375,10 +375,11 @@ describe('popup platform status', () => {
     expect(within(reddit).getByRole('button', { name: '启用' })).toBeInTheDocument();
 
     const amazon = screen.getByTestId('platform-row-amazon');
-    expect(within(amazon).getByText('不可用')).toBeInTheDocument();
-    expect(within(amazon).getByText(/采集器未支持，暂不能检测/)).toBeInTheDocument();
-    expect(within(amazon).getByRole('button', { name: '启用' })).toBeDisabled();
-    expect(within(amazon).getByRole('button', { name: '检查' })).toBeDisabled();
+    expect(within(amazon).queryByText('不可用')).not.toBeInTheDocument();
+    expect(within(amazon).getByText(/已停用/)).toBeInTheDocument();
+    expect(within(amazon).getByText('未检测')).toBeInTheDocument();
+    expect(within(amazon).getByRole('button', { name: '启用' })).toBeEnabled();
+    expect(within(amazon).getByRole('button', { name: '检查' })).toBeEnabled();
     expect(within(amazon).getByRole('button', { name: '打开登录页' })).toBeEnabled();
   });
 
@@ -461,7 +462,7 @@ describe('popup platform status', () => {
     });
   });
 
-  it('does not promise automatic detection when opening the Amazon login page', async () => {
+  it('opens the Amazon login page and promises status detection', async () => {
     const create = browser.tabs.create as unknown as ReturnType<typeof vi.fn>;
     create.mockResolvedValue({ id: 88 });
     const user = await openPlatformsTab();
@@ -478,10 +479,8 @@ describe('popup platform status', () => {
       platform: 'amazon',
       tabId: 88,
     });
-    expect(
-      await screen.findByText(/该平台采集器尚未支持，暂时无法自动检测登录状态/),
-    ).toBeInTheDocument();
-    expect(screen.queryByText(/完成登录后状态会自动更新/)).not.toBeInTheDocument();
+    expect(await screen.findByText(/完成登录后状态会自动更新/)).toBeInTheDocument();
+    expect(screen.queryByText(/该平台采集器尚未支持/)).not.toBeInTheDocument();
   });
 
   it('shows the waiting-for-login state after the login page was opened', async () => {
@@ -850,8 +849,23 @@ describe('popup marketplace page probe', () => {
     ).toBeDisabled();
   });
 
-  it('keeps Amazon unavailable on its own tab without implying it can be enabled', async () => {
-    probeState();
+  it('shows Amazon login status and enables the probe on an Amazon tab', async () => {
+    const table = defaultPlatformStatusTable();
+    table.amazon = {
+      enabled: true,
+      login: 'logged_in',
+      checkedAt: '2026-12-12T10:00:00.000Z',
+    };
+    mocks.sendInternalRequest.mockImplementation((message: { action: string }) => {
+      if (message.action === 'social.debug.status') {
+        return Promise.resolve({
+          ok: true,
+          state: stateWithPlatforms(table),
+          debug: { enabled: false },
+        });
+      }
+      return Promise.resolve({ ok: true, state: stateWithPlatforms(table) });
+    });
     (browser.tabs.query as unknown as ReturnType<typeof vi.fn>).mockResolvedValue([
       { id: 23, windowId: 1, url: 'https://www.amazon.com/s?k=mug' },
     ]);
@@ -861,14 +875,14 @@ describe('popup marketplace page probe', () => {
     await user.click(await screen.findByRole('tab', { name: '平台' }));
 
     const amazon = screen.getByTestId('platform-row-amazon');
-    expect(within(amazon).getByText('不可用')).toBeInTheDocument();
+    expect(within(amazon).getByText('已登录')).toBeInTheDocument();
+    expect(within(amazon).queryByText('不可用')).not.toBeInTheDocument();
     const amazonProbe = within(amazon).getByRole('button', { name: '测试当前页' });
-    expect(amazonProbe).toBeDisabled();
-    expect(amazonProbe).toHaveAttribute('title', '采集器尚未就绪，暂不能测试当前页');
+    expect(amazonProbe).toBeEnabled();
+    expect(amazonProbe).not.toHaveAttribute('title');
 
     for (const id of ['etsy', 'temu']) {
       const row = screen.getByTestId(`platform-row-${id}`);
-      expect(within(row).queryByText('不可用')).not.toBeInTheDocument();
       const probe = within(row).getByRole('button', { name: '测试当前页' });
       expect(probe).toBeDisabled();
       expect(probe).toHaveAttribute('title', '请先在当前标签页打开该平台的页面');

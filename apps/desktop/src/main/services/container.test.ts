@@ -406,7 +406,7 @@ describe('DesktopContainer', () => {
     });
 
     it('rejects an invalid quick add without ingesting', async () => {
-      await harness.container.handleEnvelope(quickEnvelope({ platform: 'amazon' }));
+      await harness.container.handleEnvelope(quickEnvelope({ platform: 'walmart' }));
 
       expect(harness.collection.ingestQuickCollect).not.toHaveBeenCalled();
     });
@@ -477,7 +477,7 @@ describe('DesktopContainer', () => {
     });
 
     it('rejects an invalid session batch without ingesting', async () => {
-      await harness.container.handleEnvelope(sessionEnvelope({ platform: 'amazon' }));
+      await harness.container.handleEnvelope(sessionEnvelope({ platform: 'walmart' }));
 
       expect(harness.collection.ingestSessionBatch).not.toHaveBeenCalled();
     });

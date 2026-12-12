@@ -3,7 +3,12 @@ import { z } from 'zod';
 import { AuthStateSchema } from '../domain/auth.ts';
 import { IsoDateSchema } from '../schemas/primitives.ts';
 import { CollectPlatformSchema, type CollectPlatform } from './collect.ts';
-import { MarketplaceUrlSchema, QuickRecordSchema, parseMarketplaceListing } from './quick.ts';
+import {
+  MarketplaceUrlSchema,
+  QuickRecordSchema,
+  marketplaceHostMatches,
+  parseMarketplaceListing,
+} from './quick.ts';
 
 /** Capability advertised on channel.ready / channel.paired for session capture. */
 export const SESSION_CAPTURE_FEATURE = 'collect.session';
@@ -26,13 +31,7 @@ export const SessionIdSchema = z
 /** True when the URL host belongs to the payload platform, e.g. temu.com. */
 function hostMatchesPlatform(url: string, platform: CollectPlatform): boolean {
   try {
-    const host = new URL(url).hostname.toLowerCase().replace(/\.$/u, '');
-    switch (platform) {
-      case 'etsy':
-        return host === 'etsy.com' || host.endsWith('.etsy.com');
-      case 'temu':
-        return host === 'temu.com' || host.endsWith('.temu.com');
-    }
+    return marketplaceHostMatches(new URL(url).hostname, platform);
   } catch {
     return false;
   }

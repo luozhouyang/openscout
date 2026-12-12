@@ -154,6 +154,8 @@ const NON_RETRYABLE_REASONS: ReadonlySet<string> = new Set([
   'captcha',
   'access_denied',
   'challenge',
+  'rate_limited',
+  'too_many_requests',
 ]);
 
 const DEFAULT_MAX_PAGES = 10;
@@ -217,8 +219,11 @@ function failureCode(error: unknown): string {
   if (reason === 'captcha' || reason === 'challenge') {
     return 'CAPTCHA';
   }
-  if (reason === 'access_denied') {
+  if (reason === 'access_denied' || reason === 'forbidden') {
     return 'FORBIDDEN';
+  }
+  if (reason === 'rate_limited' || reason === 'too_many_requests') {
+    return 'RATE_LIMITED';
   }
   return 'EXTRACTION_FAILED';
 }

@@ -24,6 +24,7 @@ import {
   redactReportUrl,
   resolveLoginWait,
   resolveReportedPageType,
+  samePlatformHost,
   scrollJitterMs,
   shouldSkipHydration,
   searchUrl,
@@ -37,6 +38,8 @@ const SEARCH_URL = 'https://www.etsy.com/search?q=ceramic+mug';
 const LISTING_URL = 'https://www.etsy.com/listing/1234567890/ceramic-mug';
 const TEMU_SEARCH_URL = 'https://www.temu.com/search_result.html?search_key=ceramic+mug';
 const TEMU_LISTING_URL = 'https://www.temu.com/goods/601099500002.html';
+const AMAZON_SEARCH_URL = 'https://www.amazon.com/s?k=ceramic+mug';
+const AMAZON_LISTING_URL = 'https://www.amazon.com/dp/B0DCGLKZCQ';
 const COLLECTED_AT = '2026-12-12T05:32:18.520Z';
 
 function searchListing(overrides: Partial<NormalizedListing> = {}): NormalizedListing {
@@ -98,10 +101,16 @@ describe('parseProbeArgs', () => {
       scroll: DEFAULT_SCROLL_STEPS,
       out: 'reports/temu.json',
     });
+
+    expect(parseProbeArgs(['--platform', 'amazon', '--url', AMAZON_SEARCH_URL])).toMatchObject({
+      platform: 'amazon',
+      url: AMAZON_SEARCH_URL,
+      scroll: DEFAULT_SCROLL_STEPS,
+    });
   });
 
   it('rejects unknown platforms, bad URLs and out-of-range scroll steps', () => {
-    expect(() => parseProbeArgs(['--platform', 'amazon', '--url', SEARCH_URL])).toThrow(
+    expect(() => parseProbeArgs(['--platform', 'walmart', '--url', SEARCH_URL])).toThrow(
       'unsupported platform',
     );
     expect(() => parseProbeArgs(['--platform', 'etsy', '--url', 'not-a-url'])).toThrow(
@@ -311,11 +320,13 @@ describe('login wait helpers', () => {
 });
 
 describe('validateProbeTarget', () => {
-  it('accepts Etsy and Temu search and listing URLs', () => {
+  it('accepts Etsy, Temu and Amazon search and listing URLs', () => {
     expect(validateProbeTarget('etsy', SEARCH_URL).pageType).toBe('search');
     expect(validateProbeTarget('etsy', LISTING_URL).pageType).toBe('listing');
     expect(validateProbeTarget('temu', TEMU_SEARCH_URL).pageType).toBe('search');
     expect(validateProbeTarget('temu', TEMU_LISTING_URL).pageType).toBe('listing');
+    expect(validateProbeTarget('amazon', AMAZON_SEARCH_URL).pageType).toBe('search');
+    expect(validateProbeTarget('amazon', AMAZON_LISTING_URL).pageType).toBe('listing');
   });
 
   it('rejects cross-platform and unsupported page types', () => {
@@ -331,7 +342,21 @@ describe('searchUrl', () => {
   it('builds the documented search URLs with plus-separated terms', () => {
     expect(searchUrl('etsy', 'ceramic mug')).toBe(SEARCH_URL);
     expect(searchUrl('temu', 'ceramic mug')).toBe(TEMU_SEARCH_URL);
+    expect(searchUrl('amazon', 'ceramic mug')).toBe(AMAZON_SEARCH_URL);
     expect(() => searchUrl('etsy', '  ')).toThrow('must not be empty');
+  });
+});
+
+describe('samePlatformHost', () => {
+  it('keeps apex/www forms and rejects ccTLD or lookalike redirects', () => {
+    expect(samePlatformHost(AMAZON_SEARCH_URL, 'https://www.amazon.com/s?k=ceramic+mug')).toBe(
+      true,
+    );
+    expect(samePlatformHost(AMAZON_SEARCH_URL, 'https://amazon.com/s?k=ceramic+mug')).toBe(true);
+    expect(samePlatformHost(AMAZON_SEARCH_URL, 'https://www.amazon.co.jp/s')).toBe(false);
+    expect(samePlatformHost(AMAZON_SEARCH_URL, 'https://www.amazon.com.example.net/s')).toBe(false);
+    expect(samePlatformHost(SEARCH_URL, 'https://www.etsy.com/search?q=mug')).toBe(true);
+    expect(samePlatformHost(SEARCH_URL, 'https://www.temu.com/search_result.html')).toBe(false);
   });
 });
 

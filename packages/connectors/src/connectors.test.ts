@@ -8,6 +8,7 @@ import type {
 } from '@product-scout/contracts';
 import { describe, expect, it } from 'vitest';
 
+import { AmazonConnector } from './amazon/connector.ts';
 import {
   CollectionGatewayError,
   createExtensionCollectionGateway,
@@ -21,6 +22,9 @@ import { TemuConnector } from './temu/connector.ts';
 const NOW = '2026-12-07T00:00:00.000Z';
 const ETSY_SEARCH_URL = 'https://www.etsy.com/search?q=wall%20art';
 const TEMU_SEARCH_URL = 'https://www.temu.com/search_result.html?search_key=wall%20art';
+const AMAZON_SEARCH_URL = 'https://www.amazon.com/s?k=wall%20art';
+const AMAZON_ASIN = 'B0DCGLKZCQ';
+const AMAZON_LISTING_URL = `https://www.amazon.com/dp/${AMAZON_ASIN}`;
 
 function collectPayload(overrides: Partial<CollectResultPayload> = {}): CollectResultPayload {
   return {
@@ -66,6 +70,40 @@ function temuListing(overrides: Partial<NormalizedListing> = {}): NormalizedList
       collectedAt: NOW,
       extractionMethod: 'dom',
     },
+    ...overrides,
+  };
+}
+
+function amazonListing(overrides: Partial<NormalizedListing> = {}): NormalizedListing {
+  return {
+    platform: 'amazon',
+    externalId: AMAZON_ASIN,
+    title: 'Ceramic mug',
+    url: AMAZON_LISTING_URL,
+    price: { amount: 34.99, currency: 'USD' },
+    images: [],
+    attributes: { asin: AMAZON_ASIN },
+    source: {
+      sourceUrl: AMAZON_SEARCH_URL,
+      collectedAt: NOW,
+      extractionMethod: 'dom-selector',
+    },
+    ...overrides,
+  };
+}
+
+function amazonListingDetail(overrides: Partial<ListingDetail> = {}): ListingDetail {
+  return {
+    id: `amazon-listing-${AMAZON_ASIN}`,
+    platform: 'amazon',
+    externalId: AMAZON_ASIN,
+    url: AMAZON_LISTING_URL,
+    title: 'Ceramic mug',
+    imageUrls: [],
+    images: [],
+    attributes: { asin: AMAZON_ASIN },
+    firstSeenAt: NOW,
+    lastSeenAt: NOW,
     ...overrides,
   };
 }
@@ -152,6 +190,14 @@ describe('marketplace connector capabilities', () => {
       getProductDetail: true,
       getSellerDetail: false,
       getReviews: true,
+      getSearchMetrics: false,
+      getSalesMetrics: false,
+    });
+    expect(new AmazonConnector({ gateway }).capabilities).toEqual({
+      searchProducts: true,
+      getProductDetail: true,
+      getSellerDetail: false,
+      getReviews: false,
       getSearchMetrics: false,
       getSalesMetrics: false,
     });
@@ -386,6 +432,66 @@ describe('TemuConnector', () => {
   });
 });
 
+describe('AmazonConnector', () => {
+  it('delegates search to the collection gateway with an encoded Amazon URL', async () => {
+    const { gateway, calls } = gatewayReturning(
+      collectPayload({
+        platform: 'amazon',
+        pageUrl: AMAZON_SEARCH_URL,
+        records: [amazonListing()],
+      }),
+    );
+
+    const result = await new AmazonConnector({ gateway }).searchProducts({
+      query: 'wall art',
+      limit: 5,
+    });
+
+    expect(calls[0]).toEqual({
+      platform: 'amazon',
+      action: 'search',
+      url: AMAZON_SEARCH_URL,
+      query: 'wall art',
+      maxItems: 5,
+    });
+    expect(result.status).toBe('success');
+    expect(result.data).toEqual([amazonListing()]);
+  });
+
+  it('delegates product detail using the canonical /dp/ASIN URL', async () => {
+    const detail = amazonListingDetail();
+    const { gateway, calls } = gatewayReturning(
+      collectPayload({ platform: 'amazon', pageUrl: detail.url, records: [detail] }),
+    );
+
+    const result = await new AmazonConnector({ gateway }).getProductDetail({
+      externalId: AMAZON_ASIN,
+    });
+
+    expect(calls[0]).toEqual({
+      platform: 'amazon',
+      action: 'listing_detail',
+      url: AMAZON_LISTING_URL,
+    });
+    expect(result.status).toBe('success');
+    expect(result.data).toEqual(detail);
+  });
+
+  it('returns unsupported for seller detail and reviews without calling the gateway', async () => {
+    const { gateway, calls } = gatewayReturning(collectPayload({ platform: 'amazon' }));
+    const connector = new AmazonConnector({ gateway });
+
+    const seller = await connector.getSellerDetail?.({ externalId: 'seller-1' });
+    const reviews = await connector.getReviews?.({
+      listingExternalId: AMAZON_ASIN,
+    });
+
+    expect(seller?.status).toBe('unsupported');
+    expect(reviews?.status).toBe('unsupported');
+    expect(calls).toHaveLength(0);
+  });
+});
+
 describe('collection gateway failure mapping', () => {
   it('maps a rate-limit failure to rate_limited', async () => {
     const connector = new EtsyConnector({
@@ -543,14 +649,22 @@ describe('extension collection gateway adapter', () => {
 });
 
 describe('marketplace connector registration', () => {
-  it('registers Etsy and Temu in a shared registry', () => {
+  it('registers Etsy, Temu and Amazon in a shared registry', () => {
     const { gateway } = gatewayReturning(collectPayload());
     const registry = registerMarketplaceConnectors(new ConnectorRegistry(), gateway);
 
-    expect(registry.listMarketplaces()).toEqual(['etsy', 'temu']);
+    expect(registry.listMarketplaces()).toEqual(['etsy', 'temu', 'amazon']);
     expect(registry.getMarketplace('etsy')?.id).toBe('etsy');
     expect(registry.getMarketplace('temu')?.id).toBe('temu');
     expect(registry.getMarketplace('temu')?.capabilities.getSellerDetail).toBe(false);
+    expect(registry.getMarketplace('amazon')?.capabilities).toEqual({
+      searchProducts: true,
+      getProductDetail: true,
+      getSellerDetail: false,
+      getReviews: false,
+      getSearchMetrics: false,
+      getSalesMetrics: false,
+    });
   });
 
   it('throws on duplicate platform registration instead of silently overwriting', () => {

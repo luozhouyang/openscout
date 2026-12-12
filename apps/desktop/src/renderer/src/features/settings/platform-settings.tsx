@@ -50,10 +50,10 @@ interface DocumentedPlatform {
 
 /**
  * Documented connector capabilities, mirroring
- * `packages/connectors/src/{etsy,temu}/capabilities.ts`. This is a static
- * reference matrix, not live platform status: the database owns the enabled
- * flag and a missing capability means the connector reports `unsupported`
- * rather than inferring a value from scraped counts.
+ * `packages/connectors/src/{etsy,temu,amazon}/capabilities.ts`. This is a
+ * static reference matrix, not live platform status: the database owns the
+ * enabled flag and a missing capability means the connector reports
+ * `unsupported` rather than inferring a value from scraped counts.
  */
 const DOCUMENTED_PLATFORMS: readonly DocumentedPlatform[] = [
   {
@@ -81,6 +81,19 @@ const DOCUMENTED_PLATFORMS: readonly DocumentedPlatform[] = [
       getSalesMetrics: false,
     },
     limitationKey: 'settings.platforms.limitation.temu',
+  },
+  {
+    key: 'amazon',
+    label: 'Amazon',
+    capabilities: {
+      searchProducts: true,
+      getProductDetail: true,
+      getSellerDetail: false,
+      getReviews: false,
+      getSearchMetrics: false,
+      getSalesMetrics: false,
+    },
+    limitationKey: 'settings.platforms.limitation.amazon',
   },
 ];
 

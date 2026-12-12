@@ -51,8 +51,8 @@ const PAGES: Record<string, { authenticated: string; anonymous: string }> = {
     anonymous: '<a data-testid="login" href="/login">Log in</a>',
   },
   amazon: {
-    authenticated: '<div id="nav-link-accountList">Hello, Alex</div>',
-    anonymous: '<div id="nav-link-accountList">Hello, sign in</div>',
+    authenticated: '<a id="nav-item-signout" href="/gp/sign-in.html">Sign Out</a>',
+    anonymous: '<a data-nav-role="signin" href="/ap/signin">Hello, sign in</a>',
   },
 };
 
@@ -73,16 +73,17 @@ describe('platform catalog', () => {
     expect(PLATFORM_CATALOG.every((entry) => entry.hostPattern.startsWith('https://'))).toBe(true);
   });
 
-  it('keeps the existing defaults and marks Amazon unavailable', () => {
+  it('keeps the existing defaults and exposes Amazon as available', () => {
     for (const entry of PLATFORM_CATALOG) {
       const expected = entry.id === 'etsy' || entry.id === 'temu';
       expect(entry.enabledByDefault).toBe(expected);
     }
     const amazon = getPlatformEntry('amazon');
-    expect(amazon?.availability).toBe('unavailable');
-    expect(amazon?.unavailableReason).toBeTruthy();
-    expect(amazon?.statusCheck).toBe(false);
+    expect(amazon?.availability).toBe('available');
+    expect(amazon?.unavailableReason).toBeUndefined();
+    expect(amazon?.statusCheck).toBe(true);
     expect(amazon?.loginUrl).toBe('https://www.amazon.com/ap/signin');
+    expect(amazon?.searchUrl?.('ceramic mug')).toBe('https://www.amazon.com/s?k=ceramic%20mug');
   });
 
   it.each(Object.entries(PAGES))('detects %s login markers', (id, html) => {
@@ -112,17 +113,19 @@ describe('platform catalog', () => {
     expect(detectLoginState(document, x!)).toBe('logged_in');
   });
 
-  it('requires the text condition on a shared container', () => {
+  it('reuses the Amazon manifest auth markers', () => {
     const amazon = getPlatformEntry('amazon');
     expect(amazon).toBeDefined();
-    const marker = amazon!.markers.authenticated[0];
+    expect(amazon?.markers.authenticated).toContain('#nav-item-signout');
+    expect(amazon?.markers.anonymous).toContain('a[data-nav-role="signin"]');
+    const marker = amazon!.markers.anonymous[0];
     expect(marker).toBeDefined();
     expect(
-      matchesAuthMarker(page('<div id="nav-link-accountList">Hello, sign in</div>'), marker!),
-    ).toBe(false);
+      matchesAuthMarker(page('<a data-nav-role="signin" href="/ap/signin">Sign in</a>'), marker!),
+    ).toBe(true);
     expect(
       matchesAuthMarker(page('<div id="nav-link-accountList">Hello, Sam</div>'), marker!),
-    ).toBe(true);
+    ).toBe(false);
   });
 
   it('resolves hosts and rejects lookalikes or insecure URLs', () => {
@@ -137,6 +140,14 @@ describe('platform catalog', () => {
     expect(platformForUrl('https://accounts.google.com/ServiceLogin')?.id).toBeUndefined();
     expect(platformForUrl('https://www.etsy.com/search', 'social')?.id).toBeUndefined();
     expect(platformForUrl('https://www.etsy.com/search', 'marketplace')?.id).toBe('etsy');
+    expect(platformForUrl('https://www.amazon.com/s?k=mug', 'marketplace')?.id).toBe('amazon');
+    expect(platformForUrl('https://amazon.com/dp/B0DCGLKZCQ', 'marketplace')?.id).toBe('amazon');
+    expect(
+      platformForUrl('https://www.amazon.co.jp/dp/B0DCGLKZCQ', 'marketplace')?.id,
+    ).toBeUndefined();
+    expect(
+      platformForUrl('https://www.amazon.com.example.net/s?k=mug', 'marketplace')?.id,
+    ).toBeUndefined();
   });
 
   it('exposes stable platform guards', () => {

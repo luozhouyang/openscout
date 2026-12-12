@@ -1,23 +1,49 @@
 import { z } from 'zod';
 
+import { COLLECT_PLATFORMS, type CollectPlatform } from '../domain/platforms.ts';
 import { IsoDateSchema } from '../schemas/primitives.ts';
 import { CollectPlatformSchema } from './collect.ts';
 
 const MAX_URL_LENGTH = 2048;
 
 export interface MarketplaceListingRef {
-  platform: 'etsy' | 'temu';
+  platform: CollectPlatform;
   externalId: string;
   canonicalUrl: string;
 }
+
+interface PlatformHostRule {
+  readonly apex: string;
+  /** When false, only the exact host is accepted; subdomains are lookalikes. */
+  readonly includeSubdomains: boolean;
+}
+
+const PLATFORM_HOSTS: Readonly<Record<CollectPlatform, readonly PlatformHostRule[]>> = {
+  etsy: [{ apex: 'etsy.com', includeSubdomains: true }],
+  temu: [{ apex: 'temu.com', includeSubdomains: true }],
+  amazon: [
+    { apex: 'amazon.com', includeSubdomains: false },
+    { apex: 'www.amazon.com', includeSubdomains: false },
+  ],
+};
 
 function normalizedHost(hostname: string): string {
   return hostname.toLowerCase().replace(/\.$/u, '');
 }
 
-function isPlatformHost(host: string, platform: 'etsy' | 'temu'): boolean {
-  const apex = platform === 'etsy' ? 'etsy.com' : 'temu.com';
-  return host === apex || host.endsWith(`.${apex}`);
+/**
+ * True when a hostname belongs to the platform.
+ *
+ * Etsy and Temu accept their apex and any subdomain. Amazon v1 accepts only
+ * `amazon.com` and `www.amazon.com`: ccTLDs and `smile.amazon.com` are out of
+ * scope, and a suffix match must never accept a lookalike such as
+ * `www.amazon.com.example.net`.
+ */
+export function marketplaceHostMatches(hostname: string, platform: CollectPlatform): boolean {
+  const host = normalizedHost(hostname);
+  return PLATFORM_HOSTS[platform].some(({ apex, includeSubdomains }) =>
+    includeSubdomains ? host === apex || host.endsWith(`.${apex}`) : host === apex,
+  );
 }
 
 function parseUrl(raw: string): URL | undefined {
@@ -39,15 +65,18 @@ function parseUrl(raw: string): URL | undefined {
   }
 }
 
-function parseListingId(url: URL): { platform: 'etsy' | 'temu'; externalId: string } | undefined {
+/** Amazon product paths, including locale prefixes and a slug before `/dp/`. */
+const AMAZON_PRODUCT_PATH = /\/(?:dp|gp\/product|gp\/aw\/d)\/([A-Za-z0-9]{10})(?:\/|$)/u;
+
+function parseListingId(url: URL): { platform: CollectPlatform; externalId: string } | undefined {
   const host = normalizedHost(url.hostname);
 
-  if (isPlatformHost(host, 'etsy')) {
+  if (marketplaceHostMatches(host, 'etsy')) {
     const match = url.pathname.match(/^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?listing\/(\d+)(?:\/|$)/u);
     return match?.[1] === undefined ? undefined : { platform: 'etsy', externalId: match[1] };
   }
 
-  if (isPlatformHost(host, 'temu')) {
+  if (marketplaceHostMatches(host, 'temu')) {
     const fromQuery =
       url.searchParams.get('goods_id') ??
       url.searchParams.get('goodsId') ??
@@ -62,7 +91,27 @@ function parseListingId(url: URL): { platform: 'etsy' | 'temu'; externalId: stri
     return { platform: 'temu', externalId: rawId };
   }
 
+  if (marketplaceHostMatches(host, 'amazon')) {
+    const match = url.pathname.match(AMAZON_PRODUCT_PATH);
+    if (match?.[1] === undefined) {
+      return undefined;
+    }
+    // ASINs are uppercase; a lowercase path normalizes to the same listing.
+    return { platform: 'amazon', externalId: match[1].toUpperCase() };
+  }
+
   return undefined;
+}
+
+function canonicalListingUrl(platform: CollectPlatform, externalId: string): string {
+  switch (platform) {
+    case 'etsy':
+      return `https://www.etsy.com/listing/${externalId}`;
+    case 'temu':
+      return `https://www.temu.com/goods.html?goods_id=${encodeURIComponent(externalId)}`;
+    case 'amazon':
+      return `https://www.amazon.com/dp/${externalId}`;
+  }
 }
 
 export function parseMarketplaceListing(raw: string): MarketplaceListingRef | undefined {
@@ -77,10 +126,7 @@ export function parseMarketplaceListing(raw: string): MarketplaceListingRef | un
   return {
     platform: parsed.platform,
     externalId: parsed.externalId,
-    canonicalUrl:
-      parsed.platform === 'etsy'
-        ? `https://www.etsy.com/listing/${parsed.externalId}`
-        : `https://www.temu.com/goods.html?goods_id=${encodeURIComponent(parsed.externalId)}`,
+    canonicalUrl: canonicalListingUrl(parsed.platform, parsed.externalId),
   };
 }
 
@@ -97,14 +143,14 @@ export const MarketplaceUrlSchema = z
       return;
     }
     const host = normalizedHost(url.hostname);
-    if (!isPlatformHost(host, 'etsy') && !isPlatformHost(host, 'temu')) {
-      ctx.addIssue({ code: 'custom', message: 'Expected an Etsy or Temu host' });
+    if (!COLLECT_PLATFORMS.some((platform) => marketplaceHostMatches(host, platform))) {
+      ctx.addIssue({ code: 'custom', message: 'Expected an Etsy, Temu or Amazon host' });
     }
   });
 
 export const ListingUrlSchema = MarketplaceUrlSchema.superRefine((value, ctx) => {
   if (parseMarketplaceListing(value) === undefined) {
-    ctx.addIssue({ code: 'custom', message: 'Expected an Etsy or Temu listing URL' });
+    ctx.addIssue({ code: 'custom', message: 'Expected an Etsy, Temu or Amazon listing URL' });
   }
 });
 

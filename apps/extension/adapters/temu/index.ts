@@ -9,6 +9,7 @@ import { AppError, canonicalizeUrl, newId, nowIso } from '@product-scout/shared'
 
 import type {
   ExtractionResult,
+  PageBlock,
   PageContext,
   PageType,
   PlatformAdapter,
@@ -200,7 +201,25 @@ export function detectTemuBlockReason(document: Document): TemuBlockReason | und
   return errorLandmark === undefined ? undefined : landmarkBlockReason(errorLandmark);
 }
 
+function temuBlockInfo(reason: TemuBlockReason): PageBlock {
+  return {
+    code: reason === 'captcha' ? 'CAPTCHA' : 'FORBIDDEN',
+    reason,
+    message: `Temu page is blocked (${reason})`,
+  };
+}
+
 function pageContext(url: string, document: Document): TemuPageContext {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return { platform: PLATFORM, url, pageType: 'unknown', detectedAt: nowIso() };
+  }
+  if (!isTemuHostname(parsed.hostname)) {
+    return { platform: PLATFORM, url, pageType: 'unknown', detectedAt: nowIso() };
+  }
+
   const blockedReason = detectTemuBlockReason(document);
   if (blockedReason !== undefined) {
     return {
@@ -209,6 +228,7 @@ function pageContext(url: string, document: Document): TemuPageContext {
       pageType: 'unknown',
       detectedAt: nowIso(),
       blockedReason,
+      blocked: temuBlockInfo(blockedReason),
     };
   }
 

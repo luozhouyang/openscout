@@ -34,9 +34,9 @@ function extraction(data: Raw[]): ExtractionResult<Raw> {
   };
 }
 
-function fakeDocument(): Document {
+function fakeDocument(url = 'https://www.etsy.com/search?q=mug'): Document {
   return {
-    URL: 'https://www.etsy.com/search?q=mug',
+    URL: url,
     body: document.body,
   } as unknown as Document;
 }
@@ -48,6 +48,7 @@ function harness(
     authState?: 'authenticated' | 'anonymous' | 'unknown' | undefined;
     data?: Raw[];
     retryDelays?: number[];
+    documentUrl?: string;
   } = {},
 ) {
   const sent: SessionCaptureRequest[] = [];
@@ -62,7 +63,7 @@ function harness(
     return { ok: true, state: {} as ExtensionState };
   });
   const controller = new SessionCaptureController({
-    document: fakeDocument(),
+    document: fakeDocument(options.documentUrl),
     send,
     extract: vi.fn().mockResolvedValue(extraction(options.data ?? [raw('a'), raw('b')])),
     detect: () => ({
@@ -123,6 +124,21 @@ describe('SessionCaptureController', () => {
     });
     expect(states.at(-1)).toEqual({ active: false, count: 2 });
     expect(controller.active).toBe(false);
+  });
+
+  it('extracts the Amazon k query parameter', async () => {
+    const { controller, sent } = harness({
+      platform: 'amazon',
+      documentUrl: 'https://www.amazon.com/s?k=ceramic+mug&page=2',
+    });
+
+    expect(await controller.start()).toBe(true);
+    expect(sent[0]).toMatchObject({
+      platform: 'amazon',
+      query: 'ceramic mug',
+      url: 'https://www.amazon.com/s?k=ceramic+mug&page=2',
+    });
+    await controller.stop();
   });
 
   it('flushes queued append batches before the stop marker', async () => {

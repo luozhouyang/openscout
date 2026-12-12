@@ -1,10 +1,11 @@
 import type { CollectAction } from '@product-scout/contracts';
 import { AppError } from '@product-scout/shared';
 
-import type { PageContext, PageType, PlatformAdapter } from '../adapters/base/adapter';
+import type { PageBlock, PageContext, PageType, PlatformAdapter } from '../adapters/base/adapter';
 import type { AdapterRegistry } from '../adapters/base/registry';
 import { detectAuthState } from '../adapters/base/auth-state';
 import { readinessSelectors } from '../platform-manifest';
+import { detectBlockedPage } from './blocked-page';
 
 /** Adapter plus page classification for the current tab. */
 export interface PageDetection {
@@ -54,6 +55,32 @@ export function detectPage(
       authState: detectAuthState(detection.page.platform, document),
     },
   };
+}
+
+/**
+ * Resolves the block classification for a detection.
+ *
+ * The adapter wins when it owns block detection (`detectBlock` present), even
+ * when it returns undefined: that is an explicit "this collectable page is not
+ * a block". The shared generic detector is only a fallback for adapters that
+ * have not moved to platform-aware detection and for unrecognized hosts.
+ */
+export function blockForDetection(
+  detection: PageDetection | undefined,
+  document: Document,
+): PageBlock | undefined {
+  if (detection?.page.blocked !== undefined) {
+    return detection.page.blocked;
+  }
+  if (detection?.adapter.detectBlock !== undefined) {
+    return detection.adapter.detectBlock(document);
+  }
+
+  const generic = detectBlockedPage(document);
+  if (generic === undefined) {
+    return undefined;
+  }
+  return { code: generic.code, reason: generic.reason, message: generic.message };
 }
 
 /** Maps a detected page type to the adapter method that collects it. */

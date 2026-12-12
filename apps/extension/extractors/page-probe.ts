@@ -1,10 +1,9 @@
 import { isAppError, type AppErrorCode } from '@product-scout/shared';
 
-import type { PageType, PlatformAdapter } from '../adapters/base/adapter';
+import type { PageBlock, PageType, PlatformAdapter } from '../adapters/base/adapter';
 import type { AdapterRegistry } from '../adapters/base/registry';
 import { platformForUrl } from '../platforms/catalog';
-import { detectBlockedPage } from './blocked-page';
-import { detectPage } from './page-detector';
+import { blockForDetection, detectPage } from './page-detector';
 
 /**
  * Current-page extraction probe for the popup's "test this page" dev action.
@@ -65,13 +64,18 @@ export interface PlatformProbeSuccess {
   warnings: string[];
 }
 
-/** Stable failure; the popup localizes `errorCode`/`reason`. */
+/** Stable probe-level block kind, independent of the localized message. */
+export type PlatformProbeBlocked = 'captcha' | 'forbidden' | 'rate_limited' | 'access_denied';
+
+/** Stable failure; the popup localizes `errorCode`/`reason`/`blocked`. */
 export interface PlatformProbeFailure {
   ok: false;
   errorCode: AppErrorCode;
   message: string;
   retryable: boolean;
   reason?: string;
+  /** Present when the failure is an anti-bot/access-restriction page. */
+  blocked?: PlatformProbeBlocked;
 }
 
 export type PlatformProbeResponse = PlatformProbeSuccess | PlatformProbeFailure;
@@ -120,7 +124,12 @@ export function isPlatformProbeResponse(value: unknown): value is PlatformProbeR
       typeof value['errorCode'] === 'string' &&
       typeof value['message'] === 'string' &&
       typeof value['retryable'] === 'boolean' &&
-      (value['reason'] === undefined || typeof value['reason'] === 'string')
+      (value['reason'] === undefined || typeof value['reason'] === 'string') &&
+      (value['blocked'] === undefined ||
+        value['blocked'] === 'captcha' ||
+        value['blocked'] === 'forbidden' ||
+        value['blocked'] === 'rate_limited' ||
+        value['blocked'] === 'access_denied')
     );
   }
   if (value['ok'] !== true || !isRecord(value['coverage'])) {
@@ -279,6 +288,7 @@ function failure(
   message: string,
   retryable: boolean,
   reason?: string,
+  blocked?: PlatformProbeBlocked,
 ): PlatformProbeFailure {
   return {
     ok: false,
@@ -286,7 +296,60 @@ function failure(
     message,
     retryable,
     ...(reason === undefined ? {} : { reason }),
+    ...(blocked === undefined ? {} : { blocked }),
   };
+}
+
+function blockedKind(block: PageBlock): PlatformProbeBlocked {
+  if (block.code === 'CAPTCHA' || block.reason === 'captcha' || block.reason === 'challenge') {
+    return 'captcha';
+  }
+  if (block.code === 'RATE_LIMITED' || block.reason === 'rate_limited') {
+    return 'rate_limited';
+  }
+  return block.reason === 'access_denied' ? 'access_denied' : 'forbidden';
+}
+
+function isBlockCode(code: string): code is 'CAPTCHA' | 'FORBIDDEN' | 'RATE_LIMITED' | 'BLOCKED' {
+  return (
+    code === 'CAPTCHA' || code === 'FORBIDDEN' || code === 'RATE_LIMITED' || code === 'BLOCKED'
+  );
+}
+
+/**
+ * Normalizes adapter errors that still use `EXTRACTION_FAILED` + reason into
+ * the stable block code the popup and pacing understand.
+ */
+function blockCodeFromError(
+  code: string,
+  reason: string | undefined,
+): 'CAPTCHA' | 'FORBIDDEN' | 'RATE_LIMITED' | 'BLOCKED' | undefined {
+  if (isBlockCode(code)) {
+    return code;
+  }
+  if (reason === 'captcha' || reason === 'challenge') {
+    return 'CAPTCHA';
+  }
+  if (reason === 'access_denied' || reason === 'forbidden') {
+    return 'FORBIDDEN';
+  }
+  if (reason === 'rate_limited' || reason === 'too_many_requests') {
+    return 'RATE_LIMITED';
+  }
+  return undefined;
+}
+
+function blockedKindFromError(
+  code: 'CAPTCHA' | 'FORBIDDEN' | 'RATE_LIMITED' | 'BLOCKED',
+  reason: string | undefined,
+): PlatformProbeBlocked {
+  if (code === 'CAPTCHA' || reason === 'captcha' || reason === 'challenge') {
+    return 'captcha';
+  }
+  if (code === 'RATE_LIMITED' || reason === 'rate_limited') {
+    return 'rate_limited';
+  }
+  return reason === 'access_denied' ? 'access_denied' : 'forbidden';
 }
 
 function methodFor(
@@ -319,8 +382,8 @@ export interface ProbePageOptions {
 /**
  * Runs one read-only probe against the live document.
  *
- * Blocked interstitials are checked before detection so a captcha page fails
- * fast with its own code. A known marketplace host whose page type is not
+ * Detection runs first so a platform-aware adapter can classify a block page
+ * with its stable code. A known marketplace host whose page type is not
  * recognized is distinguished from an unsupported host, and a page type
  * without an adapter method reports `NOT_IMPLEMENTED` rather than an empty
  * success.
@@ -328,12 +391,12 @@ export interface ProbePageOptions {
 export async function probeCurrentPage(options: ProbePageOptions): Promise<PlatformProbeResponse> {
   const maxItems = Math.max(1, Math.trunc(options.maxItems ?? PLATFORM_PROBE_MAX_ITEMS));
 
-  const blocked = detectBlockedPage(options.document);
-  if (blocked !== undefined) {
-    return failure(blocked.code, blocked.message, false, blocked.reason);
+  const detection = detectPage(options.registry, options.url, options.document);
+  const block = blockForDetection(detection, options.document);
+  if (block !== undefined) {
+    return failure(block.code, block.message, false, block.reason, blockedKind(block));
   }
 
-  const detection = detectPage(options.registry, options.url, options.document);
   if (detection === undefined) {
     const catalogEntry = platformForUrl(options.url, 'marketplace');
     if (catalogEntry === undefined || catalogEntry.availability === 'unavailable') {
@@ -403,6 +466,16 @@ export async function probeCurrentPage(options: ProbePageOptions): Promise<Platf
     if (isAppError(error)) {
       const reason =
         typeof error.context?.['reason'] === 'string' ? error.context['reason'] : undefined;
+      const blockCode = blockCodeFromError(error.code, reason);
+      if (blockCode !== undefined) {
+        return failure(
+          blockCode,
+          error.message,
+          false,
+          reason,
+          blockedKindFromError(blockCode, reason),
+        );
+      }
       return failure(error.code, error.message, error.retryable, reason);
     }
     return failure(
