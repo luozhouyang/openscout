@@ -13,6 +13,7 @@ import {
   SocialContentKindSchema,
   SocialEngagementSchema,
   SocialPlatformSchema,
+  SocialSignalSubjectTypeSchema,
 } from '../domain/social.ts';
 
 /** Maximum serialized size of the optional audit payload on a capture record. */
@@ -23,6 +24,24 @@ export const SOCIAL_CAPTURE_BATCH_MAX_RECORDS = 100;
 
 /** Maximum number of warnings a capture batch may carry. */
 export const SOCIAL_CAPTURE_BATCH_MAX_WARNINGS = 50;
+
+/** Maximum number of comments a single capture batch payload may carry. */
+export const SOCIAL_CAPTURE_BATCH_MAX_COMMENTS = 500;
+
+/** Extension → daemon capture task envelope type. */
+export const SOCIAL_CAPTURE_TASK_ENVELOPE_TYPE = 'social.capture.task';
+
+/** Extension → daemon capture batch envelope type. */
+export const SOCIAL_CAPTURE_BATCH_ENVELOPE_TYPE = 'social.capture.batch';
+
+/** Daemon → extension batch acknowledgement envelope type. */
+export const SOCIAL_CAPTURE_ACK_ENVELOPE_TYPE = 'social.capture.ack';
+
+/** Extension → daemon task status envelope type. */
+export const SOCIAL_CAPTURE_STATUS_ENVELOPE_TYPE = 'social.capture.status';
+
+/** Daemon → extension task cancellation envelope type. */
+export const SOCIAL_CAPTURE_CANCEL_ENVELOPE_TYPE = 'social.capture.cancel';
 
 export const SocialCaptureAuthorSchema = z.object({
   externalId: z.string().min(1),
@@ -104,3 +123,144 @@ export const SocialCaptureBatchSchema = z.object({
 });
 
 export type SocialCaptureBatch = z.infer<typeof SocialCaptureBatchSchema>;
+
+/**
+ * Wire-level comment captured alongside a post. Unlike the domain
+ * `SocialCommentSchema`, this shape identifies its post by external id because
+ * the extension does not know internal daemon ids.
+ */
+export const SocialCaptureCommentSchema = z.object({
+  schemaVersion: z.literal(1),
+  captureId: IdSchema,
+  platform: SocialPlatformSchema,
+  postExternalId: z.string().min(1),
+  externalId: z.string().min(1),
+  parentExternalId: z.string().min(1).optional(),
+  text: z.string().min(1).max(20_000),
+  language: z.string().max(16).optional(),
+  author: SocialCaptureAuthorSchema.optional(),
+  metrics: SocialEngagementSchema.optional(),
+  publishedAt: IsoDateSchema.optional(),
+  provenance: SocialCaptureProvenanceSchema,
+});
+
+export type SocialCaptureComment = z.infer<typeof SocialCaptureCommentSchema>;
+
+export const SocialCaptureTaskTargetSchema = z.union([
+  z.object({ kind: z.literal('search'), query: z.string().trim().min(1).max(200) }),
+  z.object({ kind: z.literal('url'), url: UrlSchema }),
+]);
+
+export type SocialCaptureTaskTarget = z.infer<typeof SocialCaptureTaskTargetSchema>;
+
+/** Capture task requested by the daemon and executed by the extension. */
+export const SocialCaptureTaskSchema = z.object({
+  taskId: IdSchema,
+  platform: SocialPlatformSchema,
+  target: SocialCaptureTaskTargetSchema,
+  depth: z.enum(['posts', 'posts_metrics', 'posts_metrics_comments']),
+  maxItems: z.number().int().min(1).max(100).optional(),
+  maxPages: z.number().int().min(1).max(5).optional(),
+  maxDetailPosts: z.number().int().min(1).max(30).optional(),
+  maxCommentsPerPost: z.number().int().min(1).max(100).optional(),
+  maxComments: z.number().int().min(1).max(500).optional(),
+  subject: z.object({ type: SocialSignalSubjectTypeSchema, id: IdSchema }).optional(),
+  window: z.object({ from: IsoDateSchema, to: IsoDateSchema }).optional(),
+});
+
+export type SocialCaptureTask = z.infer<typeof SocialCaptureTaskSchema>;
+
+/**
+ * Wire-level capture batch. Unlike the queue-only `SocialCaptureBatchSchema`,
+ * this shape may carry comments and may be empty when it is a done marker.
+ */
+export const SocialCaptureBatchPayloadSchema = z
+  .object({
+    batchId: IdSchema,
+    taskId: IdSchema.optional(),
+    sessionId: IdSchema.optional(),
+    platform: SocialPlatformSchema,
+    mode: z.enum(['task', 'session']),
+    batchIndex: z.number().int().nonnegative(),
+    records: z.array(SocialCaptureRecordSchema).max(SOCIAL_CAPTURE_BATCH_MAX_RECORDS),
+    comments: z.array(SocialCaptureCommentSchema).max(SOCIAL_CAPTURE_BATCH_MAX_COMMENTS).optional(),
+    done: z.boolean(),
+    warnings: z.array(z.string().max(500)).max(SOCIAL_CAPTURE_BATCH_MAX_WARNINGS),
+    capturedAt: IsoDateSchema,
+    pageUrl: UrlSchema.optional(),
+    progress: z
+      .object({
+        posts: z.number().int().nonnegative(),
+        comments: z.number().int().nonnegative(),
+        pages: z.number().int().nonnegative(),
+      })
+      .optional(),
+    session: z
+      .object({
+        query: z.string().trim().min(1).max(200).optional(),
+        subject: z.object({ type: SocialSignalSubjectTypeSchema, id: IdSchema }),
+      })
+      .optional(),
+  })
+  .superRefine((value, ctx) => {
+    if ((value.taskId === undefined) === (value.sessionId === undefined)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['taskId'],
+        message: 'exactly one of taskId or sessionId is required',
+      });
+    }
+    if (value.records.length === 0 && (value.comments?.length ?? 0) === 0 && !value.done) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['records'],
+        message: 'an empty batch is valid only as a done marker',
+      });
+    }
+    for (const [index, record] of value.records.entries()) {
+      if (record.platform !== value.platform) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['records', index, 'platform'],
+          message: `record platform must match the batch platform (${value.platform})`,
+        });
+      }
+    }
+    for (const [index, comment] of (value.comments ?? []).entries()) {
+      if (comment.platform !== value.platform) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['comments', index, 'platform'],
+          message: `comment platform must match the batch platform (${value.platform})`,
+        });
+      }
+    }
+  });
+
+export type SocialCaptureBatchPayload = z.infer<typeof SocialCaptureBatchPayloadSchema>;
+
+export const SocialCaptureStatusSchema = z.object({
+  taskId: IdSchema,
+  status: z.enum(['accepted', 'running', 'completed', 'failed', 'cancelled']),
+  progress: z
+    .object({
+      posts: z.number().int().nonnegative(),
+      comments: z.number().int().nonnegative(),
+      pages: z.number().int().nonnegative(),
+    })
+    .optional(),
+  errorCode: z.string().max(64).optional(),
+  message: z.string().max(500).optional(),
+});
+
+export type SocialCaptureStatus = z.infer<typeof SocialCaptureStatusSchema>;
+
+export const SocialCaptureAckSchema = z.object({
+  batchId: IdSchema,
+  status: z.enum(['accepted', 'rejected']),
+  retryable: z.boolean(),
+  errorCode: z.string().max(64).optional(),
+  message: z.string().max(500).optional(),
+});
+
+export type SocialCaptureAck = z.infer<typeof SocialCaptureAckSchema>;
