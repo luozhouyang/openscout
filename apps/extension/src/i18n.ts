@@ -48,6 +48,17 @@ const zh: Record<string, string> = {
   'popup.settings': '扩展设置',
   'popup.sessionActiveTitle': '手动采集进行中',
   'popup.sessionActiveDescription': '在搜索页继续浏览即可累积；回到页面点击“停止采集”结束。',
+  'popup.sessionRequestTitle': '桌面端请求开始会话',
+  'popup.sessionRequestPlatform': '平台：{platform}',
+  'popup.sessionRequestQuery': '查询词：{query}',
+  'popup.sessionRequestSubject': '研究主题：{type} · {id}',
+  'popup.sessionRequestKeepOpen': '开始后请保持该社交页面标签页打开，滚动浏览即可采集。',
+  'popup.sessionRequestStart': '授权并开始会话',
+  'popup.sessionRequestStarting': '正在请求授权…',
+  'popup.sessionRequestGranted': '已获得站点授权，正在启动会话…',
+  'popup.sessionRequestDenied': '未获得站点授权，无法开始会话。请允许访问该站点后重试。',
+  'popup.sessionRequestStarted': '会话已开始。请保持社交页面标签页打开。',
+  'popup.sessionRequestError': '无法开始会话：',
   'popup.retrySync': '重试同步',
   'popup.retrySyncDone': '已重新开始同步。',
   'popup.retrySyncFailed': '无法重试同步：',
@@ -248,6 +259,13 @@ const zh: Record<string, string> = {
   'code.DESKTOP_NOT_READY': '桌面应用尚未就绪，请稍候重试。',
   'code.DESKTOP_LAUNCH_FAILED': '无法拉起桌面应用，请手动打开产品情报桌面应用。',
   'code.DESKTOP_LAUNCH_TIMEOUT': '已尝试启动桌面应用，但连接超时。请手动打开后再试。',
+  'code.SESSION_REQUEST_NOT_FOUND': '会话请求已过期，请在桌面端重新发起。',
+  'code.SESSION_START_IN_PROGRESS': '会话正在启动，请稍候。',
+  'code.UNSUPPORTED_PLATFORM': '该平台暂不支持会话采集。',
+  'code.SEARCH_URL_UNAVAILABLE': '无法生成该平台的搜索页地址，请先手动打开搜索页。',
+  'code.NAVIGATION_FAILED': '无法打开搜索页，请稍后重试。',
+  'code.CONTENT_NOT_READY': '社交页面尚未就绪，请刷新页面后重试。',
+  'code.ARM_FAILED': '无法开始页面采集，请刷新页面后重试。',
 };
 
 const en: Record<string, string> = {
@@ -291,6 +309,19 @@ const en: Record<string, string> = {
   'popup.sessionActiveTitle': 'Manual capture in progress',
   'popup.sessionActiveDescription':
     'Keep browsing the search results; return to the page and stop capture when done.',
+  'popup.sessionRequestTitle': 'Desktop session request',
+  'popup.sessionRequestPlatform': 'Platform: {platform}',
+  'popup.sessionRequestQuery': 'Query: {query}',
+  'popup.sessionRequestSubject': 'Subject: {type} · {id}',
+  'popup.sessionRequestKeepOpen':
+    'Keep the social tab open after starting; scroll to keep capturing.',
+  'popup.sessionRequestStart': 'Allow and start session',
+  'popup.sessionRequestStarting': 'Requesting permission…',
+  'popup.sessionRequestGranted': 'Permission granted; starting the session…',
+  'popup.sessionRequestDenied':
+    'Site permission was not granted, so the session cannot start. Allow this site and retry.',
+  'popup.sessionRequestStarted': 'Session started. Keep the social tab open.',
+  'popup.sessionRequestError': 'Could not start the session: ',
   'popup.retrySync': 'Retry sync',
   'popup.retrySyncDone': 'Sync retry started.',
   'popup.retrySyncFailed': 'Could not retry sync: ',
@@ -510,6 +541,15 @@ const en: Record<string, string> = {
   'code.DESKTOP_LAUNCH_FAILED': 'Could not launch the desktop app. Open it manually.',
   'code.DESKTOP_LAUNCH_TIMEOUT':
     'Tried to launch the desktop app, but the connection timed out. Open it manually and try again.',
+  'code.SESSION_REQUEST_NOT_FOUND':
+    'The session request expired. Start it again from the desktop app.',
+  'code.SESSION_START_IN_PROGRESS': 'The session is already starting. Please wait.',
+  'code.UNSUPPORTED_PLATFORM': 'This platform does not support session capture yet.',
+  'code.SEARCH_URL_UNAVAILABLE':
+    'Could not build a search URL for this platform. Open a search page manually first.',
+  'code.NAVIGATION_FAILED': 'Could not open the search page. Try again in a moment.',
+  'code.CONTENT_NOT_READY': 'The social page is not ready. Refresh it and try again.',
+  'code.ARM_FAILED': 'Could not start page capture. Refresh the page and try again.',
 };
 
 const MESSAGES: Record<Locale, Record<string, string>> = {

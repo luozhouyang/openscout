@@ -30,6 +30,7 @@ import {
   parseSocialCaptureAckMessage,
   resetCaptureQueue,
   resolveDetailPhase,
+  resolveSessionScrollSteps,
   respondToContentPing,
   type SocialArmConfig,
   type SocialBatchSender,
@@ -60,7 +61,6 @@ const SEARCH_STEP_SETTLE_MS = 300;
 const COMMENT_EXPAND_SETTLE_MS = 250;
 const FINAL_SETTLE_MS = 400;
 const TASK_DETAIL_MAX_SCROLL_STEPS = 20;
-const SESSION_MAX_SCROLL_STEPS = 20;
 const SESSION_MAX_COMMENT_STEPS = 20;
 const MAX_TRACKED_POST_URLS = 500;
 const MAX_BUFFERED_SESSION_POSTS = 500;
@@ -540,7 +540,7 @@ export default defineContentScript({
         createSessionId: () => sessionId,
         caps: {
           maxPosts: config.caps.maxItems,
-          maxSteps: SESSION_MAX_SCROLL_STEPS,
+          maxSteps: resolveSessionScrollSteps(config.caps.maxPages),
           maxCommentSteps: SESSION_MAX_COMMENT_STEPS,
           maxCommentsPerPost: config.caps.maxCommentsPerPost,
           maxComments: config.caps.maxComments,

@@ -1,8 +1,10 @@
 import {
+  SOCIAL_CAPTURE_SESSION_REQUEST_ENVELOPE_TYPE,
   type MessageEnvelope,
   type SocialCaptureAck,
   type SocialCaptureBatchPayload,
   type SocialCaptureRecord,
+  type SocialCaptureSessionRequest,
   type SocialCaptureStatus,
   type SocialCaptureTask,
 } from '@product-scout/contracts';
@@ -10,13 +12,15 @@ import type { Browser } from 'wxt/browser';
 import { describe, expect, it } from 'vitest';
 
 import { InMemorySocialCaptureStore, SocialCaptureQueue } from '../messaging/social-capture.ts';
-import type { TabManager } from '../task-engine/tab-manager.ts';
+import { CONTENT_PING_MESSAGE, TabManager } from '../task-engine/tab-manager.ts';
+import { createSocialAdapterRegistry } from './adapters/registry.ts';
+import type { SocialPlatformAdapter } from './adapters/types.ts';
 import {
   createBackgroundSocial,
   isSocialRuntimeMessage,
   type BackgroundSocial,
 } from './background-social.ts';
-import { SOCIAL_CAPTURE_READY_MESSAGE } from './bridge.ts';
+import { SOCIAL_CAPTURE_ARM_MESSAGE, SOCIAL_CAPTURE_READY_MESSAGE } from './bridge.ts';
 import {
   SOCIAL_CAPTURE_CONTENT_STATUS_MESSAGE,
   SOCIAL_CAPTURE_DETAIL_COMPLETE_MESSAGE,
@@ -410,6 +414,325 @@ describe('background-social desktop envelopes', () => {
 
     expect(fake.tabMessages).toEqual([]);
     expect(fake.social.sessionTabCount()).toBe(0);
+  });
+});
+
+function redditAdapter(): SocialPlatformAdapter {
+  return {
+    platform: 'reddit',
+    version: 'test',
+    capabilities: { search: true, detail: true, comments: true },
+    matchesPage: () => 'search',
+    buildSearchUrl: (query) => `https://www.reddit.com/search/?q=${encodeURIComponent(query)}`,
+    matchesResponse: () => true,
+    normalize: () => ({ posts: [], comments: [], warnings: [] }),
+  };
+}
+
+function sessionRequest(
+  overrides: Partial<SocialCaptureSessionRequest> = {},
+): SocialCaptureSessionRequest {
+  return {
+    requestId: 'session-request-1',
+    platform: 'reddit',
+    query: 'mug',
+    subject: { type: 'keyword', id: 'keyword-1' },
+    ...overrides,
+  };
+}
+
+function sessionRequestEnvelope(
+  request: SocialCaptureSessionRequest,
+): MessageEnvelope<SocialCaptureSessionRequest> {
+  return {
+    id: `message-${request.requestId}`,
+    version: '1',
+    type: SOCIAL_CAPTURE_SESSION_REQUEST_ENVELOPE_TYPE,
+    timestamp: NOW,
+    source: 'desktop',
+    target: 'extension',
+    payload: request,
+  };
+}
+
+interface SessionHarness {
+  social: BackgroundSocial;
+  badgeTexts: string[];
+  opened: string[];
+  arms: { tabId: number; message: Record<string, unknown> }[];
+  advance: (milliseconds: number) => void;
+}
+
+function sessionHarness(
+  options: {
+    activeTab?: { id?: number; url?: string };
+    maxSessionRequests?: number;
+    sessionRequestTtlMs?: number;
+    pingResponse?: unknown;
+    armResponse?: unknown;
+    tabs?: TabManager;
+  } = {},
+): SessionHarness {
+  const badgeTexts: string[] = [];
+  const opened: string[] = [];
+  const arms: { tabId: number; message: Record<string, unknown> }[] = [];
+  let current = Date.parse(NOW);
+  const { dispatcher } = fakeDispatcher();
+
+  const social = createBackgroundSocial({
+    tabs: options.tabs ?? ({} as TabManager),
+    sendEnvelope: () => undefined,
+    sendBatch: () => undefined,
+    sendStatus: () => undefined,
+    dispatcher,
+    registry: createSocialAdapterRegistry([redditAdapter()]),
+    getActiveTab: async () => options.activeTab,
+    openSessionTab: async (url) => {
+      opened.push(url);
+      return 42;
+    },
+    sendToTab: async (tabId, message) => {
+      const typed = message as Record<string, unknown>;
+      if (typed['type'] === CONTENT_PING_MESSAGE) {
+        return 'pingResponse' in options
+          ? options.pingResponse
+          : { ready: true, url: 'https://www.reddit.com/search/?q=mug' };
+      }
+      arms.push({ tabId, message: typed });
+      return 'armResponse' in options ? options.armResponse : { ok: true, armed: true };
+    },
+    clock: () => current,
+    sleep: async () => undefined,
+    setBadgeText: async (text) => {
+      badgeTexts.push(text);
+    },
+    setBadgeBackgroundColor: async () => undefined,
+    sessionReadyTimeoutMs: 1_000,
+    sessionReadyPollIntervalMs: 10,
+    ...(options.maxSessionRequests === undefined
+      ? {}
+      : { maxSessionRequests: options.maxSessionRequests }),
+    ...(options.sessionRequestTtlMs === undefined
+      ? {}
+      : { sessionRequestTtlMs: options.sessionRequestTtlMs }),
+  });
+
+  return {
+    social,
+    badgeTexts,
+    opened,
+    arms,
+    advance: (milliseconds) => {
+      current += milliseconds;
+    },
+  };
+}
+
+describe('social.capture.session.request', () => {
+  it('drops an invalid request without touching the pending map or badge', async () => {
+    const fake = sessionHarness();
+    const invalid: MessageEnvelope = {
+      ...sessionRequestEnvelope(sessionRequest()),
+      payload: { requestId: 'only-an-id' },
+    };
+
+    await fake.social.handleEnvelope(invalid);
+
+    expect(fake.social.pendingSessionRequestCount()).toBe(0);
+    expect(fake.badgeTexts).toEqual([]);
+  });
+
+  it('expires pending requests after the TTL and clears the badge', async () => {
+    const fake = sessionHarness();
+    await fake.social.handleEnvelope(sessionRequestEnvelope(sessionRequest()));
+
+    expect(fake.social.takePendingSessionRequest()?.requestId).toBe('session-request-1');
+    expect(fake.badgeTexts.at(-1)).toBe('1');
+
+    fake.advance(10 * 60 * 1_000 + 1);
+
+    expect(fake.social.takePendingSessionRequest()).toBeUndefined();
+    expect(fake.social.pendingSessionRequestCount()).toBe(0);
+    expect(fake.badgeTexts.at(-1)).toBe('');
+  });
+
+  it('bounds pending requests and keeps the newest one', async () => {
+    const fake = sessionHarness({ maxSessionRequests: 2 });
+
+    for (let index = 0; index < 4; index += 1) {
+      await fake.social.handleEnvelope(
+        sessionRequestEnvelope(
+          sessionRequest({
+            requestId: `session-request-${index}`,
+            query: `mug-${index}`,
+          }),
+        ),
+      );
+    }
+
+    expect(fake.social.pendingSessionRequestCount()).toBe(2);
+    expect(fake.social.takePendingSessionRequest()?.requestId).toBe('session-request-3');
+    expect(fake.badgeTexts.at(-1)).toBe('2');
+  });
+
+  it('arms the active platform tab and forwards the bounded session caps', async () => {
+    const fake = sessionHarness({
+      activeTab: { id: 7, url: 'https://www.reddit.com/r/mugs/' },
+    });
+    await fake.social.handleEnvelope(
+      sessionRequestEnvelope(
+        sessionRequest({
+          caps: { maxItems: 40, maxPages: 8, maxComments: 50 },
+        }),
+      ),
+    );
+
+    const result = await fake.social.startSession('session-request-1');
+
+    expect(result).toMatchObject({ ok: true, tabId: 7, openedTab: false });
+    expect(fake.opened).toEqual([]);
+    expect(fake.arms).toHaveLength(1);
+    const arm = fake.arms[0]?.message;
+    expect(arm).toEqual({
+      type: SOCIAL_CAPTURE_ARM_MESSAGE,
+      sessionId: expect.stringMatching(/^session:/),
+      mode: 'session',
+      query: 'mug',
+      subject: { type: 'keyword', id: 'keyword-1' },
+      depth: 'posts_metrics_comments',
+      caps: {
+        maxItems: 40,
+        maxPages: 8,
+        maxDetailPosts: 10,
+        maxCommentsPerPost: 100,
+        maxComments: 50,
+      },
+    });
+    expect(fake.social.takePendingSessionRequest()).toBeUndefined();
+    expect(fake.badgeTexts.at(-1)).toBe('');
+  });
+
+  it('opens the search URL when the active tab is on another host', async () => {
+    const fake = sessionHarness({
+      activeTab: { id: 9, url: 'https://example.com/' },
+    });
+    await fake.social.handleEnvelope(sessionRequestEnvelope(sessionRequest()));
+
+    const result = await fake.social.startSession('session-request-1');
+
+    expect(result).toMatchObject({ ok: true, tabId: 42, openedTab: true });
+    expect(fake.opened).toEqual(['https://www.reddit.com/search/?q=mug']);
+    expect(fake.arms[0]?.tabId).toBe(42);
+    expect(fake.arms[0]?.message['caps']).toMatchObject({ maxPages: 20 });
+  });
+
+  it('keeps the request pending when the content script never becomes ready', async () => {
+    const fake = sessionHarness({
+      activeTab: { id: 7, url: 'https://www.reddit.com/r/mugs/' },
+      pingResponse: undefined,
+    });
+    await fake.social.handleEnvelope(sessionRequestEnvelope(sessionRequest()));
+
+    await expect(fake.social.startSession('session-request-1')).resolves.toMatchObject({
+      ok: false,
+      code: 'CONTENT_NOT_READY',
+    });
+    expect(fake.social.pendingSessionRequestCount()).toBe(1);
+    expect(fake.arms).toEqual([]);
+    expect(fake.badgeTexts.at(-1)).toBe('1');
+  });
+
+  it('keeps the request pending when the page refuses the arm', async () => {
+    const fake = sessionHarness({
+      activeTab: { id: 7, url: 'https://www.reddit.com/r/mugs/' },
+      armResponse: { ok: false, error: 'missing subject' },
+    });
+    await fake.social.handleEnvelope(sessionRequestEnvelope(sessionRequest()));
+
+    await expect(fake.social.startSession('session-request-1')).resolves.toMatchObject({
+      ok: false,
+      code: 'ARM_FAILED',
+      message: 'missing subject',
+    });
+    expect(fake.social.pendingSessionRequestCount()).toBe(1);
+    expect(fake.badgeTexts.at(-1)).toBe('1');
+  });
+
+  it('opens the session tab outside collection-task ownership', async () => {
+    const closed: number[] = [];
+    const manager = new TabManager({
+      createTab: async () => 7,
+      closeTab: async (tabId) => {
+        closed.push(tabId);
+      },
+      sendMessage: async () => ({ ready: true, url: 'https://www.reddit.com/r/mugs/' }),
+      sleep: async () => undefined,
+    });
+    const collectionTab = await manager.openTaskTab('https://www.reddit.com/r/mugs/');
+    expect(collectionTab).toBe(7);
+
+    const fake = sessionHarness({
+      tabs: manager,
+      activeTab: { id: 9, url: 'https://example.com/' },
+    });
+    await fake.social.handleEnvelope(sessionRequestEnvelope(sessionRequest()));
+
+    const result = await fake.social.startSession('session-request-1');
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      return;
+    }
+    expect(result).toMatchObject({ tabId: 42, openedTab: true });
+    expect(manager.ownsTab(42)).toBe(false);
+    expect(manager.ownedTabIds()).toEqual([7]);
+
+    // A collection-task cleanup (cancel/bootstrap) may close every owned tab;
+    // the user-assisted session tab must survive.
+    await manager.closeAllTaskTabs();
+    expect(closed).toEqual([7]);
+
+    await fake.social.handleRuntimeMessage(
+      {
+        type: 'social.capture.batch',
+        payload: sessionBatch({ sessionId: result.sessionId }),
+      },
+      sender(42),
+    );
+    expect(fake.social.sessionTabCount()).toBe(1);
+
+    // If the user closes the session tab, only the ack binding is forgotten;
+    // the background must not try to close it again.
+    fake.social.handleTabClosed(42);
+    expect(fake.social.sessionTabCount()).toBe(0);
+    expect(closed).toEqual([7]);
+  });
+
+  it('rejects a concurrent start for the same request', async () => {
+    const fake = sessionHarness({
+      activeTab: { id: 7, url: 'https://www.reddit.com/r/mugs/' },
+    });
+    await fake.social.handleEnvelope(sessionRequestEnvelope(sessionRequest()));
+
+    const first = fake.social.startSession('session-request-1');
+    const second = await fake.social.startSession('session-request-1');
+
+    expect(second).toMatchObject({
+      ok: false,
+      code: 'SESSION_START_IN_PROGRESS',
+    });
+    await expect(first).resolves.toMatchObject({ ok: true });
+    expect(fake.arms).toHaveLength(1);
+    expect(fake.social.pendingSessionRequestCount()).toBe(0);
+  });
+
+  it('reports an unknown request id instead of arming a random tab', async () => {
+    const fake = sessionHarness();
+
+    await expect(fake.social.startSession('missing')).resolves.toMatchObject({
+      ok: false,
+      code: 'SESSION_REQUEST_NOT_FOUND',
+    });
+    expect(fake.arms).toEqual([]);
   });
 });
 

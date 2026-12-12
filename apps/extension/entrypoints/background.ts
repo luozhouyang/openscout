@@ -3,6 +3,7 @@ import {
   DESKTOP_FOCUS_ENVELOPE_TYPE,
   QuickCollectAckPayloadSchema,
   SESSION_CAPTURE_FEATURE,
+  SOCIAL_CAPTURE_SESSION_REQUEST_ENVELOPE_TYPE,
   SessionCollectAckPayloadSchema,
   parseMarketplaceListing,
   type AuthState,
@@ -266,6 +267,27 @@ class ExtensionRuntime {
             this.scheduleSessionReplay(0, true);
           }
           return { ok: true, state: await this.snapshot() };
+        }
+        case 'social.session.pending': {
+          // Reading is side-effect free: the popup may reload while the
+          // request is still waiting for the user's click.
+          return {
+            ok: true,
+            state: await this.snapshot(),
+            pending: this.social.takePendingSessionRequest() ?? null,
+          };
+        }
+        case 'social.session.start': {
+          const started = await this.social.startSession(request.requestId);
+          if (!started.ok) {
+            return { ok: false, code: started.code, error: started.message };
+          }
+          await this.publish();
+          return {
+            ok: true,
+            state: await this.snapshot(),
+            session: { sessionId: started.sessionId, tabId: started.tabId },
+          };
         }
         case 'schedule.save': {
           try {
@@ -954,9 +976,12 @@ class ExtensionRuntime {
         case 'social.capture.task':
         case 'social.capture.cancel':
         case 'social.capture.ack':
+        case SOCIAL_CAPTURE_SESSION_REQUEST_ENVELOPE_TYPE:
           // Social capture is a separate domain: the social dispatcher owns
           // its task store, tabs and acknowledgements, while the collection
-          // runtime below never sees these envelopes.
+          // runtime below never sees these envelopes. A session request only
+          // becomes pending here; the popup's click performs the permission
+          // request and starts the arm.
           await this.social.handleEnvelope(envelope);
           break;
         case 'collect.task': {

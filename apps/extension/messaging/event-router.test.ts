@@ -46,9 +46,14 @@ describe('EventRouter', () => {
     });
   });
 
-  it('routes social capture task, cancel and ack envelopes to the dispatcher', () => {
+  it('routes social capture task, cancel, ack and session request envelopes to the dispatcher', () => {
     const router = new EventRouter();
-    for (const type of ['social.capture.task', 'social.capture.cancel', 'social.capture.ack']) {
+    for (const type of [
+      'social.capture.task',
+      'social.capture.cancel',
+      'social.capture.ack',
+      'social.capture.session.request',
+    ]) {
       expect(router.route(envelope({ type }))).toMatchObject({ ok: true, target: 'dispatcher' });
     }
   });

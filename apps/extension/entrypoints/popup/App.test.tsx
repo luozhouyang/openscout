@@ -26,12 +26,22 @@ vi.mock('wxt/browser', () => ({
       update: vi.fn(),
     },
     windows: { update: vi.fn() },
+    permissions: {
+      contains: vi.fn(),
+      request: vi.fn(),
+    },
   },
 }));
 
 import { browser } from 'wxt/browser';
 
 import { App } from './App';
+
+/** WXT types the callback overload; tests only need the promise form. */
+const permissions = browser.permissions as unknown as {
+  contains: ReturnType<typeof vi.fn>;
+  request: ReturnType<typeof vi.fn>;
+};
 
 function state(lastErrorCode: string | null) {
   return {
@@ -53,6 +63,8 @@ function state(lastErrorCode: string | null) {
 beforeEach(() => {
   mocks.sendInternalRequest.mockReset();
   mocks.onStateChanged.mockReset();
+  permissions.contains.mockReset().mockResolvedValue(true);
+  permissions.request.mockReset().mockResolvedValue(true);
   mocks.onStateChanged.mockReturnValue(() => undefined);
   mocks.sendInternalRequest.mockResolvedValue({ ok: true, state: state('EXTRACTION_FAILED') });
 });
@@ -166,5 +178,127 @@ describe('popup App', () => {
     expect(await screen.findByText('待同步 1 条')).toBeInTheDocument();
     await user.click(screen.getByRole('tab', { name: '历史' }));
     expect(screen.queryByText('快速采集 · Wall art')).not.toBeInTheDocument();
+  });
+
+  it('shows a desktop session request only when one is pending', async () => {
+    render(<App />);
+
+    expect(await screen.findByText(/暂无进行中的任务/)).toBeInTheDocument();
+    expect(screen.queryByTestId('popup-session-request')).not.toBeInTheDocument();
+  });
+
+  it('requests the host permission before starting a pending session', async () => {
+    const request = {
+      requestId: 'request-1',
+      platform: 'reddit' as const,
+      query: 'mug',
+      subject: { type: 'keyword' as const, id: 'keyword-1' },
+    };
+    permissions.request.mockResolvedValue(true);
+    mocks.sendInternalRequest.mockImplementation((message: { action: string }) => {
+      if (message.action === 'social.session.pending') {
+        return Promise.resolve({ ok: true, state: state(null), pending: request });
+      }
+      if (message.action === 'social.session.start') {
+        return Promise.resolve({
+          ok: true,
+          state: state(null),
+          session: { sessionId: 'session:00000000-0000-4000-8000-000000000000', tabId: 3 },
+        });
+      }
+      return Promise.resolve({ ok: true, state: state(null) });
+    });
+
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.click(await screen.findByRole('button', { name: '授权并开始会话' }));
+
+    expect(await screen.findByText(/会话已开始/)).toBeInTheDocument();
+    // The request must be the first permission call so the click gesture is
+    // still alive; contains is only for display, never before request.
+    expect(permissions.contains).not.toHaveBeenCalled();
+    expect(permissions.request).toHaveBeenCalledWith({
+      origins: ['https://*.reddit.com/*'],
+    });
+
+    const startIndex = mocks.sendInternalRequest.mock.calls.findIndex(
+      ([message]) => (message as { action?: string }).action === 'social.session.start',
+    );
+    expect(startIndex).toBeGreaterThanOrEqual(0);
+    expect(permissions.request.mock.invocationCallOrder[0] ?? 0).toBeLessThan(
+      mocks.sendInternalRequest.mock.invocationCallOrder[startIndex] ?? Number.POSITIVE_INFINITY,
+    );
+    expect(mocks.sendInternalRequest).toHaveBeenCalledWith({
+      type: 'pi.internal',
+      action: 'social.session.start',
+      requestId: 'request-1',
+    });
+    expect(screen.queryByTestId('popup-session-request')).not.toBeInTheDocument();
+  });
+
+  it('does not start a session when the host permission is denied', async () => {
+    permissions.request.mockResolvedValue(false);
+    mocks.sendInternalRequest.mockImplementation((message: { action: string }) => {
+      if (message.action === 'social.session.pending') {
+        return Promise.resolve({
+          ok: true,
+          state: state(null),
+          pending: {
+            requestId: 'request-1',
+            platform: 'reddit',
+            query: 'mug',
+            subject: { type: 'keyword', id: 'keyword-1' },
+          },
+        });
+      }
+      return Promise.resolve({ ok: true, state: state(null) });
+    });
+
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.click(await screen.findByRole('button', { name: '授权并开始会话' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('未获得站点授权');
+    expect(
+      mocks.sendInternalRequest.mock.calls.some(
+        ([message]) => (message as { action?: string }).action === 'social.session.start',
+      ),
+    ).toBe(false);
+    expect(screen.getByTestId('popup-session-request')).toBeInTheDocument();
+  });
+
+  it('shows a localized error when the background cannot arm the session', async () => {
+    mocks.sendInternalRequest.mockImplementation((message: { action: string }) => {
+      if (message.action === 'social.session.pending') {
+        return Promise.resolve({
+          ok: true,
+          state: state(null),
+          pending: {
+            requestId: 'request-1',
+            platform: 'reddit',
+            query: 'mug',
+            subject: { type: 'keyword', id: 'keyword-1' },
+          },
+        });
+      }
+      if (message.action === 'social.session.start') {
+        return Promise.resolve({
+          ok: false,
+          error: 'the social page is not ready',
+          code: 'CONTENT_NOT_READY',
+        });
+      }
+      return Promise.resolve({ ok: true, state: state(null) });
+    });
+
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.click(await screen.findByRole('button', { name: '授权并开始会话' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('社交页面尚未就绪');
+    expect(screen.getByTestId('popup-session-request')).toBeInTheDocument();
   });
 });

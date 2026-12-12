@@ -63,6 +63,48 @@ describe('pacing requests', () => {
   });
 });
 
+describe('social session requests', () => {
+  it('accepts social.session.pending without extra fields', () => {
+    expect(
+      isInternalRequest({ type: INTERNAL_MESSAGE_TYPE, action: 'social.session.pending' }),
+    ).toBe(true);
+  });
+
+  it('requires a bounded request id for social.session.start', () => {
+    expect(
+      isInternalRequest({
+        type: INTERNAL_MESSAGE_TYPE,
+        action: 'social.session.start',
+        requestId: 'request-1',
+      }),
+    ).toBe(true);
+    expect(isInternalRequest({ type: INTERNAL_MESSAGE_TYPE, action: 'social.session.start' })).toBe(
+      false,
+    );
+    expect(
+      isInternalRequest({
+        type: INTERNAL_MESSAGE_TYPE,
+        action: 'social.session.start',
+        requestId: '',
+      }),
+    ).toBe(false);
+    expect(
+      isInternalRequest({
+        type: INTERNAL_MESSAGE_TYPE,
+        action: 'social.session.start',
+        requestId: 'r'.repeat(200),
+      }),
+    ).toBe(true);
+    expect(
+      isInternalRequest({
+        type: INTERNAL_MESSAGE_TYPE,
+        action: 'social.session.start',
+        requestId: 'r'.repeat(201),
+      }),
+    ).toBe(false);
+  });
+});
+
 describe('session requests', () => {
   const sessionId = 'session:00000000-0000-4000-8000-000000000000';
 

@@ -1,4 +1,4 @@
-import { DESKTOP_LAUNCH_URL } from '@product-scout/contracts';
+import { DESKTOP_LAUNCH_URL, type SocialCaptureSessionRequest } from '@product-scout/contracts';
 import { useEffect, useState } from 'react';
 import { browser } from 'wxt/browser';
 
@@ -17,6 +17,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@product-scout/ui/comp
 
 import { describeResponseError, describeUiError } from '../../src/errors';
 import { useExtensionI18n, type Translate } from '../../src/i18n';
+import { ensureSocialHostPermission } from '../../social/permissions';
 import {
   INTERNAL_MESSAGE_TYPE,
   onStateChanged,
@@ -49,6 +50,13 @@ export function App() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [launching, setLaunching] = useState(false);
+  /** Desktop session request waiting for the user's permission gesture. */
+  const [pendingSession, setPendingSession] = useState<SocialCaptureSessionRequest | null>(null);
+  const [sessionPhase, setSessionPhase] = useState<
+    'idle' | 'requesting' | 'granted' | 'denied' | 'error'
+  >('idle');
+  const [sessionError, setSessionError] = useState<string | null>(null);
+  const sessionStarting = sessionPhase === 'requesting' || sessionPhase === 'granted';
 
   useEffect(() => {
     let cancelled = false;
@@ -65,6 +73,20 @@ export function App() {
         }
       },
     );
+
+    // A desktop session request only becomes actionable here: this popup
+    // owns the user gesture that grants the platform host.
+    void sendInternalRequest({
+      type: INTERNAL_MESSAGE_TYPE,
+      action: 'social.session.pending',
+    }).then((response) => {
+      if (cancelled) {
+        return;
+      }
+      if (response.ok) {
+        setPendingSession(response.pending ?? null);
+      }
+    });
 
     const unsubscribe = onStateChanged((next) => {
       setState(next);
@@ -104,6 +126,40 @@ export function App() {
       setError(t('popup.retrySyncFailed') + describeUiError(response.error));
       setNotice(null);
     }
+  }
+
+  async function startPendingSession(): Promise<void> {
+    const pending = pendingSession;
+    if (pending === null || sessionStarting) {
+      return;
+    }
+
+    // The click is the user gesture Chrome requires for `permissions.request`.
+    // Nothing else in the popup starts a session.
+    setSessionPhase('requesting');
+    setSessionError(null);
+    setNotice(null);
+    const granted = await ensureSocialHostPermission(pending.platform);
+    if (!granted) {
+      setSessionPhase('denied');
+      return;
+    }
+
+    setSessionPhase('granted');
+    const response = await sendInternalRequest({
+      type: INTERNAL_MESSAGE_TYPE,
+      action: 'social.session.start',
+      requestId: pending.requestId,
+    });
+    if (response.ok) {
+      setState(response.state);
+      setPendingSession(null);
+      setSessionPhase('idle');
+      setNotice(t('popup.sessionRequestStarted'));
+      return;
+    }
+    setSessionPhase('error');
+    setSessionError(describeResponseError(response) ?? response.error);
   }
 
   async function reconnect(): Promise<void> {
@@ -253,6 +309,55 @@ export function App() {
                 </CardFooter>
               </Card>
             ) : null}
+
+            {pendingSession === null ? null : (
+              <Card size="sm" data-testid="popup-session-request">
+                <CardHeader>
+                  <CardTitle>{t('popup.sessionRequestTitle')}</CardTitle>
+                  <CardDescription>
+                    {t('popup.sessionRequestPlatform', { platform: pendingSession.platform })}
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-1 text-xs text-muted-foreground">
+                  <p className="truncate">
+                    {t('popup.sessionRequestQuery', { query: pendingSession.query })}
+                  </p>
+                  <p className="truncate">
+                    {t('popup.sessionRequestSubject', {
+                      type: pendingSession.subject.type,
+                      id: pendingSession.subject.id,
+                    })}
+                  </p>
+                  <p>{t('popup.sessionRequestKeepOpen')}</p>
+                  {sessionPhase === 'granted' ? (
+                    <p role="status">{t('popup.sessionRequestGranted')}</p>
+                  ) : null}
+                  {sessionPhase === 'denied' ? (
+                    <p className="text-destructive" role="alert">
+                      {t('popup.sessionRequestDenied')}
+                    </p>
+                  ) : null}
+                  {sessionPhase === 'error' ? (
+                    <p className="text-destructive" role="alert">
+                      {t('popup.sessionRequestError')}
+                      {sessionError ?? ''}
+                    </p>
+                  ) : null}
+                </CardContent>
+                <CardFooter>
+                  <Button
+                    className="w-full"
+                    size="sm"
+                    disabled={sessionStarting}
+                    onClick={() => void startPendingSession()}
+                  >
+                    {sessionStarting
+                      ? t('popup.sessionRequestStarting')
+                      : t('popup.sessionRequestStart')}
+                  </Button>
+                </CardFooter>
+              </Card>
+            )}
 
             {activeSession === null ? null : (
               <Card size="sm" data-testid="popup-active-session">

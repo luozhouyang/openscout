@@ -32,6 +32,20 @@ export const SOCIAL_CAPTURE_CONTENT_BATCH_MESSAGE = 'social.capture.batch';
 /** Background → content acknowledgement for one batch (task or session). */
 export const SOCIAL_CAPTURE_CONTENT_ACK_MESSAGE = 'social.capture.ack';
 
+/** Hard cap on a user-assisted session's scroll steps (design §5.3). */
+export const SOCIAL_SESSION_MAX_SCROLL_STEPS = 20;
+
+/**
+ * Session scroll steps: the requested `maxPages` may only lower the hard cap.
+ * A missing/invalid value keeps the 20-step session default.
+ */
+export function resolveSessionScrollSteps(maxPages: number | undefined): number {
+  if (maxPages === undefined || !Number.isFinite(maxPages)) {
+    return SOCIAL_SESSION_MAX_SCROLL_STEPS;
+  }
+  return Math.max(1, Math.min(SOCIAL_SESSION_MAX_SCROLL_STEPS, Math.floor(maxPages)));
+}
+
 /** Caps accepted by an arm message; defaults and maxima follow design §5.3/§5.4. */
 export interface SocialArmCaps {
   maxItems: number;
@@ -51,7 +65,10 @@ export const DEFAULT_SOCIAL_ARM_CAPS: Readonly<SocialArmCaps> = Object.freeze({
 
 const MAX_SOCIAL_ARM_CAPS: Readonly<SocialArmCaps> = Object.freeze({
   maxItems: 100,
-  maxPages: 5,
+  // Task search phases use at most 5 pages (contract §4.2); a user-assisted
+  // session may ask for up to 20 scroll steps (§5.3). Accept the larger
+  // session value here so the arm message is not silently clamped.
+  maxPages: 20,
   maxDetailPosts: 30,
   maxCommentsPerPost: 100,
   maxComments: 500,
@@ -88,15 +105,14 @@ function boundedNonNegativeInteger(value: unknown, maximum: number): number | un
   return boundedInteger(value, 0, maximum);
 }
 
-function readCaps(value: unknown): SocialArmCaps {
+function readCaps(value: unknown, defaultMaxPages: number): SocialArmCaps {
   const record = isRecord(value) ? value : {};
   return {
     maxItems:
       boundedNonNegativeInteger(record['maxItems'], MAX_SOCIAL_ARM_CAPS.maxItems) ??
       DEFAULT_SOCIAL_ARM_CAPS.maxItems,
     maxPages:
-      boundedInteger(record['maxPages'], 1, MAX_SOCIAL_ARM_CAPS.maxPages) ??
-      DEFAULT_SOCIAL_ARM_CAPS.maxPages,
+      boundedInteger(record['maxPages'], 1, MAX_SOCIAL_ARM_CAPS.maxPages) ?? defaultMaxPages,
     maxDetailPosts:
       boundedInteger(record['maxDetailPosts'], 1, MAX_SOCIAL_ARM_CAPS.maxDetailPosts) ??
       DEFAULT_SOCIAL_ARM_CAPS.maxDetailPosts,
@@ -145,7 +161,10 @@ export function parseSocialArmConfig(message: unknown): SocialArmConfig | undefi
     ...base,
     mode,
     depth,
-    caps: readCaps(record['caps']),
+    caps: readCaps(
+      record['caps'],
+      mode === 'session' ? SOCIAL_SESSION_MAX_SCROLL_STEPS : DEFAULT_SOCIAL_ARM_CAPS.maxPages,
+    ),
     ...(phase === undefined ? {} : { phase }),
     ...(typeof query === 'string' && query.trim().length > 0 && query.length <= 200
       ? { query: query.trim() }

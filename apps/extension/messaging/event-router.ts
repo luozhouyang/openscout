@@ -31,6 +31,7 @@ export const MESSAGE_ROUTES: Readonly<Record<string, RouteTarget>> = {
   'social.capture.task': 'dispatcher',
   'social.capture.cancel': 'dispatcher',
   'social.capture.ack': 'dispatcher',
+  'social.capture.session.request': 'dispatcher',
   'task.accepted': 'popup',
   'task.progress': 'popup',
   'task.result': 'popup',

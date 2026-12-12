@@ -21,6 +21,7 @@ import {
   parseSocialCaptureAckMessage,
   resetCaptureQueue,
   resolveDetailPhase,
+  resolveSessionScrollSteps,
   respondToContentPing,
   SOCIAL_CAPTURE_CONTENT_ACK_MESSAGE,
   SOCIAL_CAPTURE_CONTENT_BATCH_MESSAGE,
@@ -87,6 +88,18 @@ describe('respondToContentPing', () => {
   });
 });
 
+describe('resolveSessionScrollSteps', () => {
+  it('honors a lower requested maxPages and caps higher values at 20', () => {
+    expect(resolveSessionScrollSteps(8)).toBe(8);
+    expect(resolveSessionScrollSteps(1)).toBe(1);
+    expect(resolveSessionScrollSteps(20)).toBe(20);
+    expect(resolveSessionScrollSteps(100)).toBe(20);
+    expect(resolveSessionScrollSteps(0)).toBe(1);
+    expect(resolveSessionScrollSteps(undefined)).toBe(20);
+    expect(resolveSessionScrollSteps(Number.NaN)).toBe(20);
+  });
+});
+
 describe('parseSocialArmConfig', () => {
   it('keeps the task id, depth, mode and every cap from the arm message', () => {
     const config = parseSocialArmConfig({
@@ -128,10 +141,24 @@ describe('parseSocialArmConfig', () => {
       mode: 'session',
       sessionId: 'session:00000000-0000-4000-8000-000000000000',
       depth: 'posts_metrics_comments',
-      caps: DEFAULT_SOCIAL_ARM_CAPS,
+      // A missing session cap defaults to the 20-step session budget, not the
+      // 5-page task budget.
+      caps: { ...DEFAULT_SOCIAL_ARM_CAPS, maxPages: 20 },
       subject: SUBJECT,
       query: 'ceramic mug',
     });
+  });
+
+  it('keeps a session maxPages of 20, the design session scroll cap', () => {
+    const config = parseSocialArmConfig({
+      type: SOCIAL_CAPTURE_ARM_MESSAGE,
+      sessionId: 'session:00000000-0000-4000-8000-000000000000',
+      subject: SUBJECT,
+      depth: 'posts_metrics_comments',
+      caps: { maxPages: 20, maxItems: 100, maxComments: 500 },
+    });
+
+    expect(config?.caps.maxPages).toBe(20);
   });
 
   it('clamps invalid caps back to their defaults', () => {

@@ -3,6 +3,7 @@ import {
   IsoDateSchema,
   type AuthState,
   type CollectPlatform,
+  type SocialCaptureSessionRequest,
 } from '@product-scout/contracts';
 import { browser, type Browser } from 'wxt/browser';
 
@@ -33,7 +34,9 @@ export type InternalAction =
   | 'session.start'
   | 'session.append'
   | 'session.stop'
-  | 'session.retry-sync';
+  | 'session.retry-sync'
+  | 'social.session.pending'
+  | 'social.session.start';
 
 export interface TaskActionRequest {
   type: typeof INTERNAL_MESSAGE_TYPE;
@@ -43,7 +46,12 @@ export interface TaskActionRequest {
 
 export interface SimpleRequest {
   type: typeof INTERNAL_MESSAGE_TYPE;
-  action: 'state.request' | 'channel.reconnect' | 'desktop.open' | 'desktop.launch';
+  action:
+    | 'state.request'
+    | 'channel.reconnect'
+    | 'desktop.open'
+    | 'desktop.launch'
+    | 'social.session.pending';
 }
 
 export interface ScheduleSaveRequest {
@@ -120,18 +128,29 @@ export interface SessionRetrySyncRequest {
   sessionId: string;
 }
 
+export interface SocialSessionStartRequest {
+  type: typeof INTERNAL_MESSAGE_TYPE;
+  action: 'social.session.start';
+  /** Id of the desktop request currently shown in the popup. */
+  requestId: string;
+}
+
 export type SessionRequest =
   | SessionStartRequest
   | SessionAppendRequest
   | SessionStopRequest
   | SessionRetrySyncRequest;
 
+/** Desktop-initiated social session messages handled by the popup. */
+export type SocialSessionRequest = SocialSessionStartRequest;
+
 export type InternalRequest =
   | TaskActionRequest
   | SimpleRequest
   | ScheduleRequest
   | PacingClearRequest
-  | SessionRequest;
+  | SessionRequest
+  | SocialSessionRequest;
 
 /** Serializable snapshot rendered by popup and options. */
 export interface ExtensionState {
@@ -165,7 +184,21 @@ export interface InternalFailure {
   code?: string;
 }
 
-export type InternalResponse = { ok: true; state: ExtensionState } | InternalFailure;
+export interface SocialSessionStarted {
+  sessionId: string;
+  tabId: number;
+}
+
+export type InternalResponse =
+  | {
+      ok: true;
+      state: ExtensionState;
+      /** Pending desktop request, or null when none is live. */
+      pending?: SocialCaptureSessionRequest | null;
+      /** Set by a successful `social.session.start`. */
+      session?: SocialSessionStarted;
+    }
+  | InternalFailure;
 
 export interface StateChangedMessage {
   type: typeof STATE_CHANGED_MESSAGE_TYPE;
@@ -178,6 +211,7 @@ const SIMPLE_ACTIONS = new Set([
   'channel.reconnect',
   'desktop.open',
   'desktop.launch',
+  'social.session.pending',
 ]);
 const SESSION_ID_PATTERN =
   /^session:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
@@ -187,6 +221,7 @@ const MAX_SESSION_URL_LENGTH = 2048;
 const MAX_SESSION_WARNINGS = 50;
 const MAX_SESSION_WARNING_LENGTH = 500;
 const MAX_SESSION_ERROR_CODE_LENGTH = 64;
+const MAX_SESSION_REQUEST_ID_LENGTH = 200;
 
 function isSessionId(value: unknown): value is string {
   return typeof value === 'string' && SESSION_ID_PATTERN.test(value);
@@ -295,6 +330,14 @@ export function isInternalRequest(value: unknown): value is InternalRequest {
   }
   if (action === 'session.retry-sync') {
     return isSessionId(record['sessionId']);
+  }
+  if (action === 'social.session.start') {
+    // Bounded because the id crosses a runtime message and is kept in a map.
+    return (
+      typeof record['requestId'] === 'string' &&
+      record['requestId'].length > 0 &&
+      record['requestId'].length <= MAX_SESSION_REQUEST_ID_LENGTH
+    );
   }
   return false;
 }
