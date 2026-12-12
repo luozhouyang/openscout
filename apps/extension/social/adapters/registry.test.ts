@@ -1,0 +1,159 @@
+import type { SocialPlatform } from '@product-scout/contracts';
+import { describe, expect, it } from 'vitest';
+
+import {
+  createDefaultSocialAdapterRegistry,
+  createSocialAdapterRegistry,
+  SOCIAL_CAPTURE_PLATFORMS,
+  socialAdapterRegistry,
+} from './registry.ts';
+import {
+  createUnsupportedAdapter,
+  UNSUPPORTED_ADAPTER_VERSION,
+  type SocialNormalizeInput,
+  type SocialPlatformAdapter,
+} from './types.ts';
+
+const PLATFORMS: readonly SocialPlatform[] = [
+  'tiktok',
+  'pinterest',
+  'reddit',
+  'instagram',
+  'youtube',
+  'x',
+];
+
+function unsupportedAdapters(): SocialPlatformAdapter[] {
+  return PLATFORMS.map((platform) => createUnsupportedAdapter(platform, 'test reason'));
+}
+
+const normalizeInput: SocialNormalizeInput = {
+  url: new URL('https://www.reddit.com/search.json?q=mug'),
+  body: { posts: [] },
+  pageUrl: new URL('https://www.reddit.com/search/?q=mug'),
+  capturedAt: '2026-12-12T00:00:00.000Z',
+};
+
+describe('createSocialAdapterRegistry host resolution', () => {
+  const registry = createDefaultSocialAdapterRegistry();
+
+  it('resolves each platform host, including www and m subdomains', () => {
+    const cases: readonly [string, SocialPlatform][] = [
+      ['https://www.tiktok.com/search?q=mug', 'tiktok'],
+      ['https://m.tiktok.com/api/search/general/full/', 'tiktok'],
+      ['https://www.pinterest.com/resource/BaseSearchResource/get/', 'pinterest'],
+      ['https://m.pinterest.com/search/pins/?q=mug', 'pinterest'],
+      ['https://www.reddit.com/r/mugs', 'reddit'],
+      ['https://old.reddit.com/r/mugs', 'reddit'],
+      ['https://www.instagram.com/explore/tags/mug', 'instagram'],
+      ['https://www.youtube.com/results?search_query=mug', 'youtube'],
+      ['https://m.youtube.com/results?search_query=mug', 'youtube'],
+      ['https://x.com/search?q=mug', 'x'],
+      ['https://www.x.com/search?q=mug', 'x'],
+      ['https://m.x.com/search?q=mug', 'x'],
+    ];
+
+    for (const [url, platform] of cases) {
+      expect(registry.forUrl(new URL(url))?.platform).toBe(platform);
+    }
+  });
+
+  it('normalizes host casing and a trailing DNS dot', () => {
+    expect(registry.forUrl(new URL('https://WWW.REDDIT.COM/r/mugs'))?.platform).toBe('reddit');
+    expect(registry.forUrl(new URL('https://www.reddit.com./r/mugs'))?.platform).toBe('reddit');
+  });
+
+  it('rejects unknown hosts, lookalikes and hosts whose adapter is not registered', () => {
+    for (const url of [
+      'https://example.test/',
+      'https://reddit.com.evil.test/r/mugs',
+      'https://notreddit.com/r/mugs',
+      'https://reddit.complete.test/r/mugs',
+      'https://m.youtube.com.evil.test/results',
+    ]) {
+      expect(registry.forUrl(new URL(url))).toBeUndefined();
+    }
+
+    const youtubeOnly = createSocialAdapterRegistry([
+      createUnsupportedAdapter('youtube', 'test reason'),
+    ]);
+    expect(youtubeOnly.forUrl(new URL('https://www.reddit.com/r/mugs'))).toBeUndefined();
+    expect(youtubeOnly.forUrl(new URL('https://www.youtube.com/results'))?.platform).toBe(
+      'youtube',
+    );
+  });
+
+  it('returns the registered adapter by platform and in registration order', () => {
+    const adapters = unsupportedAdapters();
+    const registry = createSocialAdapterRegistry(adapters);
+
+    for (const adapter of adapters) {
+      expect(registry.get(adapter.platform)).toBe(adapter);
+    }
+
+    expect(registry.all()).toEqual(adapters);
+    expect(registry.get('reddit')).toBe(registry.forUrl(new URL('https://www.reddit.com/r/mugs')));
+    expect(createSocialAdapterRegistry([]).all()).toEqual([]);
+  });
+});
+
+describe('createSocialAdapterRegistry invariants', () => {
+  it('rejects duplicate platforms at construction', () => {
+    const reddit = createUnsupportedAdapter('reddit', 'test reason');
+
+    expect(() => createSocialAdapterRegistry([reddit, reddit])).toThrow(
+      /Duplicate social platform adapter: reddit/,
+    );
+    expect(() =>
+      createSocialAdapterRegistry([reddit, createUnsupportedAdapter('reddit', 'other reason')]),
+    ).toThrow(/Duplicate social platform adapter: reddit/);
+  });
+
+  it('registers the six default platforms as unsupported', () => {
+    const registry = createDefaultSocialAdapterRegistry();
+
+    expect(registry.all().map((adapter) => adapter.platform)).toEqual(PLATFORMS);
+    for (const adapter of registry.all()) {
+      expect(adapter.version).toBe(UNSUPPORTED_ADAPTER_VERSION);
+      expect(adapter.capabilities).toEqual({ search: false, detail: false, comments: false });
+    }
+
+    // Capability reporting is per adapter, so a platform that later proves only
+    // comments still reports the others as false.
+    expect(registry.get('pinterest')?.capabilities.comments).toBe(false);
+    expect(registry.get('youtube')?.capabilities.search).toBe(false);
+    expect(socialAdapterRegistry.all().map((adapter) => adapter.platform)).toEqual(
+      registry.all().map((adapter) => adapter.platform),
+    );
+    expect(SOCIAL_CAPTURE_PLATFORMS).toEqual(PLATFORMS);
+  });
+});
+
+describe('createUnsupportedAdapter', () => {
+  it('behaves like an unsupported adapter instead of returning empty silently', () => {
+    const adapter = createUnsupportedAdapter('instagram', 'no captured fixture yet');
+
+    expect(adapter.platform).toBe('instagram');
+    expect(adapter.version).toBe('unsupported');
+    expect(adapter.capabilities).toEqual({ search: false, detail: false, comments: false });
+    expect(adapter.matchesPage(new URL('https://www.instagram.com/explore/tags/mug'))).toBe(
+      'unknown',
+    );
+    expect(adapter.buildSearchUrl('mug')).toBeUndefined();
+    expect(adapter.matchesResponse(new URL('https://www.instagram.com/graphql/query'))).toBe(false);
+
+    const result = adapter.normalize(normalizeInput);
+    expect(result.posts).toEqual([]);
+    expect(result.comments).toEqual([]);
+    expect(result.warnings).toEqual([
+      'Unsupported social platform "instagram": no captured fixture yet',
+    ]);
+  });
+
+  it('does not share mutable capabilities between adapters', () => {
+    const first = createUnsupportedAdapter('reddit', 'a');
+    const second = createUnsupportedAdapter('youtube', 'b');
+
+    expect(first.capabilities).not.toBe(second.capabilities);
+  });
+});
