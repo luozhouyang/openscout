@@ -17,8 +17,27 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
  * raw capture path: fixture `path` values are bare file names.
  */
 
-/** Repository root, resolved from this file so scripts work from any cwd. */
-export const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url));
+/**
+ * Repository root, resolved from this file so scripts work from any cwd.
+ *
+ * jsdom (used by the extension test project) can expose a non-file
+ * `import.meta.url`, so fall back to the process working directory, which is
+ * the repository root for every workspace test run.
+ */
+function resolveRepoRoot(): string {
+  try {
+    const url = new URL('../..', import.meta.url);
+    if (url.protocol === 'file:') {
+      return fileURLToPath(url);
+    }
+  } catch {
+    // Fall through to the cwd-based root.
+  }
+  return process.cwd();
+}
+
+/** Repository root, resolved from this file or the process cwd. */
+export const REPO_ROOT = resolveRepoRoot();
 
 /** Committed fixture root. */
 export const CAPTURED_FIXTURES_DIR = join(REPO_ROOT, 'tests', 'fixtures', 'social', 'captured');
