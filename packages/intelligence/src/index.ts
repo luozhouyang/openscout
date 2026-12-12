@@ -47,3 +47,4 @@ export {
 } from './entry/engine.ts';
 export * from './social/metrics.ts';
 export * from './social/signals.ts';
+export * from './social/comment-signals.ts';
