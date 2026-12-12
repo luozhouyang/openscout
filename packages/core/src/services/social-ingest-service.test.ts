@@ -8,6 +8,7 @@ import type {
 } from '@product-scout/contracts';
 import {
   EvidenceRepository,
+  ListingRepository,
   SocialCommentRepository,
   SocialIngestRunRepository,
   SocialMetricRepository,
@@ -20,6 +21,10 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { createTestDatabase } from '../../../../tests/fixtures/database/seed.ts';
 import { createCoreContainer } from '../container.ts';
+import {
+  createSocialProductLinkResolver,
+  type SocialProductLinkResolver,
+} from './social-product-link-resolver.ts';
 import {
   SocialIngestService,
   type SocialIngestBatchInput,
@@ -60,7 +65,12 @@ function createService(
   });
 }
 
-type CountableTable = 'social_posts' | 'social_post_metrics' | 'evidence' | 'social_signals';
+type CountableTable =
+  | 'social_posts'
+  | 'social_post_metrics'
+  | 'social_post_listings'
+  | 'evidence'
+  | 'social_signals';
 
 function countRows(database: DatabaseHandle, table: CountableTable): number {
   const row = database.sqlite.prepare(`SELECT COUNT(*) AS count FROM ${table}`).get() as {
@@ -135,6 +145,24 @@ const batchInput: SocialIngestBatchInput = {
   capturedAt: NOW,
   records: [redditPost],
 };
+
+function seedEtsyListing(database: DatabaseHandle, externalId = '123') {
+  return new ListingRepository(database.db).upsert({
+    id: `listing-etsy-${externalId}`,
+    platformId: 'etsy',
+    externalId,
+    url: `https://www.etsy.com/listing/${externalId}`,
+    title: 'Ceramic Mug',
+    firstSeenAt: NOW,
+    lastSeenAt: NOW,
+  });
+}
+
+function createListingResolver(database: DatabaseHandle): SocialProductLinkResolver {
+  return createSocialProductLinkResolver({
+    listings: new ListingRepository(database.db),
+  });
+}
 
 describe('SocialIngestService.importZeeschuimer', () => {
   it('imports a TikTok export into posts, metrics and evidence', async () => {
@@ -725,6 +753,171 @@ describe('SocialIngestService.ingestBatch', () => {
     expect(result.errors[0]?.code).toBe('INVALID_COMMENT');
     expect(result.warnings.some((warning) => warning.includes('comment'))).toBe(true);
     expect(comments.listByPost('missing')).toHaveLength(0);
+  });
+
+  it('keeps post and comment evidence ids in separate namespaces', async () => {
+    const database = testDatabase();
+    const service = createService(database);
+    const sharedExternalId = 'shared-1';
+
+    const result = await service.ingestBatch({
+      ...batchInput,
+      records: [{ ...redditPost, externalId: sharedExternalId }],
+      comments: [
+        {
+          ...redditComment,
+          externalId: sharedExternalId,
+          postExternalId: sharedExternalId,
+          metrics: { likeCount: 7 },
+        },
+      ],
+    });
+
+    expect(result.commentCount).toBe(1);
+    const evidence = new EvidenceRepository(database.db).listBySource(
+      'user_provided',
+      `reddit:${sharedExternalId}`,
+    );
+    // title/text/url/publishedAt/metrics for the post, text/metrics for the comment.
+    expect(evidence).toHaveLength(7);
+    const textEvidence = evidence.filter((entry) => entry.fieldPath === 'text');
+    expect(textEvidence).toHaveLength(2);
+    expect(new Set(textEvidence.map((entry) => entry.id)).size).toBe(2);
+
+    const comment = new SocialCommentRepository(database.db)
+      .listByPost(result.postIds[0] ?? '')
+      .find((entry) => entry.externalId === sharedExternalId);
+    const commentEvidence = evidence.find((entry) => entry.id === comment?.evidenceId);
+    expect(commentEvidence?.metadata).toMatchObject({ postExternalId: sharedExternalId });
+
+    const post = new SocialPostRepository(database.db).findByPlatformExternalId(
+      'reddit',
+      sharedExternalId,
+    );
+    expect(post?.evidenceId).not.toBe(comment?.evidenceId);
+  });
+
+  it('writes a social_post_listings row for an exact match', async () => {
+    const database = testDatabase();
+    const listing = seedEtsyListing(database);
+    const postListings = new SocialPostListingRepository(database.db);
+    const service = createService(database, {
+      productLinkResolver: createListingResolver(database),
+    });
+
+    const result = await service.ingestBatch({
+      ...batchInput,
+      records: [{ ...redditPost, productLinks: ['https://www.etsy.com/listing/123/ceramic-mug'] }],
+    });
+
+    expect(result.linksInserted).toBe(1);
+    expect(result.linksUpdated).toBe(0);
+    const links = postListings.listByListing(listing.id);
+    expect(links).toHaveLength(1);
+    expect(links[0]).toMatchObject({
+      mentionType: 'product_link',
+      method: 'url',
+      confidence: 1,
+    });
+    expect(links[0]?.evidenceId).toBe(result.evidenceByPostId[links[0]?.postId ?? '']);
+  });
+
+  it('keeps unresolved product URLs in attributes without writing a link', async () => {
+    const database = testDatabase();
+    const service = createService(database, {
+      productLinkResolver: createListingResolver(database),
+    });
+    const productLinks = [
+      'https://www.etsy.com/listing/999/missing-mug',
+      'https://shop.example.test/products/mug',
+    ];
+
+    const result = await service.ingestBatch({
+      ...batchInput,
+      records: [{ ...redditPost, productLinks }],
+    });
+
+    expect(result.linksInserted).toBe(0);
+    expect(result.linksUpdated).toBe(0);
+    expect(countRows(database, 'social_post_listings')).toBe(0);
+    const post = new SocialPostRepository(database.db).findByPlatformExternalId('reddit', 'r-1');
+    expect(post?.attributes).toMatchObject({ productLinks });
+  });
+
+  it('resolves product links before the transaction opens', async () => {
+    const database = testDatabase();
+    const listing = seedEtsyListing(database);
+    const transactionStates: boolean[] = [];
+    const resolver: SocialProductLinkResolver = async () => {
+      // The synchronous prefix runs where the resolver is called: true would
+      // mean the batch awaited it inside the transaction.
+      transactionStates.push(database.sqlite.inTransaction);
+      await Promise.resolve();
+      return [{ listingId: listing.id }];
+    };
+    const service = createService(database, { productLinkResolver: resolver });
+
+    const result = await service.ingestBatch({
+      ...batchInput,
+      records: [{ ...redditPost, productLinks: ['https://www.etsy.com/listing/123/ceramic-mug'] }],
+    });
+
+    expect(transactionStates).toEqual([false]);
+    expect(result.linksInserted).toBe(1);
+    expect(new SocialPostListingRepository(database.db).listByListing(listing.id)).toHaveLength(1);
+  });
+
+  it('updates a replayed product link instead of inserting a duplicate', async () => {
+    const database = testDatabase();
+    const listing = seedEtsyListing(database);
+    const postListings = new SocialPostListingRepository(database.db);
+    const service = createService(database, {
+      productLinkResolver: createListingResolver(database),
+    });
+    const linkedPost = {
+      ...redditPost,
+      productLinks: ['https://www.etsy.com/listing/123/ceramic-mug'],
+    };
+
+    const first = await service.ingestBatch({ ...batchInput, records: [linkedPost] });
+    const replay = await service.ingestBatch({
+      ...batchInput,
+      batchId: 'batch-replay',
+      records: [linkedPost],
+    });
+
+    expect(first.linksInserted).toBe(1);
+    expect(replay.linksInserted).toBe(0);
+    expect(replay.linksUpdated).toBe(1);
+    expect(postListings.listByListing(listing.id)).toHaveLength(1);
+  });
+
+  it('uses the stored post id for product link foreign keys', async () => {
+    const database = testDatabase();
+    const listing = seedEtsyListing(database);
+    const postListings = new SocialPostListingRepository(database.db);
+    const service = createService(database, {
+      productLinkResolver: createListingResolver(database),
+    });
+
+    new SocialPostRepository(database.db).upsert({
+      id: 'legacy-post',
+      platform: 'reddit',
+      externalId: 'r-1',
+      kind: 'post',
+      url: redditPost.url,
+      firstSeenAt: '2026-12-01T00:00:00.000Z',
+      lastSeenAt: '2026-12-01T00:00:00.000Z',
+    });
+
+    const result = await service.ingestBatch({
+      ...batchInput,
+      records: [{ ...redditPost, productLinks: ['https://www.etsy.com/listing/123/ceramic-mug'] }],
+    });
+
+    expect(result.postIds).toEqual(['legacy-post']);
+    expect(result.linksInserted).toBe(1);
+    expect(postListings.listByListing(listing.id)[0]?.postId).toBe('legacy-post');
   });
 });
 

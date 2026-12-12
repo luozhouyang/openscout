@@ -24,15 +24,25 @@ import {
   type DatabaseTransaction,
   type EvidenceInput,
   type InsertSocialMetricInput,
-  type SocialLinkMethod,
-  type SocialMentionType,
   type SocialPostRecord,
   type SocialSignalRecord,
   type UpsertSocialCommentInput,
   type UpsertSocialPostInput,
+  type UpsertSocialPostListingInput,
 } from '@product-scout/database';
 import { computeSocialSignals, type SocialMetricSnapshot } from '@product-scout/intelligence';
 import { AppError, newId } from '@product-scout/shared';
+
+import type {
+  SocialProductLinkCandidate,
+  SocialProductLinkResolver,
+} from './social-product-link-resolver.ts';
+
+export type {
+  SocialProductLinkCandidate,
+  SocialProductLinkInput,
+  SocialProductLinkResolver,
+} from './social-product-link-resolver.ts';
 
 /**
  * Social ingestion for user-assisted exports.
@@ -46,8 +56,10 @@ import { AppError, newId } from '@product-scout/shared';
  * Idempotency is enforced by the storage layer:
  * - posts use `(platform, external_id)`;
  * - metric snapshots use `(post_id, observed_at)`;
- * - evidence ids are derived from platform, external id, field and observation
- *   time, so replaying the same copy of a file inserts nothing new.
+ * - evidence ids are derived from the evidence entity (post or comment),
+ *   platform, external id, field and observation time, so a post and a comment
+ *   with the same ids cannot collide and a replay inserts nothing new;
+ * - product links use `(post_id, listing_id)`.
  */
 
 /** Provider recorded for every Zeeschuimer-derived run. */
@@ -75,28 +87,6 @@ export interface SocialIngestWindow {
   from: string;
   to: string;
 }
-
-/** One post ↔ listing match produced by a pluggable resolver. */
-export interface SocialProductLinkCandidate {
-  listingId: string;
-  mentionType?: SocialMentionType;
-  method?: SocialLinkMethod;
-  confidence?: number;
-}
-
-export interface SocialProductLinkInput {
-  record: SocialCaptureRecord;
-  postId: string;
-}
-
-/**
- * Default stage hook for product matching. The v1 importer only stores the
- * captured product links in `social_posts.attributes_json`; wiring a fuzzy or
- * URL resolver is a later task.
- */
-export type SocialProductLinkResolver = (
-  input: SocialProductLinkInput,
-) => readonly SocialProductLinkCandidate[] | Promise<readonly SocialProductLinkCandidate[]>;
 
 export interface SocialIngestRunOptions {
   /** Explicit run id; defaults to the injected id generator. */
@@ -173,8 +163,9 @@ export interface SocialIngestBatchResult {
   commentIds: string[];
   /** URL evidence id keyed by stored post id. */
   evidenceByPostId: Record<string, string>;
-  /** Product-link writes; a later task wires the resolver. */
+  /** Product links newly written by the batch. */
   linksInserted: number;
+  /** Existing product links refreshed by the batch. */
   linksUpdated: number;
   warnings: string[];
   errors: SocialIngestError[];
@@ -298,13 +289,22 @@ function commentIdFor(platform: string, externalId: string): string {
   return `social-comment-${sha256(`${platform}\u0000${externalId}`).slice(0, 32)}`;
 }
 
+type SocialEvidenceEntity = 'post' | 'comment';
+
+/**
+ * Evidence ids are namespaced by entity: a post and a comment may share an
+ * external id and observation time, and they must still produce distinct rows.
+ */
 function evidenceIdFor(
+  entity: SocialEvidenceEntity,
   platform: string,
   externalId: string,
   fieldPath: string,
   observedAt: string,
 ): string {
-  const digest = sha256(`${platform}\u0000${externalId}\u0000${fieldPath}\u0000${observedAt}`);
+  const digest = sha256(
+    `${entity}\u0000${platform}\u0000${externalId}\u0000${fieldPath}\u0000${observedAt}`,
+  );
   return `evidence-social-${digest.slice(0, 32)}`;
 }
 
@@ -348,7 +348,7 @@ function buildEvidence(record: SocialCaptureRecord): EvidenceInput[] {
       return;
     }
     entries.push({
-      id: evidenceIdFor(record.platform, record.externalId, fieldPath, observedAt),
+      id: evidenceIdFor('post', record.platform, record.externalId, fieldPath, observedAt),
       sourceType: SOCIAL_EVIDENCE_SOURCE_TYPE,
       sourceId,
       sourceUrl: record.url,
@@ -386,7 +386,7 @@ function buildCommentEvidence(comment: SocialCaptureComment): EvidenceInput[] {
   const entries: EvidenceInput[] = [];
   const push = (fieldPath: string, normalizedValue: string): void => {
     entries.push({
-      id: evidenceIdFor(comment.platform, comment.externalId, fieldPath, observedAt),
+      id: evidenceIdFor('comment', comment.platform, comment.externalId, fieldPath, observedAt),
       sourceType: SOCIAL_EVIDENCE_SOURCE_TYPE,
       sourceId,
       sourceUrl: comment.provenance.sourceUrl,
@@ -498,6 +498,10 @@ function asErrorJson(errors: readonly SocialIngestError[]): JsonValue[] {
 
 function recordKey(platform: string, externalId: string): string {
   return `${platform}\u0000${externalId}`;
+}
+
+function postListingKey(postId: string, listingId: string): string {
+  return `${postId}\u0000${listingId}`;
 }
 
 /**
@@ -707,25 +711,39 @@ export class SocialIngestService {
    * Appends one extension capture batch.
    *
    * The caller owns the run: this method creates no run and finalizes none. It
-   * validates each record and comment, then writes posts, metric snapshots,
-   * comments and evidence in a single transaction. Every key is deterministic
-   * on the observation, so a replayed batch inserts nothing new.
+   * validates each record and comment, resolves product links, then writes
+   * posts, metric snapshots, comments, evidence and listing links in a single
+   * transaction. Every key is deterministic on the observation, so a replayed
+   * batch inserts nothing new.
    *
    * Posts are upserted once per `(platform, externalId)`, while metrics and
    * evidence cover every observation in the batch. A comments-only batch is
    * valid as long as each comment's post is already stored.
+   *
+   * The product-link resolver may be async, so every record is resolved before
+   * the transaction opens: better-sqlite3 transactions are synchronous and
+   * must never be held open across an await.
    */
   async ingestBatch(input: SocialIngestBatchInput): Promise<SocialIngestBatchResult> {
     const warnings: string[] = [...(input.warnings ?? [])];
     const errors: SocialIngestError[] = [];
     const records = this.validateBatchRecords(input, warnings, errors);
     const validatedComments = this.validateBatchComments(input, warnings, errors);
+    const plannedLinks = await this.resolveBatchProductLinks(records);
+    const existingLinkKeys = this.existingProductLinkKeys(plannedLinks);
 
     const outcome =
       records.length === 0 && validatedComments.comments.length === 0
         ? emptyBatchOutcome()
         : this.database.db.transaction((tx) =>
-            this.writeBatch(input, records, validatedComments.comments, tx),
+            this.writeBatch(
+              input,
+              records,
+              validatedComments.comments,
+              plannedLinks,
+              existingLinkKeys,
+              tx,
+            ),
           );
 
     return {
@@ -747,6 +765,54 @@ export class SocialIngestService {
       warnings: [...warnings, ...outcome.warnings].slice(0, MAX_RUN_WARNINGS),
       errors: [...errors, ...outcome.errors].slice(0, MAX_RUN_ERRORS),
     };
+  }
+
+  /**
+   * Resolves every unique post's product links before the transaction opens.
+   *
+   * `writeBatch` runs inside better-sqlite3's synchronous callback, so an async
+   * resolver must never be awaited there. Resolving once per `(platform,
+   * externalId)` also keeps several observations of one post from repeating
+   * the lookup; the writer keys the candidates the same way.
+   */
+  private async resolveBatchProductLinks(
+    records: readonly SocialCaptureRecord[],
+  ): Promise<Map<string, readonly SocialProductLinkCandidate[]>> {
+    const planned = new Map<string, readonly SocialProductLinkCandidate[]>();
+    for (const record of uniqueBatchRecords(records)) {
+      const candidates = await this.productLinkResolver({
+        record,
+        postId: postIdFor(record.platform, record.externalId),
+      });
+      if (candidates.length > 0) {
+        planned.set(recordKey(record.platform, record.externalId), candidates);
+      }
+    }
+    return planned;
+  }
+
+  /**
+   * Existing `(postId, listingId)` keys for the listings this batch resolves
+   * to. Read before the upsert so the writer can count inserted versus updated
+   * links without querying inside the synchronous transaction.
+   */
+  private existingProductLinkKeys(
+    plannedLinks: ReadonlyMap<string, readonly SocialProductLinkCandidate[]>,
+  ): Set<string> {
+    const listingIds = new Set<string>();
+    for (const candidates of plannedLinks.values()) {
+      for (const candidate of candidates) {
+        listingIds.add(candidate.listingId);
+      }
+    }
+    if (listingIds.size === 0) {
+      return new Set();
+    }
+    return new Set(
+      this.postListings
+        .listByListingIds([...listingIds])
+        .map((link) => postListingKey(link.postId, link.listingId)),
+    );
   }
 
   private validateBatchRecords(
@@ -893,17 +959,24 @@ export class SocialIngestService {
 
   /**
    * Writes one batch. Runs inside the caller's Drizzle transaction so posts,
-   * metric snapshots, comments and evidence either all land or none do.
+   * metric snapshots, comments, evidence and listing links either all land or
+   * none do.
    *
    * Only the post rows are deduplicated by `(platform, externalId)`; metrics
    * and evidence iterate every observation so two captures of the same post at
    * different times both contribute rows. Foreign keys always use the stored
    * post id returned by `upsertMany`, never the locally computed id.
+   *
+   * Product-link candidates were resolved by the caller before this
+   * transaction opened and are keyed by `(platform, externalId)`. They are
+   * written here against the stored post id.
    */
   private writeBatch(
     input: SocialIngestBatchInput,
     records: readonly SocialCaptureRecord[],
     comments: readonly SocialCaptureComment[],
+    plannedLinks: ReadonlyMap<string, readonly SocialProductLinkCandidate[]>,
+    existingLinkKeys: ReadonlySet<string>,
     tx: DatabaseTransaction,
   ): BatchWriteOutcome {
     const postRecords = uniqueBatchRecords(records);
@@ -965,7 +1038,13 @@ export class SocialIngestService {
           collectedAt: observedAt,
           ...record.metrics,
           sourceRunId: input.runId,
-          evidenceId: evidenceIdFor(record.platform, record.externalId, 'metrics', observedAt),
+          evidenceId: evidenceIdFor(
+            'post',
+            record.platform,
+            record.externalId,
+            'metrics',
+            observedAt,
+          ),
         });
       }
 
@@ -994,6 +1073,34 @@ export class SocialIngestService {
         )
         .map((post) => post.id),
     );
+
+    const linkInputsByKey = new Map<string, UpsertSocialPostListingInput>();
+    for (const plan of plans) {
+      const stored = requireStoredPost(storedByKey, plan.record);
+      const candidates =
+        plannedLinks.get(recordKey(plan.record.platform, plan.record.externalId)) ?? [];
+      for (const candidate of candidates) {
+        const link: UpsertSocialPostListingInput = {
+          postId: stored.id,
+          listingId: candidate.listingId,
+          mentionType: candidate.mentionType ?? 'product_link',
+          method: candidate.method ?? 'url',
+          confidence: clampConfidence(candidate.confidence),
+          evidenceId: plan.evidenceId,
+        };
+        // Mirror the repository's `(postId, listingId)` dedupe so the counts
+        // describe rows, not repeated candidates.
+        linkInputsByKey.set(postListingKey(link.postId, link.listingId), link);
+      }
+    }
+    const linkInputs = [...linkInputsByKey.values()];
+    if (linkInputs.length > 0) {
+      this.postListings.upsertMany(linkInputs, tx);
+    }
+    const linksInserted = linkInputs.filter(
+      (link) => !existingLinkKeys.has(postListingKey(link.postId, link.listingId)),
+    ).length;
+    const linksUpdated = linkInputs.length - linksInserted;
 
     const postIds: string[] = [];
     const evidenceByPostId: Record<string, string> = {};
@@ -1039,8 +1146,8 @@ export class SocialIngestService {
       postIds,
       commentIds: commentOutcome.commentIds,
       evidenceByPostId,
-      linksInserted: 0,
-      linksUpdated: 0,
+      linksInserted,
+      linksUpdated,
       warnings: commentOutcome.warnings,
       errors: commentOutcome.errors,
     };
@@ -1053,7 +1160,7 @@ export class SocialIngestService {
   ): BatchPostPlan {
     const capturedAt = record.provenance.capturedAt;
     const contentHash = contentHashFor(record);
-    const evidenceId = evidenceIdFor(record.platform, record.externalId, 'url', capturedAt);
+    const evidenceId = evidenceIdFor('post', record.platform, record.externalId, 'url', capturedAt);
 
     return {
       record,
@@ -1233,6 +1340,7 @@ export class SocialIngestService {
       collectedAt: comment.provenance.capturedAt,
       sourceRunId: input.runId,
       evidenceId: evidenceIdFor(
+        'comment',
         comment.platform,
         comment.externalId,
         'text',
@@ -1411,7 +1519,7 @@ export class SocialIngestService {
       existing !== undefined && existing.lastSeenAt > capturedAt ? existing.lastSeenAt : capturedAt;
     const attributes = postAttributes(record);
     const contentHash = contentHashFor(record);
-    const evidenceId = evidenceIdFor(record.platform, record.externalId, 'url', capturedAt);
+    const evidenceId = evidenceIdFor('post', record.platform, record.externalId, 'url', capturedAt);
 
     const postInput: UpsertSocialPostInput = {
       id: postIdFor(record.platform, record.externalId),
@@ -1450,7 +1558,13 @@ export class SocialIngestService {
         collectedAt: capturedAt,
         ...record.metrics,
         sourceRunId: runId,
-        evidenceId: evidenceIdFor(record.platform, record.externalId, 'metrics', capturedAt),
+        evidenceId: evidenceIdFor(
+          'post',
+          record.platform,
+          record.externalId,
+          'metrics',
+          capturedAt,
+        ),
       });
       metricInserted = inserted !== undefined;
     }
@@ -1458,8 +1572,7 @@ export class SocialIngestService {
     // 3. Comments are a v1 hook: Zeeschuimer exports carry posts only.
     const commentsInserted = this.upsertComments(record, storedPost.id, runId);
 
-    // 4. Product links. The default resolver is a no-op; the captured links
-    // remain available in `attributes_json.productLinks`.
+    // 4. Product links. Unresolved URLs remain in `attributes_json.productLinks`.
     const candidates = await this.productLinkResolver({
       record,
       postId: storedPost.id,
