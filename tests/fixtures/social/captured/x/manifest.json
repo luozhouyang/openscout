@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "platform": "x",
+  "fixtures": [
+    {
+      "name": "search",
+      "path": "search.json",
+      "kind": "search",
+      "platform": "x",
+      "sourceUrl": "https://x.com/i/api/graphql/WcMk5GS1l9BTv_pVWxqS8A/SearchTimeline",
+      "capturedAt": "2026-12-12T05:34:38.327Z",
+      "contentType": "application/json",
+      "byteLength": 475692,
+      "sha256": "b05dcd3e200c0833ba5a248ff15c63b5f069ebcf39ef6c9890f89306c4778228",
+      "sanitizerVersion": "2"
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "platform": "pinterest",
+  "fixtures": [
+    {
+      "name": "search",
+      "path": "search.json",
+      "kind": "search",
+      "platform": "pinterest",
+      "sourceUrl": "https://www.pinterest.com/resource/BaseSearchResource/get/",
+      "capturedAt": "2026-12-12T05:32:46.522Z",
+      "contentType": "application/json",
+      "byteLength": 164321,
+      "sha256": "d5bcd43d7e79f358403369f091c700b086793172d7740ab742bfebbd3f2208fb",
+      "sanitizerVersion": "2"
+    }
+  ]
+}

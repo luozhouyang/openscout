@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "platform": "youtube",
+  "fixtures": [
+    {
+      "name": "search",
+      "path": "search.json",
+      "kind": "search",
+      "platform": "youtube",
+      "sourceUrl": "https://www.youtube.com/youtubei/v1/search",
+      "capturedAt": "2026-12-12T05:32:18.520Z",
+      "contentType": "application/json",
+      "byteLength": 984930,
+      "sha256": "878a1afae3e829b35048b53f3f0f7b73b663cf6e38e64f88acdd8e36ff634a35",
+      "sanitizerVersion": "2"
+    }
+  ]
+}

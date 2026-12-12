@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "platform": "tiktok",
+  "fixtures": [
+    {
+      "name": "search",
+      "path": "search.json",
+      "kind": "search",
+      "platform": "tiktok",
+      "sourceUrl": "https://www.tiktok.com/api/search/general/full/",
+      "capturedAt": "2026-12-12T05:33:31.036Z",
+      "contentType": "application/json",
+      "byteLength": 131339,
+      "sha256": "f756c36071c129fc2abeadda09c5cd4d8ed6da6480084c474312cc73a0806da4",
+      "sanitizerVersion": "2"
+    }
+  ]
+}
