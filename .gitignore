@@ -51,6 +51,9 @@ apps/extension/product-scout/
 # Local design and implementation docs
 /docs/
 
+# Local live-verification reports
+docs/verification/social-live-*.md
+
 # Local worktrees and SDD scratch
 .worktrees/
 .superpowers/
