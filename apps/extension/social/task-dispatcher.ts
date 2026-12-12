@@ -1,5 +1,8 @@
 import {
   SOCIAL_CAPTURE_BATCH_ENVELOPE_TYPE,
+  SOCIAL_CAPTURE_BATCH_MAX_COMMENTS,
+  SOCIAL_CAPTURE_BATCH_MAX_RECORDS,
+  SOCIAL_CAPTURE_BATCH_MAX_WARNINGS,
   SOCIAL_CAPTURE_STATUS_ENVELOPE_TYPE,
   SocialCaptureAckSchema,
   SocialCaptureBatchPayloadSchema,
@@ -12,7 +15,7 @@ import {
   type SocialCaptureTask,
   type SocialPlatform,
 } from '@product-scout/contracts';
-import { AppError } from '@product-scout/shared';
+import { AppError, newId } from '@product-scout/shared';
 import { browser } from 'wxt/browser';
 
 import type { TabManager } from '../task-engine/tab-manager.ts';
@@ -35,6 +38,9 @@ export const SOCIAL_CAPTURE_CONTENT_STATUS_MESSAGE = SOCIAL_CAPTURE_STATUS_ENVEL
 export const SOCIAL_CAPTURE_SEARCH_COMPLETE_MESSAGE = 'social.capture.search-complete';
 /** Content → background: one opened detail page finished capturing. */
 export const SOCIAL_CAPTURE_DETAIL_COMPLETE_MESSAGE = 'social.capture.detail-complete';
+
+/** A search phase that never reports completion is abandoned after this bound. */
+export const SOCIAL_TASK_DEFAULT_SEARCH_TIMEOUT_MS = 60_000;
 
 /** Detail navigation pauses between 2 and 5 seconds, matching session pacing. */
 export const SOCIAL_TASK_DETAIL_PACE_MIN_MS = 2_000;
@@ -79,6 +85,11 @@ export interface SocialCaptureArmRequest {
   depth: SocialCaptureDepth;
   caps: SocialCaptureArmCaps;
   subject?: SocialCaptureTask['subject'];
+  /** Which capture phase this tab runs; omitted when the URL decides. */
+  phase?: 'search' | 'detail';
+  /** Bounded keys already captured by earlier phases (cross-page dedupe). */
+  seenPostIds?: string[];
+  seenCommentIds?: string[];
 }
 
 export interface SocialTaskDispatcherOptions {
@@ -105,6 +116,10 @@ export interface SocialTaskDispatcherOptions {
   maxPendingAcksPerTask?: number;
   /** Bounded wait for one social.capture.detail-complete. Defaults to 60 s. */
   detailTimeoutMs?: number;
+  /** Bounded wait for social.capture.search-complete. Defaults to 60 s. */
+  searchTimeoutMs?: number;
+  /** Verifies an owned detail tab still exists before arming it. */
+  tabExists?: (tabId: number) => Promise<boolean>;
 }
 
 export interface SocialTaskDispatcher {
@@ -118,7 +133,7 @@ export interface SocialTaskDispatcher {
   /** Applies one desktop batch acknowledgement by `batchId`. */
   handleAck(ack: SocialCaptureAck): void;
   /** Routes one plain runtime message received from a content script. */
-  handleContentMessage(taskId: string, message: unknown): Promise<void>;
+  handleContentMessage(taskId: string, message: unknown, senderTabId?: number): Promise<void>;
   /**
    * Compatibility helper for callers that hold a batch payload and not its
    * message envelope. The payload's taskId selects the task.
@@ -126,6 +141,8 @@ export interface SocialTaskDispatcher {
   handleBatchFromContent(payload: unknown): Promise<void>;
   /** Current in-memory task state, or undefined for an unknown id. */
   status(taskId: string): SocialTaskState | undefined;
+  /** Finalizes a task whose owned search/detail tab the user closed. */
+  handleTabClosed(tabId: number): void;
 }
 
 interface PendingAck {
@@ -270,23 +287,45 @@ function issueMessages(
   });
 }
 
-function armCaps(task: SocialCaptureTask): SocialCaptureArmCaps {
-  return {
+function armCaps(
+  task: SocialCaptureTask,
+  remaining?: { posts: number; comments: number },
+): SocialCaptureArmCaps {
+  const caps: SocialCaptureArmCaps = {
     maxItems: task.maxItems ?? SOCIAL_TASK_DEFAULT_CAPS.maxItems,
     maxPages: task.maxPages ?? SOCIAL_TASK_DEFAULT_CAPS.maxPages,
     maxDetailPosts: task.maxDetailPosts ?? SOCIAL_TASK_DEFAULT_CAPS.maxDetailPosts,
     maxCommentsPerPost: task.maxCommentsPerPost ?? SOCIAL_TASK_DEFAULT_CAPS.maxCommentsPerPost,
     maxComments: task.maxComments ?? SOCIAL_TASK_DEFAULT_CAPS.maxComments,
   };
+  if (remaining === undefined) {
+    return caps;
+  }
+  return {
+    ...caps,
+    maxItems: Math.max(0, Math.min(caps.maxItems, remaining.posts)),
+    maxComments: Math.max(0, Math.min(caps.maxComments, remaining.comments)),
+  };
 }
 
-function armRequest(task: SocialCaptureTask, depth: SocialCaptureDepth): SocialCaptureArmRequest {
+function armRequest(
+  task: SocialCaptureTask,
+  depth: SocialCaptureDepth,
+  remaining?: { posts: number; comments: number },
+  seen?: { postIds: readonly string[]; commentIds: readonly string[] },
+  phase?: 'search' | 'detail',
+): SocialCaptureArmRequest {
   return {
     type: SOCIAL_CAPTURE_ARM_MESSAGE,
     taskId: task.taskId,
     depth,
-    caps: armCaps(task),
+    caps: armCaps(task, remaining),
     ...(task.subject === undefined ? {} : { subject: task.subject }),
+    ...(phase === undefined ? {} : { phase }),
+    ...(seen === undefined || seen.postIds.length === 0 ? {} : { seenPostIds: [...seen.postIds] }),
+    ...(seen === undefined || seen.commentIds.length === 0
+      ? {}
+      : { seenCommentIds: [...seen.commentIds] }),
   };
 }
 
@@ -377,6 +416,20 @@ export function createSocialTaskDispatcher(
     1,
     options.detailTimeoutMs ?? SOCIAL_TASK_DEFAULT_DETAIL_TIMEOUT_MS,
   );
+  const searchTimeoutMs = Math.max(
+    1,
+    options.searchTimeoutMs ?? SOCIAL_TASK_DEFAULT_SEARCH_TIMEOUT_MS,
+  );
+  const tabExists =
+    options.tabExists ??
+    (async (tabId: number): Promise<boolean> => {
+      try {
+        await browser.tabs.get(tabId);
+        return true;
+      } catch {
+        return false;
+      }
+    });
   const maxPendingAcks = Math.max(1, options.maxPendingAcks ?? SOCIAL_TASK_MAX_PENDING_ACKS);
   const maxPendingAcksPerTask = Math.max(
     1,
@@ -388,10 +441,83 @@ export function createSocialTaskDispatcher(
   const detailWaiters = new Map<string, (outcome: DetailOutcome) => void>();
   const detailLoops = new Set<string>();
   const runningAccepts = new Set<string>();
+  /** Tasks whose content phases finished; the dispatcher still owes a done marker. */
+  const phasesComplete = new Set<string>();
+  /** taskId → batchId of the single dispatcher-owned done marker. */
+  const doneMarkers = new Map<string, string>();
+  /** taskId → initial search/URL tab. */
+  const primaryTabs = new Map<string, number>();
+  /** taskId → phase of the primary tab (URL targets learn it from the arm). */
+  const primaryPhaseKinds = new Map<string, 'search' | 'detail'>();
+  /** taskId → bounded primary-phase timer (search or URL capture). */
+  const searchTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  /** taskId → the detail tab currently awaiting its completion message. */
+  const activeDetailTabs = new Map<string, number>();
+  /** taskId → bounded unique post/comment keys captured by earlier phases. */
+  const seenPostKeys = new Map<string, string[]>();
+  const seenCommentKeys = new Map<string, string[]>();
 
   function nowMs(): number {
     const parsed = Date.parse(now());
     return Number.isNaN(parsed) ? Date.now() : parsed;
+  }
+
+  function clearSearchTimer(taskId: string): void {
+    const timer = searchTimers.get(taskId);
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      searchTimers.delete(taskId);
+    }
+  }
+
+  /**
+   * Starts the bounded wait for a search-phase completion message. Without it
+   * a closed/navigated search tab that never reports would leave the task
+   * running forever.
+   */
+  function startSearchTimer(taskId: string): void {
+    clearSearchTimer(taskId);
+    const state = store.get(taskId);
+    if (state === undefined || isSocialTaskTerminal(state.status)) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      searchTimers.delete(taskId);
+      const current = store.get(taskId);
+      if (current === undefined || isSocialTaskTerminal(current.status)) {
+        return;
+      }
+      const searchTarget = current.task.target.kind === 'search';
+      if (searchTarget ? current.searchComplete : phasesComplete.has(taskId)) {
+        return;
+      }
+      const detailPhase = primaryPhaseKinds.get(taskId) === 'detail';
+      const errorCode = detailPhase ? 'DETAIL_TIMEOUT' : 'SEARCH_TIMEOUT';
+      const message = detailPhase
+        ? `detail capture did not complete within ${searchTimeoutMs}ms`
+        : `search phase did not complete within ${searchTimeoutMs}ms`;
+      store.addWarning(taskId, message);
+      recordError(taskId, errorCode, message);
+      void finalize(taskId, 'partial', { errorCode, message });
+    }, searchTimeoutMs);
+    searchTimers.set(taskId, timer);
+  }
+
+  function rememberSeen(
+    map: Map<string, string[]>,
+    taskId: string,
+    keys: readonly string[],
+    maximum: number,
+  ): void {
+    const existing = map.get(taskId) ?? [];
+    const seen = new Set(existing);
+    for (const key of keys) {
+      if (key.length === 0) {
+        continue;
+      }
+      seen.add(key);
+    }
+    map.set(taskId, [...seen].slice(-maximum));
   }
 
   function addOwnedTab(taskId: string, tabId: number): void {
@@ -503,6 +629,12 @@ export function createSocialTaskDispatcher(
       warning?: string;
     } = {},
   ): Promise<void> {
+    clearSearchTimer(taskId);
+    primaryTabs.delete(taskId);
+    primaryPhaseKinds.delete(taskId);
+    activeDetailTabs.delete(taskId);
+    seenPostKeys.delete(taskId);
+    seenCommentKeys.delete(taskId);
     if (patch.warning !== undefined) {
       store.addWarning(taskId, patch.warning);
     }
@@ -515,6 +647,8 @@ export function createSocialTaskDispatcher(
     }
 
     settleDetail(taskId, { status: 'cancelled' });
+    doneMarkers.delete(taskId);
+    phasesComplete.delete(taskId);
     pendingAcks.forEach((pending, batchId) => {
       if (pending.taskId === taskId) {
         pendingAcks.delete(batchId);
@@ -560,6 +694,14 @@ export function createSocialTaskDispatcher(
     // A timeout is not a successful acknowledgement: record it so a task
     // cannot finish as `completed` after losing a batch.
     recordError(pending.taskId, 'ACK_TIMEOUT', warning);
+    if (doneMarkers.get(pending.taskId) === batchId) {
+      doneMarkers.delete(pending.taskId);
+      void finalize(pending.taskId, 'failed', {
+        errorCode: 'ACK_TIMEOUT',
+        message: warning,
+      });
+      return;
+    }
     void maybeFinalize(pending.taskId);
   }
 
@@ -578,6 +720,14 @@ export function createSocialTaskDispatcher(
       const warning = `batch ${batchId} was not acknowledged within ${ackTimeoutMs}ms`;
       store.addWarning(pending.taskId, warning);
       recordError(pending.taskId, 'ACK_TIMEOUT', warning);
+      if (doneMarkers.get(pending.taskId) === batchId) {
+        doneMarkers.delete(pending.taskId);
+        void finalize(pending.taskId, 'failed', {
+          errorCode: 'ACK_TIMEOUT',
+          message: warning,
+        });
+        continue;
+      }
       timedOutTasks.add(pending.taskId);
     }
 
@@ -687,8 +837,15 @@ export function createSocialTaskDispatcher(
 
     if (parsed.data.status === 'accepted') {
       removePendingAck(parsed.data.batchId);
-      // Completion is gated on every forwarded batch being acknowledged; this
-      // is the only place a final done batch can release that gate.
+      if (doneMarkers.get(pending.taskId) === parsed.data.batchId) {
+        // The dispatcher-owned done marker was accepted: now the terminal
+        // status may be emitted and the task finalized.
+        doneMarkers.delete(pending.taskId);
+        store.markDone(pending.taskId);
+        void finalizeOutcome(pending.taskId);
+        return;
+      }
+      // Completion is gated on every forwarded data batch being acknowledged.
       void maybeFinalize(pending.taskId);
       return;
     }
@@ -730,6 +887,17 @@ export function createSocialTaskDispatcher(
     }
   }
 
+  function readWarnings(payload: Record<string, unknown>): string[] {
+    const values = payload['warnings'];
+    if (!Array.isArray(values)) {
+      return [];
+    }
+    return values
+      .filter((value): value is string => typeof value === 'string' && value.length > 0)
+      .slice(0, 50)
+      .map((value) => boundedString(value, 500));
+  }
+
   function readDetailUrls(payload: Record<string, unknown>, platform: SocialPlatform): string[] {
     const values = payload['postUrls'] ?? payload['urls'];
     if (!Array.isArray(values)) {
@@ -744,25 +912,85 @@ export function createSocialTaskDispatcher(
     return urls;
   }
 
-  async function maybeFinalize(taskId: string): Promise<void> {
-    sweepExpiredAcks(taskId, false);
+  /**
+   * Sends the single dispatcher-owned done marker once every content phase is
+   * complete and no data batch is awaiting its ack.
+   *
+   * The content script deliberately never sends `done: true` in task mode, so
+   * the desktop run cannot finalize before detail/comment batches arrive.
+   */
+  function sendDoneMarker(taskId: string): void {
     const state = store.get(taskId);
-    if (state === undefined || isSocialTaskTerminal(state.status) || !state.doneReceived) {
+    if (
+      state === undefined ||
+      isSocialTaskTerminal(state.status) ||
+      doneMarkers.has(taskId) ||
+      pendingAcksForTask(taskId) > 0
+    ) {
       return;
     }
 
-    if (hasPendingAcks(taskId)) {
-      // The final done batch must be acknowledged before a task may finish.
+    const payload: SocialCaptureBatchPayload = {
+      batchId: `social-batch:done:${newId()}`,
+      taskId,
+      platform: state.platform,
+      mode: 'task',
+      batchIndex: Math.max(0, state.progress.pages),
+      records: [],
+      comments: [],
+      done: true,
+      warnings: state.warnings.slice(0, SOCIAL_CAPTURE_BATCH_MAX_WARNINGS),
+      capturedAt: now(),
+      progress: {
+        posts: state.progress.posts,
+        comments: state.progress.comments,
+        pages: state.progress.pages,
+      },
+    };
+
+    const parsed = SocialCaptureBatchPayloadSchema.safeParse(payload);
+    if (!parsed.success) {
+      void finalize(taskId, 'failed', {
+        errorCode: 'INTERNAL_ERROR',
+        message: 'could not build the task done marker',
+      });
       return;
     }
 
-    if (requiresDetailNavigation(state.task)) {
-      if (!state.searchComplete) {
-        return;
-      }
-      if (state.progress.details < state.detailsPlanned) {
-        return;
-      }
+    if (!registerPendingAck(taskId, parsed.data)) {
+      void finalize(taskId, 'failed', {
+        errorCode: 'ACK_QUEUE_FULL',
+        message: 'pending ack queue is full; the done marker was not forwarded',
+      });
+      return;
+    }
+
+    doneMarkers.set(taskId, parsed.data.batchId);
+    try {
+      options.sendEnvelope(socialBatchEnvelope(parsed.data));
+    } catch (error) {
+      removePendingAck(parsed.data.batchId);
+      doneMarkers.delete(taskId);
+      recordError(
+        taskId,
+        'WIRE_SEND_FAILED',
+        `could not forward the done marker: ${errorMessageOf(error)}`,
+      );
+      void finalize(taskId, 'failed', {
+        errorCode: 'WIRE_SEND_FAILED',
+        message: `could not forward the done marker: ${errorMessageOf(error)}`,
+      });
+    }
+  }
+
+  /**
+   * Decides the terminal status only after the dispatcher-owned done marker was
+   * acknowledged; a completed status is never emitted before that point.
+   */
+  async function finalizeOutcome(taskId: string): Promise<void> {
+    const state = store.get(taskId);
+    if (state === undefined || isSocialTaskTerminal(state.status)) {
+      return;
     }
 
     const rows = state.progress.posts + state.progress.comments;
@@ -782,6 +1010,35 @@ export function createSocialTaskDispatcher(
     }
 
     await finalize(taskId, 'completed');
+  }
+
+  async function maybeFinalize(taskId: string): Promise<void> {
+    sweepExpiredAcks(taskId, false);
+    const state = store.get(taskId);
+    if (state === undefined || isSocialTaskTerminal(state.status)) {
+      return;
+    }
+
+    if (hasPendingAcks(taskId) || doneMarkers.has(taskId)) {
+      // The done marker is sent only after every forwarded data batch cleared
+      // its acknowledgement, and only once.
+      return;
+    }
+
+    if (!phasesComplete.has(taskId)) {
+      return;
+    }
+
+    if (requiresDetailNavigation(state.task)) {
+      if (!state.searchComplete) {
+        return;
+      }
+      if (state.progress.details < state.detailsPlanned) {
+        return;
+      }
+    }
+
+    sendDoneMarker(taskId);
   }
 
   async function paceDetailNavigation(): Promise<void> {
@@ -814,6 +1071,7 @@ export function createSocialTaskDispatcher(
         try {
           tabId = await tabs.openTaskTab(url, { active: false });
           addOwnedTab(taskId, tabId);
+          activeDetailTabs.set(taskId, tabId);
           if (store.get(taskId) === undefined || isSocialTaskTerminal(store.get(taskId)!.status)) {
             return;
           }
@@ -821,6 +1079,16 @@ export function createSocialTaskDispatcher(
           await tabs.waitForContentReady(tabId);
           if (store.get(taskId) === undefined || isSocialTaskTerminal(store.get(taskId)!.status)) {
             return;
+          }
+
+          // The user may close the tab while readiness is polling; never arm a
+          // dead tab or wait a full detail timeout for it.
+          if (!(await tabExists(tabId))) {
+            store.addWarning(
+              taskId,
+              `detail tab ${tabId} disappeared before arming; skipped ${url}`,
+            );
+            continue;
           }
 
           // Register before sending the arm message: a synchronous fake or a
@@ -837,8 +1105,32 @@ export function createSocialTaskDispatcher(
           const sendFailure = new Promise<{ status: 'send-failed' }>((resolve) => {
             resolveSendFailure = () => resolve({ status: 'send-failed' });
           });
+          const latest = store.get(taskId);
+          if (latest === undefined || isSocialTaskTerminal(latest.status)) {
+            settleDetail(taskId, { status: 'cancelled' });
+            return;
+          }
+          const baseCaps = armCaps(latest.task);
+          const remaining = {
+            posts: Math.max(0, baseCaps.maxItems - latest.progress.posts),
+            comments: Math.max(0, baseCaps.maxComments - latest.progress.comments),
+          };
           void Promise.resolve()
-            .then(() => sendToTab(armTabId, armRequest(current.task, detailDepth(current.task))))
+            .then(() =>
+              sendToTab(
+                armTabId,
+                armRequest(
+                  latest.task,
+                  detailDepth(latest.task),
+                  remaining,
+                  {
+                    postIds: seenPostKeys.get(taskId) ?? [],
+                    commentIds: seenCommentKeys.get(taskId) ?? [],
+                  },
+                  'detail',
+                ),
+              ),
+            )
             .then(
               () => undefined,
               (error) => {
@@ -871,6 +1163,9 @@ export function createSocialTaskDispatcher(
           );
         } finally {
           settleDetail(taskId, { status: 'cancelled' });
+          if (activeDetailTabs.get(taskId) === tabId) {
+            activeDetailTabs.delete(taskId);
+          }
           if (tabId !== undefined) {
             removeOwnedTab(taskId, tabId);
             try {
@@ -893,6 +1188,7 @@ export function createSocialTaskDispatcher(
       return;
     }
     if (!requiresDetailNavigation(state.task)) {
+      phasesComplete.add(taskId);
       await maybeFinalize(taskId);
       return;
     }
@@ -912,11 +1208,13 @@ export function createSocialTaskDispatcher(
         taskId,
         'search completion reported without post URLs; detail navigation skipped',
       );
+      phasesComplete.add(taskId);
       await maybeFinalize(taskId);
       return;
     }
 
     await runDetailLoop(taskId, urls);
+    phasesComplete.add(taskId);
     await maybeFinalize(taskId);
   }
 
@@ -957,6 +1255,14 @@ export function createSocialTaskDispatcher(
       );
       return;
     }
+    if (doneMarkers.has(taskId)) {
+      recordError(
+        taskId,
+        'BATCH_AFTER_DONE',
+        `content batch ${batch.batchId} arrived after the task done marker`,
+      );
+      return;
+    }
 
     // Only search-phase records define detail navigation. Batches that arrive
     // after `search-complete` are detail pages for posts already known.
@@ -970,7 +1276,9 @@ export function createSocialTaskDispatcher(
       batchIndex: batch.batchIndex,
       records: batch.records.length,
       comments: batch.comments?.length ?? 0,
-      done: batch.done,
+      // Content task batches never own completion; the dispatcher emits the
+      // single done marker after every phase has finished.
+      done: false,
       warnings: batch.warnings,
       postUrls,
     });
@@ -980,9 +1288,26 @@ export function createSocialTaskDispatcher(
       return;
     }
 
+    // The dispatcher owns task completion: never forward a content-provided
+    // done flag, even from an older content script.
+    rememberSeen(
+      seenPostKeys,
+      taskId,
+      batch.records.map((record) => `${record.platform}:${record.externalId}`),
+      SOCIAL_CAPTURE_BATCH_MAX_RECORDS,
+    );
+    rememberSeen(
+      seenCommentKeys,
+      taskId,
+      (batch.comments ?? []).map((comment) => `${comment.platform}:${comment.externalId}`),
+      SOCIAL_CAPTURE_BATCH_MAX_COMMENTS,
+    );
+
+    const forwarded = batch.done ? { ...batch, done: false } : batch;
+
     // Register before sending: an injected sendEnvelope may deliver the ack
     // synchronously, and the pending entry must already exist for it.
-    if (!registerPendingAck(taskId, batch)) {
+    if (!registerPendingAck(taskId, forwarded)) {
       await finalize(taskId, 'failed', {
         errorCode: 'ACK_QUEUE_FULL',
         message: `pending ack queue is full; batch ${batch.batchId} was not forwarded`,
@@ -991,7 +1316,7 @@ export function createSocialTaskDispatcher(
     }
 
     try {
-      options.sendEnvelope(socialBatchEnvelope(batch));
+      options.sendEnvelope(socialBatchEnvelope(forwarded));
     } catch (error) {
       removePendingAck(batch.batchId);
       recordError(
@@ -1045,7 +1370,10 @@ export function createSocialTaskDispatcher(
     }
 
     if (status.status === 'completed') {
-      store.markDone(taskId);
+      // The content status only marks the phases complete; the dispatcher still
+      // sends (and waits for) the single task done marker.
+      clearSearchTimer(taskId);
+      phasesComplete.add(taskId);
       const current = store.get(taskId);
       if (
         current !== undefined &&
@@ -1092,6 +1420,12 @@ export function createSocialTaskDispatcher(
       recordError(taskId, 'CONTENT_TASK_MISMATCH', 'search-complete belongs to another task');
       return;
     }
+    clearSearchTimer(taskId);
+    if (isRecord(payload)) {
+      for (const warning of readWarnings(payload)) {
+        store.addWarning(taskId, warning);
+      }
+    }
 
     const urls = isRecord(payload) ? readDetailUrls(payload, state.platform) : [];
     if (urls.length > 0) {
@@ -1101,7 +1435,11 @@ export function createSocialTaskDispatcher(
     await beginDetailNavigation(taskId);
   }
 
-  async function handleDetailComplete(taskId: string, payload: unknown): Promise<void> {
+  async function handleDetailComplete(
+    taskId: string,
+    payload: unknown,
+    senderTabId?: number,
+  ): Promise<void> {
     const state = store.get(taskId);
     if (state === undefined || isSocialTaskTerminal(state.status)) {
       return;
@@ -1109,6 +1447,28 @@ export function createSocialTaskDispatcher(
     if (isRecord(payload) && payload['taskId'] !== undefined && payload['taskId'] !== taskId) {
       recordError(taskId, 'CONTENT_TASK_MISMATCH', 'detail-complete belongs to another task');
       return;
+    }
+    const activeDetailTab = activeDetailTabs.get(taskId);
+    if (
+      activeDetailTab !== undefined &&
+      senderTabId !== undefined &&
+      activeDetailTab !== senderTabId
+    ) {
+      store.addWarning(
+        taskId,
+        `ignored detail-complete from tab ${senderTabId}; the active detail tab is ${activeDetailTab}`,
+      );
+      return;
+    }
+    // A detail-complete from a search-target page before search-complete must
+    // not clear the only phase timer; expiry will finalize partial.
+    if (state.task.target.kind !== 'search' || state.searchComplete) {
+      clearSearchTimer(taskId);
+    }
+    if (isRecord(payload)) {
+      for (const warning of readWarnings(payload)) {
+        store.addWarning(taskId, warning);
+      }
     }
 
     const errorCode = isRecord(payload) ? readString(payload, 'errorCode') : undefined;
@@ -1138,13 +1498,69 @@ export function createSocialTaskDispatcher(
         errorCode: normalized.code,
         message: text,
       });
+      phasesComplete.add(taskId);
+      await maybeFinalize(taskId);
       return;
     }
 
     settleDetail(taskId, { status: 'completed' });
+    phasesComplete.add(taskId);
+    await maybeFinalize(taskId);
   }
 
-  async function handleContentMessage(taskId: string, message: unknown): Promise<void> {
+  function handleTabClosed(tabId: number): void {
+    let taskId: string | undefined;
+    for (const [candidate, tabIds] of ownedTabs) {
+      if (tabIds.has(tabId)) {
+        taskId = candidate;
+        break;
+      }
+    }
+    if (taskId === undefined) {
+      return;
+    }
+    const state = store.get(taskId);
+    if (state === undefined || isSocialTaskTerminal(state.status)) {
+      return;
+    }
+
+    removeOwnedTab(taskId, tabId);
+    const primary = primaryTabs.get(taskId) === tabId;
+    const waitingForSearch = state.task.target.kind === 'search' && !state.searchComplete;
+    const waitingForUrlCapture = state.task.target.kind === 'url' && !phasesComplete.has(taskId);
+    if (primary && (waitingForSearch || waitingForUrlCapture)) {
+      primaryTabs.delete(taskId);
+      clearSearchTimer(taskId);
+      const message = 'the capture tab was closed before the phase completed';
+      store.addWarning(taskId, message);
+      recordError(taskId, 'SEARCH_TAB_CLOSED', message);
+      void finalize(taskId, 'partial', {
+        errorCode: 'SEARCH_TAB_CLOSED',
+        message,
+      });
+      return;
+    }
+
+    // Only the tab that is actually awaiting detail completion may settle the
+    // waiter. Closing the primary search tab after search-complete must not
+    // abort a detail capture running in another owned tab.
+    if (detailWaiters.has(taskId) && activeDetailTabs.get(taskId) === tabId) {
+      activeDetailTabs.delete(taskId);
+      const message = 'the detail tab was closed before capture completed';
+      recordError(taskId, 'DETAIL_TAB_CLOSED', message);
+      settleDetail(taskId, {
+        status: 'failed',
+        errorCode: 'DETAIL_TAB_CLOSED',
+        message,
+      });
+    }
+  }
+
+  async function handleContentMessage(
+    taskId: string,
+    message: unknown,
+    senderTabId?: number,
+  ): Promise<void> {
     if (!isRecord(message)) {
       recordError(taskId, 'INVALID_CONTENT_MESSAGE', 'content message is not an object');
       return;
@@ -1165,7 +1581,7 @@ export function createSocialTaskDispatcher(
       return;
     }
     if (type === SOCIAL_CAPTURE_DETAIL_COMPLETE_MESSAGE) {
-      await handleDetailComplete(taskId, contentPayload(message));
+      await handleDetailComplete(taskId, contentPayload(message), senderTabId);
       return;
     }
     // `social.capture.ready` and future page-local messages are not task
@@ -1272,8 +1688,18 @@ export function createSocialTaskDispatcher(
         return;
       }
 
+      let armResponse: unknown;
       try {
-        await sendToTab(tabId, armRequest(accepted, accepted.depth));
+        armResponse = await sendToTab(
+          tabId,
+          armRequest(
+            accepted,
+            accepted.depth,
+            undefined,
+            undefined,
+            accepted.target.kind === 'search' ? 'search' : undefined,
+          ),
+        );
       } catch (error) {
         if (
           !store.get(accepted.taskId) ||
@@ -1287,6 +1713,27 @@ export function createSocialTaskDispatcher(
         });
         return;
       }
+
+      // Arming can race a cancellation/finalization; never leak primary maps
+      // or a timer for a task that already ended.
+      const afterArm = store.get(accepted.taskId);
+      if (afterArm === undefined || isSocialTaskTerminal(afterArm.status)) {
+        return;
+      }
+
+      primaryTabs.set(accepted.taskId, tabId);
+      // Label the primary timer from the phase we actually armed: search-target
+      // tabs always run the search phase, even if the page later redirects.
+      const pageKind: 'search' | 'detail' =
+        accepted.target.kind === 'search'
+          ? 'search'
+          : isRecord(armResponse) && armResponse['pageKind'] === 'detail'
+            ? 'detail'
+            : 'search';
+      primaryPhaseKinds.set(accepted.taskId, pageKind);
+      // Every target needs a bounded primary phase: search pages wait for
+      // search-complete, URL targets wait for detail-complete.
+      startSearchTimer(accepted.taskId);
     } finally {
       runningAccepts.delete(accepted.taskId);
     }
@@ -1392,5 +1839,6 @@ export function createSocialTaskDispatcher(
     handleContentMessage,
     handleBatchFromContent,
     status,
+    handleTabClosed,
   };
 }

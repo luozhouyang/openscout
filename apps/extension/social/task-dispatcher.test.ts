@@ -9,10 +9,12 @@ import {
 } from '@product-scout/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
+import { SocialCaptureQueue } from '../messaging/social-capture.ts';
 import { CONTENT_PING_MESSAGE, TabManager } from '../task-engine/tab-manager.ts';
 import { createSocialAdapterRegistry } from './adapters/registry.ts';
 import { createUnsupportedAdapter, type SocialPlatformAdapter } from './adapters/types.ts';
 import { SOCIAL_CAPTURE_ARM_MESSAGE } from './bridge.ts';
+import { buildPhaseCompleteMessage, createSocialBatchSender } from './session-wiring.ts';
 import {
   SOCIAL_CAPTURE_DETAIL_COMPLETE_MESSAGE,
   SOCIAL_CAPTURE_SEARCH_COMPLETE_MESSAGE,
@@ -101,6 +103,9 @@ interface HarnessOptions {
   maxAckAttempts?: number;
   ackRetryDelayMs?: number;
   detailTimeoutMs?: number;
+  searchTimeoutMs?: number;
+  tabExists?: (tabId: number) => Promise<boolean>;
+  armResponse?: unknown;
   maxPendingAcks?: number;
   maxPendingAcksPerTask?: number;
   sendToTab?: (tabId: number, message: unknown) => Promise<unknown>;
@@ -134,7 +139,7 @@ function harness(options: HarnessOptions = {}): Harness {
       }
       arms.push({ tabId, message: typed });
       options.onArm?.(tabId, typed);
-      return undefined;
+      return options.armResponse;
     },
     sleep: async () => undefined,
   });
@@ -154,6 +159,8 @@ function harness(options: HarnessOptions = {}): Harness {
     ...(options.maxAckAttempts === undefined ? {} : { maxAckAttempts: options.maxAckAttempts }),
     ...(options.ackRetryDelayMs === undefined ? {} : { ackRetryDelayMs: options.ackRetryDelayMs }),
     ...(options.detailTimeoutMs === undefined ? {} : { detailTimeoutMs: options.detailTimeoutMs }),
+    ...(options.searchTimeoutMs === undefined ? {} : { searchTimeoutMs: options.searchTimeoutMs }),
+    tabExists: options.tabExists ?? (async () => true),
     ...(options.maxPendingAcks === undefined ? {} : { maxPendingAcks: options.maxPendingAcks }),
     ...(options.maxPendingAcksPerTask === undefined
       ? {}
@@ -220,21 +227,20 @@ describe('createSocialTaskDispatcher accept flow', () => {
       retryable: false,
     });
 
-    const done = batch({
-      batchId: 'batch-2',
-      batchIndex: 1,
-      records: [],
-      done: true,
+    // The content phase ending does not complete the task: the dispatcher owns
+    // the single done marker and waits for its ack.
+    await fake.dispatcher.handleContentMessage('task-1', {
+      type: SOCIAL_CAPTURE_SEARCH_COMPLETE_MESSAGE,
+      taskId: 'task-1',
     });
-    await fake.dispatcher.handleContentMessage(
-      'task-1',
-      contentMessage(SOCIAL_CAPTURE_BATCH_ENVELOPE_TYPE, done),
-    );
-
-    // The final done batch still needs a successful ack before completion.
+    const marker = batches(fake.sent).find((payload) => payload.done === true);
+    expect(marker).toBeDefined();
+    expect(marker?.records).toEqual([]);
     expect(fake.dispatcher.status('task-1')?.status).toBe('running');
+    expect(statuses(fake.sent).some((status) => status.status === 'completed')).toBe(false);
+
     fake.dispatcher.handleAck({
-      batchId: done.batchId,
+      batchId: marker?.batchId ?? '',
       status: 'accepted',
       retryable: false,
     });
@@ -247,7 +253,7 @@ describe('createSocialTaskDispatcher accept flow', () => {
     expect(statuses(fake.sent).at(-1)).toMatchObject({
       taskId: 'task-1',
       status: 'completed',
-      progress: { posts: 1, comments: 0, pages: 2 },
+      progress: { posts: 1, comments: 0, pages: 1 },
     });
   });
 
@@ -412,13 +418,14 @@ describe('createSocialTaskDispatcher detail navigation', () => {
       progress: { details: 2 },
     });
 
-    const done = batch({ batchId: 'batch-2', batchIndex: 1, records: [], done: true });
-    await fake.dispatcher.handleContentMessage('task-1', {
-      type: SOCIAL_CAPTURE_BATCH_ENVELOPE_TYPE,
-      payload: done,
-    });
+    const marker = batches(fake.sent).find((payload) => payload.done === true);
+    expect(marker).toBeDefined();
+    expect(marker?.records).toEqual([]);
+    expect(fake.dispatcher.status('task-1')?.status).toBe('running');
+    expect(statuses(fake.sent).some((status) => status.status === 'completed')).toBe(false);
+
     fake.dispatcher.handleAck({
-      batchId: done.batchId,
+      batchId: marker?.batchId ?? '',
       status: 'accepted',
       retryable: false,
     });
@@ -429,6 +436,505 @@ describe('createSocialTaskDispatcher detail navigation', () => {
     await vi.waitFor(() => {
       expect(fake.closed).toEqual([2, 3, 1]);
     });
+  });
+
+  it('finalizes partial when the search phase never completes', async () => {
+    vi.useFakeTimers();
+    try {
+      const fake = harness({ searchTimeoutMs: 5_000 });
+      await fake.dispatcher.accept(task({ depth: 'posts' }));
+      expect(fake.dispatcher.status('task-1')?.status).toBe('running');
+
+      await vi.advanceTimersByTimeAsync(5_000);
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(fake.dispatcher.status('task-1')).toMatchObject({
+        status: 'partial',
+        errorCode: 'SEARCH_TIMEOUT',
+      });
+      expect(fake.dispatcher.status('task-1')?.warnings).toMatchObject([
+        expect.stringContaining('search phase did not complete within 5000ms'),
+      ]);
+      expect(fake.closed).toEqual([1]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('times out a URL-target search page capture', async () => {
+    vi.useFakeTimers();
+    try {
+      const fake = harness({ searchTimeoutMs: 5_000 });
+      await fake.dispatcher.accept(
+        task({
+          target: { kind: 'url', url: 'https://www.reddit.com/search/?q=mug' },
+          depth: 'posts',
+        }),
+      );
+
+      await vi.advanceTimersByTimeAsync(5_000);
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(fake.dispatcher.status('task-1')).toMatchObject({
+        status: 'partial',
+        errorCode: 'SEARCH_TIMEOUT',
+      });
+      expect(fake.dispatcher.status('task-1')?.warnings).toMatchObject([
+        expect.stringContaining('search phase did not complete'),
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('times out a URL-target detail page capture', async () => {
+    vi.useFakeTimers();
+    try {
+      const fake = harness({
+        searchTimeoutMs: 5_000,
+        armResponse: { ok: true, armed: true, pageKind: 'detail' },
+      });
+      await fake.dispatcher.accept(
+        task({
+          target: {
+            kind: 'url',
+            url: 'https://www.reddit.com/r/mugs/comments/1',
+          },
+          depth: 'posts_metrics_comments',
+        }),
+      );
+
+      await vi.advanceTimersByTimeAsync(5_000);
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(fake.dispatcher.status('task-1')).toMatchObject({
+        status: 'partial',
+        errorCode: 'DETAIL_TIMEOUT',
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('labels a redirected search-target primary timer as a search timeout', async () => {
+    vi.useFakeTimers();
+    try {
+      // The content script reports the live page kind (detail) after a search
+      // page redirects, but the dispatcher armed the search phase.
+      const fake = harness({
+        searchTimeoutMs: 5_000,
+        armResponse: { ok: true, armed: true, pageKind: 'detail' },
+      });
+      await fake.dispatcher.accept(task({ depth: 'posts' }));
+
+      await vi.advanceTimersByTimeAsync(5_000);
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(fake.dispatcher.status('task-1')).toMatchObject({
+        status: 'partial',
+        errorCode: 'SEARCH_TIMEOUT',
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not abort a detail capture when the search tab is closed', async () => {
+    const fake = harness({ onArm: () => undefined });
+
+    await fake.dispatcher.accept(task({ depth: 'posts_metrics', maxDetailPosts: 1 }));
+    const search = batch({ records: [record(0)], done: false });
+    await fake.dispatcher.handleContentMessage(
+      'task-1',
+      contentMessage(SOCIAL_CAPTURE_BATCH_ENVELOPE_TYPE, search),
+    );
+    fake.dispatcher.handleAck({ batchId: search.batchId, status: 'accepted', retryable: false });
+
+    const pending = fake.dispatcher.handleContentMessage('task-1', {
+      type: SOCIAL_CAPTURE_SEARCH_COMPLETE_MESSAGE,
+      taskId: 'task-1',
+    });
+    await vi.waitFor(() => {
+      expect(fake.arms).toHaveLength(2);
+    });
+
+    // The user closes the search tab while the detail tab is still capturing.
+    fake.dispatcher.handleTabClosed(1);
+    expect(fake.dispatcher.status('task-1')?.status).toBe('running');
+    expect(fake.dispatcher.status('task-1')?.errors).toEqual([]);
+
+    await fake.dispatcher.handleContentMessage('task-1', {
+      type: SOCIAL_CAPTURE_DETAIL_COMPLETE_MESSAGE,
+      taskId: 'task-1',
+    });
+    await pending;
+
+    const marker = batches(fake.sent).find((payload) => payload.done === true);
+    expect(marker).toBeDefined();
+    expect(fake.dispatcher.status('task-1')?.status).toBe('running');
+
+    fake.dispatcher.handleAck({
+      batchId: marker?.batchId ?? '',
+      status: 'accepted',
+      retryable: false,
+    });
+    await vi.waitFor(() => {
+      expect(fake.dispatcher.status('task-1')?.status).toBe('completed');
+    });
+  });
+
+  it('finalizes partial when the owned search tab is closed', async () => {
+    const fake = harness();
+    await fake.dispatcher.accept(task({ depth: 'posts' }));
+
+    fake.dispatcher.handleTabClosed(1);
+    await vi.waitFor(() => {
+      expect(fake.dispatcher.status('task-1')).toMatchObject({
+        status: 'partial',
+        errorCode: 'SEARCH_TAB_CLOSED',
+      });
+    });
+    expect(fake.dispatcher.status('task-1')?.warnings).toMatchObject([
+      expect.stringContaining('capture tab was closed'),
+    ]);
+  });
+
+  it('keeps the phase timer when detail-complete arrives before search-complete', async () => {
+    vi.useFakeTimers();
+    try {
+      const fake = harness({ searchTimeoutMs: 5_000 });
+      await fake.dispatcher.accept(task({ depth: 'posts_metrics', maxDetailPosts: 1 }));
+
+      await fake.dispatcher.handleContentMessage(
+        'task-1',
+        {
+          type: SOCIAL_CAPTURE_DETAIL_COMPLETE_MESSAGE,
+          taskId: 'task-1',
+        },
+        99,
+      );
+      expect(fake.dispatcher.status('task-1')?.status).toBe('running');
+
+      await vi.advanceTimersByTimeAsync(5_000);
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(fake.dispatcher.status('task-1')).toMatchObject({
+        status: 'partial',
+        errorCode: 'SEARCH_TIMEOUT',
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('completes when search-complete arrives before the phase timer expires', async () => {
+    vi.useFakeTimers();
+    try {
+      let dispatcher: SocialTaskDispatcher;
+      const fake = harness({
+        searchTimeoutMs: 5_000,
+        onArm: (tabId) => {
+          if (tabId === 1) {
+            return;
+          }
+          queueMicrotask(() => {
+            void dispatcher.handleContentMessage(
+              'task-1',
+              { type: SOCIAL_CAPTURE_DETAIL_COMPLETE_MESSAGE, taskId: 'task-1' },
+              tabId,
+            );
+          });
+        },
+      });
+      dispatcher = fake.dispatcher;
+      await fake.dispatcher.accept(task({ depth: 'posts_metrics', maxDetailPosts: 1 }));
+      const data = batch({ records: [record(0)], done: false });
+      await fake.dispatcher.handleContentMessage(
+        'task-1',
+        contentMessage(SOCIAL_CAPTURE_BATCH_ENVELOPE_TYPE, data),
+      );
+      fake.dispatcher.handleAck({ batchId: data.batchId, status: 'accepted', retryable: false });
+
+      await fake.dispatcher.handleContentMessage(
+        'task-1',
+        { type: SOCIAL_CAPTURE_DETAIL_COMPLETE_MESSAGE, taskId: 'task-1' },
+        99,
+      );
+      await fake.dispatcher.handleContentMessage('task-1', {
+        type: SOCIAL_CAPTURE_SEARCH_COMPLETE_MESSAGE,
+        taskId: 'task-1',
+      });
+
+      const marker = batches(fake.sent).find((payload) => payload.done === true);
+      expect(marker).toBeDefined();
+      fake.dispatcher.handleAck({
+        batchId: marker?.batchId ?? '',
+        status: 'accepted',
+        retryable: false,
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(fake.dispatcher.status('task-1')?.status).toBe('completed');
+
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(fake.dispatcher.status('task-1')?.status).toBe('completed');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('ignores a detail-complete from a tab that is not the active detail tab', async () => {
+    const fake = harness({ onArm: () => undefined });
+
+    await fake.dispatcher.accept(task({ depth: 'posts_metrics', maxDetailPosts: 1 }));
+    const search = batch({ records: [record(0)], done: false });
+    await fake.dispatcher.handleContentMessage(
+      'task-1',
+      contentMessage(SOCIAL_CAPTURE_BATCH_ENVELOPE_TYPE, search),
+    );
+    fake.dispatcher.handleAck({ batchId: search.batchId, status: 'accepted', retryable: false });
+
+    const pending = fake.dispatcher.handleContentMessage('task-1', {
+      type: SOCIAL_CAPTURE_SEARCH_COMPLETE_MESSAGE,
+      taskId: 'task-1',
+    });
+    await vi.waitFor(() => {
+      expect(fake.arms).toHaveLength(2);
+    });
+
+    await fake.dispatcher.handleContentMessage(
+      'task-1',
+      { type: SOCIAL_CAPTURE_DETAIL_COMPLETE_MESSAGE, taskId: 'task-1' },
+      99,
+    );
+
+    expect(fake.dispatcher.status('task-1')?.status).toBe('running');
+    expect(fake.dispatcher.status('task-1')?.warnings).toMatchObject([
+      expect.stringContaining('active detail tab is 2'),
+    ]);
+
+    await fake.dispatcher.handleContentMessage(
+      'task-1',
+      { type: SOCIAL_CAPTURE_DETAIL_COMPLETE_MESSAGE, taskId: 'task-1' },
+      2,
+    );
+    await pending;
+
+    const marker = batches(fake.sent).find((payload) => payload.done === true);
+    expect(marker).toBeDefined();
+    fake.dispatcher.handleAck({
+      batchId: marker?.batchId ?? '',
+      status: 'accepted',
+      retryable: false,
+    });
+    await vi.waitFor(() => {
+      expect(fake.dispatcher.status('task-1')?.status).toBe('completed');
+    });
+  });
+
+  it('skips a detail tab that disappeared before arming', async () => {
+    const fake = harness({ tabExists: async (tabId) => tabId !== 2 });
+
+    await fake.dispatcher.accept(task({ depth: 'posts_metrics', maxDetailPosts: 1 }));
+    const search = batch({ records: [record(0)], done: false });
+    await fake.dispatcher.handleContentMessage(
+      'task-1',
+      contentMessage(SOCIAL_CAPTURE_BATCH_ENVELOPE_TYPE, search),
+    );
+    fake.dispatcher.handleAck({ batchId: search.batchId, status: 'accepted', retryable: false });
+
+    await fake.dispatcher.handleContentMessage('task-1', {
+      type: SOCIAL_CAPTURE_SEARCH_COMPLETE_MESSAGE,
+      taskId: 'task-1',
+    });
+
+    expect(fake.arms).toHaveLength(1);
+    expect(fake.dispatcher.status('task-1')?.warnings).toMatchObject([
+      expect.stringContaining('disappeared before arming'),
+    ]);
+    expect(batches(fake.sent).some((payload) => payload.done === true)).toBe(true);
+  });
+
+  it('passes the remaining task-wide budget to detail pages', async () => {
+    let dispatcher: SocialTaskDispatcher;
+    const fake = harness({
+      onArm: (tabId) => {
+        if (tabId === 1) {
+          return;
+        }
+        queueMicrotask(() => {
+          void dispatcher.handleContentMessage('task-1', {
+            type: SOCIAL_CAPTURE_DETAIL_COMPLETE_MESSAGE,
+            taskId: 'task-1',
+          });
+        });
+      },
+    });
+    dispatcher = fake.dispatcher;
+
+    await fake.dispatcher.accept(
+      task({ depth: 'posts_metrics', maxItems: 2, maxComments: 5, maxDetailPosts: 1 }),
+    );
+    const search = batch({ records: [record(0)], done: false });
+    await fake.dispatcher.handleContentMessage(
+      'task-1',
+      contentMessage(SOCIAL_CAPTURE_BATCH_ENVELOPE_TYPE, search),
+    );
+    fake.dispatcher.handleAck({ batchId: search.batchId, status: 'accepted', retryable: false });
+
+    await fake.dispatcher.handleContentMessage('task-1', {
+      type: SOCIAL_CAPTURE_SEARCH_COMPLETE_MESSAGE,
+      taskId: 'task-1',
+    });
+
+    const detailArms = fake.arms.filter((arm) => arm.message['depth'] === 'posts_metrics');
+    const detailArm = detailArms[detailArms.length - 1];
+    expect(detailArm?.message['caps']).toMatchObject({ maxItems: 1, maxComments: 5 });
+    expect(detailArm?.message['seenPostIds']).toEqual(['reddit:post-0']);
+  });
+
+  it('carries phase warnings into the dispatcher-owned done marker', async () => {
+    const fake = harness();
+    await fake.dispatcher.accept(task({ depth: 'posts' }));
+
+    await fake.dispatcher.handleContentMessage('task-1', {
+      type: SOCIAL_CAPTURE_SEARCH_COMPLETE_MESSAGE,
+      taskId: 'task-1',
+      warnings: ['QUEUE_IDLE_TIMEOUT: some captured records could not be sent'],
+    });
+
+    const marker = batches(fake.sent).find((payload) => payload.done === true);
+    expect(marker?.warnings).toContain(
+      'QUEUE_IDLE_TIMEOUT: some captured records could not be sent',
+    );
+  });
+
+  it('drives a real sender idle timeout into the done marker warning', async () => {
+    const captureQueue = new SocialCaptureQueue();
+    await captureQueue.enqueue(record(0));
+    const sender = createSocialBatchSender({
+      queue: captureQueue,
+      send: async () => {
+        throw new Error('background unavailable');
+      },
+      mode: 'task',
+      taskId: 'task-1',
+      platform: 'reddit',
+      idleTimeoutMs: 5,
+      pollIntervalMs: 1,
+    });
+
+    await sender.finish();
+    expect(sender.warnings().some((warning) => warning.startsWith('QUEUE_IDLE_TIMEOUT'))).toBe(
+      true,
+    );
+
+    const fake = harness();
+    await fake.dispatcher.accept(task({ depth: 'posts' }));
+    await fake.dispatcher.handleContentMessage(
+      'task-1',
+      buildPhaseCompleteMessage({
+        type: SOCIAL_CAPTURE_SEARCH_COMPLETE_MESSAGE,
+        taskId: 'task-1',
+        postUrls: [],
+        warnings: sender.warnings(),
+      }),
+    );
+
+    const marker = batches(fake.sent).find((payload) => payload.done === true);
+    expect(marker?.warnings).toEqual(
+      expect.arrayContaining([expect.stringContaining('QUEUE_IDLE_TIMEOUT')]),
+    );
+  });
+
+  it('rejects a data batch that arrives after the done marker', async () => {
+    const fake = harness();
+    await fake.dispatcher.accept(task({ depth: 'posts' }));
+    await fake.dispatcher.handleContentMessage('task-1', {
+      type: SOCIAL_CAPTURE_SEARCH_COMPLETE_MESSAGE,
+      taskId: 'task-1',
+    });
+    const marker = batches(fake.sent).find((payload) => payload.done === true);
+    expect(marker).toBeDefined();
+
+    await fake.dispatcher.handleContentMessage(
+      'task-1',
+      contentMessage(
+        SOCIAL_CAPTURE_BATCH_ENVELOPE_TYPE,
+        batch({ batchId: 'late-data', records: [record(1)], done: false }),
+      ),
+    );
+
+    expect(fake.dispatcher.status('task-1')?.errors).toMatchObject([{ code: 'BATCH_AFTER_DONE' }]);
+    expect(batches(fake.sent).some((payload) => payload.batchId === 'late-data')).toBe(false);
+  });
+
+  it('accepts detail batches before sending the dispatcher-owned done marker', async () => {
+    let dispatcher: SocialTaskDispatcher;
+    const fake = harness({
+      onArm: (tabId) => {
+        if (tabId === 1) {
+          return;
+        }
+        queueMicrotask(async () => {
+          await dispatcher.handleContentMessage('task-1', {
+            type: SOCIAL_CAPTURE_BATCH_ENVELOPE_TYPE,
+            payload: batch({
+              batchId: `detail-${tabId}`,
+              batchIndex: 1,
+              records: [record(1)],
+              done: false,
+            }),
+          });
+          await dispatcher.handleContentMessage('task-1', {
+            type: SOCIAL_CAPTURE_DETAIL_COMPLETE_MESSAGE,
+            taskId: 'task-1',
+          });
+        });
+      },
+    });
+    dispatcher = fake.dispatcher;
+
+    await fake.dispatcher.accept(task({ depth: 'posts_metrics_comments', maxDetailPosts: 1 }));
+    const search = batch({ records: [record(0)], done: false });
+    await fake.dispatcher.handleContentMessage(
+      'task-1',
+      contentMessage(SOCIAL_CAPTURE_BATCH_ENVELOPE_TYPE, search),
+    );
+    fake.dispatcher.handleAck({ batchId: search.batchId, status: 'accepted', retryable: false });
+
+    await fake.dispatcher.handleContentMessage('task-1', {
+      type: SOCIAL_CAPTURE_SEARCH_COMPLETE_MESSAGE,
+      taskId: 'task-1',
+    });
+
+    const detail = batches(fake.sent).find((payload) => payload.batchId === 'detail-2');
+    expect(detail?.records.map((entry) => entry.externalId)).toEqual(['post-1']);
+    expect(batches(fake.sent).some((payload) => payload.done === true)).toBe(false);
+    expect(fake.dispatcher.status('task-1')?.status).toBe('running');
+    expect(statuses(fake.sent).some((status) => status.status === 'completed')).toBe(false);
+
+    fake.dispatcher.handleAck({ batchId: 'detail-2', status: 'accepted', retryable: false });
+    await vi.waitFor(() => {
+      expect(batches(fake.sent).find((payload) => payload.done === true)).toBeDefined();
+    });
+
+    const marker = batches(fake.sent).find((payload) => payload.done === true);
+    expect(fake.dispatcher.status('task-1')?.status).toBe('running');
+    expect(statuses(fake.sent).some((status) => status.status === 'completed')).toBe(false);
+
+    fake.dispatcher.handleAck({
+      batchId: marker?.batchId ?? '',
+      status: 'accepted',
+      retryable: false,
+    });
+    await vi.waitFor(() => {
+      expect(fake.dispatcher.status('task-1')?.status).toBe('completed');
+    });
+    expect(batches(fake.sent).map((payload) => payload.batchId)).toEqual([
+      'batch-1',
+      'detail-2',
+      marker?.batchId,
+    ]);
   });
 
   it('uses normalized detail URLs supplied by search-complete', async () => {
@@ -501,13 +1007,10 @@ describe('createSocialTaskDispatcher detail navigation', () => {
       ]);
       expect(timedOut?.errors).toMatchObject([{ code: 'DETAIL_TIMEOUT' }]);
 
-      const done = batch({ batchId: 'done-after-timeout', records: [], done: true });
-      await fake.dispatcher.handleContentMessage(
-        'task-1',
-        contentMessage(SOCIAL_CAPTURE_BATCH_ENVELOPE_TYPE, done),
-      );
+      const marker = batches(fake.sent).find((payload) => payload.done === true);
+      expect(marker).toBeDefined();
       fake.dispatcher.handleAck({
-        batchId: done.batchId,
+        batchId: marker?.batchId ?? '',
         status: 'accepted',
         retryable: false,
       });
@@ -563,13 +1066,10 @@ describe('createSocialTaskDispatcher detail navigation', () => {
       ]);
       expect(fake.dispatcher.status('task-1')?.errors).toMatchObject([{ code: 'DETAIL_TIMEOUT' }]);
 
-      const done = batch({ batchId: 'done-after-hung-send', records: [], done: true });
-      await fake.dispatcher.handleContentMessage(
-        'task-1',
-        contentMessage(SOCIAL_CAPTURE_BATCH_ENVELOPE_TYPE, done),
-      );
+      const marker = batches(fake.sent).find((payload) => payload.done === true);
+      expect(marker).toBeDefined();
       fake.dispatcher.handleAck({
-        batchId: done.batchId,
+        batchId: marker?.batchId ?? '',
         status: 'accepted',
         retryable: false,
       });
@@ -646,15 +1146,20 @@ describe('createSocialTaskDispatcher fatal stops', () => {
     expect(fake.dispatcher.status('task-1')?.status).toBe('failed');
   });
 
-  it('reports a capture with no rows as failed even after a done marker', async () => {
+  it('reports a capture with no rows as failed after the done marker is acknowledged', async () => {
     const fake = harness();
     await fake.dispatcher.accept(task({ depth: 'posts' }));
     await fake.dispatcher.handleContentMessage('task-1', {
-      type: SOCIAL_CAPTURE_BATCH_ENVELOPE_TYPE,
-      payload: batch({ batchId: 'empty-done', records: [], done: true }),
+      type: SOCIAL_CAPTURE_SEARCH_COMPLETE_MESSAGE,
+      taskId: 'task-1',
     });
+
+    const marker = batches(fake.sent).find((payload) => payload.done === true);
+    expect(marker).toBeDefined();
+    expect(fake.dispatcher.status('task-1')?.status).toBe('running');
+
     fake.dispatcher.handleAck({
-      batchId: 'empty-done',
+      batchId: marker?.batchId ?? '',
       status: 'accepted',
       retryable: false,
     });
@@ -669,30 +1174,37 @@ describe('createSocialTaskDispatcher fatal stops', () => {
 });
 
 describe('createSocialTaskDispatcher acknowledgements', () => {
-  it('times out a lost final ack, releases the gate and finalizes partial', async () => {
+  it('times out a lost done-marker ack and fails without emitting completed', async () => {
     vi.useFakeTimers();
     try {
       const fake = harness({ ackTimeoutMs: 5_000 });
       await fake.dispatcher.accept(task({ depth: 'posts' }));
-      const done = batch({ batchId: 'lost-done', records: [record(0)], done: true });
+      const data = batch({ batchId: 'data-1', records: [record(0)], done: false });
       await fake.dispatcher.handleContentMessage(
         'task-1',
-        contentMessage(SOCIAL_CAPTURE_BATCH_ENVELOPE_TYPE, done),
+        contentMessage(SOCIAL_CAPTURE_BATCH_ENVELOPE_TYPE, data),
       );
+      fake.dispatcher.handleAck({ batchId: data.batchId, status: 'accepted', retryable: false });
 
+      await fake.dispatcher.handleContentMessage('task-1', {
+        type: SOCIAL_CAPTURE_SEARCH_COMPLETE_MESSAGE,
+        taskId: 'task-1',
+      });
+      expect(batches(fake.sent).some((payload) => payload.done === true)).toBe(true);
       expect(fake.dispatcher.status('task-1')?.status).toBe('running');
+
       await vi.advanceTimersByTimeAsync(5_000);
       await vi.advanceTimersByTimeAsync(0);
 
       expect(fake.dispatcher.status('task-1')).toMatchObject({
-        status: 'partial',
-        errorCode: 'PARTIAL_CAPTURE',
+        status: 'failed',
+        errorCode: 'ACK_TIMEOUT',
         progress: { posts: 1 },
       });
       expect(fake.dispatcher.status('task-1')?.warnings).toMatchObject([
         expect.stringContaining('was not acknowledged within 5000ms'),
       ]);
-      expect(fake.dispatcher.status('task-1')?.errors).toMatchObject([{ code: 'ACK_TIMEOUT' }]);
+      expect(statuses(fake.sent).some((status) => status.status === 'completed')).toBe(false);
       expect(fake.closed).toContain(1);
     } finally {
       vi.useRealTimers();
@@ -763,13 +1275,14 @@ describe('createSocialTaskDispatcher acknowledgements', () => {
       status: 'accepted',
       retryable: false,
     });
-    const done = batch({ batchId: 'done-task-1', records: [], done: true });
-    await fake.dispatcher.handleContentMessage(
-      'task-1',
-      contentMessage(SOCIAL_CAPTURE_BATCH_ENVELOPE_TYPE, done),
-    );
+    await fake.dispatcher.handleContentMessage('task-1', {
+      type: SOCIAL_CAPTURE_SEARCH_COMPLETE_MESSAGE,
+      taskId: 'task-1',
+    });
+    const marker = batches(fake.sent).find((payload) => payload.done === true);
+    expect(marker).toBeDefined();
     fake.dispatcher.handleAck({
-      batchId: done.batchId,
+      batchId: marker?.batchId ?? '',
       status: 'accepted',
       retryable: false,
     });
@@ -778,35 +1291,40 @@ describe('createSocialTaskDispatcher acknowledgements', () => {
     });
   });
 
-  it('waits for the final done-batch ack and completes after a retryable rejection', async () => {
+  it('retries the dispatcher-owned done marker after a retryable rejection', async () => {
     const fake = harness({
       maxAckAttempts: 2,
       ackRetryDelayMs: 10,
     });
     await fake.dispatcher.accept(task({ depth: 'posts' }));
-    const done = batch({ batchId: 'done-batch', records: [record(0)], done: true });
+    const data = batch({ batchId: 'data-batch', records: [record(0)], done: false });
     await fake.dispatcher.handleContentMessage(
       'task-1',
-      contentMessage(SOCIAL_CAPTURE_BATCH_ENVELOPE_TYPE, done),
+      contentMessage(SOCIAL_CAPTURE_BATCH_ENVELOPE_TYPE, data),
     );
+    fake.dispatcher.handleAck({ batchId: data.batchId, status: 'accepted', retryable: false });
 
-    // The done batch is forwarded but the task may not complete until its ack.
-    expect(batches(fake.sent)).toHaveLength(1);
+    await fake.dispatcher.handleContentMessage('task-1', {
+      type: SOCIAL_CAPTURE_SEARCH_COMPLETE_MESSAGE,
+      taskId: 'task-1',
+    });
+    const marker = batches(fake.sent).find((payload) => payload.done === true);
+    expect(marker).toBeDefined();
     expect(fake.dispatcher.status('task-1')?.status).toBe('running');
 
     fake.dispatcher.handleAck({
-      batchId: done.batchId,
+      batchId: marker?.batchId ?? '',
       status: 'rejected',
       retryable: true,
       errorCode: 'BUSY',
     });
     await vi.waitFor(() => {
-      expect(batches(fake.sent)).toHaveLength(2);
+      expect(batches(fake.sent).filter((payload) => payload.done === true)).toHaveLength(2);
     });
     expect(fake.dispatcher.status('task-1')?.status).toBe('running');
 
     fake.dispatcher.handleAck({
-      batchId: done.batchId,
+      batchId: marker?.batchId ?? '',
       status: 'accepted',
       retryable: false,
     });
@@ -814,6 +1332,7 @@ describe('createSocialTaskDispatcher acknowledgements', () => {
       expect(fake.dispatcher.status('task-1')?.status).toBe('completed');
     });
     expect(fake.dispatcher.status('task-1')?.progress.posts).toBe(1);
+    expect(statuses(fake.sent).some((status) => status.status === 'completed')).toBe(true);
     await vi.waitFor(() => {
       expect(fake.closed).toEqual([1]);
     });

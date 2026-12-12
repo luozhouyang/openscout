@@ -46,6 +46,13 @@ describe('EventRouter', () => {
     });
   });
 
+  it('routes social capture task, cancel and ack envelopes to the dispatcher', () => {
+    const router = new EventRouter();
+    for (const type of ['social.capture.task', 'social.capture.cancel', 'social.capture.ack']) {
+      expect(router.route(envelope({ type }))).toMatchObject({ ok: true, target: 'dispatcher' });
+    }
+  });
+
   it('drops malformed envelopes with a code', () => {
     const router = new EventRouter();
 

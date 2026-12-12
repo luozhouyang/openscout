@@ -45,6 +45,11 @@ import {
 import { QuickAddService } from '../quick-add/quick-add';
 import type { QuickTarget } from '../quick-add/target';
 import { shouldAutoReconnect } from '../messaging/reconnect-policy';
+import {
+  createBackgroundSocial,
+  isSocialRuntimeMessage,
+  type BackgroundSocial,
+} from '../social/background-social';
 import { ScheduleRunner } from '../schedules/schedule-runner';
 import { ScheduleStore } from '../schedules/schedule-store';
 import { ScheduleService } from '../schedules/schedule-service';
@@ -96,6 +101,7 @@ class ExtensionRuntime {
   private messenger: OutboundMessenger | null = null;
   private quickAdd!: QuickAddService;
   private sessions!: CaptureSessionService;
+  private social!: BackgroundSocial;
   private sessionReplay!: CaptureSessionReplay;
   private sessionReplayInFlight: Promise<void> | null = null;
   private sessionReplayTimer: ReturnType<typeof setTimeout> | null = null;
@@ -378,6 +384,13 @@ class ExtensionRuntime {
       await this.tabs.closeTaskTab(tabId);
     }
 
+    this.social = createBackgroundSocial({
+      tabs: this.tabs,
+      sendEnvelope: (envelope) => this.channelClient?.send(envelope),
+      sendBatch: (payload) => this.messenger?.socialBatch(payload),
+      sendStatus: (status) => this.messenger?.socialStatus(status),
+    });
+
     this.dispatcher = new TaskDispatcher({
       store: this.store,
       results: this.results,
@@ -625,8 +638,23 @@ class ExtensionRuntime {
    * deliberately leaves running sessions alone; a definitive tab removal is
    * the only automatic interruption source.
    */
+  /** Routes one content-script message to the social owner when it is social. */
+  async handleSocialRuntimeMessage(
+    message: unknown,
+    sender: Browser.runtime.MessageSender,
+  ): Promise<unknown> {
+    if (!isSocialRuntimeMessage(message)) {
+      return undefined;
+    }
+    await this.start();
+    return this.social.handleRuntimeMessage(message, sender);
+  }
+
   async handleTabClosed(tabId: number): Promise<void> {
     await this.start();
+    // A closed tab can never receive a social batch ack; forget its bindings
+    // so the bounded map does not hold stale entries until the TTL.
+    this.social.handleTabClosed(tabId);
     const stopped = await this.sessions.handleSourceTabClosed(tabId);
     if (stopped.length === 0) {
       return;
@@ -923,6 +951,14 @@ class ExtensionRuntime {
   private async handleDesktopMessage(envelope: MessageEnvelope): Promise<void> {
     try {
       switch (envelope.type) {
+        case 'social.capture.task':
+        case 'social.capture.cancel':
+        case 'social.capture.ack':
+          // Social capture is a separate domain: the social dispatcher owns
+          // its task store, tabs and acknowledgements, while the collection
+          // runtime below never sees these envelopes.
+          await this.social.handleEnvelope(envelope);
+          break;
         case 'collect.task': {
           const payload = CollectTaskPayloadSchema.safeParse(envelope.payload);
           if (!payload.success) {
@@ -1582,6 +1618,16 @@ export default defineBackground(() => {
     if (alarm.name === 'schedule-tick') {
       void runtime.tickSchedules();
     }
+  });
+
+  // Social content messages are plain runtime objects, so they need their own
+  // listener; returning undefined for everything else keeps request routing
+  // and state broadcasts untouched.
+  browser.runtime.onMessage.addListener((message, sender) => {
+    if (!isSocialRuntimeMessage(message)) {
+      return undefined;
+    }
+    return runtime.handleSocialRuntimeMessage(message, sender);
   });
 
   onInternalRequest((request, sender) => runtime.handleRequest(request, sender));

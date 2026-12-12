@@ -1,3 +1,4 @@
+import { type SocialCaptureComment, type SocialCaptureRecord } from '@product-scout/contracts';
 import { browser, type Browser } from 'wxt/browser';
 import { defineContentScript } from 'wxt/utils/define-content-script';
 
@@ -7,22 +8,76 @@ import { SOCIAL_CAPTURE_MATCHES } from '../social/allowlists';
 import {
   isSocialCaptureStop,
   parseHookMessage,
-  parseSocialCaptureArm,
   SOCIAL_CAPTURE_READY_MESSAGE,
-  type SocialCaptureArmState,
 } from '../social/bridge';
 import { createPageNormalizer } from '../social/normalizer';
+import { createJitteredScroller } from '../social/scroll';
+import {
+  createSocialSessionController,
+  type SocialSessionExpansionResult,
+  type SocialSessionScroll,
+  type SocialSessionStepResult,
+} from '../social/session-controller';
+import {
+  buildPhaseCompleteMessage,
+  createPageBookkeeping,
+  createResetGate,
+  createResetSequencer,
+  createSocialBatchSender,
+  createTaskSeenTracker,
+  isTrustedUserInput,
+  parseSocialArmConfig,
+  parseSocialCaptureAckMessage,
+  resetCaptureQueue,
+  resolveDetailPhase,
+  respondToContentPing,
+  type SocialArmConfig,
+  type SocialBatchSender,
+} from '../social/session-wiring';
+import {
+  SOCIAL_CAPTURE_CONTENT_STATUS_MESSAGE,
+  SOCIAL_CAPTURE_DETAIL_COMPLETE_MESSAGE,
+  SOCIAL_CAPTURE_SEARCH_COMPLETE_MESSAGE,
+} from '../social/task-dispatcher';
 
 /**
  * Isolated-world entrypoint for social capture (design §5.3).
  *
- * This file stays a thin adapter between three boundaries: `window.message`
- * observations from the MAIN-world hook, background runtime messages that arm
- * or stop capture, and the per-page normalizer/queue. The session controller
- * (Task B6) will replace the minimal armed state with its own state machine;
- * until then observations are normalized and queued as they arrive so a task
- * can arm after the page's first responses have already landed.
+ * Responsibilities:
+ * - observe the MAIN-world hook through `window.message` (untrusted input);
+ * - normalize into the local queue and stream batches to the background;
+ * - run the task scroll phase and the user-assisted session controller.
+ *
+ * The session still needs a user-gesture entry point: the overlay that sends
+ * `social.capture.arm` with a session subject is Task B10/desktop UI work, so
+ * this script only starts a session when such an arm message arrives.
+ *
+ * Caps here mirror design §5.3/§5.4; every loop is bounded by a step/posts/
+ * comments cap, and every listener is removed when WXT invalidates the context.
  */
+
+const SEARCH_STEP_SETTLE_MS = 300;
+const COMMENT_EXPAND_SETTLE_MS = 250;
+const FINAL_SETTLE_MS = 400;
+const TASK_DETAIL_MAX_SCROLL_STEPS = 20;
+const SESSION_MAX_SCROLL_STEPS = 20;
+const SESSION_MAX_COMMENT_STEPS = 20;
+const MAX_TRACKED_POST_URLS = 500;
+const MAX_BUFFERED_SESSION_POSTS = 500;
+const MAX_BUFFERED_SESSION_COMMENTS = 1_000;
+const MAX_TASK_BUDGETS = 20;
+const MAX_SCANNED_BUTTONS = 500;
+const COMPLETION_SEND_ATTEMPTS = 3;
+const COMPLETION_RETRY_DELAY_MS = 200;
+const RESET_GATE_TIMEOUT_MS = 10_000;
+
+const COMMENT_BUTTON_PATTERN =
+  /(view|show|load|all|more).{0,16}(comment|repl)|comment|repl|评论|回复|展开|更多/i;
+
+function errorMessageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
 export default defineContentScript({
   matches: [...SOCIAL_CAPTURE_MATCHES],
   runAt: 'document_start',
@@ -30,14 +85,172 @@ export default defineContentScript({
     const pageUrl = new URL(window.location.href);
     const adapter = socialAdapterRegistry.forUrl(pageUrl);
     const queue = new SocialCaptureQueue();
+
+    // Bounded page-local bookkeeping. Nothing here survives a navigation.
+    const bookkeeping = createPageBookkeeping(MAX_TRACKED_POST_URLS);
+    const taskSeen = createTaskSeenTracker();
+    const resetGate = createResetGate();
+    const resetSequencer = createResetSequencer();
+    const bufferedPosts: SocialCaptureRecord[] = [];
+    const bufferedComments: SocialCaptureComment[] = [];
+    /** Remaining task-wide budget keyed by task/session id (bounded). */
+    const taskBudgets = new Map<string, { posts: number; comments: number }>();
+    let activeCaptureKey = 'capture';
+
+    const queuePort = {
+      async enqueue(record: unknown): Promise<{ accepted: boolean; duplicate: boolean }> {
+        const typed = record as SocialCaptureRecord;
+        const key = `${typed.platform}:${typed.externalId}`;
+        if (!bookkeeping.isResetting() && !taskSeen.checkAndMark(activeCaptureKey, 'post', key)) {
+          return { accepted: false, duplicate: true };
+        }
+        const outcome = await queue.enqueue(record);
+        if (outcome.accepted) {
+          bookkeeping.addPostUrl(typed.url);
+          if (bookkeeping.buffering() && bufferedPosts.length < MAX_BUFFERED_SESSION_POSTS) {
+            bufferedPosts.push(typed);
+          }
+        }
+        return outcome;
+      },
+      async enqueueComment(comment: unknown): Promise<{ accepted: boolean; duplicate: boolean }> {
+        const typed = comment as SocialCaptureComment;
+        const key = `${typed.platform}:${typed.externalId}`;
+        if (
+          !bookkeeping.isResetting() &&
+          !taskSeen.checkAndMark(activeCaptureKey, 'comment', key)
+        ) {
+          return { accepted: false, duplicate: true };
+        }
+        const outcome = await queue.enqueueComment(comment);
+        if (
+          outcome.accepted &&
+          bookkeeping.buffering() &&
+          bufferedComments.length < MAX_BUFFERED_SESSION_COMMENTS
+        ) {
+          bufferedComments.push(typed);
+        }
+        return outcome;
+      },
+    };
+
     const normalizer = createPageNormalizer({
       registry: socialAdapterRegistry,
-      queue,
+      queue: queuePort,
       pageUrl,
     });
 
-    // Minimal state until Task B6: which task/session/subject is armed.
-    let armed: SocialCaptureArmState | undefined;
+    let armed: SocialArmConfig | undefined;
+    let sender: SocialBatchSender | undefined;
+    let running = false;
+    /** Set after a session reset failure so late hook traffic is ignored. */
+    let discardHooks = false;
+    let generation = 0;
+    let acceptChain: Promise<void> = Promise.resolve();
+    let postResetChain: Promise<void> = Promise.resolve();
+    let activeController: ReturnType<typeof createSocialSessionController> | undefined;
+
+    function readPageKind(): 'search' | 'detail' | 'unknown' {
+      if (adapter === undefined) {
+        return 'unknown';
+      }
+      try {
+        // Social sites navigate in-place; always classify the live document
+        // rather than the URL captured at document_start.
+        return adapter.matchesPage(new URL(window.location.href));
+      } catch {
+        return 'unknown';
+      }
+    }
+
+    function takeBufferedPosts(): SocialCaptureRecord[] {
+      return bufferedPosts.splice(0, bufferedPosts.length);
+    }
+
+    function takeBufferedComments(): SocialCaptureComment[] {
+      return bufferedComments.splice(0, bufferedComments.length);
+    }
+
+    function captureBudgetKey(config: SocialArmConfig): string {
+      return config.taskId ?? config.sessionId ?? 'capture';
+    }
+
+    function budgetForCapture(config: SocialArmConfig): { posts: number; comments: number } {
+      const key = captureBudgetKey(config);
+      const previous = taskBudgets.get(key);
+      const budget = {
+        posts: Math.min(previous?.posts ?? Number.POSITIVE_INFINITY, config.caps.maxItems),
+        comments: Math.min(previous?.comments ?? Number.POSITIVE_INFINITY, config.caps.maxComments),
+      };
+      taskBudgets.delete(key);
+      taskBudgets.set(key, budget);
+      while (taskBudgets.size > MAX_TASK_BUDGETS) {
+        const oldest = taskBudgets.keys().next();
+        if (oldest.done === true) {
+          break;
+        }
+        taskBudgets.delete(oldest.value);
+      }
+      return budget;
+    }
+
+    function consumeBudget(key: string, counts: { posts: number; comments: number }): void {
+      const budget = taskBudgets.get(key);
+      if (budget === undefined) {
+        return;
+      }
+      budget.posts = Math.max(0, budget.posts - counts.posts);
+      budget.comments = Math.max(0, budget.comments - counts.comments);
+    }
+
+    async function settle(milliseconds: number): Promise<void> {
+      if (milliseconds > 0) {
+        await new Promise((resolve) => {
+          setTimeout(resolve, milliseconds);
+        });
+      }
+      // Both chains resolve when every accepted hook message has finished
+      // normalizing; normalization itself never waits on the page.
+      await acceptChain;
+      await postResetChain;
+    }
+
+    function queueObservation(message: NonNullable<ReturnType<typeof parseHookMessage>>): void {
+      if (discardHooks) {
+        return;
+      }
+
+      const accept = async (): Promise<void> => {
+        const result = await normalizer.accept(message);
+        bookkeeping.recordAccepted(result.posts, result.comments);
+        if (result.posts + result.comments > 0) {
+          sender?.notifyAccepted();
+        }
+      };
+
+      if (bookkeeping.isResetting() && running) {
+        // Post-arm hook traffic waits for the reset gate; pre-arm entries were
+        // already queued on the accept chain and are cleared by the reset. The
+        // arrival generation is captured so a newer arm's gate cannot adopt a
+        // record that belonged to the older capture.
+        const arrivalGeneration = generation;
+        postResetChain = postResetChain
+          .then(async () => {
+            if (arrivalGeneration !== generation) {
+              return;
+            }
+            const outcome = await resetGate.wait(RESET_GATE_TIMEOUT_MS);
+            if (outcome !== 'open' || arrivalGeneration !== generation) {
+              return;
+            }
+            await accept();
+          })
+          .catch(() => undefined);
+        return;
+      }
+
+      acceptChain = acceptChain.then(accept).catch(() => undefined);
+    }
 
     function onWindowMessage(event: MessageEvent): void {
       const message = parseHookMessage(event, pageUrl);
@@ -45,34 +258,508 @@ export default defineContentScript({
         return;
       }
       // The normalizer validates and dedupes, and never rejects.
-      void normalizer.accept(message).catch(() => undefined);
+      queueObservation(message);
+    }
+
+    function scrollPageOnce(): 'items' | 'empty' {
+      try {
+        const root = document.documentElement;
+        const before = root?.scrollHeight ?? 0;
+        const step = Math.max(400, Math.floor(window.innerHeight * 0.9));
+        window.scrollBy(0, step);
+        return (root?.scrollHeight ?? before) > before ? 'items' : 'empty';
+      } catch {
+        return 'empty';
+      }
+    }
+
+    /** Clicks at most `maxClicks` bounded comment/reply expanders. */
+    function expandCommentButtons(maxClicks: number): number {
+      try {
+        const nodes = document.querySelectorAll('button,[role="button"]');
+        const limit = Math.min(nodes.length, MAX_SCANNED_BUTTONS);
+        let clicks = 0;
+        for (let index = 0; index < limit && clicks < maxClicks; index += 1) {
+          const node = nodes[index];
+          if (!(node instanceof HTMLElement)) {
+            continue;
+          }
+          const text = (node.textContent ?? '').trim();
+          if (text.length === 0 || text.length > 80) {
+            continue;
+          }
+          if (!COMMENT_BUTTON_PATTERN.test(text)) {
+            continue;
+          }
+          try {
+            node.click();
+            clicks += 1;
+          } catch {
+            // A detached button is skipped; expansion is best-effort.
+          }
+        }
+        return clicks;
+      } catch {
+        return 0;
+      }
+    }
+
+    async function sendRuntime(message: unknown): Promise<unknown> {
+      try {
+        return await browser.runtime.sendMessage(message);
+      } catch {
+        return undefined;
+      }
+    }
+
+    async function reportTaskFailure(taskId: string, error: unknown): Promise<void> {
+      const message = errorMessageOf(error).slice(0, 500);
+      await sendRuntime({
+        type: SOCIAL_CAPTURE_CONTENT_STATUS_MESSAGE,
+        payload: {
+          taskId,
+          status: 'failed',
+          errorCode: 'CAPTURE_FAILED',
+          message,
+        },
+      });
+    }
+
+    async function sendCompletionWithRetry(message: unknown, label: string): Promise<boolean> {
+      let lastError: unknown;
+      for (let attempt = 1; attempt <= COMPLETION_SEND_ATTEMPTS; attempt += 1) {
+        try {
+          await browser.runtime.sendMessage(message);
+          return true;
+        } catch (error) {
+          lastError = error;
+          if (attempt < COMPLETION_SEND_ATTEMPTS) {
+            await new Promise((resolve) => {
+              setTimeout(resolve, COMPLETION_RETRY_DELAY_MS * attempt);
+            });
+          }
+        }
+      }
+      console.warn(
+        `[social-content] failed to send ${label} after ${COMPLETION_SEND_ATTEMPTS} attempts: ${errorMessageOf(lastError)}`,
+      );
+      return false;
+    }
+
+    async function sendTaskCompletion(
+      config: SocialArmConfig,
+      detailPhase: boolean,
+      warnings: readonly string[],
+    ): Promise<void> {
+      const taskId = config.taskId;
+      if (taskId === undefined) {
+        return;
+      }
+      if (detailPhase) {
+        await sendCompletionWithRetry(
+          {
+            ...buildPhaseCompleteMessage({
+              type: SOCIAL_CAPTURE_DETAIL_COMPLETE_MESSAGE,
+              taskId,
+              pageUrl: window.location.href,
+              warnings,
+            }),
+            ok: true,
+          },
+          'detail-complete',
+        );
+        return;
+      }
+      await sendCompletionWithRetry(
+        buildPhaseCompleteMessage({
+          type: SOCIAL_CAPTURE_SEARCH_COMPLETE_MESSAGE,
+          taskId,
+          postUrls: bookkeeping.postUrls(),
+          warnings,
+        }),
+        'search-complete',
+      );
+    }
+
+    async function runTaskCapture(
+      config: SocialArmConfig,
+      currentSender: SocialBatchSender,
+      token: number,
+    ): Promise<void> {
+      const taskId = config.taskId;
+      if (taskId === undefined || token !== generation) {
+        return;
+      }
+
+      // The runner tells us which phase this tab is; fall back to the URL
+      // classification for URL targets and redirected pages.
+      const detailPhase = resolveDetailPhase(config, readPageKind());
+      const wantsComments = config.depth === 'posts_metrics_comments';
+      const scroller = createJitteredScroller({ step: () => scrollPageOnce() });
+      const maxSteps = detailPhase
+        ? TASK_DETAIL_MAX_SCROLL_STEPS
+        : Math.max(1, config.caps.maxPages);
+
+      // The first platform responses may already be queued before the arm
+      // arrives; forward them before the first jittered scroll wait.
+      await currentSender.flush();
+
+      let emptySteps = 0;
+      const initialTotals = bookkeeping.totals();
+      let lastPosts = initialTotals.posts;
+      let lastComments = initialTotals.comments;
+
+      for (let step = 0; step < maxSteps; step += 1) {
+        if (token !== generation) {
+          return;
+        }
+
+        const outcome = await scroller.step();
+        await settle(SEARCH_STEP_SETTLE_MS);
+        if (detailPhase && wantsComments) {
+          const clicks = expandCommentButtons(4);
+          if (clicks > 0) {
+            await settle(COMMENT_EXPAND_SETTLE_MS);
+          }
+        }
+        await currentSender.flush();
+
+        const totals = bookkeeping.totals();
+        const newItems = totals.posts - lastPosts + (totals.comments - lastComments);
+        lastPosts = totals.posts;
+        lastComments = totals.comments;
+        emptySteps = outcome === 'items' || newItems > 0 ? 0 : emptySteps + 1;
+
+        if (
+          totals.posts >= config.caps.maxItems ||
+          totals.comments >= config.caps.maxComments ||
+          emptySteps >= 2
+        ) {
+          break;
+        }
+      }
+
+      if (token !== generation) {
+        return;
+      }
+      await settle(FINAL_SETTLE_MS);
+      // Task mode never emits a done batch: the dispatcher owns the single
+      // task-level marker. Finish only waits for the page queue to drain so
+      // every data batch is forwarded before the phase-complete message.
+      await currentSender.finish();
+      await sendTaskCompletion(config, detailPhase, currentSender.warnings());
+    }
+
+    async function runSessionCapture(
+      config: SocialArmConfig,
+      currentSender: SocialBatchSender,
+      token: number,
+    ): Promise<void> {
+      const sessionId = config.sessionId;
+      const subject = config.subject;
+      if (
+        sessionId === undefined ||
+        subject === undefined ||
+        adapter === undefined ||
+        token !== generation
+      ) {
+        return;
+      }
+
+      await currentSender.flush();
+      const paced = createJitteredScroller({ step: () => scrollPageOnce() });
+
+      // A wrapper keeps jitter/pause behavior from `scroll.ts` while returning
+      // the records normalized since the previous step to the controller.
+      let lastStep: SocialSessionStepResult | undefined;
+      const scroll: SocialSessionScroll = {
+        async step(): Promise<SocialSessionStepResult> {
+          const before = bookkeeping.totals();
+          const outcome = await paced.step();
+          await settle(SEARCH_STEP_SETTLE_MS);
+          const posts = takeBufferedPosts();
+          const comments = takeBufferedComments();
+          const totals = bookkeeping.totals();
+          const revealed =
+            outcome === 'items' || totals.posts > before.posts || totals.comments > before.comments;
+          lastStep = {
+            outcome: revealed ? 'items' : 'empty',
+            posts,
+            comments,
+            pageUrl: window.location.href,
+            pageKind: readPageKind(),
+          };
+          return lastStep;
+        },
+        pauseForUserInput(milliseconds?: number): void {
+          if (milliseconds === undefined) {
+            paced.pauseForUserInput();
+          } else {
+            paced.pauseForUserInput(milliseconds);
+          }
+        },
+        isPaused: () => paced.isPaused(),
+      };
+
+      const expandComments = async (): Promise<SocialSessionExpansionResult> => {
+        const clicks = expandCommentButtons(4);
+        if (clicks > 0) {
+          await settle(COMMENT_EXPAND_SETTLE_MS);
+        }
+        return {
+          comments: takeBufferedComments(),
+          pageUrl: window.location.href,
+          pageKind: readPageKind(),
+        };
+      };
+
+      const onUserInput = (event: Event): void => {
+        // window.scrollBy emits a scroll event too; only a real user gesture
+        // may pause the paced scroller.
+        if (!isTrustedUserInput(event)) {
+          return;
+        }
+        scroll.pauseForUserInput();
+      };
+      window.addEventListener('scroll', onUserInput, { passive: true });
+      window.addEventListener('click', onUserInput, { passive: true });
+      window.addEventListener('keydown', onUserInput, { passive: true });
+
+      const controller = createSocialSessionController({
+        scroll,
+        ...(config.depth === 'posts_metrics_comments' ? { expandComments } : {}),
+        // The queue is the single batching path; the controller's own done
+        // payload is replaced by the sender's empty done marker so records are
+        // not streamed twice.
+        emit: async () => {
+          await currentSender.finish();
+        },
+        platform: adapter.platform,
+        currentPageUrl: () => window.location.href,
+        ...(config.query === undefined ? {} : { query: config.query }),
+        createSessionId: () => sessionId,
+        caps: {
+          maxPosts: config.caps.maxItems,
+          maxSteps: SESSION_MAX_SCROLL_STEPS,
+          maxCommentSteps: SESSION_MAX_COMMENT_STEPS,
+          maxCommentsPerPost: config.caps.maxCommentsPerPost,
+          maxComments: config.caps.maxComments,
+        },
+      });
+      activeController = controller;
+
+      try {
+        await controller.start(subject);
+        if (token === generation) {
+          await currentSender.finish();
+        }
+      } finally {
+        // A stopping controller may finish after a new arm started; only the
+        // current generation may clear the shared session state. The
+        // listeners are local to this run and are always removed.
+        if (token === generation) {
+          bookkeeping.stopBuffering();
+          if (activeController === controller) {
+            activeController = undefined;
+          }
+        }
+        window.removeEventListener('scroll', onUserInput);
+        window.removeEventListener('click', onUserInput);
+        window.removeEventListener('keydown', onUserInput);
+      }
+    }
+
+    function stopActiveCapture(): void {
+      generation += 1;
+      running = false;
+      const controller = activeController;
+      activeController = undefined;
+      controller?.stop('user-stop');
+    }
+
+    function beginCapture(config: SocialArmConfig): {
+      ok: boolean;
+      armed: boolean;
+      pageKind: 'search' | 'detail' | 'unknown';
+    } {
+      if (adapter === undefined) {
+        return { ok: false, armed: false, pageKind: 'unknown' };
+      }
+      if (config.mode === 'session' && config.subject === undefined) {
+        // The overlay must send the subject chosen by the user; without it the
+        // first session batch cannot create a desktop run.
+        return { ok: false, armed: false, pageKind: readPageKind() };
+      }
+
+      const sameTask = config.taskId !== undefined && config.taskId === armed?.taskId;
+      const sameSession = config.sessionId !== undefined && config.sessionId === armed?.sessionId;
+      if (running && (sameTask || sameSession)) {
+        return { ok: true, armed: true, pageKind: readPageKind() };
+      }
+
+      // A previous page phase may still have a scheduled ack retry; dispose
+      // it before the queue reset so it cannot resend old records.
+      const previousSender = sender;
+      stopActiveCapture();
+      generation += 1;
+      const token = generation;
+      running = true;
+      discardHooks = false;
+      armed = config;
+      bufferedPosts.length = 0;
+      bufferedComments.length = 0;
+      // Disable notifications from pre-arm normalizer results until the queue
+      // reset finishes and the new sender is explicitly enabled.
+      sender = undefined;
+      resetGate.abort();
+      resetGate.begin();
+      postResetChain = Promise.resolve();
+      bookkeeping.beginReset();
+      activeCaptureKey = captureBudgetKey(config);
+      taskSeen.seed(activeCaptureKey, config.seenPostIds, config.seenCommentIds);
+      const budget = budgetForCapture(config);
+      const budgetKey = activeCaptureKey;
+
+      const currentSender = createSocialBatchSender({
+        queue,
+        send: (message) => browser.runtime.sendMessage(message),
+        mode: config.mode,
+        platform: adapter.platform,
+        ...(config.taskId === undefined ? {} : { taskId: config.taskId }),
+        ...(config.sessionId === undefined ? {} : { sessionId: config.sessionId }),
+        ...(config.mode === 'session' && config.subject !== undefined
+          ? {
+              session: {
+                subject: config.subject,
+                ...(config.query === undefined ? {} : { query: config.query }),
+              },
+            }
+          : {}),
+        pageUrl: window.location.href,
+        maxPosts: budget.posts,
+        maxComments: budget.comments,
+        maxCommentsPerPost: config.caps.maxCommentsPerPost,
+      });
+
+      void (async () => {
+        try {
+          // Let the previous sender finish its in-flight flush and cancel any
+          // retry before this capture starts clearing the shared queue.
+          await previousSender?.dispose().catch(() => undefined);
+          if (token !== generation) {
+            return;
+          }
+          // A new arm starts from a clean queue: entries left by a previous
+          // phase/page must not be attributed to this task or session. Resets
+          // are serialized per page: a new capture never starts its reset while
+          // an older generation is still clearing the shared queue.
+          const reset = await resetSequencer.run(() =>
+            resetCaptureQueue({
+              waitForAcceptChain: () => acceptChain,
+              clearQueue: () => currentSender.clearQueue(),
+              forceClear: () => currentSender.forceClearQueue(),
+              pendingCount: () => queue.pendingCount(),
+              isCurrent: () => token === generation,
+              onCleared: () => {
+                if (token === generation) {
+                  // The queue is drained: drop every pre-arm counter/URL and
+                  // only now enable the new capture (session buffering too).
+                  bookkeeping.reset(config.mode);
+                }
+              },
+            }),
+          );
+          // A stale reset must not touch the gate, bookkeeping or armed state
+          // owned by the newer capture.
+          if (reset.stale || token !== generation) {
+            return;
+          }
+          if (!reset.ok) {
+            resetGate.abort();
+            bookkeeping.abortReset();
+            await currentSender.dispose();
+            running = false;
+            if (config.taskId !== undefined) {
+              await reportTaskFailure(
+                config.taskId,
+                new Error('queue reset failed; pre-arm records could not be cleared'),
+              );
+            } else {
+              // Session reset failure disarms the page: there is no sender and
+              // no flush path, so late hook results must not enqueue forever.
+              armed = undefined;
+              discardHooks = true;
+              console.warn(
+                `[social-content] session queue reset failed with ${reset.pending} pending entries; capture disarmed`,
+              );
+            }
+            return;
+          }
+          // The queue is clean and the accept chain is drained; only now may
+          // this page's sender receive pre-arm/post-arm notifications.
+          sender = currentSender;
+          // Open the gate only after the new sender exists so records that
+          // arrived during the reset are appended and sent, never discarded.
+          resetGate.open();
+          if (config.mode === 'session') {
+            await runSessionCapture(config, currentSender, token);
+          } else {
+            await runTaskCapture(config, currentSender, token);
+          }
+        } catch (error) {
+          if (token === generation) {
+            if (config.taskId !== undefined) {
+              await reportTaskFailure(config.taskId, error);
+            } else {
+              console.warn('[social-content] session failed', errorMessageOf(error));
+            }
+          }
+        } finally {
+          if (token === generation) {
+            consumeBudget(budgetKey, currentSender.streamedCounts());
+            running = false;
+            await currentSender.finish().catch(() => undefined);
+          }
+        }
+      })();
+
+      return { ok: true, armed: true, pageKind: readPageKind() };
     }
 
     function onRuntimeMessage(
       message: unknown,
-      sender: Browser.runtime.MessageSender,
-    ): { ok: boolean; armed: boolean; subject?: { type: string; id: string } } | undefined {
-      if (sender.id !== browser.runtime.id) {
+      senderInfo: Browser.runtime.MessageSender,
+    ): unknown {
+      if (senderInfo.id !== browser.runtime.id) {
         return undefined;
       }
 
-      const arm = parseSocialCaptureArm(message);
-      if (arm !== undefined) {
-        if (adapter === undefined) {
-          return { ok: false, armed: false };
-        }
-        armed = arm;
-        const active = armed;
-        return {
-          ok: true,
-          armed: true,
-          ...(active.subject === undefined ? {} : { subject: active.subject }),
-        };
+      // TabManager's ready poll; answering before any capture state exists is
+      // what lets a social task tab be armed.
+      const ping = respondToContentPing(message, window.location.href);
+      if (ping !== undefined) {
+        return ping;
       }
 
       if (isSocialCaptureStop(message)) {
+        stopActiveCapture();
         armed = undefined;
         return { ok: true, armed: false };
+      }
+
+      const ack = parseSocialCaptureAckMessage(message);
+      if (ack !== undefined) {
+        void sender?.ack(ack);
+        return { ok: true };
+      }
+
+      const config = parseSocialArmConfig(message);
+      if (config !== undefined) {
+        const result = beginCapture(config);
+        return {
+          ...result,
+          ...(config.subject === undefined ? {} : { subject: config.subject }),
+        };
       }
 
       return undefined;
@@ -97,9 +784,14 @@ export default defineContentScript({
     }
 
     ctx.onInvalidated(() => {
+      void sender?.dispose();
+      resetGate.abort();
+      stopActiveCapture();
+      bookkeeping.beginReset();
       window.removeEventListener('message', onWindowMessage);
       browser.runtime.onMessage.removeListener(onRuntimeMessage);
       armed = undefined;
+      sender = undefined;
     });
   },
 });
