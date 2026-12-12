@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 
-import type { ReportWriterPort } from '@product-scout/core';
+import type { ReportWriterPort, StartSocialCaptureTaskInput } from '@product-scout/core';
 import {
   createCoreContainer,
   type CollectionTransport,
   type CoreContainer,
+  type SocialCaptureTransport,
 } from '@product-scout/core/container';
 import { createExtensionCollectionGateway } from '@product-scout/connectors';
 import {
@@ -15,11 +16,19 @@ import {
   SESSION_CAPTURE_FEATURE,
   SESSION_COLLECT_ACK_ENVELOPE_TYPE,
   SESSION_COLLECT_ENVELOPE_TYPE,
+  SOCIAL_CAPTURE_BATCH_ENVELOPE_TYPE,
+  SOCIAL_CAPTURE_CANCEL_ENVELOPE_TYPE,
+  SOCIAL_CAPTURE_STATUS_ENVELOPE_TYPE,
+  SOCIAL_CAPTURE_TASK_ENVELOPE_TYPE,
+  SocialCaptureTaskSchema,
 } from '@product-scout/contracts';
 import type {
   CollectResultPayload,
   MessageEnvelope,
   SessionCollectAckPayload,
+  SocialCaptureRunStatus,
+  SocialCaptureRunSummary,
+  SocialCaptureTask,
 } from '@product-scout/contracts';
 import { AppError } from '@product-scout/shared';
 import type { Logger } from 'pino';
@@ -30,6 +39,11 @@ import { PairingManager } from '../channel/pairing.ts';
 import { createQuickHandler } from '../channel/quick-handler.ts';
 import { startChannelServer, type ChannelServer } from '../channel/server.ts';
 import { createSessionHandler } from '../channel/session-handler.ts';
+import {
+  createSocialCaptureGateway,
+  toSocialCaptureRunSummary,
+  type SocialCaptureGateway,
+} from '../channel/social-gateway.ts';
 import { ChannelStateStore } from '../channel/state-store.ts';
 
 /**
@@ -68,12 +82,51 @@ export interface DesktopContainerOptions {
    * public shutdown contract.
    */
   onServerChanged?: (server: ChannelServer | undefined) => void;
+  /**
+   * Internal bridge used by `createDesktopContainer`: the social capture
+   * gateway needs the core service, so it is built after the core container.
+   * Direct constructions get one built from the core container here.
+   */
+  socialCapture?: DesktopSocialCapture;
+}
+
+/** Bounded run-list request; mirrors the `social.listCaptures` IPC input. */
+export interface DesktopSocialCaptureRunListInput {
+  limit?: number;
+  status?: SocialCaptureRunStatus;
+}
+
+/** Bounded run-list result, already mapped to renderer summaries. */
+export interface DesktopSocialCaptureRunList {
+  runs: SocialCaptureRunSummary[];
+  truncated: boolean;
+}
+
+/**
+ * Desktop social capture surface used by IPC.
+ *
+ * `start`/`startTask`, `cancel` and `handleEnvelope` belong to the C2 gateway;
+ * `getRun`/`runSummary` and `listRuns` map persisted runs to the renderer
+ * contract so handlers never re-implement the projection.
+ */
+export interface DesktopSocialCapture {
+  start(input: StartSocialCaptureTaskInput): Promise<SocialCaptureRunSummary>;
+  /** IPC-facing alias for `start`, matching the core service method name. */
+  startTask(input: StartSocialCaptureTaskInput): Promise<SocialCaptureRunSummary>;
+  cancel(runId: string): Promise<SocialCaptureRunSummary>;
+  getRun(runId: string): SocialCaptureRunSummary | undefined;
+  /** Alias kept for IPC handlers that name the operation after its output. */
+  runSummary(runId: string): SocialCaptureRunSummary | undefined;
+  listRuns(input?: DesktopSocialCaptureRunListInput): DesktopSocialCaptureRunList;
+  handleEnvelope(envelope: MessageEnvelope): Promise<void>;
+  dispose(): void;
 }
 
 export class DesktopContainer {
   readonly appPaths: AppPaths;
   readonly core: CoreContainer;
   readonly gateway: ExtensionGateway;
+  readonly socialCapture: DesktopSocialCapture;
   readonly databasePath: string;
   readonly pairing: PairingManager;
 
@@ -111,6 +164,16 @@ export class DesktopContainer {
       new PairingManager({
         store: new ChannelStateStore(join(appPaths.userData, 'channel', 'state.json')),
       });
+    // Direct constructions (tests, tools) still get the capture gateway; the
+    // factory passes one in so its send path and the core transport share the
+    // same server holder. Interval timers stay unref'd inside the gateway.
+    this.socialCapture =
+      options.socialCapture ??
+      createDesktopSocialCapture(
+        core,
+        (envelope) => sendToChannel(this.server, envelope),
+        options.now,
+      );
     // Created once so the quota window spans every quick-add envelope; a fresh
     // handler per envelope would reset the sliding window on each delivery.
     this.quickHandler = createQuickHandler({
@@ -270,6 +333,16 @@ export class DesktopContainer {
         return;
       }
 
+      // Capture batches/status are social-domain traffic; they are admitted by
+      // the capture service, never by the commerce collection gateway.
+      if (
+        envelope.type === SOCIAL_CAPTURE_BATCH_ENVELOPE_TYPE ||
+        envelope.type === SOCIAL_CAPTURE_STATUS_ENVELOPE_TYPE
+      ) {
+        await this.socialCapture.handleEnvelope(envelope);
+        return;
+      }
+
       if (envelope.type === 'collect.result') {
         try {
           await this.core.collectionService.handleResult(envelope.payload as CollectResultPayload);
@@ -333,6 +406,7 @@ export class DesktopContainer {
 
   private async stopResources(): Promise<void> {
     this.unsubscribeGateway();
+    this.socialCapture.dispose();
 
     const server = this.server;
     this.server = undefined;
@@ -377,6 +451,133 @@ export function sendToChannel(server: ChannelServer | undefined, envelope: Messa
   }
 }
 
+/** Runs returned by `social.listCaptures` when the caller does not ask for a size. */
+export const SOCIAL_CAPTURE_RUNS_PAGE_SIZE = 20;
+
+/** Upper bound so a spoofed IPC input cannot ask for every run. */
+export const SOCIAL_CAPTURE_RUNS_PAGE_SIZE_MAX = 100;
+
+/** Cancel envelopes carry only the task id they stop. */
+const SocialCaptureCancelPayloadSchema = SocialCaptureTaskSchema.pick({ taskId: true });
+
+/**
+ * Builds a desktop → extension `social.capture.task` envelope.
+ *
+ * The task is validated here, not at the socket, so a malformed task never
+ * reaches the channel and the extension always receives the contract shape.
+ */
+export function socialTaskEnvelope(
+  task: SocialCaptureTask,
+  now: () => Date = () => new Date(),
+): MessageEnvelope<SocialCaptureTask> {
+  const parsed = SocialCaptureTaskSchema.safeParse(task);
+  if (!parsed.success) {
+    throw new AppError('INVALID_INPUT', `invalid social capture task: ${parsed.error.message}`);
+  }
+  return {
+    id: randomUUID(),
+    version: '1',
+    type: SOCIAL_CAPTURE_TASK_ENVELOPE_TYPE,
+    timestamp: now().toISOString(),
+    source: 'desktop',
+    target: 'extension',
+    correlationId: parsed.data.taskId,
+    payload: parsed.data,
+  };
+}
+
+/** Builds a desktop → extension `social.capture.cancel` envelope. */
+export function socialCancelEnvelope(
+  taskId: string,
+  now: () => Date = () => new Date(),
+): MessageEnvelope<{ taskId: string }> {
+  const parsed = SocialCaptureCancelPayloadSchema.safeParse({ taskId });
+  if (!parsed.success) {
+    throw new AppError(
+      'INVALID_INPUT',
+      `invalid social capture cancellation: ${parsed.error.message}`,
+    );
+  }
+  return {
+    id: randomUUID(),
+    version: '1',
+    type: SOCIAL_CAPTURE_CANCEL_ENVELOPE_TYPE,
+    timestamp: now().toISOString(),
+    source: 'desktop',
+    target: 'extension',
+    correlationId: parsed.data.taskId,
+    payload: parsed.data,
+  };
+}
+
+/**
+ * Wires the C2 gateway to the core capture service.
+ *
+ * The service methods are bound arrow wrappers, never a spread: spreading a
+ * class instance loses its `this` and every call would throw.
+ */
+function createDesktopSocialCapture(
+  core: CoreContainer,
+  send: (envelope: MessageEnvelope) => void,
+  now?: () => Date,
+): DesktopSocialCapture {
+  const gateway: SocialCaptureGateway = createSocialCaptureGateway({
+    send,
+    capture: {
+      startTask: (input) => core.socialCaptureService.startTask(input),
+      handleBatch: (payload) => core.socialCaptureService.handleBatch(payload),
+      handleStatus: (status) => core.socialCaptureService.handleStatus(status),
+      cancel: (runId) => core.socialCaptureService.cancel(runId),
+      sweepIdleSessions: () => core.socialCaptureService.sweepIdleSessions(),
+      getRun: (runId) => core.repositories.socialIngestRuns.findById(runId),
+    },
+    emit: (channel, payload) => {
+      // Core's AppEventMap predates the capture workspace; the bus forwards any
+      // channel at runtime, so only this emission needs the narrower cast.
+      (
+        core.events.emit as unknown as (
+          channel: 'social.capture.updated',
+          payload: SocialCaptureRunSummary,
+        ) => void
+      )(channel, payload);
+    },
+    ...(now === undefined ? {} : { now }),
+  });
+
+  function readSummary(runId: string): SocialCaptureRunSummary | undefined {
+    const run = core.repositories.socialIngestRuns.findById(runId);
+    return run === undefined ? undefined : toSocialCaptureRunSummary(run);
+  }
+
+  function listRuns(input: DesktopSocialCaptureRunListInput = {}): DesktopSocialCaptureRunList {
+    const requested = input.limit ?? SOCIAL_CAPTURE_RUNS_PAGE_SIZE;
+    const limit = Math.max(1, Math.min(requested, SOCIAL_CAPTURE_RUNS_PAGE_SIZE_MAX));
+    const rows = core.repositories.socialIngestRuns.list({
+      ...(input.status === undefined ? {} : { status: input.status }),
+      limit: limit + 1,
+    });
+    const runs: SocialCaptureRunSummary[] = [];
+    for (const row of rows) {
+      const summary = toSocialCaptureRunSummary(row);
+      if (summary !== undefined) {
+        runs.push(summary);
+      }
+    }
+    return { runs: runs.slice(0, limit), truncated: runs.length > limit };
+  }
+
+  return {
+    start: (input) => gateway.start(input),
+    startTask: (input) => gateway.start(input),
+    cancel: (runId) => gateway.cancel(runId),
+    getRun: readSummary,
+    runSummary: readSummary,
+    listRuns,
+    handleEnvelope: (envelope) => gateway.handleEnvelope(envelope),
+    dispose: () => gateway.dispose(),
+  };
+}
+
 function readTaskId(envelope: MessageEnvelope): string | undefined {
   const payload = envelope.payload;
   if (typeof payload === 'object' && payload !== null && !Array.isArray(payload)) {
@@ -403,6 +604,20 @@ export function createDesktopContainer(options: DesktopContainerOptions = {}): D
   // gateway's own send path must exist during container construction. The
   // holder lets the server be attached later without exposing mutable state.
   const holder: { server: ChannelServer | undefined } = { server: undefined };
+  const now = options.now ?? (() => new Date());
+
+  // Capture tasks travel over the same authenticated socket as collection
+  // tasks. `isConnected` reads the live server status each call, so a task
+  // started before pairing (or after disconnect) fails without creating a run.
+  const socialCaptureTransport: SocialCaptureTransport = {
+    isConnected: () => holder.server?.getStatus().connected ?? false,
+    startTask: async (task) => {
+      sendToChannel(holder.server, socialTaskEnvelope(task, now));
+    },
+    cancelTask: async (taskId) => {
+      sendToChannel(holder.server, socialCancelEnvelope(taskId, now));
+    },
+  };
 
   const gateway = new ExtensionGateway({
     send: (envelope) => sendToChannel(holder.server, envelope),
@@ -440,10 +655,20 @@ export function createDesktopContainer(options: DesktopContainerOptions = {}): D
     ...(options.reportWriter === undefined ? {} : { reportWriter: options.reportWriter }),
     transport,
     marketplaceGateway,
+    socialCaptureTransport,
   });
+
+  // Built after the core container because the gateway re-reads the run the
+  // service persisted; the transport above only needs the server holder.
+  const socialCapture = createDesktopSocialCapture(
+    core,
+    (envelope) => sendToChannel(holder.server, envelope),
+    options.now,
+  );
 
   return new DesktopContainer(appPaths, core, gateway, {
     ...options,
+    socialCapture,
     onServerChanged: (server) => {
       holder.server = server;
     },

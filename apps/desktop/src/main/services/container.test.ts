@@ -6,10 +6,17 @@ import type { CoreContainer } from '@product-scout/core/container';
 import { EventBus } from '@product-scout/core';
 import {
   QUICK_COLLECT_ENVELOPE_TYPE,
+  SOCIAL_CAPTURE_BATCH_ENVELOPE_TYPE,
+  SOCIAL_CAPTURE_CANCEL_ENVELOPE_TYPE,
+  SOCIAL_CAPTURE_TASK_ENVELOPE_TYPE,
+  SocialCaptureBatchPayloadSchema,
+  SocialCaptureTaskSchema,
   type CollectResultPayload,
   type MessageEnvelope,
+  type SocialCaptureRecord,
+  type SocialCaptureRunSummary,
 } from '@product-scout/contracts';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import WebSocket from 'ws';
 
 import { ExtensionGateway } from '../channel/gateway';
@@ -17,7 +24,7 @@ import { PairingManager } from '../channel/pairing.ts';
 import type { ChannelServer } from '../channel/server.ts';
 import { ChannelStateStore } from '../channel/state-store.ts';
 import type { AppPaths } from '../app-paths';
-import { DesktopContainer, sendToChannel } from './container';
+import { createDesktopContainer, DesktopContainer, sendToChannel } from './container';
 
 // `app-paths` imports Electron; the container itself is Electron-free.
 vi.mock('electron', () => ({
@@ -187,6 +194,48 @@ function nextMessage(socket: WebSocket): Promise<Record<string, unknown>> {
       resolve(JSON.parse(text) as Record<string, unknown>);
     });
   });
+}
+
+function socialRecord(externalId = 'r-1'): SocialCaptureRecord {
+  const url = `https://www.reddit.com/r/ceramics/comments/${externalId}/mug/`;
+  return {
+    schemaVersion: 1,
+    captureId: `capture-${externalId}`,
+    platform: 'reddit',
+    externalId,
+    kind: 'post',
+    url,
+    title: 'Stoneware mug',
+    provenance: {
+      accessMethod: 'user-assisted',
+      provider: 'chrome-extension',
+      sourceUrl: url,
+      capturedAt: NOW,
+    },
+  };
+}
+
+function socialBatchEnvelope(taskId: string, batchId = 'social-batch-1'): MessageEnvelope {
+  return {
+    id: `msg-${batchId}`,
+    version: '1',
+    type: SOCIAL_CAPTURE_BATCH_ENVELOPE_TYPE,
+    timestamp: NOW,
+    source: 'extension',
+    target: 'desktop',
+    correlationId: taskId,
+    payload: {
+      batchId,
+      taskId,
+      platform: 'reddit',
+      mode: 'task',
+      batchIndex: 0,
+      records: [socialRecord()],
+      done: false,
+      warnings: [],
+      capturedAt: NOW,
+    },
+  };
 }
 
 let harness: Harness;
@@ -482,6 +531,173 @@ describe('DesktopContainer', () => {
         await local.container.stop();
         await rm(root, { recursive: true, force: true });
       }
+    });
+  });
+
+  describe('social capture', () => {
+    let container: DesktopContainer | undefined;
+    let socket: WebSocket | undefined;
+    let root = '';
+
+    beforeAll(async () => {
+      root = await mkdtemp(path.join(tmpdir(), 'pi-container-social-'));
+      const pairing = new PairingManager({
+        store: new ChannelStateStore(path.join(root, 'channel', 'state.json')),
+        createToken: () => 'c'.repeat(64),
+      });
+      await pairing.load();
+      container = createDesktopContainer({
+        appPaths: APP_PATHS,
+        databasePath: ':memory:',
+        runMigrations: true,
+        channelPort: 0,
+        pairing,
+        appVersion: '0.1.0',
+        now: () => new Date(NOW),
+      });
+      await container.start();
+
+      socket = await openSocket(container.channelStatus.port);
+      const pairingFrame = nextMessage(socket);
+      socket.send(
+        JSON.stringify({
+          type: 'channel.hello',
+          protocolVersion: 1,
+          extensionVersion: '0.1.0',
+        }),
+      );
+      await expect(pairingFrame).resolves.toMatchObject({ type: 'channel.pairing' });
+
+      const pending = container.pairing.pendingRequest;
+      expect(pending).toBeDefined();
+      await container.pairing.respondToPairing(pending!.requestId, true);
+      await expect(nextMessage(socket)).resolves.toMatchObject({ type: 'channel.paired' });
+    }, 30_000);
+
+    afterAll(async () => {
+      socket?.close();
+      await container?.stop();
+      if (root.length > 0) {
+        await rm(root, { recursive: true, force: true });
+      }
+    });
+
+    async function startCapture(): Promise<SocialCaptureRunSummary> {
+      const box = container!;
+      const keyword = box.core.repositories.keywords.ensureKeyword('ceramic mug');
+      const taskMessage = nextMessage(socket!);
+      const summary = await box.socialCapture.start({
+        platform: 'reddit',
+        target: { kind: 'search', query: 'ceramic mug' },
+        depth: 'posts_metrics_comments',
+        subject: { type: 'keyword', id: keyword.id },
+      });
+
+      const envelope = await taskMessage;
+      expect(envelope).toMatchObject({
+        type: SOCIAL_CAPTURE_TASK_ENVELOPE_TYPE,
+        version: '1',
+        source: 'desktop',
+        target: 'extension',
+        correlationId: summary.id,
+      });
+      // The channel receives exactly the validated contract payload, including
+      // the caps the service applied from the design defaults.
+      const task = SocialCaptureTaskSchema.parse(envelope.payload);
+      expect(task).toMatchObject({
+        taskId: summary.id,
+        platform: 'reddit',
+        target: { kind: 'search', query: 'ceramic mug' },
+        depth: 'posts_metrics_comments',
+        maxItems: 100,
+        maxPages: 5,
+        maxDetailPosts: 10,
+        maxCommentsPerPost: 100,
+        maxComments: 500,
+      });
+      expect(task.subject).toEqual({ type: 'keyword', id: keyword.id });
+      return summary;
+    }
+
+    it('exposes the social capture gateway with run helpers', () => {
+      const capture = container!.socialCapture;
+      expect(capture).toBeDefined();
+      expect(typeof capture.start).toBe('function');
+      expect(typeof capture.startTask).toBe('function');
+      expect(typeof capture.cancel).toBe('function');
+      expect(typeof capture.getRun).toBe('function');
+      expect(typeof capture.runSummary).toBe('function');
+      expect(typeof capture.listRuns).toBe('function');
+      expect(typeof capture.handleEnvelope).toBe('function');
+      expect(typeof capture.dispose).toBe('function');
+    });
+
+    it('starts a capture and sends a validated social.capture.task envelope', async () => {
+      const summary = await startCapture();
+      expect(summary).toMatchObject({
+        platform: 'reddit',
+        mode: 'task',
+        status: 'pending',
+        postCount: 0,
+        commentCount: 0,
+      });
+      expect(container!.socialCapture.getRun(summary.id)).toEqual(summary);
+      expect(container!.socialCapture.runSummary(summary.id)).toEqual(summary);
+
+      const list = container!.socialCapture.listRuns({ limit: 5 });
+      expect(list.truncated).toBe(false);
+      expect(list.runs).toContainEqual(summary);
+    });
+
+    it('routes a social batch envelope into the capture gateway', async () => {
+      const box = container!;
+      const summary = await startCapture();
+      const updates: { channel: string; payload: unknown }[] = [];
+      const unsubscribe = box.events.onAny((channel, payload) => {
+        updates.push({ channel, payload });
+      });
+
+      try {
+        const batch = socialBatchEnvelope(summary.id);
+        expect(SocialCaptureBatchPayloadSchema.safeParse(batch.payload).success).toBe(true);
+
+        const ack = nextMessage(socket!);
+        socket!.send(JSON.stringify(batch));
+        await expect(ack).resolves.toMatchObject({
+          type: 'social.capture.ack',
+          source: 'desktop',
+          target: 'extension',
+          correlationId: 'social-batch-1',
+          payload: {
+            batchId: 'social-batch-1',
+            status: 'accepted',
+            retryable: false,
+          },
+        });
+
+        const run = box.core.repositories.socialIngestRuns.findById(summary.id);
+        expect(run?.postCount).toBe(1);
+        const update = updates.find((entry) => entry.channel === 'social.capture.updated');
+        expect(update?.payload).toMatchObject({ id: summary.id, postCount: 1 });
+      } finally {
+        unsubscribe();
+      }
+    });
+
+    it('sends a social.capture.cancel envelope when a task is cancelled', async () => {
+      const summary = await startCapture();
+      const cancelMessage = nextMessage(socket!);
+      const cancelled = await container!.socialCapture.cancel(summary.id);
+
+      await expect(cancelMessage).resolves.toMatchObject({
+        type: SOCIAL_CAPTURE_CANCEL_ENVELOPE_TYPE,
+        version: '1',
+        source: 'desktop',
+        target: 'extension',
+        correlationId: summary.id,
+        payload: { taskId: summary.id },
+      });
+      expect(cancelled.status).toBe('cancelled');
     });
   });
 });

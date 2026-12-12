@@ -610,6 +610,9 @@ async function bootstrap(): Promise<void> {
       }),
       social: createSocialIpcHandlers({
         posts: container.core.repositories.socialPosts,
+        comments: container.core.repositories.socialComments,
+        runs: container.core.repositories.socialIngestRuns,
+        capture: container.socialCapture,
       }),
       profit: createProfitIpcHandlers({
         profitEngine: container.core.profitEngine,

@@ -2,24 +2,41 @@ import {
   SocialPlatformSchema,
   type IpcInput,
   type IpcOutput,
+  type SocialCaptureRunSummary,
+  type SocialCommentSummary,
   type SocialContentKind,
   type SocialPlatform,
+  type SocialPostSummary,
   type SocialPostsListInput,
   type SocialPostsListResult,
-  type SocialPostSummary,
+  type SocialStartCaptureInput,
+  type JsonValue,
 } from '@product-scout/contracts';
+import type { SocialCommentRecord, SocialIngestRunRecord } from '@product-scout/database';
+import { AppError, type AppErrorCode } from '@product-scout/shared';
+
+import { toSocialCaptureRunSummary } from '../../channel/social-gateway.ts';
 
 /**
  * `social.*` IPC handlers.
  *
- * Only the list channel exists today: it projects posts that are already
- * persisted, so an empty database renders an empty feed instead of invented
- * rows. Capture controls return with Plan C.
+ * Reads project rows that are already persisted, so an empty database renders
+ * an empty workspace instead of invented rows. Capture start/cancel go through
+ * the core `SocialCaptureService`; every returned run is re-read from the run
+ * repository so the renderer sees persisted state, never a fabricated summary.
  *
  * Registration is intentionally not performed here; the router owns it.
  */
 
-export const SOCIAL_IPC_CHANNELS = ['social.listPosts'] as const;
+/** Every channel the renderer may invoke on the social workspace. */
+export const SOCIAL_IPC_CHANNELS = [
+  'social.startCapture',
+  'social.cancelCapture',
+  'social.getCapture',
+  'social.listCaptures',
+  'social.listPosts',
+  'social.listComments',
+] as const;
 
 export type SocialIpcChannel = (typeof SOCIAL_IPC_CHANNELS)[number];
 
@@ -33,11 +50,85 @@ export const SOCIAL_POSTS_PAGE_SIZE = 50;
 /** Upper bound so a spoofed IPC input cannot ask for the whole corpus. */
 export const SOCIAL_POSTS_PAGE_SIZE_MAX = 200;
 
-/** Hard ceiling on rows read for one page, across all platforms. */
+/** Capture runs per list request when the renderer does not ask for a size. */
+export const SOCIAL_CAPTURES_PAGE_SIZE = 50;
+
+/** Upper bound for the capture-run history. */
+export const SOCIAL_CAPTURES_PAGE_SIZE_MAX = 200;
+
+/** Posts embedded in one capture detail when the renderer does not ask for a size. */
+export const SOCIAL_CAPTURE_POSTS_PAGE_SIZE = 50;
+
+/** Upper bound for posts embedded in one capture detail. */
+export const SOCIAL_CAPTURE_POSTS_PAGE_SIZE_MAX = 200;
+
+/** Comments embedded in one capture detail when the renderer does not ask for a size. */
+export const SOCIAL_CAPTURE_COMMENTS_PAGE_SIZE = 100;
+
+/** Upper bound for comments embedded in one capture detail. */
+export const SOCIAL_CAPTURE_COMMENTS_PAGE_SIZE_MAX = 500;
+
+/** Comments returned for one post when the renderer does not ask for a size. */
+export const SOCIAL_COMMENTS_PAGE_SIZE = 100;
+
+/** Upper bound for comments returned for one post. */
+export const SOCIAL_COMMENTS_PAGE_SIZE_MAX = 500;
+
+/** Hard ceiling on posts read for one page, across all platforms. */
 const SOCIAL_POSTS_SCAN_MAX = 500;
 
 const SUMMARY_TITLE_MAX = 500;
 const SUMMARY_TEXT_MAX = 500;
+const COMMENT_TEXT_MAX = 20_000;
+
+/** Diagnostics kept per run; the newest entries win. */
+const SUMMARY_WARNINGS_MAX = 50;
+const SUMMARY_ERRORS_MAX = 100;
+const ERROR_CODE_MAX = 64;
+const ERROR_MESSAGE_MAX = 500;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function boundedWarnings(warnings: readonly JsonValue[]): string[] {
+  return warnings
+    .filter((warning): warning is string => typeof warning === 'string' && warning.length > 0)
+    .map((warning) => truncate(warning, ERROR_MESSAGE_MAX))
+    .slice(-SUMMARY_WARNINGS_MAX);
+}
+
+function boundedErrors(errors: readonly JsonValue[]): { code: string; message: string }[] {
+  const parsed: { code: string; message: string }[] = [];
+  for (const error of errors) {
+    if (!isRecord(error)) {
+      continue;
+    }
+    const code = error['code'];
+    if (typeof code !== 'string' || code.length === 0) {
+      continue;
+    }
+    const message = error['message'];
+    parsed.push({
+      code: truncate(code, ERROR_CODE_MAX),
+      // A stored error without a message cannot satisfy the summary contract;
+      // surface the code rather than dropping the error or inventing prose.
+      message:
+        typeof message === 'string' && message.length > 0
+          ? truncate(message, ERROR_MESSAGE_MAX)
+          : truncate(code, ERROR_MESSAGE_MAX),
+    });
+  }
+  return parsed.slice(-SUMMARY_ERRORS_MAX);
+}
+
+/**
+ * The IPC error payload is a free-form code string, but `AppError`'s own union
+ * predates the social workspace. The renderer only decodes the serialized
+ * code, so this narrow, documented cast keeps the wire code `NOT_FOUND`
+ * without widening a shared union for one caller.
+ */
+const RUN_NOT_FOUND_CODE = 'NOT_FOUND' as AppErrorCode;
 
 /** Every platform the contract knows, so "all platforms" can be listed. */
 export const SOCIAL_LIST_PLATFORMS: readonly SocialPlatform[] = SocialPlatformSchema.options;
@@ -54,20 +145,78 @@ export interface SocialPostRow {
   authorHandle?: string | undefined;
   publishedAt?: string | undefined;
   lastSeenAt: string;
+  deletedAt?: string | undefined;
 }
 
 /** The read surface these handlers need from `SocialPostRepository`. */
 export interface SocialPostReadPort {
   search(query: string, limit?: number): SocialPostRow[];
   listByPlatform(platform: SocialPlatform, limit?: number): SocialPostRow[];
+  findByIds(ids: readonly string[]): readonly SocialPostRow[];
 }
 
+/** The read surface these handlers need from `SocialCommentRepository`. */
+export interface SocialCommentReadPort {
+  listByRun(runId: string, limit?: number): readonly SocialCommentRecord[];
+  listByPost(postId: string, limit?: number): readonly SocialCommentRecord[];
+}
+
+/** The read surface these handlers need from `SocialIngestRunRepository`. */
+export interface SocialRunReadPort {
+  findById(id: string): SocialIngestRunRecord | undefined;
+  list(input?: {
+    status?: SocialCaptureRunSummary['status'];
+    limit?: number;
+  }): readonly SocialIngestRunRecord[];
+}
+
+/**
+ * Capture lifecycle surface.
+ *
+ * The core `SocialCaptureService.startTask` returns `{ runId }`, while the
+ * desktop container's gateway-facing `startTask` already returns the mapped
+ * summary (`{ id, ... }`). Accepting the run id under either name lets the
+ * container wire either implementation without an adapter; `cancel` may
+ * return either the persisted record or a summary because the handler re-reads
+ * the run anyway.
+ */
+export interface SocialCaptureControlPort {
+  startTask(input: SocialStartCaptureInput): Promise<{ runId?: string; id?: string }>;
+  cancel(runId: string): Promise<unknown>;
+}
+
+/**
+ * Every dependency except posts is optional so a partially wired desktop
+ * reports `NOT_IMPLEMENTED` instead of failing to boot. The container passes
+ * the real repositories once Plan C is wired.
+ */
 export interface SocialIpcDependencies {
   posts: SocialPostReadPort;
+  comments?: SocialCommentReadPort;
+  runs?: SocialRunReadPort;
+  capture?: SocialCaptureControlPort;
 }
 
+/** Guarantees a result never exceeds the contract's maximum length. */
 function truncate(value: string, max: number): string {
-  return value.length <= max ? value : `${value.slice(0, max)}…`;
+  return value.length <= max ? value : `${value.slice(0, max - 1)}…`;
+}
+
+function boundedLimit(value: number | undefined, fallback: number, max: number): number {
+  if (value === undefined || !Number.isFinite(value)) {
+    return fallback;
+  }
+  return Math.min(Math.max(Math.floor(value), 1), max);
+}
+
+function runNotFound(runId: string): AppError {
+  return new AppError(RUN_NOT_FOUND_CODE, `social capture run not found: ${runId}`, {
+    context: { runId },
+  });
+}
+
+function missingService(channel: SocialIpcChannel): AppError {
+  return new AppError('NOT_IMPLEMENTED', `${channel} is not available yet`);
 }
 
 function toSummary(row: SocialPostRow): SocialPostSummary {
@@ -83,6 +232,49 @@ function toSummary(row: SocialPostRow): SocialPostSummary {
     ...(row.publishedAt === undefined ? {} : { publishedAt: row.publishedAt }),
     lastSeenAt: row.lastSeenAt,
   };
+}
+
+function toCommentSummary(row: SocialCommentRecord): SocialCommentSummary {
+  return {
+    id: row.id,
+    postId: row.postId,
+    platform: row.platform,
+    externalId: row.externalId,
+    ...(row.parentId === undefined ? {} : { parentId: row.parentId }),
+    ...(row.text === undefined ? {} : { text: truncate(row.text, COMMENT_TEXT_MAX) }),
+    ...(row.authorHandle === undefined ? {} : { authorHandle: row.authorHandle }),
+    ...(row.publishedAt === undefined ? {} : { publishedAt: row.publishedAt }),
+    collectedAt: row.collectedAt,
+    evidenceIds: row.evidenceId === undefined ? [] : [row.evidenceId],
+  };
+}
+
+/**
+ * Maps a persisted run, or `undefined` when the row cannot be represented.
+ *
+ * The gateway's mapper already bounds diagnostics; re-applying the IPC caps
+ * keeps the renderer contract independent of that projection (warnings 50,
+ * errors 100, code 64, message 500) and never surfaces raw stacks or bodies.
+ */
+function boundedSummary(run: SocialIngestRunRecord): SocialCaptureRunSummary | undefined {
+  const summary = toSocialCaptureRunSummary(run);
+  if (summary === undefined) {
+    return undefined;
+  }
+  return {
+    ...summary,
+    warnings: boundedWarnings(run.warnings),
+    errors: boundedErrors(run.errors),
+  };
+}
+
+/** Maps a persisted run, rejecting rows the summary contract cannot represent. */
+function renderRun(run: SocialIngestRunRecord | undefined, runId: string): SocialCaptureRunSummary {
+  const summary = run === undefined ? undefined : boundedSummary(run);
+  if (summary === undefined) {
+    throw runNotFound(runId);
+  }
+  return summary;
 }
 
 interface PostPage {
@@ -135,9 +327,128 @@ function newestFirst(left: SocialPostRow, right: SocialPostRow): number {
 }
 
 export function createSocialIpcHandlers(dependencies: SocialIpcDependencies): SocialIpcHandlers {
-  const { posts } = dependencies;
+  const { posts, comments, runs, capture } = dependencies;
+
+  function requireRuns(channel: SocialIpcChannel): SocialRunReadPort {
+    if (runs === undefined) {
+      throw missingService(channel);
+    }
+    return runs;
+  }
+
+  function requireComments(channel: SocialIpcChannel): SocialCommentReadPort {
+    if (comments === undefined) {
+      throw missingService(channel);
+    }
+    return comments;
+  }
+
+  function requireCapture(channel: SocialIpcChannel): SocialCaptureControlPort {
+    if (capture === undefined) {
+      throw missingService(channel);
+    }
+    return capture;
+  }
 
   return {
+    'social.startCapture': async (
+      input: SocialStartCaptureInput,
+    ): Promise<SocialCaptureRunSummary> => {
+      const controls = requireCapture('social.startCapture');
+      const runReader = requireRuns('social.startCapture');
+
+      const result = await controls.startTask(input);
+      const runId = result.runId ?? result.id;
+      if (runId === undefined) {
+        throw new AppError(
+          'INTERNAL_ERROR',
+          'social capture service did not report the started run',
+        );
+      }
+      // The service persists the run before returning; a missing row is an
+      // internal fault, not a user error, and is never replaced with a stub.
+      const run = runReader.findById(runId);
+      if (run === undefined) {
+        throw new AppError(
+          'INTERNAL_ERROR',
+          `social capture run could not be read after starting: ${runId}`,
+        );
+      }
+      return renderRun(run, runId);
+    },
+
+    'social.cancelCapture': async (input): Promise<SocialCaptureRunSummary> => {
+      const controls = requireCapture('social.cancelCapture');
+      const runReader = requireRuns('social.cancelCapture');
+
+      if (runReader.findById(input.runId) === undefined) {
+        throw runNotFound(input.runId);
+      }
+      await controls.cancel(input.runId);
+      return renderRun(runReader.findById(input.runId), input.runId);
+    },
+
+    'social.getCapture': async (input) => {
+      const runReader = requireRuns('social.getCapture');
+      const commentReader = requireComments('social.getCapture');
+
+      const run = runReader.findById(input.runId);
+      if (run === undefined) {
+        throw runNotFound(input.runId);
+      }
+      const summary = renderRun(run, input.runId);
+
+      const postLimit = boundedLimit(
+        input.postLimit,
+        SOCIAL_CAPTURE_POSTS_PAGE_SIZE,
+        SOCIAL_CAPTURE_POSTS_PAGE_SIZE_MAX,
+      );
+      const commentLimit = boundedLimit(
+        input.commentLimit,
+        SOCIAL_CAPTURE_COMMENTS_PAGE_SIZE,
+        SOCIAL_CAPTURE_COMMENTS_PAGE_SIZE_MAX,
+      );
+
+      // The lookup is bounded before it reaches SQLite: only the newest
+      // `postLimit` ids are read, and the flag records that older ids exist.
+      const postIds = run.postIds.slice(-postLimit);
+      const postRows = posts.findByIds(postIds).filter((row) => row.deletedAt === undefined);
+
+      // One extra row tells whether the bounded read cut the comment list.
+      const commentRows = commentReader.listByRun(run.id, commentLimit + 1);
+      const commentsTruncated = commentRows.length > commentLimit;
+
+      return {
+        run: summary,
+        posts: postRows.slice(0, postLimit).map(toSummary),
+        comments: commentRows.slice(0, commentLimit).map(toCommentSummary),
+        truncated: run.postIds.length > postLimit || commentsTruncated,
+      };
+    },
+
+    'social.listCaptures': async (input) => {
+      const runReader = requireRuns('social.listCaptures');
+      const limit = boundedLimit(
+        input.limit,
+        SOCIAL_CAPTURES_PAGE_SIZE,
+        SOCIAL_CAPTURES_PAGE_SIZE_MAX,
+      );
+
+      // Read one extra row so truncation is observable without a second query.
+      const rows = runReader.list({
+        ...(input.status === undefined ? {} : { status: input.status }),
+        limit: limit + 1,
+      });
+      const summaries: SocialCaptureRunSummary[] = [];
+      for (const row of rows) {
+        const summary = boundedSummary(row);
+        if (summary !== undefined) {
+          summaries.push(summary);
+        }
+      }
+      return { runs: summaries.slice(0, limit), truncated: rows.length > limit };
+    },
+
     'social.listPosts': async (input: SocialPostsListInput): Promise<SocialPostsListResult> => {
       const limit = Math.min(input.limit ?? SOCIAL_POSTS_PAGE_SIZE, SOCIAL_POSTS_PAGE_SIZE_MAX);
       const offset = Math.max(0, input.offset ?? 0);
@@ -163,6 +474,21 @@ export function createSocialIpcHandlers(dependencies: SocialIpcDependencies): So
         items: rows.slice(offset, offset + limit).map(toSummary),
         total: rows.length,
         warnings,
+      };
+    },
+
+    'social.listComments': async (input) => {
+      const commentReader = requireComments('social.listComments');
+      const limit = boundedLimit(
+        input.limit,
+        SOCIAL_COMMENTS_PAGE_SIZE,
+        SOCIAL_COMMENTS_PAGE_SIZE_MAX,
+      );
+
+      const rows = commentReader.listByPost(input.postId, limit + 1);
+      return {
+        comments: rows.slice(0, limit).map(toCommentSummary),
+        truncated: rows.length > limit,
       };
     },
   };

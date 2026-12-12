@@ -52,6 +52,27 @@ export interface ProductIntelligenceApi {
     listSessions: () => Promise<IpcOutput<'agent.listSessions'>>;
     getSession: (input: AgentSessionIdInput) => Promise<IpcOutput<'agent.getSession'>>;
   };
+  /** Typed social capture helpers; `invoke` remains the generic path. */
+  social: {
+    startCapture: (
+      input: IpcInput<'social.startCapture'>,
+    ) => Promise<IpcOutput<'social.startCapture'>>;
+    cancelCapture: (
+      input: IpcInput<'social.cancelCapture'>,
+    ) => Promise<IpcOutput<'social.cancelCapture'>>;
+    getCapture: (input: IpcInput<'social.getCapture'>) => Promise<IpcOutput<'social.getCapture'>>;
+    listCaptures: (
+      input?: IpcInput<'social.listCaptures'>,
+    ) => Promise<IpcOutput<'social.listCaptures'>>;
+    listPosts: (input: IpcInput<'social.listPosts'>) => Promise<IpcOutput<'social.listPosts'>>;
+    listComments: (
+      input: IpcInput<'social.listComments'>,
+    ) => Promise<IpcOutput<'social.listComments'>>;
+    /** Subscribes to live run summaries; returns an unsubscribe function. */
+    onCaptureUpdated: (
+      listener: (payload: IpcEventPayload<'social.capture.updated'>) => void,
+    ) => () => void;
+  };
 }
 
 /**
@@ -65,17 +86,22 @@ export function createApi(ipcRenderer: IpcRendererLike): ProductIntelligenceApi 
   const invoke = <K extends IpcChannel>(channel: K, input: IpcInput<K>): Promise<IpcOutput<K>> =>
     ipcRenderer.invoke(channel, input).then((result) => result as IpcOutput<K>);
 
+  const on = <K extends IpcEventChannel>(
+    event: K,
+    listener: (payload: IpcEventPayload<K>) => void,
+  ): (() => void) => {
+    const wrapped = (_event: unknown, payload: unknown): void => {
+      listener(payload as IpcEventPayload<K>);
+    };
+    ipcRenderer.on(event, wrapped);
+    return () => {
+      ipcRenderer.removeListener(event, wrapped);
+    };
+  };
+
   return {
     invoke,
-    on(event, listener) {
-      const wrapped = (_event: unknown, payload: unknown): void => {
-        listener(payload as IpcEventPayload<typeof event>);
-      };
-      ipcRenderer.on(event, wrapped);
-      return () => {
-        ipcRenderer.removeListener(event, wrapped);
-      };
-    },
+    on,
     app: {
       getInfo: () => invoke('app.getInfo', undefined),
     },
@@ -99,6 +125,15 @@ export function createApi(ipcRenderer: IpcRendererLike): ProductIntelligenceApi 
       },
       listSessions: () => invoke('agent.listSessions', undefined),
       getSession: (input) => invoke('agent.getSession', input),
+    },
+    social: {
+      startCapture: (input) => invoke('social.startCapture', input),
+      cancelCapture: (input) => invoke('social.cancelCapture', input),
+      getCapture: (input) => invoke('social.getCapture', input),
+      listCaptures: (input) => invoke('social.listCaptures', input ?? {}),
+      listPosts: (input) => invoke('social.listPosts', input),
+      listComments: (input) => invoke('social.listComments', input),
+      onCaptureUpdated: (listener) => on('social.capture.updated', listener),
     },
   };
 }

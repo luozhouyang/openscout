@@ -15,7 +15,7 @@ function fakeRenderer(overrides: Partial<IpcRendererLike> = {}): IpcRendererLike
 }
 
 describe('preload api surface', () => {
-  it('exposes only invoke, on, app, extension, agent and update helpers', () => {
+  it('exposes only invoke, on, app, extension, agent, update and social helpers', () => {
     const api = createApi(fakeRenderer());
 
     expect(Object.keys(api).sort()).toEqual([
@@ -24,6 +24,7 @@ describe('preload api surface', () => {
       'extension',
       'invoke',
       'on',
+      'social',
       'update',
     ]);
     expect(Object.keys(api.app)).toEqual(['getInfo']);
@@ -35,6 +36,15 @@ describe('preload api surface', () => {
     ]);
     expect(Object.keys(api.agent).sort()).toEqual(['chat', 'getSession', 'listSessions']);
     expect(Object.keys(api.agent.chat).sort()).toEqual(['cancel', 'reconnect', 'start']);
+    expect(Object.keys(api.social).sort()).toEqual([
+      'cancelCapture',
+      'getCapture',
+      'listCaptures',
+      'listComments',
+      'listPosts',
+      'onCaptureUpdated',
+      'startCapture',
+    ]);
     expect(api).not.toHaveProperty('ipcRenderer');
     expect(api).not.toHaveProperty('require');
     expect(api).not.toHaveProperty('process');
@@ -136,6 +146,56 @@ describe('preload api surface', () => {
 
     await expect(api.app.getInfo()).resolves.toMatchObject({ version: '0.1.0' });
     expect(invoke).toHaveBeenCalledWith('app.getInfo', undefined);
+  });
+
+  it('delegates social capture helpers to their contract channels', async () => {
+    const invoke = vi.fn(async () => undefined);
+    const api = createApi(fakeRenderer({ invoke }));
+    const start = {
+      platform: 'reddit' as const,
+      target: { kind: 'search' as const, query: 'ceramic mug' },
+      depth: 'posts_metrics' as const,
+      subject: { type: 'keyword' as const, id: 'keyword-1' },
+    };
+
+    await api.social.startCapture(start);
+    await api.social.cancelCapture({ runId: 'run-1' });
+    await api.social.getCapture({ runId: 'run-1', postLimit: 10 });
+    await api.social.listCaptures();
+    await api.social.listCaptures({ status: 'running' });
+    await api.social.listPosts({ platform: 'reddit' });
+    await api.social.listComments({ postId: 'post-1' });
+
+    expect(invoke.mock.calls).toEqual([
+      ['social.startCapture', start],
+      ['social.cancelCapture', { runId: 'run-1' }],
+      ['social.getCapture', { runId: 'run-1', postLimit: 10 }],
+      ['social.listCaptures', {}],
+      ['social.listCaptures', { status: 'running' }],
+      ['social.listPosts', { platform: 'reddit' }],
+      ['social.listComments', { postId: 'post-1' }],
+    ]);
+  });
+
+  it('subscribes to social capture updates and unsubscribes the wrapped listener', () => {
+    const listeners = new Map<string, Listener>();
+    const on = vi.fn((channel: string, listener: Listener) => {
+      listeners.set(channel, listener);
+    });
+    const removeListener = vi.fn();
+    const api = createApi(fakeRenderer({ on, removeListener }));
+    const handler = vi.fn();
+
+    const unsubscribe = api.social.onCaptureUpdated(handler);
+    const wrapped = listeners.get('social.capture.updated');
+    expect(wrapped).toBeDefined();
+
+    const payload = { id: 'run-1', status: 'running' };
+    wrapped?.({}, payload);
+    expect(handler).toHaveBeenCalledWith(payload);
+
+    unsubscribe();
+    expect(removeListener).toHaveBeenCalledWith('social.capture.updated', wrapped);
   });
 
   it('delegates agent chat helpers to their contract channels', async () => {
