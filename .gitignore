@@ -4,6 +4,9 @@ artifacts/
 # Raw social captures: sanitize into tests/fixtures/social/captured before committing
 .social-captures/
 
+# Persistent marketplace login profile (contains cookies; never commit)
+.marketplace-captures/
+
 # Logs
 logs
 *.log

@@ -16,8 +16,11 @@
     "check:fix": "vp check --fix",
     "check:boundaries": "vpx tools/check-boundaries/src/bin.ts",
     "social-capture:record": "vpx tools/social-capture/record.ts",
+    "social-capture:extension-record": "vpx tools/social-capture/extension-capture.ts",
     "social-capture:sanitize": "vpx tools/social-capture/sanitize.ts",
     "social-capture:probe": "vpx tools/social-capture/probe.ts",
+    "marketplace:probe": "vpx tools/marketplace-probe/probe.ts",
+    "marketplace:login": "vpx tools/marketplace-probe/probe.ts --login-only",
     "ready": "vp check && pnpm check:boundaries && vp run -r test && vp run -r build"
   },
   "devDependencies": {
