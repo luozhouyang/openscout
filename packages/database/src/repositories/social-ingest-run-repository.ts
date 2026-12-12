@@ -8,6 +8,12 @@ import { nowIso, parseJson, stringifyJson } from './json.ts';
 
 export type SocialIngestRunKind = 'api' | 'zeeschuimer-import' | 'user-assisted' | 'provider';
 
+/** Capture runs are started by a task or streamed from a browsing session. */
+export type SocialCaptureRunMode = 'task' | 'session';
+
+/** Upper bound for the idempotency batch ids carried on a run. */
+const SOCIAL_INGEST_RUN_BATCH_ID_LIMIT = 1000;
+
 export type SocialIngestRunStatus =
   | 'pending'
   | 'running'
@@ -26,6 +32,15 @@ export interface CreateSocialIngestRunInput {
   kind: SocialIngestRunKind;
   accessMethod: SocialAccessMethod;
   provider: string;
+  mode?: SocialCaptureRunMode | undefined;
+  target?: JsonObject | undefined;
+  subject?: JsonObject | undefined;
+  adapterVersion?: string | undefined;
+  extensionVersion?: string | undefined;
+  postCount?: number | undefined;
+  commentCount?: number | undefined;
+  postIds?: string[] | undefined;
+  batchIds?: string[] | undefined;
   sourceId?: string | undefined;
   query?: string | undefined;
   platforms?: string[] | undefined;
@@ -45,6 +60,15 @@ export interface CreateSocialIngestRunInput {
 
 export interface UpdateSocialIngestRunInput {
   status?: SocialIngestRunStatus | undefined;
+  mode?: SocialCaptureRunMode | undefined;
+  target?: JsonObject | undefined;
+  subject?: JsonObject | undefined;
+  adapterVersion?: string | undefined;
+  extensionVersion?: string | undefined;
+  postCount?: number | undefined;
+  commentCount?: number | undefined;
+  postIds?: string[] | undefined;
+  batchIds?: string[] | undefined;
   recordCount?: number | undefined;
   importedCount?: number | undefined;
   updatedCount?: number | undefined;
@@ -83,6 +107,15 @@ export interface SocialIngestRunRecord {
   kind: SocialIngestRunKind;
   accessMethod: SocialAccessMethod;
   provider: string;
+  mode?: SocialCaptureRunMode | undefined;
+  target?: JsonObject | undefined;
+  subject?: JsonObject | undefined;
+  adapterVersion?: string | undefined;
+  extensionVersion?: string | undefined;
+  postCount: number;
+  commentCount: number;
+  postIds: string[];
+  batchIds: string[];
   sourceId?: string | undefined;
   query?: string | undefined;
   platforms: string[];
@@ -117,37 +150,24 @@ export class SocialIngestRunRepository {
   constructor(private readonly db: DatabaseClient) {}
 
   create(input: CreateSocialIngestRunInput): SocialIngestRunRecord {
-    const row = this.db
-      .insert(socialIngestRuns)
-      .values({
-        id: input.id,
-        kind: input.kind,
-        accessMethod: input.accessMethod,
-        provider: input.provider,
-        sourceId: input.sourceId ?? null,
-        query: input.query ?? null,
-        platformsJson: JSON.stringify(input.platforms ?? []),
-        windowFrom: input.windowFrom ?? null,
-        windowTo: input.windowTo ?? null,
-        status: input.status ?? 'pending',
-        filePath: input.filePath ?? null,
-        fileHash: input.fileHash ?? null,
-        warningsJson: JSON.stringify(input.warnings ?? []),
-        errorsJson: JSON.stringify(input.errors ?? []),
-        costJson: stringifyJson(input.cost ?? {}),
-        startedAt: input.startedAt ?? null,
-        completedAt: input.completedAt ?? null,
-        createdAt: input.createdAt ?? nowIso(),
-      })
-      .returning()
-      .get();
-
+    const row = this.db.insert(socialIngestRuns).values(toValues(input)).returning().get();
     return toRecord(row);
   }
 
   update(id: string, input: UpdateSocialIngestRunInput): SocialIngestRunRecord | undefined {
     const set: Partial<typeof socialIngestRuns.$inferInsert> = {
       ...(input.status !== undefined ? { status: input.status } : {}),
+      ...(input.mode !== undefined ? { mode: input.mode } : {}),
+      ...(input.target !== undefined ? { targetJson: stringifyJson(input.target) } : {}),
+      ...(input.subject !== undefined ? { subjectJson: stringifyJson(input.subject) } : {}),
+      ...(input.adapterVersion !== undefined ? { adapterVersion: input.adapterVersion } : {}),
+      ...(input.extensionVersion !== undefined ? { extensionVersion: input.extensionVersion } : {}),
+      ...(input.postCount !== undefined ? { postCount: input.postCount } : {}),
+      ...(input.commentCount !== undefined ? { commentCount: input.commentCount } : {}),
+      ...(input.postIds !== undefined ? { postIdsJson: JSON.stringify(input.postIds) } : {}),
+      ...(input.batchIds !== undefined
+        ? { batchIdsJson: JSON.stringify(boundBatchIds(input.batchIds)) }
+        : {}),
       ...(input.recordCount !== undefined ? { recordCount: input.recordCount } : {}),
       ...(input.importedCount !== undefined ? { importedCount: input.importedCount } : {}),
       ...(input.updatedCount !== undefined ? { updatedCount: input.updatedCount } : {}),
@@ -222,12 +242,64 @@ export class SocialIngestRunRepository {
   }
 }
 
+function toValues(input: CreateSocialIngestRunInput): typeof socialIngestRuns.$inferInsert {
+  return {
+    id: input.id,
+    kind: input.kind,
+    accessMethod: input.accessMethod,
+    provider: input.provider,
+    mode: input.mode ?? null,
+    targetJson: input.target === undefined ? null : stringifyJson(input.target),
+    subjectJson: input.subject === undefined ? null : stringifyJson(input.subject),
+    adapterVersion: input.adapterVersion ?? null,
+    extensionVersion: input.extensionVersion ?? null,
+    postCount: input.postCount ?? 0,
+    commentCount: input.commentCount ?? 0,
+    postIdsJson: JSON.stringify(input.postIds ?? []),
+    batchIdsJson: JSON.stringify(boundBatchIds(input.batchIds ?? [])),
+    sourceId: input.sourceId ?? null,
+    query: input.query ?? null,
+    platformsJson: JSON.stringify(input.platforms ?? []),
+    windowFrom: input.windowFrom ?? null,
+    windowTo: input.windowTo ?? null,
+    status: input.status ?? 'pending',
+    filePath: input.filePath ?? null,
+    fileHash: input.fileHash ?? null,
+    warningsJson: JSON.stringify(input.warnings ?? []),
+    errorsJson: JSON.stringify(input.errors ?? []),
+    costJson: stringifyJson(input.cost ?? {}),
+    startedAt: input.startedAt ?? null,
+    completedAt: input.completedAt ?? null,
+    createdAt: input.createdAt ?? nowIso(),
+  };
+}
+
+/** Keeps the newest batch ids; a run never stores more than the cap. */
+function boundBatchIds(ids: string[]): string[] {
+  return ids.length <= SOCIAL_INGEST_RUN_BATCH_ID_LIMIT
+    ? ids
+    : ids.slice(ids.length - SOCIAL_INGEST_RUN_BATCH_ID_LIMIT);
+}
+
 function toRecord(row: SocialIngestRunRow): SocialIngestRunRecord {
   return {
     id: row.id,
     kind: row.kind as SocialIngestRunKind,
     accessMethod: row.accessMethod as SocialAccessMethod,
     provider: row.provider,
+    ...(row.mode === null ? {} : { mode: row.mode as SocialCaptureRunMode }),
+    ...(row.targetJson === null
+      ? {}
+      : { target: parseJson<JsonObject | undefined>(row.targetJson, undefined) }),
+    ...(row.subjectJson === null
+      ? {}
+      : { subject: parseJson<JsonObject | undefined>(row.subjectJson, undefined) }),
+    ...(row.adapterVersion === null ? {} : { adapterVersion: row.adapterVersion }),
+    ...(row.extensionVersion === null ? {} : { extensionVersion: row.extensionVersion }),
+    postCount: row.postCount,
+    commentCount: row.commentCount,
+    postIds: parseJson<string[]>(row.postIdsJson, []),
+    batchIds: parseJson<string[]>(row.batchIdsJson, []),
     ...(row.sourceId === null ? {} : { sourceId: row.sourceId }),
     ...(row.query === null ? {} : { query: row.query }),
     platforms: parseJson<string[]>(row.platformsJson, []),

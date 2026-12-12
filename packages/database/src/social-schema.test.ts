@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createDatabase } from './client.ts';
+import { SocialIngestRunRepository } from './repositories/social-ingest-run-repository.ts';
 
 type Handle = ReturnType<typeof createDatabase>;
 
@@ -268,5 +269,66 @@ describe('social FTS', () => {
 
     handle.sqlite.prepare('DELETE FROM social_comments WHERE id = ?').run('comment-1');
     expect(searchFts('social_comment_fts', 'rug')).toHaveLength(0);
+  });
+});
+
+describe('social capture run metadata', () => {
+  it('stores capture run metadata and idempotency state', () => {
+    const runs = new SocialIngestRunRepository(handle.db);
+    const created = runs.create({
+      id: 'run-capture-1',
+      kind: 'user-assisted',
+      accessMethod: 'user-assisted',
+      provider: 'chrome-extension',
+      mode: 'task',
+      target: { kind: 'search', query: 'stoneware mug' },
+      subject: { type: 'keyword', id: 'kw-1' },
+      adapterVersion: 'reddit-v1',
+      extensionVersion: '0.1.0',
+      postCount: 0,
+      commentCount: 0,
+      postIds: [],
+      batchIds: [],
+      status: 'pending',
+      startedAt: '2026-12-12T00:00:00.000Z',
+      createdAt: '2026-12-12T00:00:00.000Z',
+    });
+
+    expect(created.mode).toBe('task');
+    expect(created.target).toEqual({ kind: 'search', query: 'stoneware mug' });
+    expect(created.subject).toEqual({ type: 'keyword', id: 'kw-1' });
+    expect(created.postIds).toEqual([]);
+    expect(created.batchIds).toEqual([]);
+
+    const updated = runs.update('run-capture-1', {
+      status: 'running',
+      postCount: 3,
+      commentCount: 5,
+      postIds: ['sp-1', 'sp-2', 'sp-3'],
+      batchIds: ['batch-1'],
+    });
+    expect(updated?.postCount).toBe(3);
+    expect(updated?.commentCount).toBe(5);
+    expect(updated?.postIds).toEqual(['sp-1', 'sp-2', 'sp-3']);
+    expect(updated?.batchIds).toEqual(['batch-1']);
+  });
+
+  it('adds capture metadata columns to social_ingest_runs', () => {
+    const columns = handle.sqlite.prepare('PRAGMA table_info(social_ingest_runs)').all() as {
+      name: string;
+    }[];
+    for (const name of [
+      'mode',
+      'target_json',
+      'subject_json',
+      'adapter_version',
+      'extension_version',
+      'post_count',
+      'comment_count',
+      'post_ids_json',
+      'batch_ids_json',
+    ]) {
+      expect(columns.map((column) => column.name)).toContain(name);
+    }
   });
 });

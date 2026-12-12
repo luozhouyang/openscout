@@ -50,6 +50,10 @@ describe('SocialIngestRunRepository', () => {
       updatedCount: 0,
       skippedCount: 0,
       errorCount: 0,
+      postCount: 0,
+      commentCount: 0,
+      postIds: [],
+      batchIds: [],
       cost: {},
       warnings: [],
       errors: [],
@@ -129,6 +133,16 @@ describe('SocialIngestRunRepository', () => {
     expect(repository.list({ kind: 'api' }).map((run) => run.id)).toEqual(['run-api']);
     expect(repository.list({ status: 'completed' }).map((run) => run.id)).toEqual(['run-a']);
     expect(repository.list({ limit: 2 }).map((run) => run.id)).toEqual(['run-api', 'run-a']);
+  });
+
+  it('keeps at most the newest 1,000 batch ids', () => {
+    repository.create(runInput());
+    const ids = Array.from({ length: 1_005 }, (_, index) => `batch-${index}`);
+    const updated = repository.update('run-1', { batchIds: ids });
+
+    expect(updated?.batchIds).toHaveLength(1_000);
+    expect(updated?.batchIds[0]).toBe('batch-5');
+    expect(updated?.batchIds.at(-1)).toBe('batch-1004');
   });
 
   it('returns empty results on an empty database', () => {
