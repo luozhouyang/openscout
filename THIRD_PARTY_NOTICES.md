@@ -16,15 +16,15 @@ license observed at the time of writing, and what this repository does and does 
 
 ## Upstream projects
 
-| Project | License | Link | How we use it |
-| --- | --- | --- | --- |
-| Zeeschuimer | MPL-2.0 | <https://github.com/digitalmethodsinitiative/zeeschuimer> | Behavior and NDJSON export format reference; user-exported files are imported as data. Not bundled, forked or modified. |
-| 4CAT | MPL-2.0 | <https://github.com/digitalmethodsinitiative/4cat> | Conceptual reference for dataset import and analysis workflow. Not embedded or invoked. |
-| yt-dlp | Unlicense | <https://github.com/yt-dlp/yt-dlp> | Reference for public YouTube metadata fields and error categories. Not a dependency. |
-| gallery-dl | GPL-2.0 | <https://github.com/mikf/gallery-dl> | High-level media and pagination behavior reference only. Not bundled, not invoked, not distributed. |
-| Instaloader | MIT | <https://github.com/instaloader/instaloader> | Reference for Instagram field inventory and rate-limit behavior. Not a dependency; no sessions or cookies are handled. |
-| snscrape | GPL-3.0 | <https://github.com/JustAnotherArchivist/snscrape> | Historical reference only (credential-less X collection no longer works). Not used at runtime. |
-| InsightSocial | No license (all rights reserved) | No source relied upon | Product-shape reference only. No code, UI, schema or assets used. |
+| Project       | License                          | Link                                                      | How we use it                                                                                                           |
+| ------------- | -------------------------------- | --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| Zeeschuimer   | MPL-2.0                          | <https://github.com/digitalmethodsinitiative/zeeschuimer> | Behavior and NDJSON export format reference; user-exported files are imported as data. Not bundled, forked or modified. |
+| 4CAT          | MPL-2.0                          | <https://github.com/digitalmethodsinitiative/4cat>        | Conceptual reference for dataset import and analysis workflow. Not embedded or invoked.                                 |
+| yt-dlp        | Unlicense                        | <https://github.com/yt-dlp/yt-dlp>                        | Reference for public YouTube metadata fields and error categories. Not a dependency.                                    |
+| gallery-dl    | GPL-2.0                          | <https://github.com/mikf/gallery-dl>                      | High-level media and pagination behavior reference only. Not bundled, not invoked, not distributed.                     |
+| Instaloader   | MIT                              | <https://github.com/instaloader/instaloader>              | Reference for Instagram field inventory and rate-limit behavior. Not a dependency; no sessions or cookies are handled.  |
+| snscrape      | GPL-3.0                          | <https://github.com/JustAnotherArchivist/snscrape>        | Historical reference only (credential-less X collection no longer works). Not used at runtime.                          |
+| InsightSocial | No license (all rights reserved) | No source relied upon                                     | Product-shape reference only. No code, UI, schema or assets used.                                                       |
 
 ## Per-project notices
 
