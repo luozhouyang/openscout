@@ -87,6 +87,9 @@ export const CAPTURED_MANIFEST_FILE = 'manifest.json';
 /** Current manifest schema version. */
 export const MANIFEST_VERSION = 1;
 
+/** Content type of a Reddit SDUI HTML partial response. */
+export const REDDIT_PARTIAL_CONTENT_TYPE = 'text/vnd.reddit.partial+html';
+
 /**
  * Version of the sanitizer rules. Bump whenever a replacement rule changes;
  * every regenerated fixture records the version that produced it.
@@ -430,11 +433,13 @@ export async function validateCapturedManifest(
     }
 
     const contentType = entry['contentType'];
-    if (typeof contentType !== 'string' || !contentType.toLowerCase().includes('json')) {
+    const isJson = typeof contentType === 'string' && contentType.toLowerCase().includes('json');
+    const isRedditPartial = platform === 'reddit' && contentType === REDDIT_PARTIAL_CONTENT_TYPE;
+    if (!isJson && !isRedditPartial) {
       addIssue(
         issues,
         'invalid-manifest',
-        `${label}.contentType must describe JSON`,
+        `${label}.contentType must describe JSON or a Reddit HTML partial`,
         resolvedManifestPath,
       );
     }

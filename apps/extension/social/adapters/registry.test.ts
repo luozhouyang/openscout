@@ -112,22 +112,31 @@ describe('createSocialAdapterRegistry invariants', () => {
     ).toThrow(/Duplicate social platform adapter: reddit/);
   });
 
-  it('registers fixture-backed adapters and keeps Reddit/Instagram unsupported', () => {
+  it('registers fixture-backed adapters and keeps only Instagram unsupported', () => {
     const registry = createDefaultSocialAdapterRegistry();
 
     expect(registry.all().map((adapter) => adapter.platform)).toEqual(PLATFORMS);
-    for (const platform of ['tiktok', 'pinterest', 'youtube', 'x'] as const) {
+    for (const platform of ['tiktok', 'pinterest', 'reddit', 'youtube', 'x'] as const) {
       const adapter = registry.get(platform);
       expect(adapter?.version).not.toBe(UNSUPPORTED_ADAPTER_VERSION);
       expect(adapter?.capabilities.search).toBe(true);
       expect(adapter?.capabilities.detail).toBe(false);
       expect(adapter?.capabilities.comments).toBe(false);
     }
-    for (const platform of ['reddit', 'instagram'] as const) {
-      const adapter = registry.get(platform);
-      expect(adapter?.version).toBe(UNSUPPORTED_ADAPTER_VERSION);
-      expect(adapter?.capabilities).toEqual({ search: false, detail: false, comments: false });
-    }
+
+    const reddit = registry.get('reddit');
+    expect(reddit?.version).toBe('1');
+    expect(reddit?.capabilities).toEqual({ search: true, detail: false, comments: false });
+    expect(reddit?.matchesPage(new URL('https://www.reddit.com/search/?q=mug'))).toBe('search');
+    expect(
+      reddit?.matchesResponse(
+        new URL('https://www.reddit.com/svc/shreddit/search/?q=mug&type=posts'),
+      ),
+    ).toBe(true);
+
+    const instagram = registry.get('instagram');
+    expect(instagram?.version).toBe(UNSUPPORTED_ADAPTER_VERSION);
+    expect(instagram?.capabilities).toEqual({ search: false, detail: false, comments: false });
 
     // Capability reporting is per adapter, so a platform that later proves only
     // comments still reports the others as false.

@@ -2,10 +2,11 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { JSDOM } from 'jsdom';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { readCapturedManifest, sha256, validateCapturedManifest } from './manifest.ts';
-import { sanitizeBody, sanitizeCapture } from './sanitize.ts';
+import { sanitizeBody, sanitizeCapture, sanitizeRedditPartialHtml } from './sanitize.ts';
 
 const tempDirectories: string[] = [];
 
@@ -25,6 +26,7 @@ interface CaptureOverrides {
   platform?: string;
   url?: string;
   capturedAt?: string;
+  contentType?: string;
 }
 
 async function writeCapture(
@@ -38,6 +40,7 @@ async function writeCapture(
   const platform = overrides.platform ?? 'reddit';
   const baseUrl = overrides.url ?? 'https://www.reddit.com/r/webdev/comments/abc/slug/';
   const capturedAt = overrides.capturedAt ?? '2026-12-12T00:00:00.000Z';
+  const contentType = overrides.contentType ?? 'application/json; charset=utf-8';
   const responses: Array<Record<string, unknown>> = [];
 
   for (const [index, body] of bodies.entries()) {
@@ -47,7 +50,7 @@ async function writeCapture(
     const payload = {
       url,
       status: 200,
-      contentType: 'application/json; charset=utf-8',
+      contentType,
       capturedAt,
       body,
     };
@@ -57,7 +60,7 @@ async function writeCapture(
       file: `responses/${file}`,
       url,
       status: 200,
-      contentType: 'application/json; charset=utf-8',
+      contentType,
       bytes: Buffer.byteLength(serialized),
       sha256: sha256(serialized),
     });
@@ -249,6 +252,180 @@ describe('sanitizeBody', () => {
   });
 });
 
+const redditPartialHtml = (): string => {
+  const tracking = {
+    action_info: { position: 0, relative_position: 0, type: 'post' },
+    post: {
+      id: 't3_rawpost',
+      nsfw: true,
+      spoiler: false,
+      title: 'Real title text',
+    },
+    profile: { id: 't2_rawuser', name: 'real_author' },
+    search: {
+      safe_search: 'UNAVAILABLE',
+      structure_type: 'search',
+      snippet: 'Real snippet text',
+      snippet_id: 't1_rawcomment',
+    },
+    subreddit: {
+      id: 't5_rawsub',
+      name: 'RealSub',
+      nsfw: false,
+      quarantined: true,
+    },
+    discovery_unit: {
+      id: 'search_posts',
+      name: 'posts',
+      title: 'Posts',
+      type: 'serp_listing',
+      items: ['t3_rawpost'],
+    },
+  };
+
+  return `<faceplate-loader name="SearchResults" loading="eager"></faceplate-loader>
+<div data-testid="search-post-with-content-preview">
+  <search-telemetry-tracker data-faceplate-tracking-context='${JSON.stringify(tracking)}'>
+    <a data-testid="post-title" href="/r/RealSub/comments/rawpost/real_slug/" aria-label="Real title text">Real title text</a>
+  </search-telemetry-tracker>
+  <a data-testid="post-title-text" id="search-post-title-t3_rawpost" href="/r/RealSub/comments/rawpost/real_slug/">Real <span data-testid="post-title-query">title</span> text</a>
+  <div data-testid="search-counter-row">
+    <span><faceplate-number number="42628" pretty=""></faceplate-number> votes</span>
+    <span>·</span>
+    <span><faceplate-number number="1877" pretty=""></faceplate-number> comments</span>
+  </div>
+  <faceplate-timeago ts="2022-12-22T14:35:34.988Z"><time datetime="2022-12-22T14:35:34.988Z" title="Thursday, December 22, 2022">4y</time></faceplate-timeago>
+  <faceplate-img data-testid="search_post_thumbnail" src="https://b.thumbs.redditmedia.com/abc.jpg"></faceplate-img>
+</div>
+<faceplate-partial loading="lazy" src="/svc/shreddit/search/?q=real+query&type=posts&cursor=secretcursor"></faceplate-partial>`;
+};
+
+function parseHtml(html: string): Document {
+  return new JSDOM(html, { contentType: 'text/html' }).window.document;
+}
+
+describe('sanitizeRedditPartialHtml', () => {
+  it('pseudonymizes ids, authors, subreddits, text and media while keeping shape', () => {
+    const sanitized = sanitizeRedditPartialHtml(redditPartialHtml(), 'reddit');
+    const lowered = sanitized.toLowerCase();
+
+    for (const raw of [
+      't3_rawpost',
+      't2_rawuser',
+      't5_rawsub',
+      'real_author',
+      'realsub',
+      'real title text',
+      'real snippet text',
+      'real_slug',
+      'rawcomment',
+      'thumbs.redditmedia.com',
+      'real+query',
+      'secretcursor',
+    ]) {
+      expect(lowered).not.toContain(raw);
+    }
+
+    expect(sanitized).toMatch(/t3_[a-f0-9]{12}/);
+    expect(sanitized).toMatch(/t2_[a-f0-9]{12}/);
+    expect(sanitized).toMatch(/t5_[a-f0-9]{12}/);
+    expect(sanitized).toMatch(/subreddit_[a-f0-9]{12}/);
+    expect(sanitized).toMatch(/name:[a-f0-9]{12}/);
+    expect(sanitized).toMatch(/text:[a-f0-9]{12}/);
+
+    const document = parseHtml(sanitized);
+    const card = document.querySelector('div[data-testid="search-post-with-content-preview"]');
+    expect(card).not.toBeNull();
+    if (card === null) {
+      return;
+    }
+
+    const tracking = JSON.parse(
+      card
+        .querySelector('search-telemetry-tracker')
+        ?.getAttribute('data-faceplate-tracking-context') ?? '{}',
+    ) as Record<string, Record<string, unknown>>;
+
+    const postId = tracking['post']?.['id'];
+    const subredditName = tracking['subreddit']?.['name'];
+    expect(typeof postId).toBe('string');
+    expect(postId).toMatch(/^t3_[a-f0-9]{12}$/);
+    if (typeof postId !== 'string') {
+      return;
+    }
+    expect(tracking['profile']?.['id']).toMatch(/^t2_[a-f0-9]{12}$/);
+    expect(tracking['profile']?.['name']).toMatch(/^name:[a-f0-9]{12}$/);
+    expect(tracking['subreddit']?.['id']).toMatch(/^t5_[a-f0-9]{12}$/);
+    expect(subredditName).toMatch(/^subreddit_[a-f0-9]{12}$/);
+    expect(tracking['post']?.['title']).toMatch(/^text:[a-f0-9]{12}$/);
+    expect(tracking['search']?.['snippet']).toMatch(/^text:[a-f0-9]{12}$/);
+    expect(tracking['search']?.['snippet_id']).toMatch(/^t1_[a-f0-9]{12}$/);
+    expect(tracking['post']?.['nsfw']).toBe(true);
+    expect(tracking['post']?.['spoiler']).toBe(false);
+    expect(tracking['subreddit']?.['quarantined']).toBe(true);
+    expect(tracking['action_info']?.['type']).toBe('post');
+    expect(tracking['discovery_unit']?.['id']).toBe('search_posts');
+    expect(tracking['discovery_unit']?.['type']).toBe('serp_listing');
+    expect(tracking['discovery_unit']?.['items']).toEqual([postId]);
+
+    const titleAnchor = card.querySelector('a[data-testid="post-title"]');
+    const href = titleAnchor?.getAttribute('href') ?? '';
+    const hrefMatch =
+      /^\/r\/(subreddit_[a-f0-9]{12})\/comments\/([a-f0-9]{12})\/post_([a-f0-9]{12})\/$/.exec(href);
+    expect(hrefMatch).not.toBeNull();
+    expect(hrefMatch?.[1]).toBe(subredditName);
+    expect(postId).toBe(`t3_${hrefMatch?.[2]}`);
+
+    expect(
+      card.querySelector('[data-testid="search_post_thumbnail"]')?.getAttribute('src'),
+    ).toMatch(/^https:\/\/example\.invalid\/[a-f0-9]{12}$/);
+    expect(card.querySelector('[data-testid="post-title-text"]')?.getAttribute('id')).toBe(
+      `search-post-title-${postId}`,
+    );
+
+    const counterNumbers = [...card.querySelectorAll('faceplate-number[number]')].map((element) =>
+      element.getAttribute('number'),
+    );
+    expect(counterNumbers).toEqual(['42628', '1877']);
+    expect(card.querySelector('faceplate-timeago')?.getAttribute('ts')).toBe(
+      '2022-12-22T14:35:34.988Z',
+    );
+    expect(card.querySelector('time')?.getAttribute('datetime')).toBe('2022-12-22T14:35:34.988Z');
+
+    const next = document.querySelector('faceplate-partial');
+    const nextSrc = next?.getAttribute('src') ?? '';
+    const nextUrl = new URL(nextSrc, 'https://www.reddit.com');
+    expect(nextUrl.pathname).toBe('/svc/shreddit/search/');
+    expect(nextUrl.searchParams.get('type')).toBe('posts');
+    expect(nextUrl.searchParams.get('q')).toMatch(/^query:[a-f0-9]{12}$/);
+    expect(nextUrl.searchParams.get('cursor')).toMatch(/^cursor:[a-f0-9]{12}$/);
+  });
+
+  it('is deterministic and sanitizes shreddit-post attributes', () => {
+    const feed = `<shreddit-post id="t3_feed" permalink="/r/RealSub/comments/feed/slug/" post-title="Real title" author="real_author" author-id="t2_author" subreddit-name="RealSub" subreddit-id="t5_sub" score="42" comment-count="7" created-timestamp="2025-01-02T03:04:05.000000+0000" post-type="image" domain="i.redd.it" is-nsfw=""><img data-post-media-primary src="https://i.redd.it/a.jpg"></shreddit-post>`;
+    const first = sanitizeRedditPartialHtml(feed, 'reddit');
+    const second = sanitizeRedditPartialHtml(feed, 'reddit');
+
+    expect(first).toBe(second);
+    expect(first).not.toContain('real_author');
+    expect(first).not.toContain('RealSub');
+    expect(first).not.toContain('i.redd.it');
+    expect(first).not.toContain('t3_feed');
+    expect(first).toMatch(/t3_[a-f0-9]{12}/);
+    expect(first).toMatch(/t2_[a-f0-9]{12}/);
+    expect(first).toMatch(/t5_[a-f0-9]{12}/);
+
+    const element = parseHtml(first).querySelector('shreddit-post');
+    expect(element?.getAttribute('score')).toBe('42');
+    expect(element?.getAttribute('comment-count')).toBe('7');
+    expect(element?.getAttribute('created-timestamp')).toBe('2025-01-02T03:04:05.000000+0000');
+    expect(element?.getAttribute('post-type')).toBe('image');
+    expect(element?.getAttribute('author')).toMatch(/^name:[a-f0-9]{12}$/);
+    expect(element?.querySelector('img')?.getAttribute('src')).toMatch(
+      /^https:\/\/example\.invalid\/[a-f0-9]{12}$/,
+    );
+  });
+});
 describe('sanitizeCapture', () => {
   it('writes a deterministic fixture and manifest with hashes and a stripped source URL', async () => {
     const root = await makeTempDirectory();
@@ -367,5 +544,60 @@ describe('sanitizeCapture', () => {
         outDir: join(root, 'fixtures'),
       }),
     ).rejects.toThrow(/does not match raw capture platform/);
+  });
+
+  it('writes a Reddit HTML partial wrapper with the partial content type', async () => {
+    const root = await makeTempDirectory();
+    const captureDirectory = join(root, 'raw');
+    const outDir = join(root, 'fixtures');
+    const html = redditPartialHtml();
+    await writeCapture(captureDirectory, [html], {
+      contentType: 'text/vnd.reddit.partial+html; charset=utf-8',
+    });
+
+    const result = await sanitizeCapture({ captureDir: captureDirectory, kind: 'search', outDir });
+    const bytes = await readFile(result.fixturePath);
+    const fixture = JSON.parse(bytes.toString('utf8')) as {
+      status?: number;
+      contentType?: string;
+      capturedAt?: string;
+      body?: unknown;
+    };
+
+    expect(result.entry).toMatchObject({
+      name: 'search',
+      path: 'search.json',
+      kind: 'search',
+      platform: 'reddit',
+      contentType: 'text/vnd.reddit.partial+html',
+      sanitizerVersion: '2',
+    });
+    expect(result.entry.byteLength).toBe(bytes.byteLength);
+    expect(result.entry.sha256).toBe(sha256(bytes));
+    expect(fixture.status).toBe(200);
+    expect(fixture.contentType).toBe('text/vnd.reddit.partial+html');
+    expect(fixture.capturedAt).toBe('2026-12-12T00:00:00.000Z');
+    expect(fixture.body).toBe(sanitizeRedditPartialHtml(html, 'reddit'));
+    expect(JSON.stringify(fixture)).not.toContain('RealSub');
+    expect(JSON.stringify(fixture)).not.toContain('t3_rawpost');
+
+    const manifest = await readCapturedManifest(result.manifestPath);
+    expect(manifest.fixtures).toEqual([result.entry]);
+  });
+
+  it('rejects a Reddit partial body that is not HTML text', async () => {
+    const root = await makeTempDirectory();
+    const captureDirectory = join(root, 'raw');
+    await writeCapture(captureDirectory, [{ body: 'not html' }], {
+      contentType: 'text/vnd.reddit.partial+html',
+    });
+
+    await expect(
+      sanitizeCapture({
+        captureDir: captureDirectory,
+        kind: 'search',
+        outDir: join(root, 'fixtures'),
+      }),
+    ).rejects.toThrow(/not HTML text/);
   });
 });

@@ -5,6 +5,9 @@ import { createSocialHook, SOCIAL_HOOK_CHANNEL, type SocialHookMessage } from '.
 const PAGE_URL = 'https://www.reddit.com/r/mugs/';
 const PAGE_ORIGIN = 'https://www.reddit.com';
 const FIVE_MIB = 5 * 1024 * 1024;
+const PARTIAL_CONTENT_TYPE = 'text/vnd.reddit.partial+html; charset=utf-8';
+const PARTIAL_HTML =
+  '<div data-testid="search-post-with-content-preview"><a data-testid="post-title">mug</a></div>';
 
 /** A valid JSON document whose UTF-8 length is exactly `bytes` (ASCII only). */
 function jsonOfSize(bytes: number): string {
@@ -250,6 +253,84 @@ describe('createSocialHook fetch observation', () => {
     ]);
     expect(await (response as FakeResponse).clone().json()).toEqual({ items: [] });
     expect(hook.observedCount()).toBe(1);
+    hook.dispose();
+  });
+
+  it('observes an allowlisted Reddit HTML partial as a string body', async () => {
+    const response = makeResponse({ text: PARTIAL_HTML, contentType: PARTIAL_CONTENT_TYPE });
+    const target = fakeTarget(vi.fn(() => Promise.resolve(response as unknown as Response)));
+    const posted: unknown[] = [];
+    const hook = createSocialHook({
+      target,
+      isAllowed: (url) => url.pathname === '/svc/shreddit/search/',
+      post: (message) => posted.push(message),
+      now: () => '2026-12-12T00:00:00.000Z',
+    });
+
+    await target.fetch('/svc/shreddit/search/?q=ceramic+mug&type=posts');
+    await flush();
+
+    expect(messages(posted)).toEqual([
+      {
+        channel: SOCIAL_HOOK_CHANNEL,
+        url: 'https://www.reddit.com/svc/shreddit/search/?q=ceramic+mug&type=posts',
+        status: 200,
+        contentType: PARTIAL_CONTENT_TYPE,
+        body: PARTIAL_HTML,
+        pageUrl: PAGE_URL,
+        capturedAt: '2026-12-12T00:00:00.000Z',
+      },
+    ]);
+    expect(hook.observedCount()).toBe(1);
+    hook.dispose();
+  });
+
+  it('rejects other HTML/text types and unallowlisted or oversized partials', async () => {
+    const responses = new Map<string, FakeResponse>([
+      [
+        '/svc/shreddit/search/html',
+        makeResponse({ text: PARTIAL_HTML, contentType: 'text/html; charset=utf-8' }),
+      ],
+      [
+        '/svc/shreddit/search/plain',
+        makeResponse({ text: PARTIAL_HTML, contentType: 'text/plain' }),
+      ],
+      [
+        '/svc/shreddit/search/xhtml',
+        makeResponse({ text: PARTIAL_HTML, contentType: 'application/xhtml+xml' }),
+      ],
+      [
+        '/svc/shreddit/search/blocked',
+        makeResponse({ text: PARTIAL_HTML, contentType: PARTIAL_CONTENT_TYPE }),
+      ],
+      [
+        '/svc/shreddit/search/oversized',
+        makeResponse({
+          text: PARTIAL_HTML,
+          contentType: PARTIAL_CONTENT_TYPE,
+          contentLength: '999',
+        }),
+      ],
+    ]);
+    const fetchMock = vi.fn((input: RequestInfo | URL) =>
+      Promise.resolve(responses.get(requestPath(input)) as unknown as Response),
+    );
+    const target = fakeTarget(fetchMock);
+    const posted: unknown[] = [];
+    const hook = createSocialHook({
+      target,
+      isAllowed: (url) => url.pathname !== '/svc/shreddit/search/blocked',
+      post: (message) => posted.push(message),
+      limits: { maxBytes: 128 },
+    });
+
+    for (const path of responses.keys()) {
+      await target.fetch(path);
+    }
+    await flush();
+
+    expect(posted).toHaveLength(0);
+    expect(hook.observedCount()).toBe(0);
     hook.dispose();
   });
 
@@ -597,6 +678,68 @@ describe('createSocialHook XMLHttpRequest observation', () => {
       },
     ]);
     expect(hook.observedCount()).toBe(1);
+    hook.dispose();
+  });
+
+  it('observes an allowlisted Reddit HTML partial with empty or text responseType', async () => {
+    const target = fakeTarget(vi.fn());
+    const posted: unknown[] = [];
+    const hook = createSocialHook({
+      target,
+      isAllowed: (url) => url.pathname === '/svc/shreddit/search/',
+      post: (message) => posted.push(message),
+      now: () => '2026-12-12T00:00:00.000Z',
+    });
+
+    for (const responseType of ['', 'text'] as const) {
+      const xhr = newXhr(target);
+      xhr.open('GET', '/svc/shreddit/search/?q=ceramic+mug&type=posts');
+      xhr.respond({ text: PARTIAL_HTML, contentType: PARTIAL_CONTENT_TYPE, responseType });
+    }
+    await flush();
+
+    expect(messages(posted)).toHaveLength(2);
+    expect(messages(posted).map((message) => message.body)).toEqual([PARTIAL_HTML, PARTIAL_HTML]);
+    expect(messages(posted)[0]).toMatchObject({
+      contentType: PARTIAL_CONTENT_TYPE,
+      url: 'https://www.reddit.com/svc/shreddit/search/?q=ceramic+mug&type=posts',
+    });
+    expect(hook.observedCount()).toBe(2);
+    hook.dispose();
+  });
+
+  it('rejects partials with a JSON responseType, other content types or no allowlist match', async () => {
+    const target = fakeTarget(vi.fn());
+    const posted: unknown[] = [];
+    const hook = createSocialHook({
+      target,
+      isAllowed: (url) => url.pathname !== '/svc/shreddit/search/blocked',
+      post: (message) => posted.push(message),
+    });
+
+    const jsonTyped = newXhr(target);
+    jsonTyped.open('GET', '/svc/shreddit/search/json');
+    jsonTyped.respond({
+      responseType: 'json',
+      json: { not: 'the raw fragment' },
+      contentType: PARTIAL_CONTENT_TYPE,
+    });
+
+    const htmlTyped = newXhr(target);
+    htmlTyped.open('GET', '/svc/shreddit/search/html');
+    htmlTyped.respond({ text: PARTIAL_HTML, contentType: 'text/html' });
+
+    const blocked = newXhr(target);
+    blocked.open('GET', '/svc/shreddit/search/blocked');
+    blocked.respond({ text: PARTIAL_HTML, contentType: PARTIAL_CONTENT_TYPE });
+
+    await flush();
+
+    expect(jsonTyped.responseTextReads).toBe(0);
+    expect(htmlTyped.responseTextReads).toBe(0);
+    expect(blocked.responseTextReads).toBe(0);
+    expect(posted).toHaveLength(0);
+    expect(hook.observedCount()).toBe(0);
     hook.dispose();
   });
 

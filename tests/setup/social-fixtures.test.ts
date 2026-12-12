@@ -70,7 +70,7 @@ async function writePlatformFixtures(
 }
 
 /** Committed platforms with a search fixture; adapters replay these in Task B8. */
-const COMMITTED_SEARCH_PLATFORMS = ['youtube', 'tiktok', 'pinterest', 'x'] as const;
+const COMMITTED_SEARCH_PLATFORMS = ['youtube', 'tiktok', 'pinterest', 'x', 'reddit'] as const;
 
 /**
  * Top-level keys each real sanitized search response must expose. These come
@@ -85,6 +85,9 @@ const EXPECTED_SEARCH_KEYS: Record<(typeof COMMITTED_SEARCH_PLATFORMS)[number], 
     tiktok: ['data'],
     pinterest: ['resource_response'],
     x: ['data'],
+    // Reddit search is an HTML partial, not JSON. The fixture wrapper keeps
+    // the sanitized fragment and its wire content type together.
+    reddit: ['body', 'contentType'],
   };
 
 /** Only sanitizer output, an empty string, or the redacted array sentinel is allowed. */
@@ -100,6 +103,17 @@ const ORIGINAL_LOOKING_DENY_LIST = [
   'pinterest.com',
   'x.com',
   'www.',
+] as const;
+
+/** Reddit HTML partial fixtures must not keep real hosts or media domains. */
+const REDDIT_HTML_DENY_LIST = [
+  '[redacted]',
+  'http://',
+  'www.',
+  'reddit.com',
+  'redditmedia',
+  'thumbs.',
+  'preview.redd.it',
 ] as const;
 
 function collectStringLeaves(value: unknown, into: string[] = []): string[] {
@@ -171,6 +185,27 @@ describe('committed social fixtures', () => {
 
         for (const denied of ORIGINAL_LOOKING_DENY_LIST) {
           expect(serialized, label).not.toContain(denied);
+        }
+
+        if (manifest.platform === 'reddit') {
+          const wrapper = fixture.body as { body?: unknown; contentType?: unknown };
+          expect(wrapper.contentType, label).toBe('text/vnd.reddit.partial+html');
+          expect(typeof wrapper.body, label).toBe('string');
+          const html = wrapper.body as string;
+
+          for (const denied of REDDIT_HTML_DENY_LIST) {
+            expect(serialized, label).not.toContain(denied);
+          }
+
+          for (const token of html.match(/t[1235]_[A-Za-z0-9]+/g) ?? []) {
+            expect(token, label).toMatch(/^t[1235]_[a-f0-9]{12}$/);
+          }
+          for (const match of html.matchAll(/\/r\/([^/"'\s]+)/g)) {
+            expect(match[1], label).toMatch(/^subreddit_[a-f0-9]{12}$/);
+          }
+
+          expect(html, label).toContain('data-testid="search-post-with-content-preview"');
+          continue;
         }
 
         for (const value of collectStringLeaves(fixture.body)) {

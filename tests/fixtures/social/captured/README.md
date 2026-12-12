@@ -22,8 +22,14 @@ tests/fixtures/social/captured/
 
 `<platform>` is one of `tiktok`, `pinterest`, `reddit`, `instagram`, `youtube`
 or `x`. Each platform directory owns one `manifest.json`; a manifest entry
-describes exactly one JSON body file. Fixture bodies are the sanitized response
+describes exactly one body file. JSON fixture bodies are the sanitized response
 payloads, not wrappers, so an adapter consumes `body` directly.
+
+Reddit search is the exception: the response is an HTML partial
+(`text/vnd.reddit.partial+html`), not JSON. Its fixture is a small wrapper
+`{ status?, contentType, capturedAt, body }` whose `body` is the sanitized HTML
+fragment. The manifest records the same content type, and the adapter accepts
+the wrapper or a raw HTML string.
 
 ## Workflow: record → sanitize → commit
 
@@ -113,8 +119,9 @@ unsupported until the three minimum kinds are committed.
 
 ### Current coverage
 
-Search fixtures exist for YouTube, TikTok, Pinterest and X only. No detail or
-comments fixtures have been recorded yet, so these platforms are **not fully
+Search fixtures exist for YouTube, TikTok, Pinterest, X and Reddit (the Reddit
+fixture is a `text/vnd.reddit.partial+html` search partial, not JSON). No detail
+or comments fixtures have been recorded yet, so these platforms are **not fully
 supported**; do not claim full platform support, detail parsing or comment
 parentage coverage until those kinds are committed.
 
@@ -125,6 +132,13 @@ pagination shape. Every non-empty string is rewritten; there is no pass-through
 for text under unknown keys. Numeric values under id keys are replaced with
 deterministic integers. Empty strings stay empty so missing-field behavior
 remains testable.
+
+Reddit HTML partials are parsed with jsdom instead of walking JSON. Reddit
+fullnames keep their `tN_` prefix with a hashed suffix; author handles,
+subreddit names, titles, snippets and permalink segments become pseudonyms;
+tracking-context JSON is sanitized recursively; counters, timestamps, boolean
+flags, structural enums and pagination parameter names survive; media and
+thumbnail URLs become `https://example.invalid/<hash12>`.
 
 | Raw value / field hint                                         | Replacement                        |
 | -------------------------------------------------------------- | ---------------------------------- |

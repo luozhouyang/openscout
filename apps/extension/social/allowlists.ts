@@ -52,8 +52,8 @@ interface CapturedEndpoint {
 }
 
 /**
- * Search/list endpoints backed by committed, sanitized fixtures. Reddit and
- * Instagram are absent until their real responses are captured.
+ * Search/list endpoints backed by committed, sanitized fixtures. Instagram is
+ * absent until its real responses are captured.
  */
 const CAPTURED_ENDPOINTS: readonly CapturedEndpoint[] = [
   {
@@ -72,6 +72,10 @@ const CAPTURED_ENDPOINTS: readonly CapturedEndpoint[] = [
     hosts: ['x.com', 'twitter.com'],
     matchesPath: (pathname) =>
       /^\/i\/api\/graphql\/[A-Za-z0-9_-]+\/SearchTimeline\/?$/.test(pathname),
+  },
+  {
+    hosts: ['reddit.com'],
+    matchesPath: (pathname) => /^\/svc\/shreddit\/search\/?$/.test(pathname),
   },
 ];
 

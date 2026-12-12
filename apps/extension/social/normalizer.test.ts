@@ -182,6 +182,26 @@ describe('createPageNormalizer acceptance', () => {
     expect(normalize.mock.calls[0]?.[0]?.authState).toBe('anonymous');
   });
 
+  it('passes a Reddit HTML partial string body to the adapter unchanged', async () => {
+    const normalize = emptyNormalize();
+    const { normalizer } = setup({
+      adapter: adapterWith(normalize, { matchesResponse: () => true }),
+    });
+    const html = '<div data-testid="search-post-with-content-preview"></div>';
+
+    const result = await normalizer.accept(
+      message({
+        url: new URL('https://www.reddit.com/svc/shreddit/search/?q=ceramic+mug&type=posts'),
+        contentType: 'text/vnd.reddit.partial+html; charset=utf-8',
+        body: html,
+      }),
+    );
+
+    expect(result).toEqual({ posts: 0, comments: 0, warnings: [] });
+    expect(normalize).toHaveBeenCalledTimes(1);
+    expect(normalize.mock.calls[0]?.[0]?.body).toBe(html);
+  });
+
   it('accepts a response from another subdomain of the page platform', async () => {
     const normalize = normalizeReturning({
       posts: [post()],

@@ -27,7 +27,7 @@ export interface SocialAdapterCapabilities {
 export interface SocialNormalizeInput {
   /** Response URL the MAIN-world hook observed. */
   url: URL;
-  /** Parsed JSON body, still untrusted until the adapter validates it. */
+  /** Parsed JSON body or HTML partial text, untrusted until validated. */
   body: unknown;
   /** Page that produced the response. */
   pageUrl: URL;

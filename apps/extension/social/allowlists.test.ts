@@ -46,6 +46,10 @@ describe('isAllowlistedSocialResponse', () => {
         'https://x.com/i/api/graphql/WcMk5GS1l9BTv_pVWxqS8A/SearchTimeline?variables=%7B%7D',
         'https://twitter.com/i/api/graphql/WcMk5GS1l9BTv_pVWxqS8A/SearchTimeline',
         'https://mobile.twitter.com/i/api/graphql/WcMk5GS1l9BTv_pVWxqS8A/SearchTimeline/',
+        'https://www.reddit.com/svc/shreddit/search/',
+        'https://www.reddit.com/svc/shreddit/search',
+        'https://old.reddit.com/svc/shreddit/search/?q=ceramic+mug&type=posts',
+        'https://m.reddit.com/svc/shreddit/search/',
       ]) {
         expect(isAllowlistedSocialResponse(new URL(url)), url).toBe(true);
       }
@@ -68,6 +72,10 @@ describe('isAllowlistedSocialResponse', () => {
         'https://x.com/i/api/graphql/WcMk5GS1l9BTv_pVWxqS8A/TweetDetail',
         'https://x.com/i/api/graphql/WcMk5GS1l9BTv_pVWxqS8A/UserTweets',
         'https://x.com/i/api/graphql/WcMk5GS1l9BTv_pVWxqS8A/SearchTimeline/extra',
+        'https://www.reddit.com/svc/shreddit/search/extra',
+        'https://www.reddit.com/svc/shreddit/search//',
+        'https://www.reddit.com/svc/shreddit/search/other',
+        'https://www.reddit.com/svc/shreddit/community-more-posts/best/',
       ]) {
         expect(isAllowlistedSocialResponse(new URL(url)), url).toBe(false);
       }
@@ -106,10 +114,11 @@ describe('isAllowlistedSocialResponse', () => {
       }
     });
 
-    it('keeps reddit and instagram denied until their endpoints are captured', () => {
+    it('keeps uncaptured Reddit and Instagram paths denied', () => {
       for (const url of [
         'https://www.reddit.com/r/mugs/.json',
-        'https://www.reddit.com/svc/shreddit/search',
+        'https://www.reddit.com/search/?q=ceramic+mug&type=posts',
+        'https://www.reddit.com/svc/shreddit/search.json',
         'https://www.instagram.com/graphql/query',
         'https://www.instagram.com/api/v1/fbsearch/web/top_serp/',
       ]) {

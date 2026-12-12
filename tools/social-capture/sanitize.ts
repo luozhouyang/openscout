@@ -2,10 +2,13 @@ import { readFile, stat, writeFile, mkdir } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+import { JSDOM } from 'jsdom';
+
 import {
   CAPTURED_FIXTURES_DIR,
   CAPTURED_MANIFEST_FILE,
   MANIFEST_VERSION,
+  REDDIT_PARTIAL_CONTENT_TYPE,
   SANITIZER_VERSION,
   isFixtureKind,
   isSocialPlatform,
@@ -353,6 +356,600 @@ function assertJsonContentType(value: string, source: string): string {
   return normalized;
 }
 
+const REDDIT_HOST = 'reddit.com';
+const REDDIT_WEB_ORIGIN = 'https://www.reddit.com';
+const REDDIT_TRACKING_ATTRIBUTE = 'data-faceplate-tracking-context';
+const REDDIT_FULLNAME_PATTERN = /^t[1235]_[A-Za-z0-9]+$/;
+const REDDIT_FULLNAME_TOKEN = /t[1235]_[A-Za-z0-9]+/g;
+
+/**
+ * Attributes that carry a URL and must never keep a real host, path id or
+ * media token. Relative post permalinks keep their shape so the adapter can
+ * still derive a canonical URL; every other URL becomes a pseudonym.
+ */
+const REDDIT_URL_ATTRIBUTES = new Set([
+  'href',
+  'src',
+  'srcset',
+  'poster',
+  'content-href',
+  'permalink',
+  'gallery',
+  'reload-url',
+  'action',
+  'formaction',
+  'xlink:href',
+  'xmlns',
+  'data-src',
+  'data-srcset',
+  'data-lazy-src',
+  'data-lazy-srcset',
+  'imagesrcset',
+]);
+
+/** Attributes that are explicit text fields (title, alt, tooltip). */
+const REDDIT_TEXT_ATTRIBUTES = new Set(['aria-label', 'alt', 'title', 'post-title']);
+
+/** Attributes that may embed a Reddit fullname and must keep hashed suffixes. */
+const REDDIT_ID_ATTRIBUTES = new Set([
+  'id',
+  'for',
+  'post-id',
+  'data-post-id',
+  'thing-id',
+  'data-thing-id',
+  'parent-id',
+  'data-parent-id',
+  'fullname',
+  'data-fullname',
+  'author-id',
+  'data-author-id',
+  'subreddit-id',
+  'data-subreddit-id',
+]);
+
+/** Viewer/session attributes that are never needed in a fixture. */
+const REDDIT_REMOVED_ATTRIBUTES = new Set([
+  'user-id',
+  'user-logged-in',
+  'navigation-session-id',
+  'data-ks-item',
+  'mod-tools-host',
+  'moderation-verdict',
+  'item-state',
+  'is-desktop-viewport',
+]);
+
+/** Explicit attributes on a subreddit-feed `<shreddit-post>`. */
+const REDDIT_SHREDDIT_ATTRIBUTES = new Set([
+  'id',
+  'post-id',
+  'permalink',
+  'post-title',
+  'author',
+  'author-id',
+  'subreddit-name',
+  'subreddit-id',
+  'subreddit-prefixed-name',
+  'score',
+  'comment-count',
+  'created-timestamp',
+  'post-type',
+  'domain',
+  'content-href',
+  'award-count',
+  'award-id',
+  'award-icon-url',
+  'upvote-ratio',
+  'is-nsfw',
+  'is-spoiler',
+  'is-crosspost',
+  'gallery',
+  'view-context',
+  'view-type',
+  'post-language',
+  'feedindex',
+]);
+
+/**
+ * Structural enum-like values that are safe to keep. They describe response
+ * shape (action kind, discovery unit, post type), not user identity or text.
+ */
+const REDDIT_STRUCTURAL_VALUES = new Set([
+  'post',
+  'community',
+  'snippet',
+  'thumbnail',
+  'search_posts',
+  'posts',
+  'Posts',
+  'serp_listing',
+  'search',
+  'UNAVAILABLE',
+  'cardView',
+  'SubredditFeed',
+  'image',
+  'gallery',
+  'video',
+  'text',
+  'crosspost',
+  'link',
+  'customPost',
+  'self',
+  'best',
+  'hot',
+  'new',
+  'top',
+  'DAY',
+  'WEEK',
+  'MONTH',
+  'YEAR',
+  'ALL',
+]);
+
+function isRedditHostname(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/\.$/, '');
+  return host === REDDIT_HOST || host.endsWith(`.${REDDIT_HOST}`);
+}
+
+/** Pseudonymizes a Reddit fullname while keeping its `tN_` entity prefix. */
+function redditFullnamePseudonym(platform: SocialPlatform, value: string): string {
+  const match = /^t([1235])_/.exec(value);
+  if (match === null) {
+    return `id:${hash12(platform, 'id', value)}`;
+  }
+  return `t${match[1]}_${hash12(platform, 'reddit-id', value)}`;
+}
+
+/** Suffix for a bare post id in a permalink path; matches the `t3_` fullname. */
+function redditPostPathSuffix(platform: SocialPlatform, value: string): string {
+  const fullname = value.startsWith('t3_') ? value : `t3_${value}`;
+  return hash12(platform, 'reddit-id', fullname);
+}
+
+function redditSubredditName(platform: SocialPlatform, value: string): string {
+  const name = value.startsWith('r/') ? value.slice(2) : value;
+  return `subreddit_${hash12(platform, 'reddit-subreddit', name)}`;
+}
+
+function redditUserName(platform: SocialPlatform, value: string): string {
+  const name = value.startsWith('u/') ? value.slice(2) : value;
+  return `user_${hash12(platform, 'reddit-user', name)}`;
+}
+
+function redditTextPseudonym(platform: SocialPlatform, value: string): string {
+  return `text:${hash12(platform, 'text', value)}`;
+}
+
+function redditNamePseudonym(platform: SocialPlatform, value: string): string {
+  return `name:${hash12(platform, 'name', value)}`;
+}
+
+function redditPseudonymUrl(platform: SocialPlatform, value: string): string {
+  return `https://example.invalid/${hash12(platform, 'url', value)}`;
+}
+
+function redditStructuralValue(value: string): string | undefined {
+  return REDDIT_STRUCTURAL_VALUES.has(value) ? value : undefined;
+}
+
+/**
+ * Sanitizes a Reddit query string while keeping its parameter names and order.
+ * Search text and cursors are pseudonymized; structural filters are kept.
+ */
+function redditQueryPseudonym(platform: SocialPlatform, query: URLSearchParams): string {
+  const sanitized = new URLSearchParams();
+
+  for (const [key, value] of query) {
+    if (key === 'q') {
+      sanitized.set(key, `query:${hash12(platform, 'reddit-query', value)}`);
+    } else if (key === 'cursor' || key === 'after') {
+      sanitized.set(key, `cursor:${hash12(platform, 'cursor', value)}`);
+    } else if (key === 'name') {
+      sanitized.set(key, redditSubredditName(platform, value));
+    } else if (
+      key === 'type' ||
+      key === 't' ||
+      key === 'sort' ||
+      key === 'feedLength' ||
+      key === 'adDistance' ||
+      key === 'distance'
+    ) {
+      sanitized.set(key, redditStructuralValue(value) ?? value);
+    } else if (/^\d+$/.test(value)) {
+      sanitized.set(key, value);
+    } else {
+      sanitized.set(key, `str:${hash12(platform, 'reddit-query', `${key}=${value}`)}`);
+    }
+  }
+
+  const serialized = sanitized.toString();
+  return serialized.length === 0 ? '' : `?${serialized}`;
+}
+
+function safeDecodeURIComponent(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+/**
+ * Sanitizes a Reddit URL attribute.
+ *
+ * Post permalinks keep `/r/<subreddit>/comments/<post>/<slug>/` so an adapter
+ * can derive a canonical URL; subreddit, post and slug identifiers become
+ * deterministic pseudonyms. Search partial pagination keeps its path and query
+ * parameter shape. Every other absolute or relative URL becomes
+ * `https://example.invalid/<hash12>`.
+ */
+function sanitizeRedditUrl(platform: SocialPlatform, raw: string): string {
+  const value = raw.trim();
+  if (value.length === 0) {
+    return value;
+  }
+
+  let url: URL;
+  try {
+    url = new URL(value, REDDIT_WEB_ORIGIN);
+  } catch {
+    return redditPseudonymUrl(platform, value);
+  }
+
+  if ((url.protocol !== 'http:' && url.protocol !== 'https:') || !isRedditHostname(url.hostname)) {
+    return redditPseudonymUrl(platform, url.href);
+  }
+
+  const path = url.pathname;
+
+  if (path === '/svc/shreddit/search/' || path === '/svc/shreddit/search') {
+    return `${path}${redditQueryPseudonym(platform, url.searchParams)}`;
+  }
+
+  const postMatch = /^\/r\/([^/]+)\/comments\/([^/]+)(?:\/([^/]*))?\/?$/.exec(path);
+  if (postMatch !== null) {
+    const subreddit = redditSubredditName(platform, safeDecodeURIComponent(postMatch[1] ?? ''));
+    const post = redditPostPathSuffix(platform, safeDecodeURIComponent(postMatch[2] ?? ''));
+    const slug = safeDecodeURIComponent(postMatch[3] ?? '');
+    const slugPart = slug.length === 0 ? '' : `post_${hash12(platform, 'reddit-slug', slug)}/`;
+    return `/r/${subreddit}/comments/${post}/${slugPart}`;
+  }
+
+  const subredditMatch = /^\/r\/([^/]+)(\/.*)?$/.exec(path);
+  if (subredditMatch !== null) {
+    const subreddit = redditSubredditName(
+      platform,
+      safeDecodeURIComponent(subredditMatch[1] ?? ''),
+    );
+    const rest = subredditMatch[2] ?? '/';
+    return `/r/${subreddit}${rest.length === 0 ? '/' : rest}`;
+  }
+
+  const userMatch = /^\/(user|u)\/([^/]+)(\/.*)?$/.exec(path);
+  if (userMatch !== null) {
+    const prefix = userMatch[1] ?? 'user';
+    const user = redditUserName(platform, safeDecodeURIComponent(userMatch[2] ?? ''));
+    const rest = userMatch[3] ?? '/';
+    return `/${prefix}/${user}${rest.length === 0 ? '/' : rest}`;
+  }
+
+  const hoverCardMatch = /^\/svc\/shreddit\/community-hover-card\/([^/]+)\/?$/.exec(path);
+  if (hoverCardMatch !== null) {
+    return `/svc/shreddit/community-hover-card/${redditSubredditName(
+      platform,
+      safeDecodeURIComponent(hoverCardMatch[1] ?? ''),
+    )}/`;
+  }
+
+  const morePostsMatch = /^\/svc\/shreddit\/community-more-posts\/([^/]+)\/?$/.exec(path);
+  if (morePostsMatch !== null) {
+    const sort = redditStructuralValue(morePostsMatch[1] ?? '') ?? 'feed';
+    return `/svc/shreddit/community-more-posts/${sort}/${redditQueryPseudonym(
+      platform,
+      url.searchParams,
+    )}`;
+  }
+
+  return redditPseudonymUrl(platform, url.href);
+}
+
+/** Replaces every Reddit fullname embedded in an id-like attribute. */
+function sanitizeRedditEmbeddedIds(platform: SocialPlatform, value: string): string {
+  return value.replace(REDDIT_FULLNAME_TOKEN, (match) =>
+    REDDIT_FULLNAME_PATTERN.test(match) ? redditFullnamePseudonym(platform, match) : match,
+  );
+}
+
+/** Sanitizes one tracking-context JSON value, keeping only structural enums. */
+function sanitizeRedditTrackingNode(
+  value: unknown,
+  platform: SocialPlatform,
+  path: readonly string[],
+): unknown {
+  if (Array.isArray(value)) {
+    return value.map((item) => sanitizeRedditTrackingNode(item, platform, path));
+  }
+
+  if (isRecord(value)) {
+    const result: Record<string, unknown> = {};
+    for (const [key, child] of Object.entries(value)) {
+      result[key] = sanitizeRedditTrackingNode(child, platform, [...path, key]);
+    }
+    return result;
+  }
+
+  if (typeof value !== 'string') {
+    return value;
+  }
+
+  const keyPath = path.join('.');
+  const lastKey = path[path.length - 1] ?? '';
+
+  switch (keyPath) {
+    case 'action_info.type':
+    case 'search.safe_search':
+    case 'search.structure_type':
+    case 'discovery_unit.id':
+    case 'discovery_unit.name':
+    case 'discovery_unit.title':
+    case 'discovery_unit.type':
+      return redditStructuralValue(value) ?? `str:${hash12(platform, 'str', value)}`;
+    case 'post.id':
+    case 'profile.id':
+    case 'subreddit.id':
+    case 'search.snippet_id':
+    case 'discovery_unit.items':
+      return REDDIT_FULLNAME_PATTERN.test(value)
+        ? redditFullnamePseudonym(platform, value)
+        : `id:${hash12(platform, 'id', value)}`;
+    case 'post.title':
+    case 'search.snippet':
+      return redditTextPseudonym(platform, value);
+    case 'profile.name':
+      return redditNamePseudonym(platform, value);
+    case 'subreddit.name':
+      return redditSubredditName(platform, value);
+    default:
+      break;
+  }
+
+  if (REDDIT_FULLNAME_PATTERN.test(value)) {
+    return redditFullnamePseudonym(platform, value);
+  }
+
+  const normalizedKey = normalizeKey(lastKey);
+  if (normalizedKey === 'id' || normalizedKey.endsWith('_id')) {
+    return `id:${hash12(platform, 'id', value)}`;
+  }
+  if (NAME_KEY.test(normalizedKey)) {
+    return redditNamePseudonym(platform, value);
+  }
+  if (TEXT_KEY.test(normalizedKey)) {
+    return redditTextPseudonym(platform, value);
+  }
+  if (URL_KEY.test(normalizedKey) || isAbsoluteHttpUrl(value)) {
+    return redditPseudonymUrl(platform, value);
+  }
+  return `str:${hash12(platform, 'str', value)}`;
+}
+
+/** Sanitizes the repeated `data-faceplate-tracking-context` JSON attribute. */
+function sanitizeRedditTrackingAttribute(element: Element, platform: SocialPlatform): void {
+  const raw = element.getAttribute(REDDIT_TRACKING_ATTRIBUTE);
+  if (raw === null) {
+    return;
+  }
+
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    element.setAttribute(
+      REDDIT_TRACKING_ATTRIBUTE,
+      JSON.stringify(sanitizeRedditTrackingNode(parsed, platform, [])),
+    );
+  } catch {
+    // A malformed tracking blob is unknown shape; never pass it through.
+    element.setAttribute(REDDIT_TRACKING_ATTRIBUTE, '{}');
+  }
+}
+
+/** Sanitizes explicit attributes on a subreddit-feed `<shreddit-post>`. */
+function sanitizeRedditShredditPost(element: Element, platform: SocialPlatform): void {
+  for (const name of REDDIT_REMOVED_ATTRIBUTES) {
+    element.removeAttribute(name);
+  }
+
+  for (const attribute of Array.from(element.attributes)) {
+    const name = attribute.name.toLowerCase();
+    const value = attribute.value;
+
+    switch (name) {
+      case 'id':
+      case 'post-id':
+      case 'author-id':
+      case 'subreddit-id':
+        element.setAttribute(attribute.name, redditFullnamePseudonym(platform, value));
+        break;
+      case 'permalink':
+      case 'content-href':
+      case 'gallery':
+      case 'award-icon-url':
+        element.setAttribute(attribute.name, sanitizeRedditUrl(platform, value));
+        break;
+      case 'post-title':
+        if (value.trim().length > 0) {
+          element.setAttribute(attribute.name, redditTextPseudonym(platform, value.trim()));
+        }
+        break;
+      case 'author':
+        element.setAttribute(attribute.name, redditNamePseudonym(platform, value.trim()));
+        break;
+      case 'subreddit-name':
+        element.setAttribute(attribute.name, redditSubredditName(platform, value.trim()));
+        break;
+      case 'subreddit-prefixed-name':
+        element.setAttribute(attribute.name, `r/${redditSubredditName(platform, value.trim())}`);
+        break;
+      case 'domain':
+        element.setAttribute(
+          attribute.name,
+          value.startsWith('self.')
+            ? `self.${redditSubredditName(platform, value.slice('self.'.length).trim())}`
+            : `domain:${hash12(platform, 'domain', value)}`,
+        );
+        break;
+      case 'post-type':
+      case 'view-context':
+      case 'view-type':
+      case 'post-language':
+        element.setAttribute(
+          attribute.name,
+          redditStructuralValue(value) ?? `str:${hash12(platform, 'str', value)}`,
+        );
+        break;
+      case 'award-id':
+        element.setAttribute(attribute.name, `id:${hash12(platform, 'id', value)}`);
+        break;
+      case 'score':
+      case 'comment-count':
+      case 'created-timestamp':
+      case 'award-count':
+      case 'upvote-ratio':
+      case 'feedindex':
+      case 'is-nsfw':
+      case 'is-spoiler':
+      case 'is-crosspost':
+        break;
+      default:
+        break;
+    }
+  }
+}
+
+/**
+ * Parses a Reddit `text/vnd.reddit.partial+html` response and returns an
+ * equivalent HTML fragment with every user-controlled value replaced:
+ *
+ * - `t3_`/`t1_`/`t2_`/`t5_` fullnames keep their prefix and get a hash suffix;
+ * - author handles, subreddit names, titles and snippets become pseudonyms;
+ * - permalinks keep their `/r/.../comments/.../` shape with hashed segments;
+ * - tracking-context JSON is recursively sanitized while counters, booleans,
+ *   timestamps, structural enums and pagination parameter names survive;
+ * - thumbnail and media URLs become `https://example.invalid/<hash12>`.
+ *
+ * The output is deterministic for the same input and platform.
+ */
+export function sanitizeRedditPartialHtml(html: string, platform: SocialPlatform): string {
+  const dom = new JSDOM(html, { contentType: 'text/html' });
+  const document = dom.window.document;
+
+  for (const element of document.querySelectorAll(`[${REDDIT_TRACKING_ATTRIBUTE}]`)) {
+    sanitizeRedditTrackingAttribute(element, platform);
+  }
+
+  for (const element of document.querySelectorAll('shreddit-post')) {
+    sanitizeRedditShredditPost(element, platform);
+  }
+
+  for (const element of document.querySelectorAll('*')) {
+    const isShredditPost = element.localName === 'shreddit-post';
+
+    for (const attribute of Array.from(element.attributes)) {
+      const name = attribute.name.toLowerCase();
+
+      if (name === REDDIT_TRACKING_ATTRIBUTE) {
+        continue;
+      }
+      if (REDDIT_REMOVED_ATTRIBUTES.has(name)) {
+        element.removeAttribute(attribute.name);
+        continue;
+      }
+      if (isShredditPost && REDDIT_SHREDDIT_ATTRIBUTES.has(name)) {
+        continue;
+      }
+      if (name === 'nonce') {
+        element.setAttribute(attribute.name, `nonce:${hash12(platform, 'token', attribute.value)}`);
+        continue;
+      }
+      if (REDDIT_URL_ATTRIBUTES.has(name)) {
+        element.setAttribute(attribute.name, sanitizeRedditUrl(platform, attribute.value));
+        continue;
+      }
+      if (REDDIT_ID_ATTRIBUTES.has(name)) {
+        element.setAttribute(attribute.name, sanitizeRedditEmbeddedIds(platform, attribute.value));
+        continue;
+      }
+      if (name === 'label') {
+        const label = attribute.value.trim();
+        if (label.startsWith('r/')) {
+          element.setAttribute(
+            attribute.name,
+            `r/${redditSubredditName(platform, label.slice(2))}`,
+          );
+        } else if (label.startsWith('u/')) {
+          element.setAttribute(attribute.name, `u/${redditUserName(platform, label.slice(2))}`);
+        } else if (label.length > 0) {
+          element.setAttribute(attribute.name, redditTextPseudonym(platform, label));
+        }
+        continue;
+      }
+      if (REDDIT_TEXT_ATTRIBUTES.has(name)) {
+        if (name === 'title' && element.localName === 'time') {
+          continue;
+        }
+        const text = attribute.value.trim();
+        if (text.length > 0) {
+          element.setAttribute(attribute.name, redditTextPseudonym(platform, text));
+        }
+        continue;
+      }
+
+      // Any other attribute that embeds a fullname keeps its hashed suffix.
+      const replaced = sanitizeRedditEmbeddedIds(platform, attribute.value);
+      if (replaced !== attribute.value) {
+        element.setAttribute(attribute.name, replaced);
+      }
+    }
+  }
+
+  // Text nodes carry titles, snippets and visible subreddit names. Keep only
+  // structural text: timeago labels, counter labels/numbers and the r/ prefix.
+  const walker = document.createTreeWalker(document.body, 4 /* SHOW_TEXT */);
+  const textNodes: Text[] = [];
+  while (walker.nextNode()) {
+    if (walker.currentNode.nodeType === 3) {
+      textNodes.push(walker.currentNode as Text);
+    }
+  }
+
+  for (const node of textNodes) {
+    const raw = node.nodeValue ?? '';
+    const text = raw.trim();
+    if (text.length === 0 || text === 'r/' || text === 'u/' || text === '•') {
+      continue;
+    }
+
+    const parent = node.parentElement;
+    if (parent === null) {
+      continue;
+    }
+    const tag = parent.tagName.toLowerCase();
+    if (tag === 'script' || tag === 'style' || tag === 'noscript') {
+      continue;
+    }
+    if (tag === 'time' || tag === 'faceplate-number') {
+      continue;
+    }
+    if (parent.closest('[data-testid="search-counter-row"]') !== null) {
+      continue;
+    }
+
+    node.nodeValue = redditTextPseudonym(platform, text);
+  }
+
+  return document.body.innerHTML;
+}
+
 function stripQuery(url: string): string {
   try {
     const withoutCredentials = url.replace(/\/\/[^/?#@]*@/, '//');
@@ -475,9 +1072,30 @@ export async function sanitizeCapture(
   if (typeof rawContentType !== 'string') {
     throw new Error(`raw response has no content type: ${responsePath}`);
   }
-  const contentType = assertJsonContentType(rawContentType, responsePath);
+  const contentType = normalizeContentType(rawContentType);
 
-  const body = sanitizeBody(response.body, platform);
+  let body: unknown;
+  if (contentType === REDDIT_PARTIAL_CONTENT_TYPE) {
+    if (platform !== 'reddit') {
+      throw new Error(
+        `${REDDIT_PARTIAL_CONTENT_TYPE} is only supported for reddit, not ${platform}: ${responsePath}`,
+      );
+    }
+    if (typeof response.body !== 'string' || response.body.trim().length === 0) {
+      throw new Error(`Reddit partial response body is not HTML text: ${responsePath}`);
+    }
+
+    body = {
+      ...(typeof response.status === 'number' ? { status: response.status } : {}),
+      contentType,
+      capturedAt,
+      body: sanitizeRedditPartialHtml(response.body, platform),
+    };
+  } else {
+    assertJsonContentType(rawContentType, responsePath);
+    body = sanitizeBody(response.body, platform);
+  }
+
   const serialized = `${JSON.stringify(body, null, 2)}\n`;
   if (serialized.includes('[redacted]')) {
     throw new Error(`sanitized body still contains a [redacted] marker: ${responsePath}`);

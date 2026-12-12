@@ -4,8 +4,8 @@
  * The hook wraps `window.fetch` and `window.XMLHttpRequest` without changing
  * page behaviour: the original fetch promise is returned untouched, request
  * headers/bodies/cookies are never read, and every observation is isolated in
- * try/catch. Only allowlisted JSON responses are forwarded to the isolated
- * world through `post`.
+ * try/catch. Only allowlisted JSON responses and Reddit HTML search partials
+ * are forwarded to the isolated world through `post`.
  */
 
 export const SOCIAL_HOOK_CHANNEL = 'product-scout.social.v1';
@@ -47,13 +47,16 @@ export interface SocialHookOptions {
 export interface SocialHook {
   /** Restores the original fetch/XHR and stops all observation. */
   dispose(): void;
-  /** Number of allowlisted JSON responses inspected so far. */
+  /** Number of allowlisted JSON or Reddit partial responses inspected so far. */
   observedCount(): number;
 }
 
 const DEFAULT_MAX_BYTES = 5 * 1024 * 1024;
 const DEFAULT_MAX_RESPONSES = 2_000;
 const DEFAULT_BUDGET_MS = 200;
+
+/** Reddit search returns an HTML partial rather than JSON. */
+const REDDIT_PARTIAL_CONTENT_TYPE = 'text/vnd.reddit.partial+html';
 
 /** Line/event-stream formats that contain JSON but are not one JSON document. */
 const STREAMING_CONTENT_TYPES = new Set([
@@ -115,14 +118,21 @@ function toAbsoluteUrl(input: unknown, base: string): URL | undefined {
   return undefined;
 }
 
+function contentTypeBase(contentType: string): string {
+  return contentType.split(';', 1)[0]?.trim().toLowerCase() ?? '';
+}
+
 function isJsonContentType(contentType: string): boolean {
-  const base = contentType.split(';', 1)[0]?.trim().toLowerCase() ?? '';
+  const base = contentTypeBase(contentType);
   return base === 'application/json' || base === 'text/json' || base.endsWith('+json');
 }
 
+function isRedditPartialContentType(contentType: string): boolean {
+  return contentTypeBase(contentType) === REDDIT_PARTIAL_CONTENT_TYPE;
+}
+
 function isStreamingContentType(contentType: string): boolean {
-  const base = contentType.split(';', 1)[0]?.trim().toLowerCase() ?? '';
-  return STREAMING_CONTENT_TYPES.has(base);
+  return STREAMING_CONTENT_TYPES.has(contentTypeBase(contentType));
 }
 
 function declaredContentLength(headers: { get(name: string): string | null }): number | undefined {
@@ -274,7 +284,9 @@ export function createSocialHook(options: SocialHookOptions): SocialHook {
       }
 
       const contentType = response.headers.get('content-type') ?? '';
-      if (!isJsonContentType(contentType) || isStreamingContentType(contentType)) {
+      const isJson = isJsonContentType(contentType);
+      const isRedditPartial = isRedditPartialContentType(contentType);
+      if ((!isJson && !isRedditPartial) || isStreamingContentType(contentType)) {
         return;
       }
       const length = declaredContentLength(response.headers);
@@ -291,7 +303,7 @@ export function createSocialHook(options: SocialHookOptions): SocialHook {
       if (text === undefined) {
         return;
       }
-      const body: unknown = JSON.parse(text);
+      const body: unknown = isRedditPartial ? text : JSON.parse(text);
       if (Date.now() - startedAt >= budgetMs) {
         return;
       }
@@ -316,7 +328,14 @@ export function createSocialHook(options: SocialHookOptions): SocialHook {
         return;
       }
       const contentType = xhr.getResponseHeader('content-type') ?? '';
-      if (!isJsonContentType(contentType) || isStreamingContentType(contentType)) {
+      const isJson = isJsonContentType(contentType);
+      const isRedditPartial = isRedditPartialContentType(contentType);
+      if ((!isJson && !isRedditPartial) || isStreamingContentType(contentType)) {
+        return;
+      }
+      // A JSON responseType parses the body before the hook sees it, so the
+      // raw HTML fragment can only be preserved through text.
+      if (isRedditPartial && responseType !== '' && responseType !== 'text') {
         return;
       }
       const rawLength = xhr.getResponseHeader('content-length');
@@ -332,7 +351,13 @@ export function createSocialHook(options: SocialHookOptions): SocialHook {
       }
       const startedAt = Date.now();
       let body: unknown;
-      if (responseType === 'json') {
+      if (isRedditPartial) {
+        const text = xhr.responseText;
+        if (typeof text !== 'string' || utf8ByteLength(text) > maxBytes) {
+          return;
+        }
+        body = text;
+      } else if (responseType === 'json') {
         body = xhr.response;
         if (body === null || body === undefined) {
           return;

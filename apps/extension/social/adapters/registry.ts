@@ -1,6 +1,7 @@
 import type { SocialPlatform } from '@product-scout/contracts';
 
 import { createPinterestAdapter } from './pinterest.ts';
+import { createRedditAdapter } from './reddit.ts';
 import { createTiktokAdapter } from './tiktok.ts';
 import { createUnsupportedAdapter, type SocialPlatformAdapter } from './types.ts';
 import { createXAdapter } from './x.ts';
@@ -31,19 +32,18 @@ export const SOCIAL_CAPTURE_PLATFORMS = Object.keys(
 ) as readonly SocialPlatform[];
 
 /**
- * Adapters with recorded search fixtures. Reddit and Instagram stay
- * unsupported until their real responses are captured (Reddit's page is SSR
- * HTML; Instagram needs a logged-in session).
+ * Adapters with recorded search fixtures. Instagram stays unsupported until a
+ * real response is captured; its capture needs a logged-in session.
  */
 const SOCIAL_ADAPTER_FACTORIES = {
   tiktok: createTiktokAdapter,
   pinterest: createPinterestAdapter,
+  reddit: createRedditAdapter,
   youtube: createYoutubeAdapter,
   x: createXAdapter,
 } as const satisfies Partial<Record<SocialPlatform, () => SocialPlatformAdapter>>;
 
 const SOCIAL_ADAPTER_UNSUPPORTED_REASONS = {
-  reddit: 'no sanitized response fixture has been captured yet',
   instagram: 'no sanitized response fixture has been captured yet',
 } as const satisfies Partial<Record<SocialPlatform, string>>;
 
