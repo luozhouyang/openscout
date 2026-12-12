@@ -7,6 +7,8 @@ import {
 } from '@product-scout/contracts';
 import { browser, type Browser } from 'wxt/browser';
 
+import { isPlatformId, type PlatformId } from '../platforms/catalog';
+import type { PlatformStatusTable } from '../platforms/status';
 import type { CollectionSchedule } from '../schedules/schedule';
 import type { PacingState } from '../task-engine/pacing';
 import type { ConnectionStatus } from './channel-client';
@@ -36,7 +38,10 @@ export type InternalAction =
   | 'session.stop'
   | 'session.retry-sync'
   | 'social.session.pending'
-  | 'social.session.start';
+  | 'social.session.start'
+  | 'platform.status.list'
+  | 'platform.status.setEnabled'
+  | 'platform.status.loginOpened';
 
 export interface TaskActionRequest {
   type: typeof INTERNAL_MESSAGE_TYPE;
@@ -51,7 +56,8 @@ export interface SimpleRequest {
     | 'channel.reconnect'
     | 'desktop.open'
     | 'desktop.launch'
-    | 'social.session.pending';
+    | 'social.session.pending'
+    | 'platform.status.list';
 }
 
 export interface ScheduleSaveRequest {
@@ -135,6 +141,21 @@ export interface SocialSessionStartRequest {
   requestId: string;
 }
 
+export interface PlatformSetEnabledRequest {
+  type: typeof INTERNAL_MESSAGE_TYPE;
+  action: 'platform.status.setEnabled';
+  platform: PlatformId;
+  enabled: boolean;
+}
+
+export interface PlatformLoginOpenedRequest {
+  type: typeof INTERNAL_MESSAGE_TYPE;
+  action: 'platform.status.loginOpened';
+  platform: PlatformId;
+  /** Tab opened by the popup; closing it clears the waiting state. */
+  tabId?: number;
+}
+
 export type SessionRequest =
   | SessionStartRequest
   | SessionAppendRequest
@@ -150,7 +171,9 @@ export type InternalRequest =
   | ScheduleRequest
   | PacingClearRequest
   | SessionRequest
-  | SocialSessionRequest;
+  | SocialSessionRequest
+  | PlatformSetEnabledRequest
+  | PlatformLoginOpenedRequest;
 
 /** Serializable snapshot rendered by popup and options. */
 export interface ExtensionState {
@@ -175,6 +198,8 @@ export interface ExtensionState {
   pacing: PacingState[];
   /** Running user-assisted capture session; never dispatched as a task. */
   activeSession?: TaskRecord | null;
+  /** Per-platform enablement and last observed login state. */
+  platformStatuses: PlatformStatusTable;
 }
 
 export interface InternalFailure {
@@ -212,6 +237,7 @@ const SIMPLE_ACTIONS = new Set([
   'desktop.open',
   'desktop.launch',
   'social.session.pending',
+  'platform.status.list',
 ]);
 const SESSION_ID_PATTERN =
   /^session:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
@@ -337,6 +363,17 @@ export function isInternalRequest(value: unknown): value is InternalRequest {
       typeof record['requestId'] === 'string' &&
       record['requestId'].length > 0 &&
       record['requestId'].length <= MAX_SESSION_REQUEST_ID_LENGTH
+    );
+  }
+  if (action === 'platform.status.setEnabled') {
+    return isPlatformId(record['platform']) && typeof record['enabled'] === 'boolean';
+  }
+  if (action === 'platform.status.loginOpened') {
+    const tabId = record['tabId'];
+    return (
+      isPlatformId(record['platform']) &&
+      (tabId === undefined ||
+        (typeof tabId === 'number' && Number.isSafeInteger(tabId) && tabId > 0))
     );
   }
   return false;

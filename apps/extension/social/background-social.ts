@@ -94,6 +94,12 @@ export interface BackgroundSocialOptions {
   /** Bounded readiness poll before a session tab is armed. */
   sessionReadyTimeoutMs?: number;
   sessionReadyPollIntervalMs?: number;
+  /**
+   * Capture gate owned by the popup's platform status list. Disabled
+   * platforms never open a task tab or arm a session; an absent predicate
+   * preserves the behavior of older callers/tests.
+   */
+  isPlatformEnabled?: (platform: SocialPlatform) => Promise<boolean>;
 }
 
 export interface BackgroundSocial {
@@ -272,6 +278,7 @@ export function createBackgroundSocial(options: BackgroundSocialOptions): Backgr
       new Promise<void>((resolve) => {
         setTimeout(resolve, milliseconds);
       }));
+  const isPlatformEnabled = options.isPlatformEnabled ?? (async () => true);
   const maxSessionRequests = Math.max(
     1,
     options.maxSessionRequests ?? DEFAULT_MAX_SESSION_REQUESTS,
@@ -505,6 +512,12 @@ export function createBackgroundSocial(options: BackgroundSocialOptions): Backgr
     startingSessionRequests.add(requestId);
     try {
       const request = entry.request;
+      if (!(await isPlatformEnabled(request.platform))) {
+        return failSession(
+          'PLATFORM_DISABLED',
+          `the ${request.platform} platform is disabled in the extension popup`,
+        );
+      }
       const adapter = registry.get(request.platform);
       if (adapter === undefined || adapter.version === UNSUPPORTED_ADAPTER_VERSION) {
         return failSession(
@@ -750,6 +763,21 @@ export function createBackgroundSocial(options: BackgroundSocialOptions): Backgr
           const parsed = SocialCaptureTaskSchema.safeParse(envelope.payload);
           if (!parsed.success) {
             console.error('[background-social] dropped a task with an invalid payload');
+            return;
+          }
+          if (!(await isPlatformEnabled(parsed.data.platform))) {
+            // Reject before creating a task or opening a tab. The desktop
+            // sees a stable failed status instead of a silent drop.
+            try {
+              options.sendStatus({
+                taskId: parsed.data.taskId,
+                status: 'failed',
+                errorCode: 'PLATFORM_DISABLED',
+                message: `the ${parsed.data.platform} platform is disabled in the extension popup`,
+              });
+            } catch (error) {
+              console.error('[background-social] could not send the disabled status', error);
+            }
             return;
           }
           try {

@@ -28,6 +28,8 @@ export interface QuickAddPorts {
     pageTitle?: string | undefined;
   }): Promise<ExtractionOutcome>;
   toast(tabId: number, message: string, tone?: QuickToastTone): Promise<void>;
+  /** Capture gate from the popup platform status list; absent means enabled. */
+  isPlatformEnabled?: (platform: 'etsy' | 'temu') => Promise<boolean>;
   now?: () => string;
   createId?: () => string;
 }
@@ -83,6 +85,14 @@ export class QuickAddService {
     });
     if (target === undefined) {
       await this.ports.toast(input.tabId, '未识别到商品，请在商品卡片或详情页右键', 'error');
+      return;
+    }
+
+    if (
+      this.ports.isPlatformEnabled !== undefined &&
+      !(await this.ports.isPlatformEnabled(target.platform))
+    ) {
+      await this.ports.toast(input.tabId, '该平台未启用，请先在扩展面板中启用', 'error');
       return;
     }
 

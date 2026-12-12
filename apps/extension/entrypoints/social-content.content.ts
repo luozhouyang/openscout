@@ -3,6 +3,12 @@ import { browser, type Browser } from 'wxt/browser';
 import { defineContentScript } from 'wxt/utils/define-content-script';
 
 import { SocialCaptureQueue } from '../messaging/social-capture';
+import {
+  buildPlatformStatusReport,
+  installPlatformStatusReporting,
+  isPlatformStatusCheckMessage,
+  type PlatformStatusReportMessage,
+} from '../platforms/reporting';
 import { socialAdapterRegistry } from '../social/adapters/registry';
 import { SOCIAL_CAPTURE_MATCHES } from '../social/allowlists';
 import {
@@ -138,6 +144,25 @@ export default defineContentScript({
       registry: socialAdapterRegistry,
       queue: queuePort,
       pageUrl,
+    });
+
+    const sendPlatformStatusReport = (report: PlatformStatusReportMessage): void => {
+      // A transiently closed worker must never break capture startup.
+      void browser.runtime.sendMessage(report).catch(() => undefined);
+    };
+    const reportPlatformStatusNow = (): void => {
+      const report = buildPlatformStatusReport(document, window.location.href, 'social');
+      if (report !== undefined) {
+        sendPlatformStatusReport(report);
+      }
+    };
+    // Page-rendered markers only: on load and when the tab becomes visible.
+    // There is no timer and no inferred logout from a transport error.
+    const disposePlatformStatus = installPlatformStatusReporting({
+      document,
+      pageUrl: () => window.location.href,
+      kind: 'social',
+      send: sendPlatformStatusReport,
     });
 
     let armed: SocialArmConfig | undefined;
@@ -734,6 +759,11 @@ export default defineContentScript({
         return undefined;
       }
 
+      if (isPlatformStatusCheckMessage(message)) {
+        reportPlatformStatusNow();
+        return { ok: true };
+      }
+
       // TabManager's ready poll; answering before any capture state exists is
       // what lets a social task tab be armed.
       const ping = respondToContentPing(message, window.location.href);
@@ -784,6 +814,7 @@ export default defineContentScript({
     }
 
     ctx.onInvalidated(() => {
+      disposePlatformStatus();
       void sender?.dispose();
       resetGate.abort();
       stopActiveCapture();

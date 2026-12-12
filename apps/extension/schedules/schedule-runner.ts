@@ -50,6 +50,8 @@ export interface ScheduleRunnerOptions {
   scheduler: ScheduleRunnerScheduler;
   dispatcher: ScheduleRunnerDispatcher;
   pacing: ScheduleRunnerPacing;
+  /** Capture gate from the popup platform status list; absent means enabled. */
+  isPlatformEnabled?: (platform: CollectPlatform) => Promise<boolean>;
   isUrlAllowed?: (platform: string, url: string) => boolean;
   createTaskId?: (schedule: CollectionSchedule) => string;
   onReminderCount?: (count: number) => void | Promise<void>;
@@ -72,6 +74,7 @@ const SKIPPED_FAILURE_CODES: ReadonlySet<string> = new Set([
   'CAPTCHA',
   'RATE_LIMITED',
   'FORBIDDEN',
+  'PLATFORM_DISABLED',
 ]);
 
 /** Maps a terminal task to the schedule outcome it should persist. */
@@ -110,6 +113,7 @@ export class ScheduleRunner {
   private readonly scheduler: ScheduleRunnerScheduler;
   private readonly dispatcher: ScheduleRunnerDispatcher;
   private readonly pacing: ScheduleRunnerPacing;
+  private readonly isPlatformEnabled: (platform: CollectPlatform) => Promise<boolean>;
   private readonly isUrlAllowed: (platform: string, url: string) => boolean;
   private readonly createTaskId: (schedule: CollectionSchedule) => string;
   private readonly onReminderCount: ((count: number) => void | Promise<void>) | undefined;
@@ -121,6 +125,7 @@ export class ScheduleRunner {
     this.scheduler = options.scheduler;
     this.dispatcher = options.dispatcher;
     this.pacing = options.pacing;
+    this.isPlatformEnabled = options.isPlatformEnabled ?? (async () => true);
     this.isUrlAllowed = options.isUrlAllowed ?? isScheduleUrlAllowed;
     this.createTaskId = options.createTaskId ?? (() => `schedule-run:${crypto.randomUUID()}`);
     this.onReminderCount = options.onReminderCount;
@@ -179,6 +184,12 @@ export class ScheduleRunner {
     const blocked = await this.pacing.isBlocked(schedule.platform);
     if (blocked !== undefined) {
       await this.schedules.skipRun(schedule.id, blocked);
+      return false;
+    }
+    if (!(await this.isPlatformEnabled(schedule.platform))) {
+      // Skip before beginRun/accept: no scheduler slot, task row or tab is
+      // created for a disabled platform.
+      await this.schedules.skipRun(schedule.id, 'PLATFORM_DISABLED');
       return false;
     }
 

@@ -43,6 +43,12 @@ import { describeResponseError } from '../src/errors';
 import { initActiveLocale, t } from '../src/i18n';
 import { applyStoredTheme } from '../src/theme';
 import { PLATFORM_MATCHES } from '../platform-manifest';
+import {
+  buildPlatformStatusReport,
+  installPlatformStatusReporting,
+  isPlatformStatusCheckMessage,
+  type PlatformStatusReportMessage,
+} from '../platforms/reporting';
 import { recordIdentity } from '../task-engine/page-runtime';
 import { CONTENT_PING_MESSAGE, type ContentPingResponse } from '../task-engine/tab-manager';
 import {
@@ -78,10 +84,24 @@ type ContentMessageResponse =
   | ExtractionOutcome
   | QuickTargetResponse
   | QuickExtractResponse
+  | { ok: boolean }
   | undefined;
 
 let contextTarget: CachedContextTarget | null = null;
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
+
+function sendPlatformStatusReport(report: PlatformStatusReportMessage): void {
+  // A closed worker/no receiver must never disturb collection.
+  void browser.runtime.sendMessage(report).catch(() => undefined);
+}
+
+/** Manual popup check: report even if the tab is momentarily hidden. */
+function reportPlatformStatusNow(): void {
+  const report = buildPlatformStatusReport(document, window.location.href, 'marketplace');
+  if (report !== undefined) {
+    sendPlatformStatusReport(report);
+  }
+}
 
 function captureContextTarget(event: MouseEvent): void {
   const element = event.target instanceof Element ? event.target : null;
@@ -690,6 +710,14 @@ export default defineContentScript({
     setOverlay({ message: t('overlay.idle') });
     const disposeTheme = await applyStoredTheme(ui.uiContainer);
     const disposeLocale = await initActiveLocale();
+    // Login state is page-rendered, not a credential: report it on load and
+    // whenever this tab becomes visible again (no polling timer).
+    const disposePlatformStatus = installPlatformStatusReporting({
+      document,
+      pageUrl: () => window.location.href,
+      kind: 'marketplace',
+      send: sendPlatformStatusReport,
+    });
 
     function refreshPageState(url: string, force = false): void {
       // A late document-ready or observer callback must not reset an overlay
@@ -945,6 +973,12 @@ export default defineContentScript({
         return { ready: true, url: window.location.href };
       }
 
+      if (isPlatformStatusCheckMessage(message)) {
+        if (sender.id !== browser.runtime.id) return undefined;
+        reportPlatformStatusNow();
+        return { ok: true };
+      }
+
       const overlayUpdate = readOverlayEnvelope(message);
       if (overlayUpdate !== undefined) {
         if (overlayUpdate.taskId !== undefined) {
@@ -1193,6 +1227,7 @@ export default defineContentScript({
       activeController = null;
       disposeTheme();
       disposeLocale();
+      disposePlatformStatus();
       overlay?.destroy();
       overlay = undefined;
     });

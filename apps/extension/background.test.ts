@@ -2,12 +2,15 @@ import type { SessionCollectPayload } from '@product-scout/contracts';
 import { AppError } from '@product-scout/shared';
 import { describe, expect, it, vi } from 'vitest';
 
+import { defaultPlatformStatusTable } from './platforms/status';
 import type { TaskRecord } from './storage/db';
 import {
   canSendSessionEnvelopes,
   collectionTabPolicy,
+  decideCollectTaskGate,
   deliverSessionPayload,
   pacingFailureCode,
+  shouldRejectCollectionTask,
   shouldReplayResults,
   shouldReplayTerminalTask,
   shouldSendTaskEnvelope,
@@ -142,6 +145,45 @@ describe('session capability gating', () => {
       ),
     ).toBe(true);
     expect(send).toHaveBeenCalledWith(payload);
+  });
+});
+
+describe('collection platform gate', () => {
+  it('keeps the default-enabled marketplaces and rejects a disabled one', () => {
+    const statuses = defaultPlatformStatusTable();
+    expect(shouldRejectCollectionTask(statuses, 'etsy')).toBe(false);
+    expect(shouldRejectCollectionTask(statuses, 'temu')).toBe(false);
+
+    statuses.temu = { ...statuses.temu, enabled: false };
+    expect(shouldRejectCollectionTask(statuses, 'temu')).toBe(true);
+    expect(shouldRejectCollectionTask(statuses, 'facebook')).toBe(false);
+  });
+});
+
+describe('collect.task gate decisions', () => {
+  it('gates fresh, active and terminal rerun tasks on a disabled platform', () => {
+    const statuses = defaultPlatformStatusTable();
+    statuses.etsy = { ...statuses.etsy, enabled: false };
+
+    expect(decideCollectTaskGate(statuses, 'etsy', undefined, false)).toBe('start-and-fail');
+    expect(decideCollectTaskGate(statuses, 'etsy', { status: 'running' }, false)).toBe(
+      'fail-active',
+    );
+    // A disabled rerun is rejected before accept so the previous results
+    // (deleted by a real rerun reset) stay intact.
+    expect(decideCollectTaskGate(statuses, 'etsy', { status: 'completed' }, true)).toBe(
+      'reject-rerun',
+    );
+    expect(decideCollectTaskGate(statuses, 'etsy', { status: 'completed' }, false)).toBe('ignore');
+  });
+
+  it('never gates an enabled or unknown platform', () => {
+    const statuses = defaultPlatformStatusTable();
+    expect(decideCollectTaskGate(statuses, 'etsy', undefined, true)).toBeUndefined();
+    statuses.etsy = { ...statuses.etsy, enabled: false };
+    expect(
+      decideCollectTaskGate(statuses, 'facebook', { status: 'completed' }, true),
+    ).toBeUndefined();
   });
 });
 

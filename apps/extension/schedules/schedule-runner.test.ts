@@ -130,6 +130,34 @@ describe('ScheduleRunner.tick', () => {
     expect(accept).not.toHaveBeenCalled();
   });
 
+  it('skips a disabled platform before beginRun, accept or kick', async () => {
+    const auto = schedule({ mode: 'auto', autoConfirmedAt: '2026-12-10T00:00:00.000Z' });
+    const beginRun = vi.fn(async () => true);
+    const skipRun = vi.fn(async () => undefined);
+    const accept = vi.fn(async () => undefined);
+    const kick = vi.fn(async () => undefined);
+    const schedules = fakeSchedules({
+      due: vi.fn(async () => [auto]),
+      beginRun,
+      skipRun,
+    });
+    const runner = new ScheduleRunner({
+      schedules,
+      scheduler: { idle: true, kick },
+      dispatcher: { accept },
+      pacing: { isBlocked: vi.fn(async () => undefined) },
+      isPlatformEnabled: async () => false,
+      isUrlAllowed: () => true,
+    });
+
+    await runner.tick();
+
+    expect(skipRun).toHaveBeenCalledWith(auto.id, 'PLATFORM_DISABLED');
+    expect(beginRun).not.toHaveBeenCalled();
+    expect(accept).not.toHaveBeenCalled();
+    expect(kick).not.toHaveBeenCalled();
+  });
+
   it('skips and advances an automatic plan when pacing is blocked', async () => {
     const auto = schedule({ mode: 'auto', autoConfirmedAt: '2026-12-10T00:00:00.000Z' });
     const beginRun = vi.fn(async () => true);
@@ -162,7 +190,7 @@ describe('scheduleOutcomeForTask', () => {
       status: 'skipped',
       error: 'AUTH_STATE_MISMATCH',
     });
-    for (const code of ['CAPTCHA', 'RATE_LIMITED', 'FORBIDDEN']) {
+    for (const code of ['CAPTCHA', 'RATE_LIMITED', 'FORBIDDEN', 'PLATFORM_DISABLED']) {
       expect(scheduleOutcomeForTask(task({ errorCode: code }))).toEqual({
         status: 'skipped',
         error: code,

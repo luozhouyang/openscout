@@ -7,6 +7,7 @@ import {
   type SocialCaptureSessionRequest,
   type SocialCaptureStatus,
   type SocialCaptureTask,
+  type SocialPlatform,
 } from '@product-scout/contracts';
 import type { Browser } from 'wxt/browser';
 import { describe, expect, it } from 'vitest';
@@ -155,6 +156,7 @@ function harness(
   options: {
     maxSessionTabs?: number;
     onSendToTab?: (tabId: number, message: unknown) => Promise<void>;
+    isPlatformEnabled?: (platform: SocialPlatform) => Promise<boolean>;
   } = {},
 ): Harness {
   const { dispatcher, calls } = fakeDispatcher();
@@ -177,6 +179,9 @@ function harness(
     dispatcher,
     clock: () => Date.parse(NOW),
     ...(options.maxSessionTabs === undefined ? {} : { maxSessionTabs: options.maxSessionTabs }),
+    ...(options.isPlatformEnabled === undefined
+      ? {}
+      : { isPlatformEnabled: options.isPlatformEnabled }),
   });
   return { social, calls, batches, statuses, tabMessages };
 }
@@ -471,6 +476,7 @@ function sessionHarness(
     pingResponse?: unknown;
     armResponse?: unknown;
     tabs?: TabManager;
+    isPlatformEnabled?: (platform: SocialPlatform) => Promise<boolean>;
   } = {},
 ): SessionHarness {
   const badgeTexts: string[] = [];
@@ -515,6 +521,9 @@ function sessionHarness(
     ...(options.sessionRequestTtlMs === undefined
       ? {}
       : { sessionRequestTtlMs: options.sessionRequestTtlMs }),
+    ...(options.isPlatformEnabled === undefined
+      ? {}
+      : { isPlatformEnabled: options.isPlatformEnabled }),
   });
 
   return {
@@ -733,6 +742,49 @@ describe('social.capture.session.request', () => {
       code: 'SESSION_REQUEST_NOT_FOUND',
     });
     expect(fake.arms).toEqual([]);
+  });
+});
+
+describe('platform status gate', () => {
+  it('rejects a disabled social task before creating or arming it', async () => {
+    const fake = harness({ isPlatformEnabled: async () => false });
+
+    await fake.social.handleEnvelope(desktopEnvelope(socialTaskEnvelope(taskPayload())));
+
+    expect(fake.calls.accepted).toEqual([]);
+    expect(fake.statuses).toEqual([
+      {
+        taskId: 'task-1',
+        status: 'failed',
+        errorCode: 'PLATFORM_DISABLED',
+        message: expect.stringContaining('disabled'),
+      },
+    ]);
+  });
+
+  it('accepts the same task once the platform is enabled', async () => {
+    const fake = harness({ isPlatformEnabled: async () => true });
+
+    await fake.social.handleEnvelope(desktopEnvelope(socialTaskEnvelope(taskPayload())));
+
+    expect(fake.calls.accepted).toHaveLength(1);
+    expect(fake.statuses).toEqual([]);
+  });
+
+  it('refuses to arm a session for a disabled platform and keeps the request pending', async () => {
+    const fake = sessionHarness({
+      activeTab: { id: 7, url: 'https://www.reddit.com/r/mugs/' },
+      isPlatformEnabled: async () => false,
+    });
+    await fake.social.handleEnvelope(sessionRequestEnvelope(sessionRequest()));
+
+    await expect(fake.social.startSession('session-request-1')).resolves.toMatchObject({
+      ok: false,
+      code: 'PLATFORM_DISABLED',
+    });
+    expect(fake.arms).toEqual([]);
+    expect(fake.opened).toEqual([]);
+    expect(fake.social.pendingSessionRequestCount()).toBe(1);
   });
 });
 

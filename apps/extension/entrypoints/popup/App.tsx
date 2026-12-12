@@ -17,6 +17,17 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@product-scout/ui/comp
 
 import { describeResponseError, describeUiError } from '../../src/errors';
 import { useExtensionI18n, type Translate } from '../../src/i18n';
+import {
+  PLATFORM_CATALOG,
+  type PlatformCatalogEntry,
+  type PlatformId,
+} from '../../platforms/catalog';
+import { PLATFORM_STATUS_CHECK_MESSAGE } from '../../platforms/reporting';
+import {
+  defaultPlatformStatusTable,
+  isAwaitingLogin,
+  type PlatformStatus,
+} from '../../platforms/status';
 import { ensureSocialHostPermission } from '../../social/permissions';
 import {
   INTERNAL_MESSAGE_TYPE,
@@ -56,6 +67,7 @@ export function App() {
     'idle' | 'requesting' | 'granted' | 'denied' | 'error'
   >('idle');
   const [sessionError, setSessionError] = useState<string | null>(null);
+  const [platformBusy, setPlatformBusy] = useState<PlatformId | null>(null);
   const sessionStarting = sessionPhase === 'requesting' || sessionPhase === 'granted';
 
   useEffect(() => {
@@ -162,6 +174,122 @@ export function App() {
     setSessionError(describeResponseError(response) ?? response.error);
   }
 
+  /**
+   * Enables/disables one platform. A social host permission must be requested
+   * first and directly from this click: the gesture is consumed by the first
+   * await, so no state write or other message may precede it.
+   */
+  async function setPlatformEnabled(entry: PlatformCatalogEntry, enabled: boolean): Promise<void> {
+    setPlatformBusy(entry.id);
+    setError(null);
+    setNotice(null);
+    if (enabled && entry.kind === 'social') {
+      const granted = await ensureSocialHostPermission(entry.id);
+      if (!granted) {
+        setPlatformBusy(null);
+        setError(t('popup.platformPermissionDenied', { platform: entry.displayName }));
+        return;
+      }
+    }
+
+    const response = await sendInternalRequest({
+      type: INTERNAL_MESSAGE_TYPE,
+      action: 'platform.status.setEnabled',
+      platform: entry.id,
+      enabled,
+    });
+    setPlatformBusy(null);
+    if (response.ok) {
+      setState(response.state);
+      setNotice(
+        t(enabled ? 'popup.platformEnabledNotice' : 'popup.platformDisabledNotice', {
+          platform: entry.displayName,
+        }),
+      );
+      return;
+    }
+    setError(describeResponseError(response) ?? response.error);
+  }
+
+  async function openPlatformLogin(entry: PlatformCatalogEntry): Promise<void> {
+    setPlatformBusy(entry.id);
+    setError(null);
+    setNotice(null);
+    let tabId: number | undefined;
+    try {
+      const tab = await browser.tabs.create({ url: entry.loginUrl });
+      tabId = typeof tab?.id === 'number' ? tab.id : undefined;
+    } catch (openError) {
+      setPlatformBusy(null);
+      setError(
+        t('popup.platformLoginOpenFailed') +
+          (openError instanceof Error ? openError.message : String(openError)),
+      );
+      return;
+    }
+
+    const response = await sendInternalRequest({
+      type: INTERNAL_MESSAGE_TYPE,
+      action: 'platform.status.loginOpened',
+      platform: entry.id,
+      ...(tabId === undefined ? {} : { tabId }),
+    });
+    setPlatformBusy(null);
+    if (response.ok) {
+      setState(response.state);
+      setNotice(
+        t(
+          entry.statusCheck === false
+            ? 'popup.platformLoginOpenedUnsupported'
+            : 'popup.platformLoginOpened',
+          { platform: entry.displayName },
+        ),
+      );
+      return;
+    }
+    setError(describeResponseError(response) ?? response.error);
+  }
+
+  async function checkPlatform(entry: PlatformCatalogEntry): Promise<void> {
+    setPlatformBusy(entry.id);
+    setError(null);
+    setNotice(null);
+    try {
+      let existing: { id?: number | undefined; windowId: number } | undefined;
+      for (const pattern of entry.hostPatterns ?? [entry.hostPattern]) {
+        const tabs = await browser.tabs.query({ url: pattern });
+        existing = tabs.find((tab) => tab.id !== undefined);
+        if (existing !== undefined) {
+          break;
+        }
+      }
+      if (existing?.id !== undefined) {
+        await browser.tabs.update(existing.id, { active: true });
+        await browser.windows.update(existing.windowId, { focused: true });
+        try {
+          await browser.tabs.sendMessage(existing.id, {
+            type: PLATFORM_STATUS_CHECK_MESSAGE,
+          });
+          setNotice(t('popup.platformCheckRequested', { platform: entry.displayName }));
+        } catch {
+          // A stale tab from before an extension reload has no content script;
+          // reloading it is enough to produce a fresh report.
+          setNotice(t('popup.platformCheckNeedsReload', { platform: entry.displayName }));
+        }
+        return;
+      }
+      await browser.tabs.create({ url: entry.homeUrl });
+      setNotice(t('popup.platformCheckOpened', { platform: entry.displayName }));
+    } catch (checkError) {
+      setError(
+        t('popup.platformCheckFailed') +
+          (checkError instanceof Error ? checkError.message : String(checkError)),
+      );
+    } finally {
+      setPlatformBusy(null);
+    }
+  }
+
   async function reconnect(): Promise<void> {
     const response = await sendInternalRequest({
       type: INTERNAL_MESSAGE_TYPE,
@@ -258,6 +386,7 @@ export function App() {
   }
 
   const state_ = state;
+  const platformStatuses = state_?.platformStatuses ?? defaultPlatformStatusTable();
   const activeTask = state_?.activeTask ?? null;
   const activeSession = state_?.activeSession ?? null;
   const dueReminderCount = state_?.dueReminderCount ?? 0;
@@ -291,6 +420,7 @@ export function App() {
           <TabsList className="w-full">
             <TabsTrigger value="task">{t('popup.tabTask')}</TabsTrigger>
             <TabsTrigger value="history">{t('popup.tabHistory')}</TabsTrigger>
+            <TabsTrigger value="platforms">{t('popup.tabPlatforms')}</TabsTrigger>
           </TabsList>
 
           <TabsContent value="task" className="mt-3 space-y-3">
@@ -463,6 +593,24 @@ export function App() {
               ))
             )}
           </TabsContent>
+
+          <TabsContent value="platforms" className="mt-3 space-y-2" data-testid="popup-platforms">
+            <div className="space-y-1">
+              <h2 className="text-sm font-semibold">{t('popup.platformsTitle')}</h2>
+              <p className="text-xs text-muted-foreground">{t('popup.platformsDescription')}</p>
+            </div>
+            {PLATFORM_CATALOG.map((entry) => (
+              <PlatformRow
+                key={entry.id}
+                entry={entry}
+                status={platformStatuses[entry.id]}
+                busy={platformBusy === entry.id}
+                onToggle={(enabled) => void setPlatformEnabled(entry, enabled)}
+                onOpenLogin={() => void openPlatformLogin(entry)}
+                onCheck={() => void checkPlatform(entry)}
+              />
+            ))}
+          </TabsContent>
         </Tabs>
       )}
 
@@ -480,7 +628,10 @@ export function App() {
       )}
 
       {error === null ? null : (
-        <p className="mt-3 rounded-md bg-destructive/10 px-2 py-1 text-xs text-destructive">
+        <p
+          className="mt-3 rounded-md bg-destructive/10 px-2 py-1 text-xs text-destructive"
+          role="alert"
+        >
           {error}
         </p>
       )}
@@ -513,6 +664,94 @@ function ConnectionBadge({ state }: { state: ExtensionState }) {
   }
   const destructive = state.connection === 'desktop-offline' || state.connection === 'unauthorized';
   return <Badge variant={destructive ? 'destructive' : 'secondary'}>{label}</Badge>;
+}
+
+interface PlatformRowProps {
+  entry: PlatformCatalogEntry;
+  status: PlatformStatus;
+  busy: boolean;
+  onToggle: (enabled: boolean) => void;
+  onOpenLogin: () => void;
+  onCheck: () => void;
+}
+
+function PlatformRow({ entry, status, busy, onToggle, onOpenLogin, onCheck }: PlatformRowProps) {
+  const { t, locale } = useExtensionI18n();
+  const waiting = isAwaitingLogin(status);
+  const loginKey =
+    status.login === 'logged_in'
+      ? 'popup.platformLogin.loggedIn'
+      : waiting
+        ? 'popup.platformLogin.waiting'
+        : status.login === 'logged_out'
+          ? 'popup.platformLogin.loggedOut'
+          : 'popup.platformLogin.unknown';
+  const dotClass =
+    status.login === 'logged_in'
+      ? 'bg-emerald-500'
+      : waiting
+        ? 'bg-sky-500'
+        : status.login === 'logged_out'
+          ? 'bg-amber-500'
+          : 'bg-muted-foreground/40';
+  const unavailable = entry.availability === 'unavailable';
+  const checkSupported = entry.statusCheck !== false;
+  const checkedLabel = !checkSupported
+    ? t('popup.platformCheckUnsupported')
+    : status.checkedAt === undefined
+      ? t('popup.platformNotChecked')
+      : t('popup.platformCheckedAt', {
+          time: new Date(status.checkedAt).toLocaleString(locale, {
+            month: '2-digit',
+            day: '2-digit',
+            hour: '2-digit',
+            minute: '2-digit',
+          }),
+        });
+
+  return (
+    <Card size="sm" data-testid={`platform-row-${entry.id}`}>
+      <CardContent className="space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <span
+              aria-hidden="true"
+              className={`size-2 shrink-0 rounded-full ${dotClass}`}
+              data-testid={`platform-dot-${entry.id}`}
+            />
+            <span className="truncate text-sm font-medium">{entry.displayName}</span>
+            {unavailable ? (
+              <Badge variant="secondary">{t('popup.platformUnavailableShort')}</Badge>
+            ) : null}
+          </div>
+          <span className="shrink-0 text-xs text-muted-foreground">{t(loginKey)}</span>
+        </div>
+        <p className="text-xs text-muted-foreground">
+          {status.enabled ? t('popup.platformEnabled') : t('popup.platformDisabled')}
+          {' · '}
+          {checkedLabel}
+          {unavailable ? ` · ${t('popup.platformUnavailableReason')}` : null}
+        </p>
+        <div className="flex flex-wrap gap-1">
+          <Button
+            size="xs"
+            variant={status.enabled ? 'secondary' : 'default'}
+            aria-pressed={status.enabled}
+            disabled={busy || unavailable}
+            onClick={() => onToggle(!status.enabled)}
+          >
+            {status.enabled ? t('popup.platformDisableAction') : t('popup.platformEnableAction')}
+          </Button>
+          <Button size="xs" variant="outline" disabled={busy} onClick={onOpenLogin}>
+            {t('popup.platformOpenLogin')}
+          </Button>
+          <Button size="xs" variant="ghost" disabled={busy || !checkSupported} onClick={onCheck}>
+            {t('popup.platformCheck')}
+          </Button>
+        </div>
+      </CardContent>
+    </Card>
+  );
 }
 
 interface TaskCardProps {

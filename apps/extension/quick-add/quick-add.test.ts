@@ -121,6 +121,22 @@ it('persists before sending and reports a local save', async () => {
   expect(await results.listByTask(QUICK_ID)).toHaveLength(1);
 });
 
+it('does not capture a quick add when the platform is disabled', async () => {
+  const extract = vi.fn(async () => outcome());
+  const isPlatformEnabled = vi.fn(async () => false);
+  const { instance, sent, toasts } = service({ extract, isPlatformEnabled });
+  const tasksBefore = await store.count();
+
+  await instance.add({ tabId: 1, documentUrl: 'https://www.etsy.com/listing/123' });
+
+  expect(isPlatformEnabled).toHaveBeenCalledWith('etsy');
+  expect(extract).not.toHaveBeenCalled();
+  expect(sent).toHaveLength(0);
+  expect(toasts.at(-1)).toBe('该平台未启用，请先在扩展面板中启用');
+  expect(await store.count()).toBe(tasksBefore);
+  expect(await results.count()).toBe(0);
+});
+
 it('uses a listing-specific message when a detail extraction returns no record', async () => {
   const { instance, sent, toasts } = service({
     extract: async () => {

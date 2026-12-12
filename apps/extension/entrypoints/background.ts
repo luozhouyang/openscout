@@ -30,6 +30,17 @@ import {
   type ConnectionStatus,
 } from '../messaging/channel-client';
 import { OutboundMessenger } from '../messaging/outbound';
+import { getPlatformEntry, isPlatformId } from '../platforms/catalog';
+import {
+  parsePlatformStatusReport,
+  type PlatformStatusReportMessage,
+} from '../platforms/reporting';
+import {
+  PLATFORM_DISABLED_ERROR_CODE,
+  PlatformStatusStore,
+  isPlatformEnabled,
+  type PlatformStatusTable,
+} from '../platforms/status';
 import {
   QUICK_EXTRACT_MESSAGE,
   QUICK_TARGET_MESSAGE,
@@ -103,6 +114,7 @@ class ExtensionRuntime {
   private quickAdd!: QuickAddService;
   private sessions!: CaptureSessionService;
   private social!: BackgroundSocial;
+  private platformStatus!: PlatformStatusStore;
   private sessionReplay!: CaptureSessionReplay;
   private sessionReplayInFlight: Promise<void> | null = null;
   private sessionReplayTimer: ReturnType<typeof setTimeout> | null = null;
@@ -209,6 +221,13 @@ class ExtensionRuntime {
           };
         }
         case 'session.start': {
+          if (shouldRejectCollectionTask(await this.platformStatus.load(), request.platform)) {
+            return {
+              ok: false,
+              code: PLATFORM_DISABLED_ERROR_CODE,
+              error: `the ${request.platform} platform is disabled in the extension popup`,
+            };
+          }
           try {
             await this.sessions.start({
               sessionId: request.sessionId,
@@ -277,6 +296,37 @@ class ExtensionRuntime {
             pending: this.social.takePendingSessionRequest() ?? null,
           };
         }
+        case 'platform.status.list':
+          return { ok: true, state: await this.snapshot() };
+        case 'platform.status.setEnabled': {
+          const entry = getPlatformEntry(request.platform);
+          if (entry === undefined) {
+            return { ok: false, code: 'INVALID_INPUT', error: 'Unknown platform' };
+          }
+          if (entry.availability === 'unavailable' && request.enabled) {
+            return {
+              ok: false,
+              code: 'PLATFORM_UNAVAILABLE',
+              error: entry.unavailableReason ?? 'Platform is not available yet',
+            };
+          }
+          await this.platformStatus.setEnabled(entry.id, request.enabled);
+          await this.publish();
+          return { ok: true, state: await this.snapshot() };
+        }
+        case 'platform.status.loginOpened': {
+          const entry = getPlatformEntry(request.platform);
+          if (entry === undefined) {
+            return { ok: false, code: 'INVALID_INPUT', error: 'Unknown platform' };
+          }
+          await this.platformStatus.markLoginOpened(
+            entry.id,
+            new Date().toISOString(),
+            request.tabId,
+          );
+          await this.publish();
+          return { ok: true, state: await this.snapshot() };
+        }
         case 'social.session.start': {
           const started = await this.social.startSession(request.requestId);
           if (!started.ok) {
@@ -325,6 +375,13 @@ class ExtensionRuntime {
               code: 'INVALID_INPUT',
             };
           }
+          if (shouldRejectCollectionTask(await this.platformStatus.load(), schedule.platform)) {
+            return {
+              ok: false,
+              code: PLATFORM_DISABLED_ERROR_CODE,
+              error: `the ${schedule.platform} platform is disabled in the extension popup`,
+            };
+          }
           const blocked = await this.pacing.isBlocked(schedule.platform);
           if (blocked !== undefined) {
             return {
@@ -357,6 +414,7 @@ class ExtensionRuntime {
     this.results = await ResultStore.open();
     this.checkpoints = await CheckpointStore.open();
 
+    this.platformStatus = new PlatformStatusStore();
     this.pacingStore = new PacingStore();
     this.pacing = new PacingService({
       load: () => this.pacingStore.load(),
@@ -379,6 +437,7 @@ class ExtensionRuntime {
       }),
       extract: (input) => this.extractQuick(input),
       toast: (tabId, message, tone) => this.toast(tabId, message, tone),
+      isPlatformEnabled: (platform) => this.platformStatus.isEnabled(platform),
     });
     this.sessions = new CaptureSessionService({
       store: this.store,
@@ -411,6 +470,7 @@ class ExtensionRuntime {
       sendEnvelope: (envelope) => this.channelClient?.send(envelope),
       sendBatch: (payload) => this.messenger?.socialBatch(payload),
       sendStatus: (status) => this.messenger?.socialStatus(status),
+      isPlatformEnabled: (platform) => this.platformStatus.isEnabled(platform),
     });
 
     this.dispatcher = new TaskDispatcher({
@@ -472,6 +532,7 @@ class ExtensionRuntime {
       scheduler: this.scheduler,
       dispatcher: this.dispatcher,
       pacing: this.pacing,
+      isPlatformEnabled: (platform) => this.platformStatus.isEnabled(platform),
       onReminderCount: (count) => this.updateReminderBadge(count),
       onStateChanged: () => this.publish(),
       onError: (message, error) => console.error(message, error),
@@ -674,15 +735,19 @@ class ExtensionRuntime {
 
   async handleTabClosed(tabId: number): Promise<void> {
     await this.start();
+    // Closing the login tab ends the waiting window immediately; otherwise the
+    // row would claim "waiting for login" until its 10-minute bound.
+    const clearedLogin = await this.platformStatus.clearLoginTab(tabId);
     // A closed tab can never receive a social batch ack; forget its bindings
     // so the bounded map does not hold stale entries until the TTL.
     this.social.handleTabClosed(tabId);
     const stopped = await this.sessions.handleSourceTabClosed(tabId);
-    if (stopped.length === 0) {
-      return;
+    if (clearedLogin || stopped.length > 0) {
+      await this.publish();
     }
-    await this.publish();
-    this.scheduleSessionReplay(0, true);
+    if (stopped.length > 0) {
+      this.scheduleSessionReplay(0, true);
+    }
   }
 
   /**
@@ -788,24 +853,43 @@ class ExtensionRuntime {
    * the checkpointed runner finishes, so at most one collection tab is active.
    */
   private startTask(task: TaskRecord): void {
-    void this.dispatcher
-      .run(task.taskId)
-      .catch(async (error: unknown) => {
-        console.error(`[background] task ${task.taskId} failed outside the runner`, error);
-        const code = errorCodeOf(error) || 'INTERNAL_ERROR';
+    void (async () => {
+      // Defense in depth for every scheduler entry (schedules, resumed and
+      // recovered tasks): a disabled platform never reaches the extractor.
+      if (
+        task.platform !== undefined &&
+        shouldRejectCollectionTask(await this.platformStatus.load(), task.platform)
+      ) {
         await this.failTask(
           task.taskId,
-          error instanceof Error ? error.message : String(error),
-          code,
+          `the ${task.platform} platform is disabled in the extension popup`,
+          PLATFORM_DISABLED_ERROR_CODE,
         );
-      })
-      .finally(async () => {
-        const latest = await this.store.get(task.taskId);
-        if (latest === undefined || TERMINAL_TASK_STATUSES.has(latest.status)) {
-          await this.closeActiveTab(task.taskId);
-        }
         await this.scheduler.release(task.taskId);
-      });
+        return;
+      }
+
+      await this.dispatcher
+        .run(task.taskId)
+        .catch(async (error: unknown) => {
+          console.error(`[background] task ${task.taskId} failed outside the runner`, error);
+          const code = errorCodeOf(error) || 'INTERNAL_ERROR';
+          await this.failTask(
+            task.taskId,
+            error instanceof Error ? error.message : String(error),
+            code,
+          );
+        })
+        .finally(async () => {
+          const latest = await this.store.get(task.taskId);
+          if (latest === undefined || TERMINAL_TASK_STATUSES.has(latest.status)) {
+            await this.closeActiveTab(task.taskId);
+          }
+          await this.scheduler.release(task.taskId);
+        });
+    })().catch((error: unknown) => {
+      console.error(`[background] task ${task.taskId} could not start`, error);
+    });
   }
 
   private sleep(milliseconds: number): Promise<void> {
@@ -997,6 +1081,61 @@ class ExtensionRuntime {
               ? raw['maxPages']
               : undefined;
           const expectedAuthState = readAuthState(raw['expectedAuthState']);
+          const existing = await this.store.get(payload.data.taskId);
+          const gate = decideCollectTaskGate(
+            await this.platformStatus.load(),
+            payload.data.platform,
+            existing,
+            rerun,
+          );
+          if (gate !== undefined) {
+            // Persist a failed row (or stop an active one) so the popup and
+            // desktop both see the rejection instead of a task that never
+            // starts. A terminal rerun is reset first, then failed.
+            const message = `the ${payload.data.platform} platform is disabled in the extension popup`;
+            if (gate === 'start-and-fail') {
+              const rejected = await this.dispatcher.accept({
+                ...payload.data,
+                ...(maxPages === undefined ? {} : { maxPages }),
+                ...(expectedAuthState === undefined ? {} : { expectedAuthState }),
+                ...(rerun ? { rerun: true } : {}),
+              });
+              const failed = await this.dispatcher.failOnce(
+                rejected.taskId,
+                message,
+                PLATFORM_DISABLED_ERROR_CODE,
+              );
+              if (failed?.changed === true) {
+                this.announceTerminal(failed.task, 'failed');
+              }
+            } else if (gate === 'reject-rerun' && existing !== undefined) {
+              // Never call accept with rerun here: it deletes the previous
+              // run's persisted results. Settle the new request with a
+              // failure envelope while leaving the stored task untouched.
+              this.announceTerminal(
+                {
+                  ...existing,
+                  status: 'failed',
+                  error: message,
+                  errorCode: PLATFORM_DISABLED_ERROR_CODE,
+                  updatedAt: new Date().toISOString(),
+                },
+                'failed',
+                true,
+              );
+            } else if (gate === 'fail-active' && existing !== undefined) {
+              const failed = await this.dispatcher.failOnce(
+                existing.taskId,
+                message,
+                PLATFORM_DISABLED_ERROR_CODE,
+              );
+              if (failed?.changed === true) {
+                this.announceTerminal(failed.task, 'failed');
+              }
+            }
+            await this.publish();
+            break;
+          }
           const accepted = await this.dispatcher.accept({
             ...payload.data,
             ...(maxPages === undefined ? {} : { maxPages }),
@@ -1421,6 +1560,7 @@ class ExtensionRuntime {
     const schedules = await this.schedules.list();
     const dueReminders = await this.schedules.pendingReminders();
     const pacing = await this.pacing.list();
+    const platformStatuses = await this.platformStatus.load();
 
     return {
       connection: this.connection.status,
@@ -1438,7 +1578,19 @@ class ExtensionRuntime {
       dueReminderCount: dueReminders.length,
       pacing,
       activeSession,
+      platformStatuses,
     };
+  }
+
+  /**
+   * Persists one page-level login report. The URL is validated by the parser
+   * and deliberately never stored: the table only keeps the observed state.
+   */
+  async handlePlatformStatusReport(report: PlatformStatusReportMessage): Promise<InternalResponse> {
+    await this.start();
+    await this.platformStatus.recordReport(report.platform, report.login, new Date().toISOString());
+    await this.publish();
+    return { ok: true, state: await this.snapshot() };
   }
 
   private async publish(): Promise<void> {
@@ -1491,6 +1643,54 @@ function openDesktopCode(status: ConnectionStatus): string {
 /** Local scheduled tasks never produce desktop task/result envelopes. */
 export function shouldSendTaskEnvelope(task: Pick<TaskRecord, 'localOnly'>): boolean {
   return task.localOnly !== true;
+}
+
+/**
+ * Collection-task acceptance gate.
+ *
+ * Only catalog platforms can be gated; an unknown payload is left to contract
+ * validation instead of being rejected for the wrong reason.
+ */
+export function shouldRejectCollectionTask(
+  statuses: PlatformStatusTable,
+  platform: string,
+): boolean {
+  return isPlatformId(platform) && !isPlatformEnabled(statuses, platform);
+}
+
+/**
+ * What a disabled platform does to an incoming `collect.task`.
+ *
+ * - `start-and-fail`: create a fresh row and fail it, so the desktop gets an
+ *   acknowledgement without a scheduler slot.
+ * - `reject-rerun`: refuse a terminal rerun before `accept`; resetting it
+ *   would delete the prior task's persisted results.
+ * - `fail-active`: stop an accepted/running duplicate without touching a
+ *   terminal task.
+ * - `ignore`: a duplicate delivery of a terminal task without `rerun` never
+ *   restarts and never re-emits a failure.
+ */
+export type CollectTaskGateDecision = 'start-and-fail' | 'reject-rerun' | 'fail-active' | 'ignore';
+
+export function decideCollectTaskGate(
+  statuses: PlatformStatusTable,
+  platform: string,
+  existing: Pick<TaskRecord, 'status'> | undefined,
+  rerun: boolean,
+): CollectTaskGateDecision | undefined {
+  if (!shouldRejectCollectionTask(statuses, platform)) {
+    return undefined;
+  }
+  if (existing === undefined) {
+    return 'start-and-fail';
+  }
+  if (TERMINAL_TASK_STATUSES.has(existing.status)) {
+    return rerun ? 'reject-rerun' : 'ignore';
+  }
+  if (existing.status === 'accepted' || existing.status === 'running') {
+    return 'fail-active';
+  }
+  return 'ignore';
 }
 
 /**
@@ -1649,6 +1849,10 @@ export default defineBackground(() => {
   // listener; returning undefined for everything else keeps request routing
   // and state broadcasts untouched.
   browser.runtime.onMessage.addListener((message, sender) => {
+    const statusReport = parsePlatformStatusReport(message);
+    if (statusReport !== undefined) {
+      return runtime.handlePlatformStatusReport(statusReport);
+    }
     if (!isSocialRuntimeMessage(message)) {
       return undefined;
     }
