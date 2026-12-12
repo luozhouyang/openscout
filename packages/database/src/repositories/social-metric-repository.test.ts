@@ -127,6 +127,21 @@ describe('SocialMetricRepository', () => {
     ).toBe(80);
   });
 
+  it('deduplicates a metric batch by post/observedAt, keeping the last input', () => {
+    const records = repository.insertMany([
+      metricInput({ id: 'metric-first', likeCount: 10 }),
+      metricInput({ id: 'metric-second', likeCount: 99 }),
+      metricInput({ id: 'metric-other', observedAt: '2026-12-03T00:00:00.000Z' }),
+    ]);
+
+    expect(records.map((metric) => metric.id)).toEqual(['metric-second', 'metric-other']);
+    expect(records[0]?.likeCount).toBe(99);
+    expect(repository.listForPost('post-1')).toHaveLength(2);
+    expect(
+      repository.listForPost('post-1').find((metric) => metric.id === 'metric-second')?.likeCount,
+    ).toBe(99);
+  });
+
   it('lists metrics for a set of posts grouped by post id and newest first', () => {
     repository.insertMany([
       metricInput({ id: 'm-a-old', postId: 'post-a', observedAt: '2026-12-01T00:00:00.000Z' }),

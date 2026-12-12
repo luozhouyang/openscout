@@ -102,6 +102,55 @@ describe('SocialCommentRepository', () => {
     expect(replay[0]?.sourceRunId).toBe('run-1');
   });
 
+  it('hides tombstoned comments from lists and search but keeps updating them in place', () => {
+    repository.upsertMany([
+      commentInput({
+        id: 'comment-live',
+        externalId: 'tc-live',
+        text: 'The lid leaks',
+      }),
+      commentInput({
+        id: 'comment-gone',
+        externalId: 'tc-gone',
+        text: 'The lid leaks even more',
+      }),
+    ]);
+
+    // A replay that carries deletedAt writes the tombstone on the same row.
+    const tombstoned = repository.upsertMany([
+      commentInput({
+        id: 'ignored',
+        externalId: 'tc-gone',
+        text: 'The lid leaks even more',
+        deletedAt: '2026-12-06T00:00:00.000Z',
+      }),
+    ]);
+    expect(tombstoned[0]?.id).toBe('comment-gone');
+    expect(tombstoned[0]?.deletedAt).toBe('2026-12-06T00:00:00.000Z');
+
+    expect(repository.listByPost('post-1').map((comment) => comment.id)).toEqual(['comment-live']);
+    expect(repository.listByRun('run-1').map((comment) => comment.id)).toEqual(['comment-live']);
+    expect(repository.search('leaks').map((comment) => comment.id)).toEqual(['comment-live']);
+
+    // The tombstone itself stays updatable in place, and a replay that omits
+    // deletedAt cannot resurrect it.
+    const replay = repository.upsertMany([
+      commentInput({
+        id: 'ignored-again',
+        externalId: 'tc-gone',
+        text: 'Updated tombstone text',
+      }),
+    ]);
+    expect(replay[0]?.id).toBe('comment-gone');
+    expect(replay[0]?.text).toBe('Updated tombstone text');
+    expect(replay[0]?.deletedAt).toBe('2026-12-06T00:00:00.000Z');
+    expect(repository.findByPlatformExternalIds('tiktok', ['tc-gone'])[0]?.text).toBe(
+      'Updated tombstone text',
+    );
+    expect(repository.listByPost('post-1').map((comment) => comment.id)).toEqual(['comment-live']);
+    expect(repository.search('updated').map((comment) => comment.id)).toEqual([]);
+  });
+
   it('lists a post newest published first, then id ascending, nulls last', () => {
     repository.upsertMany([
       commentInput({
@@ -136,7 +185,7 @@ describe('SocialCommentRepository', () => {
     expect(repository.listByPost('missing')).toEqual([]);
   });
 
-  it('finds comments by platform/external ids in id order', () => {
+  it('finds comments by platform/external ids in caller order', () => {
     repository.upsertMany([
       commentInput({ id: 'comment-1', externalId: 'tc-1' }),
       commentInput({ id: 'comment-2', platform: 'reddit', externalId: 'rc-1' }),
@@ -167,11 +216,18 @@ describe('SocialCommentRepository', () => {
       }),
       commentInput({ id: 'comment-run-2', externalId: 'tc-run-2', sourceRunId: 'run-2' }),
       commentInput({ id: 'comment-untagged', externalId: 'tc-untagged', sourceRunId: undefined }),
+      commentInput({
+        id: 'comment-run-null',
+        externalId: 'tc-run-null',
+        sourceRunId: 'run-1',
+        publishedAt: undefined,
+      }),
     ]);
 
     expect(repository.listByRun('run-1').map((comment) => comment.id)).toEqual([
       'comment-run-new',
       'comment-run-old',
+      'comment-run-null',
     ]);
     expect(repository.listByRun('run-1', 1).map((comment) => comment.id)).toEqual([
       'comment-run-new',
@@ -194,6 +250,49 @@ describe('SocialCommentRepository', () => {
     ]);
     expect(repository.search('leaks')).toEqual([]);
     expect(repository.search('sealed').map((comment) => comment.id)).toEqual(['comment-leak']);
+  });
+
+  it('filters FTS results by platform inside the query before the limit', () => {
+    repository.upsertMany([
+      commentInput({
+        id: 'comment-tt-1',
+        externalId: 'tc-1',
+        platform: 'tiktok',
+        text: 'Linen tote question',
+      }),
+      commentInput({
+        id: 'comment-tt-2',
+        externalId: 'tc-2',
+        platform: 'tiktok',
+        text: 'Linen tote answer',
+      }),
+      commentInput({
+        id: 'comment-rd-1',
+        externalId: 'rc-1',
+        platform: 'reddit',
+        text: 'Linen tote with a much longer comment so bm25 ranks it below the tiktok rows',
+      }),
+    ]);
+
+    expect(
+      repository
+        .search('linen')
+        .map((comment) => comment.id)
+        .sort(),
+    ).toEqual(['comment-rd-1', 'comment-tt-1', 'comment-tt-2']);
+    expect(
+      repository
+        .search('linen', 20, 'tiktok')
+        .map((comment) => comment.id)
+        .sort(),
+    ).toEqual(['comment-tt-1', 'comment-tt-2']);
+    // The platform predicate runs before LIMIT, so the single slot belongs to
+    // the narrow platform even when an all-platform search would rank another
+    // platform first.
+    expect(repository.search('linen', 1, 'reddit').map((comment) => comment.id)).toEqual([
+      'comment-rd-1',
+    ]);
+    expect(repository.search('linen', 20, 'instagram')).toEqual([]);
   });
 
   it('joins a caller transaction and deduplicates a comment batch', () => {

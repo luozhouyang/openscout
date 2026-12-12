@@ -2,6 +2,7 @@ import { asc, desc, eq, inArray, sql } from 'drizzle-orm';
 
 import type { DatabaseClient, DatabaseExecutor } from '../client.ts';
 import { socialPostListings } from '../schema/index.ts';
+import { uniqueByKey, uniqueStrings } from './batch-utils.ts';
 import { nowIso } from './json.ts';
 
 export type SocialMentionType = 'product_link' | 'brand' | 'title_match' | 'hashtag' | 'manual';
@@ -143,18 +144,6 @@ function toValues(input: UpsertSocialPostListingInput) {
 
 function listingKey(postId: string, listingId: string): string {
   return `${postId}\u0000${listingId}`;
-}
-
-function uniqueByKey<T>(items: readonly T[], key: (item: T) => string): T[] {
-  const byKey = new Map<string, T>();
-  for (const item of items) {
-    byKey.set(key(item), item);
-  }
-  return [...byKey.values()];
-}
-
-function uniqueStrings(values: readonly string[]): string[] {
-  return [...new Set(values.filter((value) => value.length > 0))];
 }
 
 function toRecord(row: SocialPostListingRow): SocialPostListingRecord {

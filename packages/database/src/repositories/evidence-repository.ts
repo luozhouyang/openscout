@@ -4,6 +4,7 @@ import type { Evidence, JsonObject } from '@product-scout/contracts';
 
 import type { DatabaseClient, DatabaseExecutor } from '../client.ts';
 import { evidence } from '../schema/index.ts';
+import { uniqueByKey } from './batch-utils.ts';
 import { parseJson, stringifyJson } from './json.ts';
 
 export interface EvidenceInput {
@@ -96,14 +97,6 @@ function toValues(input: EvidenceInput) {
     confidence: input.confidence ?? null,
     metadataJson: stringifyJson(input.metadata ?? {}),
   };
-}
-
-function uniqueByKey<T>(items: readonly T[], key: (item: T) => string): T[] {
-  const byKey = new Map<string, T>();
-  for (const item of items) {
-    byKey.set(key(item), item);
-  }
-  return [...byKey.values()];
 }
 
 function toEvidence(row: EvidenceRow): Evidence {

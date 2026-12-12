@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 
 import type {
   AuthState,
@@ -10,6 +10,7 @@ import type {
 import type { DatabaseClient, DatabaseExecutor } from '../client.ts';
 import { socialPosts } from '../schema/index.ts';
 import { escapeFtsQuery } from '../schema/fts.ts';
+import { uniqueByKey, uniqueStrings } from './batch-utils.ts';
 import { parseJson, stringifyJson } from './json.ts';
 
 export interface UpsertSocialPostInput {
@@ -127,7 +128,10 @@ export class SocialPostRepository {
     });
   }
 
-  /** Posts for one platform matching any of the external ids, in id order. */
+  /**
+   * Posts for one platform matching any of the external ids, in the caller's
+   * external-id order. Unknown ids are omitted.
+   */
   findByPlatformExternalIds(
     platform: SocialPlatform,
     externalIds: readonly string[],
@@ -178,12 +182,12 @@ export class SocialPostRepository {
     return row ? toRecord(row) : undefined;
   }
 
-  /** Posts for one platform, newest published first, then id ascending. */
+  /** Posts for one platform, newest published first, then id ascending. Tombstones are excluded. */
   listByPlatform(platform: SocialPlatform, limit?: number): SocialPostRecord[] {
     let statement = this.db
       .select()
       .from(socialPosts)
-      .where(eq(socialPosts.platform, platform))
+      .where(and(eq(socialPosts.platform, platform), isNull(socialPosts.deletedAt)))
       .$dynamic();
     statement = statement.orderBy(desc(socialPosts.publishedAt), asc(socialPosts.id));
     if (limit !== undefined) {
@@ -192,12 +196,21 @@ export class SocialPostRepository {
     return statement.all().map(toRecord);
   }
 
-  /** Full-text search over title and text, best match first. */
-  search(query: string, limit = 20): SocialPostRecord[] {
+  /**
+   * Full-text search over title and text, best match first. Tombstones are
+   * excluded. Passing `platform` narrows the match through the joined post
+   * column before `limit` applies, so a caller never truncates first and
+   * filters afterwards.
+   */
+  search(query: string, limit = 20, platform?: SocialPlatform): SocialPostRecord[] {
     const escaped = escapeFtsQuery(query);
     if (escaped.length === 0) {
       return [];
     }
+
+    const platformPredicate = platform === undefined ? '' : 'AND p.platform = ?';
+    const parameters: Array<string | number> =
+      platform === undefined ? [escaped, limit] : [escaped, platform, limit];
 
     const hits = this.db.$client
       .prepare(
@@ -205,10 +218,12 @@ export class SocialPostRepository {
            FROM social_post_fts
            JOIN social_posts AS p ON p.rowid = social_post_fts.rowid
           WHERE social_post_fts MATCH ?
+            AND p.deleted_at IS NULL
+            ${platformPredicate}
           ORDER BY bm25(social_post_fts)
           LIMIT ?`,
       )
-      .all(escaped, limit) as Array<{ id: string }>;
+      .all(...parameters) as Array<{ id: string }>;
 
     const ids = hits.map((hit) => hit.id);
     if (ids.length === 0) {
@@ -238,6 +253,9 @@ function conflictUpdateSet() {
     lastIngestRunId: sql`coalesce(excluded.last_ingest_run_id, ${socialPosts.lastIngestRunId})`,
     publishedAt: sql`coalesce(excluded.published_at, ${socialPosts.publishedAt})`,
     // Keep the surrogate id and firstSeenAt untouched; time only moves forward.
+    // Timestamps are stored as UTC ISO-8601 strings with a `Z` suffix, so
+    // lexicographic order is chronological and SQLite's scalar max() picks the
+    // later observation. Callers must not store offset-bearing timestamps here.
     lastSeenAt: sql`max(excluded.last_seen_at, ${socialPosts.lastSeenAt})`,
     contentHash: sql`coalesce(excluded.content_hash, ${socialPosts.contentHash})`,
     authState: sql`coalesce(excluded.auth_state, ${socialPosts.authState})`,
@@ -252,18 +270,6 @@ function conflictUpdateSet() {
 
 function postKey(input: { platform: string; externalId: string }): string {
   return `${input.platform}\u0000${input.externalId}`;
-}
-
-function uniqueByKey<T>(items: readonly T[], key: (item: T) => string): T[] {
-  const byKey = new Map<string, T>();
-  for (const item of items) {
-    byKey.set(key(item), item);
-  }
-  return [...byKey.values()];
-}
-
-function uniqueStrings(values: readonly string[]): string[] {
-  return [...new Set(values.filter((value) => value.length > 0))];
 }
 
 function toValues(input: UpsertSocialPostInput) {

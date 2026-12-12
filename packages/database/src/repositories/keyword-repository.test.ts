@@ -256,6 +256,19 @@ describe('KeywordRepository', () => {
     expect(repository.countKeywords()).toBe(2);
   });
 
+  it('treats a blank market as the untagged keyword scope', () => {
+    const repository = new KeywordRepository(handle.db);
+
+    const untagged = repository.ensureKeyword('stoneware mug');
+    const blank = repository.ensureKeyword('stoneware mug', '   ');
+    const us = repository.ensureKeyword('stoneware mug', 'US');
+
+    expect(blank.id).toBe(untagged.id);
+    expect(blank.marketId).toBeUndefined();
+    expect(blank.id).not.toBe(us.id);
+    expect(repository.countKeywords()).toBe(2);
+  });
+
   it('returns an existing keyword row instead of its derived id', () => {
     insertKeyword({ id: 'kw-us-1', term: 'Wall Art', normalizedTerm: 'wall art', marketId: 'US' });
     const repository = new KeywordRepository(handle.db);

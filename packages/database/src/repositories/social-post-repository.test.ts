@@ -192,6 +192,58 @@ describe('SocialPostRepository', () => {
     expect(repository.listByPlatform('pinterest')).toEqual([]);
   });
 
+  it('hides tombstoned posts from lists and search but keeps updating them in place', () => {
+    repository.upsert(
+      postInput({
+        id: 'post-live',
+        externalId: 'tt-live',
+        title: 'Linen tote review',
+        text: 'The linen tote is sturdy',
+      }),
+    );
+    repository.upsert(
+      postInput({
+        id: 'post-gone',
+        externalId: 'tt-gone',
+        title: 'Linen bag review',
+        text: 'The linen bag is light',
+      }),
+    );
+
+    // A replay that carries deletedAt writes the tombstone on the same row.
+    const tombstoned = repository.upsert(
+      postInput({
+        id: 'ignored',
+        externalId: 'tt-gone',
+        title: 'Linen bag review (removed)',
+        deletedAt: '2026-12-06T00:00:00.000Z',
+      }),
+    );
+    expect(tombstoned.id).toBe('post-gone');
+    expect(tombstoned.deletedAt).toBe('2026-12-06T00:00:00.000Z');
+
+    expect(repository.listByPlatform('tiktok').map((post) => post.id)).toEqual(['post-live']);
+    expect(repository.search('linen').map((post) => post.id)).toEqual(['post-live']);
+
+    // The tombstone itself stays updatable in place, and a replay that omits
+    // deletedAt cannot resurrect it.
+    const replay = repository.upsert(
+      postInput({
+        id: 'ignored-again',
+        externalId: 'tt-gone',
+        title: 'Updated linen bag',
+      }),
+    );
+    expect(replay.id).toBe('post-gone');
+    expect(replay.title).toBe('Updated linen bag');
+    expect(replay.deletedAt).toBe('2026-12-06T00:00:00.000Z');
+    expect(repository.findByPlatformExternalId('tiktok', 'tt-gone')?.title).toBe(
+      'Updated linen bag',
+    );
+    expect(repository.listByPlatform('tiktok').map((post) => post.id)).toEqual(['post-live']);
+    expect(repository.search('updated').map((post) => post.id)).toEqual([]);
+  });
+
   it('searches title and text through FTS and refreshes on upsert', () => {
     repository.upsert(
       postInput({
@@ -235,6 +287,52 @@ describe('SocialPostRepository', () => {
     );
     expect(repository.search('linen')).toEqual([]);
     expect(repository.search('wool').map((post) => post.id)).toEqual(['post-linen']);
+  });
+
+  it('filters FTS results by platform inside the query before the limit', () => {
+    repository.upsertMany([
+      postInput({
+        id: 'post-tt-1',
+        externalId: 'tt-1',
+        platform: 'tiktok',
+        title: 'Linen tote',
+        text: 'Linen tote',
+      }),
+      postInput({
+        id: 'post-tt-2',
+        externalId: 'tt-2',
+        platform: 'tiktok',
+        title: 'Linen bag',
+        text: 'Linen bag',
+      }),
+      postInput({
+        id: 'post-ig-1',
+        platform: 'instagram',
+        externalId: 'ig-1',
+        title: 'Linen scarf',
+        text: 'Linen scarf with a much longer description so bm25 ranks it below the tiktok rows',
+      }),
+    ]);
+
+    expect(
+      repository
+        .search('linen')
+        .map((post) => post.id)
+        .sort(),
+    ).toEqual(['post-ig-1', 'post-tt-1', 'post-tt-2']);
+    expect(
+      repository
+        .search('linen', 20, 'tiktok')
+        .map((post) => post.id)
+        .sort(),
+    ).toEqual(['post-tt-1', 'post-tt-2']);
+    // The platform predicate runs before LIMIT, so the single slot belongs to
+    // the narrow platform even when an all-platform search would rank another
+    // platform first.
+    expect(repository.search('linen', 1, 'instagram').map((post) => post.id)).toEqual([
+      'post-ig-1',
+    ]);
+    expect(repository.search('linen', 20, 'reddit')).toEqual([]);
   });
 
   it('upserts a post batch idempotently and finds it by external ids', () => {
@@ -286,6 +384,20 @@ describe('SocialPostRepository', () => {
     expect(
       repository.findByIds(['post-2', 'missing', 'post-2']).map((record) => record.id),
     ).toEqual(['post-2']);
+  });
+
+  it('returns multiple findByIds rows in the caller order', () => {
+    repository.upsertMany([
+      postInput({ id: 'post-a', externalId: 'tt-a' }),
+      postInput({ id: 'post-b', externalId: 'tt-b' }),
+      postInput({ id: 'post-c', externalId: 'tt-c' }),
+    ]);
+
+    expect(
+      repository
+        .findByIds(['post-c', 'post-a', 'post-b', 'missing', 'post-a'])
+        .map((record) => record.id),
+    ).toEqual(['post-c', 'post-a', 'post-b']);
   });
 
   it('joins a caller transaction when writing a post batch', () => {

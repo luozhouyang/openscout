@@ -2,6 +2,7 @@ import { asc, desc, eq, inArray } from 'drizzle-orm';
 
 import type { DatabaseClient, DatabaseExecutor } from '../client.ts';
 import { socialPostMetrics } from '../schema/index.ts';
+import { uniqueByKey, uniqueStrings } from './batch-utils.ts';
 
 export interface InsertSocialMetricInput {
   id: string;
@@ -145,18 +146,6 @@ export class SocialMetricRepository {
 
 function metricKey(input: { postId: string; observedAt: string }): string {
   return `${input.postId}\u0000${input.observedAt}`;
-}
-
-function uniqueByKey<T>(items: readonly T[], key: (item: T) => string): T[] {
-  const byKey = new Map<string, T>();
-  for (const item of items) {
-    byKey.set(key(item), item);
-  }
-  return [...byKey.values()];
-}
-
-function uniqueStrings(values: readonly string[]): string[] {
-  return [...new Set(values.filter((value) => value.length > 0))];
 }
 
 function toValues(input: InsertSocialMetricInput) {

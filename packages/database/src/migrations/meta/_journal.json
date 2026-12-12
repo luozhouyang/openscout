@@ -78,6 +78,13 @@
       "when": 1797049402326,
       "tag": "0010_social_capture_window_and_run_index",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1797052111882,
+      "tag": "0011_social_backfill_legacy_rows",
+      "breakpoints": true
     }
   ]
 }

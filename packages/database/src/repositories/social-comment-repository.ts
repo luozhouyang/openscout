@@ -1,10 +1,11 @@
-import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 
 import type { SocialPlatform } from '@product-scout/contracts';
 
 import type { DatabaseClient, DatabaseExecutor } from '../client.ts';
 import { socialComments } from '../schema/index.ts';
 import { escapeFtsQuery } from '../schema/fts.ts';
+import { uniqueByKey, uniqueStrings } from './batch-utils.ts';
 
 export interface UpsertSocialCommentInput {
   id: string;
@@ -117,7 +118,10 @@ export class SocialCommentRepository {
     });
   }
 
-  /** Comments for one platform matching any of the external ids, in id order. */
+  /**
+   * Comments for one platform matching any of the external ids, in the
+   * caller's external-id order. Unknown ids are omitted.
+   */
   findByPlatformExternalIds(
     platform: SocialPlatform,
     externalIds: readonly string[],
@@ -141,12 +145,12 @@ export class SocialCommentRepository {
       .map(toRecord);
   }
 
-  /** Comments captured by one ingest run, newest published first, then id ascending. */
+  /** Comments captured by one ingest run, newest published first, then id ascending. Tombstones are excluded. */
   listByRun(runId: string, limit?: number): SocialCommentRecord[] {
     let statement = this.db
       .select()
       .from(socialComments)
-      .where(eq(socialComments.sourceRunId, runId))
+      .where(and(eq(socialComments.sourceRunId, runId), isNull(socialComments.deletedAt)))
       .$dynamic();
     statement = statement.orderBy(desc(socialComments.publishedAt), asc(socialComments.id));
     if (limit !== undefined) {
@@ -155,12 +159,21 @@ export class SocialCommentRepository {
     return statement.all().map(toRecord);
   }
 
-  /** Full-text search over comment text, best match first. */
-  search(query: string, limit = 20): SocialCommentRecord[] {
+  /**
+   * Full-text search over comment text, best match first. Tombstones are
+   * excluded. Passing `platform` narrows the match through the joined comment
+   * column before `limit` applies, so a caller never truncates first and
+   * filters afterwards.
+   */
+  search(query: string, limit = 20, platform?: SocialPlatform): SocialCommentRecord[] {
     const escaped = escapeFtsQuery(query);
     if (escaped.length === 0) {
       return [];
     }
+
+    const platformPredicate = platform === undefined ? '' : 'AND c.platform = ?';
+    const parameters: Array<string | number> =
+      platform === undefined ? [escaped, limit] : [escaped, platform, limit];
 
     const hits = this.db.$client
       .prepare(
@@ -168,10 +181,12 @@ export class SocialCommentRepository {
            FROM social_comment_fts
            JOIN social_comments AS c ON c.rowid = social_comment_fts.rowid
           WHERE social_comment_fts MATCH ?
+            AND c.deleted_at IS NULL
+            ${platformPredicate}
           ORDER BY bm25(social_comment_fts)
           LIMIT ?`,
       )
-      .all(escaped, limit) as Array<{ id: string }>;
+      .all(...parameters) as Array<{ id: string }>;
 
     const ids = hits.map((hit) => hit.id);
     if (ids.length === 0) {
@@ -186,12 +201,12 @@ export class SocialCommentRepository {
       .map(toRecord);
   }
 
-  /** Comments on a post, newest published first, then id ascending. */
+  /** Comments on a post, newest published first, then id ascending. Tombstones are excluded. */
   listByPost(postId: string, limit?: number): SocialCommentRecord[] {
     let statement = this.db
       .select()
       .from(socialComments)
-      .where(eq(socialComments.postId, postId))
+      .where(and(eq(socialComments.postId, postId), isNull(socialComments.deletedAt)))
       .$dynamic();
     statement = statement.orderBy(desc(socialComments.publishedAt), asc(socialComments.id));
     if (limit !== undefined) {
@@ -203,18 +218,6 @@ export class SocialCommentRepository {
 
 function commentKey(platform: string, externalId: string): string {
   return `${platform}\u0000${externalId}`;
-}
-
-function uniqueByKey<T>(items: readonly T[], key: (item: T) => string): T[] {
-  const byKey = new Map<string, T>();
-  for (const item of items) {
-    byKey.set(key(item), item);
-  }
-  return [...byKey.values()];
-}
-
-function uniqueStrings(values: readonly string[]): string[] {
-  return [...new Set(values.filter((value) => value.length > 0))];
 }
 
 function toValues(input: UpsertSocialCommentInput) {
