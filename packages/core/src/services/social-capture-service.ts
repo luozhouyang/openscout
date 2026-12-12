@@ -108,6 +108,14 @@ const SOCIAL_SUBJECT_TYPES: ReadonlySet<string> = new Set([
   'category',
 ]);
 
+/** Subject types whose cohort is the run's own captured posts. */
+const RUN_COHORT_SUBJECT_TYPES: ReadonlySet<SocialSignalSubjectType> = new Set([
+  'keyword',
+  'niche',
+  'opportunity',
+  'category',
+]);
+
 /** Narrow transport implemented by the desktop extension gateway. */
 export interface SocialCaptureTransport {
   isConnected(): boolean;
@@ -155,7 +163,7 @@ export interface SocialCaptureRepositories {
 }
 
 export interface SocialCaptureServiceOptions {
-  /** Per-row write pipeline shared with the import path. */
+  /** Extension batch writer; the capture service owns the run lifecycle. */
   ingest: SocialIngestService;
   subjectResolver: SocialSubjectResolver;
   repositories: SocialCaptureRepositories;
@@ -413,6 +421,26 @@ function uniqueStrings(values: readonly string[]): string[] {
   return [...new Set(values)];
 }
 
+/**
+ * Persisted task configuration: the wire target plus the depth and the caps
+ * that were actually requested, so a run can be inspected and replayed.
+ */
+function taskTargetJson(task: SocialCaptureTask, query: string | undefined): JsonObject {
+  return {
+    ...task.target,
+    depth: task.depth,
+    caps: {
+      maxItems: task.maxItems ?? SOCIAL_CAPTURE_TASK_DEFAULTS.maxItems,
+      maxPages: task.maxPages ?? SOCIAL_CAPTURE_TASK_DEFAULTS.maxPages,
+      maxDetailPosts: task.maxDetailPosts ?? SOCIAL_CAPTURE_TASK_DEFAULTS.maxDetailPosts,
+      maxCommentsPerPost:
+        task.maxCommentsPerPost ?? SOCIAL_CAPTURE_TASK_DEFAULTS.maxCommentsPerPost,
+      maxComments: task.maxComments ?? SOCIAL_CAPTURE_TASK_DEFAULTS.maxComments,
+    },
+    ...(query === undefined ? {} : { query }),
+  };
+}
+
 export class SocialCaptureService {
   private readonly ingest: SocialIngestService;
   private readonly subjectResolver: SocialSubjectResolver;
@@ -483,10 +511,13 @@ export class SocialCaptureService {
       accessMethod: SOCIAL_CAPTURE_ACCESS_METHOD,
       provider: SOCIAL_CAPTURE_PROVIDER,
       mode: 'task',
-      target: input.target,
+      target: taskTargetJson(task, query),
       subject: { type: subject.type, id: subject.id },
       ...(query === undefined ? {} : { query }),
       platforms: [input.platform],
+      // Only a window chosen by the caller is declared; the window a task
+      // observes from its batches is derived and may move.
+      windowDeclared: input.window !== undefined,
       ...(input.window === undefined
         ? {}
         : { windowFrom: input.window.from, windowTo: input.window.to }),
@@ -500,12 +531,17 @@ export class SocialCaptureService {
     try {
       await this.transport.startTask(task);
     } catch (error) {
-      this.runs.complete(runId, {
-        status: 'failed',
-        completedAt: this.timestamp(),
-        errorCount: 1,
-        errors: [captureErrorJson('CAPTURE_START_FAILED', errorMessage(error))],
-      });
+      // A cancel or a status may have terminalized the run while the
+      // transport was starting it; never overwrite that terminal state.
+      const current = this.runs.findById(runId);
+      if (current !== undefined && !isTerminalStatus(current.status)) {
+        this.runs.complete(runId, {
+          status: 'failed',
+          completedAt: this.timestamp(),
+          errorCount: 1,
+          errors: [captureErrorJson('CAPTURE_START_FAILED', errorMessage(error))],
+        });
+      }
       this.lastActivityByRun.delete(runId);
       throw error;
     }
@@ -583,6 +619,12 @@ export class SocialCaptureService {
     const { run } = resolution;
 
     if (run.batchIds.includes(batch.batchId)) {
+      // A retried done batch may be the only finalize trigger when the first
+      // acknowledgement was lost after the batch was recorded. Finalization
+      // is idempotent, so replaying it never writes twice.
+      if (batch.done && !isTerminalStatus(run.status)) {
+        this.finalizeRun(run.id);
+      }
       return acceptedAck(batch.batchId);
     }
     if (run.status === 'cancelled') {
@@ -682,6 +724,15 @@ export class SocialCaptureService {
           ack: rejectedAck(batch.batchId, 'NOT_FOUND', `unknown capture task: ${batch.taskId}`),
         };
       }
+      if (run.mode === 'session') {
+        return {
+          ack: rejectedAck(
+            batch.batchId,
+            'INVALID_INPUT',
+            `capture run ${run.id} is a browsing session, not a task`,
+          ),
+        };
+      }
       return { run };
     }
 
@@ -693,6 +744,15 @@ export class SocialCaptureService {
 
     const existing = this.runs.findById(batch.sessionId);
     if (existing !== undefined) {
+      if (existing.mode === 'task') {
+        return {
+          ack: rejectedAck(
+            batch.batchId,
+            'INVALID_INPUT',
+            `capture run ${existing.id} is a task run, not a browsing session`,
+          ),
+        };
+      }
       return { run: existing };
     }
 
@@ -724,6 +784,9 @@ export class SocialCaptureService {
       subject: { type: subject.type, id: subject.id },
       ...(batch.session?.query === undefined ? {} : { query: batch.session.query }),
       platforms: [batch.platform],
+      // A browsing session has no caller-declared range; its window grows
+      // with the batches it observes.
+      windowDeclared: false,
       windowFrom: batch.capturedAt,
       windowTo: batch.capturedAt,
       status: 'running',
@@ -735,16 +798,16 @@ export class SocialCaptureService {
   }
 
   /**
-   * Window update for one batch. A task keeps the window chosen at start; when
-   * it has none, the first batch fills it. A session expands its window with
-   * every batch because the session has no declared range.
+   * Window update for one batch. A declared window is an observation boundary
+   * chosen by the caller and never moves. A derived window (a browsing session
+   * or a task started without one) starts with the first batch and then expands
+   * to cover every accepted batch.
    */
   private nextRunWindow(
     run: SocialIngestRunRecord,
     batch: SocialCaptureBatchPayload,
   ): SocialIngestWindow | undefined {
-    const hasWindow = run.windowFrom !== undefined && run.windowTo !== undefined;
-    if (hasWindow && run.mode !== 'session') {
+    if (run.windowDeclared) {
       return undefined;
     }
 
@@ -752,24 +815,23 @@ export class SocialCaptureService {
     if (batchWindow === undefined) {
       return undefined;
     }
-    if (!hasWindow) {
+    if (run.windowFrom === undefined || run.windowTo === undefined) {
       return batchWindow;
     }
 
     const runFrom = timestampOf(run.windowFrom);
     const runTo = timestampOf(run.windowTo);
-    if (runFrom === undefined || runTo === undefined) {
+    if (runFrom === undefined || runTo === undefined || run.windowFrom === undefined) {
       return batchWindow;
     }
-    const batchFrom = timestampOf(batchWindow.from);
+    // Only the end of a derived window grows: the start stays the first
+    // observation the run accepted, so a late record with older provenance
+    // cannot rewind it.
     const batchTo = timestampOf(batchWindow.to);
-    if (batchFrom === undefined || batchTo === undefined) {
+    if (batchTo === undefined) {
       return undefined;
     }
-    return {
-      from: batchFrom < runFrom ? batchWindow.from : (run.windowFrom ?? batchWindow.from),
-      to: batchTo > runTo ? batchWindow.to : (run.windowTo ?? batchWindow.to),
-    };
+    return batchTo > runTo ? { from: run.windowFrom, to: batchWindow.to } : undefined;
   }
 
   /**
@@ -793,21 +855,12 @@ export class SocialCaptureService {
       case 'accepted':
         this.runs.update(run.id, { status: 'running' });
         return;
-      case 'running': {
-        const progress = status.progress;
-        if (progress === undefined) {
-          this.runs.update(run.id, { status: 'running' });
-          return;
-        }
-        // Progress is what the extension has seen; batch counts are what was
-        // written. Never let a stale progress report lower a final count.
-        this.runs.update(run.id, {
-          status: 'running',
-          postCount: Math.max(run.postCount, progress.posts),
-          commentCount: Math.max(run.commentCount, progress.comments),
-        });
+      case 'running':
+        // Progress is what the extension has seen, not what was written.
+        // Persisted counts come only from accepted batches, so a progress
+        // report never inflates them and an accepted batch never double-counts.
+        this.runs.update(run.id, { status: 'running' });
         return;
-      }
       case 'failed':
         this.finishRun(run, 'failed', {
           ...(status.errorCode === undefined ? {} : { code: status.errorCode }),
@@ -895,9 +948,13 @@ export class SocialCaptureService {
     // run captured on other posts belong to the run, not to this subject.
     const commentCohort =
       subject !== undefined && (subject.type === 'listing' || subject.type === 'product');
-    const postRecords = this.posts
+    const loadedPosts = this.posts
       .findByIds(cohortIds)
       .filter((post) => post.deletedAt === undefined);
+    // Design §7.8: a keyword/niche/opportunity/category cohort is the run's
+    // post set filtered by the run window. A declared window is a hard
+    // boundary, so a post published outside it never feeds the signals.
+    const postRecords = filterDeclaredWindowPosts(run, subject, loadedPosts);
     const posts = postRecords.map(toSignalPost);
     const runComments = this.comments
       .listByRun(run.id)
@@ -940,16 +997,21 @@ export class SocialCaptureService {
       warnings.push('signals skipped: no observation window is available');
     }
 
+    // The trend point measures the run's own capture volume, not the subject
+    // cohort: a listing run that captured a post it could not link still saw
+    // one post, while a keyword run's cohort is already the run post set.
+    const runPostCount = uniqueStrings(run.postIds).length;
+
     // Success counts actual rows written by the run, not extension progress
     // reports and not the subject cohort: a capture that streamed comments on
     // pre-existing posts still succeeded even though it added no post rows.
-    const successRows = run.postIds.length + runComments.length;
+    const successRows = runPostCount + runComments.length;
 
     // An empty capture with a query is still a failure; writing a "0 mentions"
     // trend point would present a failed run as a valid observation.
-    if (run.query !== undefined && successRows > 0) {
+    if (run.query !== undefined && runPostCount > 0) {
       try {
-        this.writeTrendPoint(run, posts.length, completedAt);
+        this.writeTrendPoint(run, runPostCount, completedAt);
       } catch (error) {
         warnings.push(`trend point skipped: ${errorMessage(error)}`);
       }
@@ -1004,7 +1066,7 @@ export class SocialCaptureService {
   ): void {
     const query = run.query?.trim();
     const platform = runPlatform(run);
-    if (query === undefined || query.length === 0) {
+    if (uniquePosts <= 0 || query === undefined || query.length === 0) {
       return;
     }
     if (platform === undefined) {
@@ -1014,6 +1076,14 @@ export class SocialCaptureService {
     const termKind = query.startsWith('#') ? 'hashtag' : 'keyword';
     const digest = sha256(`${run.id}\u0000${platform}\u0000${query}`).slice(0, 32);
     const evidenceId = `evidence-social-trend-${digest}`;
+    const pointId = `social-trend-${digest}`;
+
+    // A retry after a lost acknowledgement may find the point already stored,
+    // possibly written with an earlier observedAt. Re-inserting by id would
+    // conflict, and inserting evidence first would orphan it, so stop here.
+    if (this.trends.findById(pointId) !== undefined) {
+      return;
+    }
 
     this.evidence.insertMany([
       {
@@ -1029,7 +1099,7 @@ export class SocialCaptureService {
 
     this.trends.upsertPoints([
       {
-        id: `social-trend-${digest}`,
+        id: pointId,
         platform,
         provider: SOCIAL_CAPTURE_PROVIDER,
         term: query,
@@ -1090,6 +1160,33 @@ export class SocialCaptureService {
       timestampOf(run.createdAt)
     );
   }
+}
+
+/**
+ * Applies the run window to a run-cohort subject.
+ *
+ * Listing/product cohorts are already scoped by their storage links, and a
+ * derived window describes what was observed rather than a boundary. Only a
+ * keyword/niche/opportunity/category cohort with a caller-declared window is
+ * filtered; posts without a usable timestamp cannot prove they are inside it.
+ */
+function filterDeclaredWindowPosts(
+  run: SocialIngestRunRecord,
+  subject: SocialSignalSubject | undefined,
+  posts: readonly SocialPostRecord[],
+): SocialPostRecord[] {
+  if (!run.windowDeclared || subject === undefined || !RUN_COHORT_SUBJECT_TYPES.has(subject.type)) {
+    return [...posts];
+  }
+  const from = timestampOf(run.windowFrom);
+  const to = timestampOf(run.windowTo);
+  if (from === undefined || to === undefined) {
+    return [...posts];
+  }
+  return posts.filter((post) => {
+    const observedAt = timestampOf(post.publishedAt) ?? timestampOf(post.firstSeenAt);
+    return observedAt !== undefined && observedAt >= from && observedAt <= to;
+  });
 }
 
 /**

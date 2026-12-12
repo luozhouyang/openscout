@@ -310,7 +310,6 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
         metrics: repositories.socialMetrics,
         postListings: repositories.socialPostListings,
         signals: repositories.socialSignals,
-        runs: repositories.socialIngestRuns,
         evidence: repositories.evidence,
       },
       productLinkResolver: socialProductLinkResolver,

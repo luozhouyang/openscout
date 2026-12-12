@@ -14,7 +14,6 @@ import {
 import {
   EvidenceRepository,
   SocialCommentRepository,
-  SocialIngestRunRepository,
   SocialMetricRepository,
   SocialPostListingRepository,
   SocialPostRepository,
@@ -172,7 +171,6 @@ export interface SocialIngestRepositories {
   metrics: SocialMetricRepository;
   postListings: SocialPostListingRepository;
   signals: SocialSignalRepository;
-  runs: SocialIngestRunRepository;
   evidence: EvidenceRepository;
 }
 
@@ -194,6 +192,14 @@ interface BatchPostPlan {
   postInput: UpsertSocialPostInput;
 }
 
+interface MergedBatchRecord {
+  record: SocialCaptureRecord;
+  /** Earliest observation of the post in the batch. */
+  firstSeenAt: string;
+  /** Latest observation of the post in the batch. */
+  lastSeenAt: string;
+}
+
 interface PlannedBatchComment {
   comment: SocialCaptureComment;
   postId: string;
@@ -205,7 +211,6 @@ interface BatchCommentOutcome {
   commentsUpdatedCount: number;
   commentsSkippedCount: number;
   commentIds: string[];
-  evidenceInputs: EvidenceInput[];
   warnings: string[];
   errors: SocialIngestError[];
 }
@@ -332,7 +337,9 @@ function buildEvidence(record: SocialCaptureRecord): EvidenceInput[] {
 
 function buildCommentEvidence(comment: SocialCaptureComment): EvidenceInput[] {
   const observedAt = comment.provenance.capturedAt;
-  const sourceId = `${comment.platform}:${comment.externalId}`;
+  // Namespaced so all evidence for a comment is distinguishable from post
+  // evidence even when both share a platform and external id.
+  const sourceId = `comment:${comment.platform}:${comment.externalId}`;
   const metadata: JsonObject = {
     platform: comment.platform,
     provider: comment.provenance.provider,
@@ -376,15 +383,93 @@ function postListingKey(postId: string, listingId: string): string {
   return `${postId}\u0000${listingId}`;
 }
 
+function timestampOf(value: string): number {
+  return Date.parse(value);
+}
+
+function earliestTimestamp(left: string, right: string): string {
+  return timestampOf(right) < timestampOf(left) ? right : left;
+}
+
+function latestTimestamp(left: string, right: string): string {
+  return timestampOf(right) > timestampOf(left) ? right : left;
+}
+
+function unionProductLinks(
+  left: readonly string[] | undefined,
+  right: readonly string[] | undefined,
+): string[] | undefined {
+  const merged = new Set<string>(left ?? []);
+  for (const url of right ?? []) {
+    merged.add(url);
+  }
+  return merged.size === 0 ? undefined : [...merged];
+}
+
 /**
- * Post rows only: a batch can repeat an external id, and the last copy wins at
- * the position where the key first appears, mirroring the repository's batch
- * upsert. Metrics and evidence still iterate every observation.
+ * Merges the batch's repeated observations of one post into the single row the
+ * repository keeps. The last copy's defined content wins, product URLs from
+ * every copy are unioned, and the seen window spans all observations.
+ *
+ * Metrics and evidence still iterate every raw observation, so nothing is lost
+ * when two copies of one post carry different links or capture times.
  */
-function uniqueBatchRecords(records: readonly SocialCaptureRecord[]): SocialCaptureRecord[] {
-  const byKey = new Map<string, SocialCaptureRecord>();
+function mergeBatchRecord(
+  merged: MergedBatchRecord,
+  record: SocialCaptureRecord,
+): MergedBatchRecord {
+  const previous = merged.record;
+  const productLinks = unionProductLinks(previous.productLinks, record.productLinks);
+  const attributes = { ...previous.attributes, ...record.attributes };
+  const seenOrder =
+    timestampOf(record.provenance.capturedAt) >= timestampOf(previous.provenance.capturedAt)
+      ? record.provenance
+      : previous.provenance;
+
+  return {
+    record: {
+      ...previous,
+      captureId: record.captureId,
+      kind: record.kind,
+      url: record.url,
+      language: record.language ?? previous.language,
+      title: record.title ?? previous.title,
+      text: record.text ?? previous.text,
+      author: record.author ?? previous.author,
+      publishedAt: record.publishedAt ?? previous.publishedAt,
+      metrics: record.metrics ?? previous.metrics,
+      hashtags: record.hashtags ?? previous.hashtags,
+      mentions: record.mentions ?? previous.mentions,
+      media: record.media ?? previous.media,
+      raw: record.raw ?? previous.raw,
+      provenance: seenOrder,
+      ...(productLinks === undefined ? { productLinks: undefined } : { productLinks }),
+      ...(Object.keys(attributes).length === 0 ? { attributes: undefined } : { attributes }),
+    },
+    firstSeenAt: earliestTimestamp(merged.firstSeenAt, record.provenance.capturedAt),
+    lastSeenAt: latestTimestamp(merged.lastSeenAt, record.provenance.capturedAt),
+  };
+}
+
+/**
+ * Deduplicates post rows by `(platform, externalId)` while keeping every
+ * copy's product links and observation window. The merged record appears at the
+ * position where the key first occurs, mirroring the repository's batch upsert.
+ */
+function uniqueBatchRecords(records: readonly SocialCaptureRecord[]): MergedBatchRecord[] {
+  const byKey = new Map<string, MergedBatchRecord>();
   for (const record of records) {
-    byKey.set(recordKey(record.platform, record.externalId), record);
+    const key = recordKey(record.platform, record.externalId);
+    const existing = byKey.get(key);
+    if (existing === undefined) {
+      byKey.set(key, {
+        record,
+        firstSeenAt: record.provenance.capturedAt,
+        lastSeenAt: record.provenance.capturedAt,
+      });
+      continue;
+    }
+    byKey.set(key, mergeBatchRecord(existing, record));
   }
   return [...byKey.values()];
 }
@@ -415,9 +500,13 @@ function requireStoredPost(
   return stored;
 }
 
-function clampConfidence(value: number | undefined): number {
-  if (value === undefined || !Number.isFinite(value)) {
-    return 0.8;
+/**
+ * Clamps a resolver's confidence to the stored range. A candidate without a
+ * usable confidence is skipped rather than assigned a fabricated one.
+ */
+function clampConfidence(value: number): number | undefined {
+  if (!Number.isFinite(value)) {
+    return undefined;
   }
   return Math.max(0, Math.min(1, value));
 }
@@ -484,7 +573,6 @@ export class SocialIngestService {
   private readonly metrics: SocialMetricRepository;
   private readonly postListings: SocialPostListingRepository;
   private readonly signals: SocialSignalRepository;
-  private readonly runs: SocialIngestRunRepository;
   private readonly evidence: EvidenceRepository;
   private readonly productLinkResolver: SocialProductLinkResolver;
   private readonly now: () => Date;
@@ -498,7 +586,6 @@ export class SocialIngestService {
     this.postListings =
       options.repositories?.postListings ?? new SocialPostListingRepository(options.database.db);
     this.signals = options.repositories?.signals ?? new SocialSignalRepository(options.database.db);
-    this.runs = options.repositories?.runs ?? new SocialIngestRunRepository(options.database.db);
     this.evidence = options.repositories?.evidence ?? new EvidenceRepository(options.database.db);
     this.productLinkResolver = options.productLinkResolver ?? NO_PRODUCT_LINKS;
     this.now = options.now ?? (() => new Date());
@@ -580,13 +667,22 @@ export class SocialIngestService {
     records: readonly SocialCaptureRecord[],
   ): Promise<Map<string, readonly SocialProductLinkCandidate[]>> {
     const planned = new Map<string, readonly SocialProductLinkCandidate[]>();
-    for (const record of uniqueBatchRecords(records)) {
+    for (const { record } of uniqueBatchRecords(records)) {
       const candidates = await this.productLinkResolver({
         record,
         postId: postIdFor(record.platform, record.externalId),
       });
-      if (candidates.length > 0) {
-        planned.set(recordKey(record.platform, record.externalId), candidates);
+      // A resolver may return one listing twice (for example once per URL); the
+      // link writer keys rows by listing, so dedupe before storing candidates.
+      const byListingId = new Map<string, SocialProductLinkCandidate>();
+      for (const candidate of candidates) {
+        if (!byListingId.has(candidate.listingId)) {
+          byListingId.set(candidate.listingId, candidate);
+        }
+      }
+      const uniqueCandidates = [...byListingId.values()];
+      if (uniqueCandidates.length > 0) {
+        planned.set(recordKey(record.platform, record.externalId), uniqueCandidates);
       }
     }
     return planned;
@@ -826,7 +922,7 @@ export class SocialIngestService {
   ): BatchWriteOutcome {
     const postRecords = uniqueBatchRecords(records);
 
-    const postExternalIds = new Set(postRecords.map((record) => record.externalId));
+    const postExternalIds = new Set(postRecords.map(({ record }) => record.externalId));
     for (const comment of comments) {
       postExternalIds.add(comment.postExternalId);
     }
@@ -840,11 +936,11 @@ export class SocialIngestService {
       existingByKey.set(recordKey(existing.platform, existing.externalId), existing);
     }
 
-    const plans = postRecords.map((record) =>
+    const plans = postRecords.map((merged) =>
       this.planBatchPost(
         input,
-        record,
-        existingByKey.get(recordKey(record.platform, record.externalId)),
+        merged,
+        existingByKey.get(recordKey(merged.record.platform, merged.record.externalId)),
       ),
     );
 
@@ -905,7 +1001,6 @@ export class SocialIngestService {
     const postsWithNewMetric = new Set(insertedMetrics.map((metric) => metric.postId));
 
     const commentOutcome = this.writeBatchComments(input, comments, postIdByExternalId, tx);
-    evidenceInputs.push(...commentOutcome.evidenceInputs);
 
     const insertedEvidence = this.evidence.insertMany(evidenceInputs, tx);
     const insertedEvidenceIds = new Set(insertedEvidence.map((entry) => entry.id));
@@ -925,12 +1020,19 @@ export class SocialIngestService {
       const candidates =
         plannedLinks.get(recordKey(plan.record.platform, plan.record.externalId)) ?? [];
       for (const candidate of candidates) {
+        const confidence = clampConfidence(candidate.confidence);
+        if (confidence === undefined) {
+          commentOutcome.warnings.push(
+            `product link ${candidate.listingId} skipped: resolver returned a non-finite confidence`,
+          );
+          continue;
+        }
         const link: UpsertSocialPostListingInput = {
           postId: stored.id,
           listingId: candidate.listingId,
           mentionType: candidate.mentionType ?? 'product_link',
           method: candidate.method ?? 'url',
-          confidence: clampConfidence(candidate.confidence),
+          confidence,
           evidenceId: plan.evidenceId,
         };
         // Mirror the repository's `(postId, listingId)` dedupe so the counts
@@ -1000,9 +1102,10 @@ export class SocialIngestService {
 
   private planBatchPost(
     input: SocialIngestBatchInput,
-    record: SocialCaptureRecord,
+    merged: MergedBatchRecord,
     existing: SocialPostRecord | undefined,
   ): BatchPostPlan {
+    const { record, firstSeenAt, lastSeenAt } = merged;
     const capturedAt = record.provenance.capturedAt;
     const contentHash = contentHashFor(record);
     const evidenceId = evidenceIdFor('post', record.platform, record.externalId, 'url', capturedAt);
@@ -1027,8 +1130,8 @@ export class SocialIngestService {
         authorFollowerCount: record.author?.followerCount,
         lastIngestRunId: input.runId,
         publishedAt: record.publishedAt,
-        firstSeenAt: capturedAt,
-        lastSeenAt: capturedAt,
+        firstSeenAt,
+        lastSeenAt,
         contentHash,
         authState: record.provenance.authState,
         attributes: postAttributes(record),
@@ -1126,29 +1229,68 @@ export class SocialIngestService {
       inputs.push(this.planBatchComment(input, comment, postId, id, parentId));
     }
 
+    const stored = inputs.length === 0 ? [] : this.comments.upsertMany(inputs, tx);
+
+    // Evidence is inserted here because the inserted rows are what distinguish
+    // a real update from an unchanged replay: a deterministic id already in the
+    // store returns nothing, a new observation time returns a row.
+    const writtenExternalIds = new Set(inputs.map((entry) => entry.externalId));
+    const evidenceInputs: EvidenceInput[] = [];
+    const evidenceIdsByExternalId = new Map<string, string[]>();
+    for (const comment of comments) {
+      if (!writtenExternalIds.has(comment.externalId)) {
+        continue;
+      }
+      const entries = buildCommentEvidence(comment);
+      evidenceInputs.push(...entries);
+      evidenceIdsByExternalId.set(comment.externalId, [
+        ...(evidenceIdsByExternalId.get(comment.externalId) ?? []),
+        ...entries.map((entry) => entry.id),
+      ]);
+    }
+    const insertedEvidence =
+      evidenceInputs.length === 0 ? [] : this.evidence.insertMany(evidenceInputs, tx);
+    const insertedEvidenceIds = new Set(insertedEvidence.map((entry) => entry.id));
+
     let commentsImportedCount = 0;
     let commentsUpdatedCount = 0;
+    let commentsSkippedOnReplayCount = 0;
     for (const entry of planned) {
-      if (existingByExternalId.has(entry.comment.externalId)) {
+      const { comment } = entry;
+      const existingComment = existingByExternalId.get(comment.externalId);
+      if (existingComment === undefined) {
+        commentsImportedCount += 1;
+        continue;
+      }
+
+      // The repository coalesces nullable fields on replay: an omitted field
+      // keeps its stored value, so compare against the value the row will keep.
+      const nextLikeCount = comment.metrics?.likeCount;
+      // A comment's reply counter is its own comment count on the platform.
+      const nextReplyCount = comment.metrics?.commentCount;
+      const nextPublishedAt = comment.publishedAt;
+      const contentChanged =
+        existingComment.text !== comment.text ||
+        (nextLikeCount ?? existingComment.likeCount) !== existingComment.likeCount ||
+        (nextReplyCount ?? existingComment.replyCount) !== existingComment.replyCount ||
+        (nextPublishedAt ?? existingComment.publishedAt) !== existingComment.publishedAt;
+      const hasNewEvidence = (evidenceIdsByExternalId.get(comment.externalId) ?? []).some((id) =>
+        insertedEvidenceIds.has(id),
+      );
+
+      if (contentChanged || hasNewEvidence) {
         commentsUpdatedCount += 1;
       } else {
-        commentsImportedCount += 1;
+        commentsSkippedOnReplayCount += 1;
       }
     }
-
-    const stored = inputs.length === 0 ? [] : this.comments.upsertMany(inputs, tx);
-    const writtenExternalIds = new Set(inputs.map((entry) => entry.externalId));
-    const evidenceInputs = comments
-      .filter((comment) => writtenExternalIds.has(comment.externalId))
-      .flatMap((comment) => buildCommentEvidence(comment));
 
     return {
       commentCount: inputs.length,
       commentsImportedCount,
       commentsUpdatedCount,
-      commentsSkippedCount: skippedCount,
+      commentsSkippedCount: skippedCount + commentsSkippedOnReplayCount,
       commentIds: stored.map((comment) => comment.id),
-      evidenceInputs,
       warnings,
       errors,
     };

@@ -11,7 +11,6 @@ import {
   SocialMetricRepository,
   SocialPostListingRepository,
   SocialPostRepository,
-  SocialSignalRepository,
   type DatabaseHandle,
 } from '@product-scout/database';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -273,6 +272,44 @@ describe('SocialIngestService.ingestBatch', () => {
     expect(post?.evidenceId).toBe(result.evidenceByPostId[post?.id ?? '']);
   });
 
+  it('merges duplicate post copies and keeps their links and seen window', async () => {
+    const database = testDatabase();
+    const listing = seedEtsyListing(database);
+    const postListings = new SocialPostListingRepository(database.db);
+    const service = createService(database, {
+      productLinkResolver: createListingResolver(database),
+    });
+    const earlier = '2026-12-12T11:00:00.000Z';
+    const later = '2026-12-12T13:00:00.000Z';
+    const productLink = 'https://www.etsy.com/listing/123/ceramic-mug';
+
+    const result = await service.ingestBatch({
+      ...batchInput,
+      records: [
+        {
+          ...redditPost,
+          provenance: { ...redditPost.provenance, capturedAt: earlier },
+          productLinks: [productLink],
+        },
+        {
+          ...redditPost,
+          provenance: { ...redditPost.provenance, capturedAt: later },
+          metrics: { likeCount: 20 },
+        },
+      ],
+    });
+
+    expect(result.postCount).toBe(1);
+    expect(result.importedCount).toBe(1);
+    expect(countRows(database, 'social_posts')).toBe(1);
+    const post = new SocialPostRepository(database.db).findByPlatformExternalId('reddit', 'r-1');
+    expect(post?.firstSeenAt).toBe(earlier);
+    expect(post?.lastSeenAt).toBe(later);
+    expect(post?.attributes.productLinks).toEqual([productLink]);
+    expect(result.linksInserted).toBe(1);
+    expect(postListings.listByListing(listing.id)).toHaveLength(1);
+  });
+
   it('uses the stored post id for metric and comment foreign keys', async () => {
     const database = testDatabase();
     const service = createService(database);
@@ -369,6 +406,97 @@ describe('SocialIngestService.ingestBatch', () => {
     expect(new Set(result.commentIds)).toEqual(new Set(stored.map((comment) => comment.id)));
   });
 
+  it('reports a replayed comment as skipped and does not duplicate its evidence', async () => {
+    const database = testDatabase();
+    const service = createService(database);
+    const posts = new SocialPostRepository(database.db);
+    const comments = new SocialCommentRepository(database.db);
+
+    await service.ingestBatch({ ...batchInput, comments: [redditComment] });
+    const evidenceAfterFirst = countRows(database, 'evidence');
+
+    const replay = await service.ingestBatch({
+      ...batchInput,
+      batchId: 'batch-replay',
+      comments: [redditComment],
+    });
+
+    expect(replay.commentsImportedCount).toBe(0);
+    expect(replay.commentsUpdatedCount).toBe(0);
+    expect(replay.commentsSkippedCount).toBe(1);
+    expect(countRows(database, 'evidence')).toBe(evidenceAfterFirst);
+
+    const postId = posts.findByPlatformExternalId('reddit', 'r-1')?.id ?? '';
+    expect(comments.listByPost(postId)).toHaveLength(1);
+  });
+
+  it('counts a comment with a new observation as updated', async () => {
+    const database = testDatabase();
+    const service = createService(database);
+    const observedAt = '2026-12-12T13:00:00.000Z';
+
+    await service.ingestBatch({ ...batchInput, comments: [redditComment] });
+    const evidenceAfterFirst = countRows(database, 'evidence');
+
+    const result = await service.ingestBatch({
+      ...batchInput,
+      batchId: 'batch-2',
+      comments: [
+        {
+          ...redditComment,
+          provenance: { ...redditComment.provenance, capturedAt: observedAt },
+        },
+      ],
+    });
+
+    expect(result.commentsImportedCount).toBe(0);
+    expect(result.commentsUpdatedCount).toBe(1);
+    expect(result.commentsSkippedCount).toBe(0);
+    expect(countRows(database, 'evidence')).toBe(evidenceAfterFirst + 1);
+  });
+
+  it('skips a partial recapture that omits coalesced comment fields', async () => {
+    const database = testDatabase();
+    const service = createService(database);
+    const posts = new SocialPostRepository(database.db);
+    const comments = new SocialCommentRepository(database.db);
+    const fullComment: SocialCaptureComment = {
+      ...redditComment,
+      externalId: 'comment-partial',
+      metrics: { likeCount: 7, commentCount: 2 },
+    };
+    const partialComment: SocialCaptureComment = {
+      schemaVersion: 1,
+      captureId: 'capture-comment-partial',
+      platform: 'reddit',
+      postExternalId: 'r-1',
+      externalId: 'comment-partial',
+      text: redditComment.text,
+      provenance: redditComment.provenance,
+    };
+
+    await service.ingestBatch({ ...batchInput, comments: [fullComment] });
+    const evidenceAfterFirst = countRows(database, 'evidence');
+
+    const replay = await service.ingestBatch({
+      ...batchInput,
+      batchId: 'batch-partial',
+      comments: [partialComment],
+    });
+
+    expect(replay.commentsImportedCount).toBe(0);
+    expect(replay.commentsUpdatedCount).toBe(0);
+    expect(replay.commentsSkippedCount).toBe(1);
+    expect(countRows(database, 'evidence')).toBe(evidenceAfterFirst);
+
+    const postId = posts.findByPlatformExternalId('reddit', 'r-1')?.id ?? '';
+    const stored = comments.listByPost(postId);
+    expect(stored).toHaveLength(1);
+    expect(stored[0]?.likeCount).toBe(7);
+    expect(stored[0]?.replyCount).toBe(2);
+    expect(stored[0]?.publishedAt).toBe(redditComment.publishedAt);
+  });
+
   it('refreshes comment text on replay without duplicating it', async () => {
     const database = testDatabase();
     const service = createService(database);
@@ -424,7 +552,7 @@ describe('SocialIngestService.ingestBatch', () => {
 
     const evidence = new EvidenceRepository(database.db).listBySource(
       'user_provided',
-      'reddit:c-evidence',
+      'comment:reddit:c-evidence',
     );
     expect(new Set(evidence.map((entry) => entry.fieldPath))).toEqual(new Set(['metrics', 'text']));
     const textEvidence = evidence.find((entry) => entry.fieldPath === 'text');
@@ -474,20 +602,31 @@ describe('SocialIngestService.ingestBatch', () => {
     });
 
     expect(result.commentCount).toBe(1);
-    const evidence = new EvidenceRepository(database.db).listBySource(
+    const evidenceRepository = new EvidenceRepository(database.db);
+    const postEvidence = evidenceRepository.listBySource(
       'user_provided',
       `reddit:${sharedExternalId}`,
     );
+    const commentEvidenceRows = evidenceRepository.listBySource(
+      'user_provided',
+      `comment:reddit:${sharedExternalId}`,
+    );
     // title/text/url/publishedAt/metrics for the post, text/metrics for the comment.
-    expect(evidence).toHaveLength(7);
-    const textEvidence = evidence.filter((entry) => entry.fieldPath === 'text');
+    expect(postEvidence).toHaveLength(5);
+    expect(commentEvidenceRows).toHaveLength(2);
+    expect(
+      commentEvidenceRows.every((entry) => entry.sourceId === `comment:reddit:${sharedExternalId}`),
+    ).toBe(true);
+    const textEvidence = [...postEvidence, ...commentEvidenceRows].filter(
+      (entry) => entry.fieldPath === 'text',
+    );
     expect(textEvidence).toHaveLength(2);
     expect(new Set(textEvidence.map((entry) => entry.id)).size).toBe(2);
 
     const comment = new SocialCommentRepository(database.db)
       .listByPost(result.postIds[0] ?? '')
       .find((entry) => entry.externalId === sharedExternalId);
-    const commentEvidence = evidence.find((entry) => entry.id === comment?.evidenceId);
+    const commentEvidence = commentEvidenceRows.find((entry) => entry.id === comment?.evidenceId);
     expect(commentEvidence?.metadata).toMatchObject({ postExternalId: sharedExternalId });
 
     const post = new SocialPostRepository(database.db).findByPlatformExternalId(
@@ -553,7 +692,7 @@ describe('SocialIngestService.ingestBatch', () => {
       // mean the batch awaited it inside the transaction.
       transactionStates.push(database.sqlite.inTransaction);
       await Promise.resolve();
-      return [{ listingId: listing.id }];
+      return [{ listingId: listing.id, confidence: 1 }];
     };
     const service = createService(database, { productLinkResolver: resolver });
 

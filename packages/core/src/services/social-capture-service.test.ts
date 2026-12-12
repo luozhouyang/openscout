@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import type {
   SocialCaptureBatchPayload,
   SocialCaptureComment,
@@ -51,12 +53,20 @@ afterEach(() => {
 class FakeTransport implements SocialCaptureTransport {
   connected: boolean;
   failStart: Error | undefined;
+  onStartTask: ((task: SocialCaptureTask) => void) | undefined;
   readonly tasks: SocialCaptureTask[] = [];
   readonly cancelled: string[] = [];
 
-  constructor(options: { connected?: boolean; failStart?: Error } = {}) {
+  constructor(
+    options: {
+      connected?: boolean;
+      failStart?: Error;
+      onStartTask?: (task: SocialCaptureTask) => void;
+    } = {},
+  ) {
     this.connected = options.connected ?? true;
     this.failStart = options.failStart;
+    this.onStartTask = options.onStartTask;
   }
 
   isConnected(): boolean {
@@ -64,6 +74,7 @@ class FakeTransport implements SocialCaptureTransport {
   }
 
   async startTask(task: SocialCaptureTask): Promise<void> {
+    this.onStartTask?.(task);
     if (this.failStart !== undefined) {
       throw this.failStart;
     }
@@ -90,7 +101,12 @@ interface Harness {
 }
 
 function createHarness(
-  options: { connected?: boolean; failStart?: Error; transport?: boolean } = {},
+  options: {
+    connected?: boolean;
+    failStart?: Error;
+    transport?: boolean;
+    onStartTask?: (task: SocialCaptureTask) => void;
+  } = {},
 ): Harness {
   const database = testDatabase();
   const runs = new SocialIngestRunRepository(database.db);
@@ -109,12 +125,13 @@ function createHarness(
   const transport = new FakeTransport({
     ...(options.connected === undefined ? {} : { connected: options.connected }),
     ...(options.failStart === undefined ? {} : { failStart: options.failStart }),
+    ...(options.onStartTask === undefined ? {} : { onStartTask: options.onStartTask }),
   });
 
   let counter = 0;
   const ingest = new SocialIngestService({
     database,
-    repositories: { posts, comments, metrics, postListings, signals, runs, evidence },
+    repositories: { posts, comments, metrics, postListings, signals, evidence },
     productLinkResolver: createSocialProductLinkResolver({ listings }),
     now: () => new Date(NOW),
   });
@@ -288,12 +305,44 @@ describe('SocialCaptureService.startTask', () => {
       status: 'pending',
       platforms: ['reddit'],
       query: 'ceramic mug',
-      target: { kind: 'search', query: 'ceramic mug' },
+      target: {
+        kind: 'search',
+        query: 'ceramic mug',
+        depth: 'posts_metrics_comments',
+        caps: {
+          maxItems: 25,
+          maxPages: 5,
+          maxDetailPosts: 10,
+          maxCommentsPerPost: 100,
+          maxComments: 500,
+        },
+      },
       subject: { type: 'keyword', id: keyword.id },
       adapterVersion: 'reddit-v1',
       extensionVersion: '0.4.0',
+      windowDeclared: false,
       postCount: 0,
       commentCount: 0,
+    });
+  });
+
+  it('persists a declared window and marks it as declared', async () => {
+    const harness = createHarness();
+    const keyword = harness.keywords.ensureKeyword('ceramic mugs');
+
+    const started = await harness.service.startTask({
+      ...taskInput({ type: 'keyword', id: keyword.id }),
+      window: { from: '2026-12-01T00:00:00.000Z', to: NOW },
+    });
+
+    expect(harness.runs.findById(started.runId)).toMatchObject({
+      windowDeclared: true,
+      windowFrom: '2026-12-01T00:00:00.000Z',
+      windowTo: NOW,
+    });
+    expect(harness.transport.tasks[0]?.window).toEqual({
+      from: '2026-12-01T00:00:00.000Z',
+      to: NOW,
     });
   });
 
@@ -334,6 +383,29 @@ describe('SocialCaptureService.startTask', () => {
       completedAt: NOW,
       errorCount: 1,
       errors: [{ code: 'CAPTURE_START_FAILED', message: 'socket closed' }],
+    });
+  });
+
+  it('does not overwrite a run terminalized while the transport was starting', async () => {
+    let harness!: Harness;
+    harness = createHarness({
+      failStart: new Error('socket closed'),
+      onStartTask: (task) => {
+        harness.runs.complete(task.taskId, { status: 'cancelled', completedAt: NOW });
+      },
+    });
+    const keyword = harness.keywords.ensureKeyword('ceramic mugs');
+
+    await expect(
+      harness.service.startTask(taskInput({ type: 'keyword', id: keyword.id })),
+    ).rejects.toThrow('socket closed');
+
+    expect(harness.runs.list()).toHaveLength(1);
+    expect(harness.runs.list()[0]).toMatchObject({
+      status: 'cancelled',
+      completedAt: NOW,
+      errorCount: 0,
+      errors: [],
     });
   });
 });
@@ -406,6 +478,30 @@ describe('SocialCaptureService.handleBatch', () => {
       recordCount: 1,
       importedCount: 1,
       batchIds: ['b1'],
+    });
+  });
+
+  it('finalizes a replayed done batch when the run is still running', async () => {
+    const harness = createHarness();
+    const keyword = harness.keywords.ensureKeyword('ceramic mugs');
+    const started = await harness.service.startTask(taskInput({ type: 'keyword', id: keyword.id }));
+
+    await harness.service.handleBatch(
+      payload({ batchId: 'b1', taskId: started.runId, done: true }),
+    );
+    expect(harness.runs.findById(started.runId)?.status).toBe('completed');
+
+    // Simulate a lost acknowledgement: the batch is recorded and terminal, but
+    // the daemon restarted before it could report the final status.
+    harness.runs.update(started.runId, { status: 'running', completedAt: null });
+    const replay = await harness.service.handleBatch(
+      payload({ batchId: 'b1', taskId: started.runId, done: true }),
+    );
+
+    expect(replay.status).toBe('accepted');
+    expect(harness.runs.findById(started.runId)).toMatchObject({
+      status: 'completed',
+      completedAt: NOW,
     });
   });
 
@@ -487,6 +583,48 @@ describe('SocialCaptureService.handleBatch', () => {
       windowTo: NOW,
       batchIds: ['b1'],
     });
+  });
+
+  it('rejects a task batch that points at a session run', async () => {
+    const harness = createHarness();
+    const keyword = harness.keywords.ensureKeyword('ceramic mugs');
+    await harness.service.handleBatch(
+      payload({
+        batchId: 'b1',
+        mode: 'session',
+        sessionId: 'session-1',
+        taskId: undefined,
+        session: { subject: { type: 'keyword', id: keyword.id } },
+      }),
+    );
+
+    const ack = await harness.service.handleBatch(
+      payload({ batchId: 'b2', mode: 'task', taskId: 'session-1' }),
+    );
+
+    expect(ack).toMatchObject({ status: 'rejected', errorCode: 'INVALID_INPUT' });
+    expect(ack.message).toMatch(/browsing session, not a task/i);
+    expect(harness.runs.findById('session-1')?.batchIds).toEqual(['b1']);
+  });
+
+  it('rejects a session batch whose session id matches a task run', async () => {
+    const harness = createHarness();
+    const keyword = harness.keywords.ensureKeyword('ceramic mugs');
+    const started = await harness.service.startTask(taskInput({ type: 'keyword', id: keyword.id }));
+
+    const ack = await harness.service.handleBatch(
+      payload({
+        batchId: 'b1',
+        mode: 'session',
+        sessionId: started.runId,
+        taskId: undefined,
+        session: { subject: { type: 'keyword', id: keyword.id } },
+      }),
+    );
+
+    expect(ack).toMatchObject({ status: 'rejected', errorCode: 'INVALID_INPUT' });
+    expect(ack.message).toMatch(/task run, not a browsing session/i);
+    expect(harness.runs.findById(started.runId)?.batchIds).toEqual([]);
   });
 
   it('rejects a session whose first subject does not exist', async () => {
@@ -583,6 +721,25 @@ describe('SocialCaptureService.handleBatch', () => {
     });
   });
 
+  it('does not move a declared window when a later batch is observed outside it', async () => {
+    const harness = createHarness();
+    const keyword = harness.keywords.ensureKeyword('ceramic mugs');
+    const started = await harness.service.startTask({
+      ...taskInput({ type: 'keyword', id: keyword.id }),
+      window: { from: '2026-12-10T00:00:00.000Z', to: '2026-12-11T00:00:00.000Z' },
+    });
+
+    await harness.service.handleBatch(
+      payload({ batchId: 'b1', taskId: started.runId, capturedAt: '2026-12-12T00:00:00.000Z' }),
+    );
+
+    expect(harness.runs.findById(started.runId)).toMatchObject({
+      windowDeclared: true,
+      windowFrom: '2026-12-10T00:00:00.000Z',
+      windowTo: '2026-12-11T00:00:00.000Z',
+    });
+  });
+
   it('ignores batches after cancellation', async () => {
     const harness = createHarness();
     const keyword = harness.keywords.ensureKeyword('ceramic mugs');
@@ -600,7 +757,7 @@ describe('SocialCaptureService.handleBatch', () => {
 });
 
 describe('SocialCaptureService.handleStatus', () => {
-  it('moves accepted to running and updates counts only when progress is present', async () => {
+  it('moves accepted to running without persisting progress counters', async () => {
     const harness = createHarness();
     const keyword = harness.keywords.ensureKeyword('ceramic mugs');
     const started = await harness.service.startTask(taskInput({ type: 'keyword', id: keyword.id }));
@@ -620,10 +777,13 @@ describe('SocialCaptureService.handleStatus', () => {
       status: 'running',
       progress: { posts: 4, comments: 2, pages: 1 },
     });
+    // Counts are per accepted batch (design §7.3); progress never inflates
+    // them, or the accepted batches would be counted twice.
     expect(harness.runs.findById(started.runId)).toMatchObject({
       status: 'running',
-      postCount: 4,
-      commentCount: 2,
+      postCount: 0,
+      commentCount: 0,
+      recordCount: 0,
     });
   });
 
@@ -690,8 +850,9 @@ describe('SocialCaptureService.handleStatus', () => {
 
     expect(harness.runs.findById(started.runId)).toMatchObject({
       status: 'failed',
-      postCount: 4,
-      commentCount: 2,
+      postCount: 0,
+      commentCount: 0,
+      recordCount: 0,
       completedAt: NOW,
     });
     // No rows were written, so there is no mention-volume observation to keep.
@@ -893,6 +1054,65 @@ describe('SocialCaptureService finalization', () => {
     });
   });
 
+  it('writes the trend point from the run unique posts', async () => {
+    const harness = createHarness();
+    const keyword = harness.keywords.ensureKeyword('ceramic mugs');
+    const started = await harness.service.startTask(taskInput({ type: 'keyword', id: keyword.id }));
+
+    await harness.service.handleBatch(
+      payload({
+        batchId: 'b1',
+        taskId: started.runId,
+        records: [redditRecord('r-1'), redditRecord('r-2')],
+      }),
+    );
+    // r-1 is observed again in a later batch: the trend counts unique posts,
+    // not the sum of per-batch post counts.
+    await harness.service.handleBatch(
+      payload({ batchId: 'b2', taskId: started.runId, records: [redditRecord('r-1')], done: true }),
+    );
+
+    const run = harness.runs.findById(started.runId);
+    expect(run).toMatchObject({ status: 'completed', postCount: 3 });
+    expect(run?.postIds).toHaveLength(2);
+    expect(harness.trends.listLatest()).toHaveLength(1);
+    expect(harness.trends.listLatest()[0]).toMatchObject({ value: 2 });
+  });
+
+  it('writes no trend point for a listing run with an unlinked captured post', async () => {
+    const harness = createHarness();
+    const listing = harness.listings.upsert({
+      id: 'listing-a',
+      platformId: 'etsy',
+      externalId: '111',
+      url: 'https://www.etsy.com/listing/111/ceramic-mug',
+      title: 'Ceramic Mug A',
+      firstSeenAt: NOW,
+      lastSeenAt: NOW,
+    });
+
+    const started = await harness.service.startTask({
+      platform: 'reddit',
+      target: { kind: 'url', url: 'https://www.etsy.com/listing/111/ceramic-mug' },
+      depth: 'posts_metrics',
+      subject: { type: 'listing', id: listing.id },
+    });
+    await harness.service.handleBatch(
+      payload({
+        batchId: 'b1',
+        taskId: started.runId,
+        records: [redditRecord('r-unlinked')],
+        done: true,
+      }),
+    );
+
+    expect(harness.runs.findById(started.runId)).toMatchObject({
+      status: 'completed',
+      postCount: 1,
+    });
+    expect(harness.trends.listLatest()).toEqual([]);
+  });
+
   it('writes no trend point for a failed empty capture', async () => {
     const harness = createHarness();
     const keyword = harness.keywords.ensureKeyword('ceramic mugs');
@@ -905,6 +1125,101 @@ describe('SocialCaptureService finalization', () => {
     expect(harness.runs.findById(started.runId)?.status).toBe('failed');
     expect(harness.trends.listLatest()).toEqual([]);
     expect(countRows(harness.database, 'evidence')).toBe(0);
+  });
+
+  it('filters a keyword cohort by the declared run window', async () => {
+    const harness = createHarness();
+    const keyword = harness.keywords.ensureKeyword('ceramic mugs');
+    const started = await harness.service.startTask({
+      ...taskInput({ type: 'keyword', id: keyword.id }),
+      window: { from: '2026-12-10T00:00:00.000Z', to: '2026-12-12T00:00:00.000Z' },
+    });
+
+    await harness.service.handleBatch(
+      payload({
+        batchId: 'b1',
+        taskId: started.runId,
+        records: [
+          { ...redditRecord('r-inside'), publishedAt: '2026-12-11T10:00:00.000Z' },
+          { ...redditRecord('r-outside'), publishedAt: '2026-12-01T10:00:00.000Z' },
+        ],
+        done: true,
+      }),
+    );
+
+    const demand = harness.signals
+      .listBySubject('keyword', keyword.id)
+      .find((signal) => signal.signalType === 'demand');
+    expect(demand?.sampleSize).toBe(1);
+  });
+
+  it('keeps every captured post for a session without a declared window', async () => {
+    const harness = createHarness();
+    const keyword = harness.keywords.ensureKeyword('ceramic mugs');
+
+    await harness.service.handleBatch(
+      payload({
+        batchId: 'b1',
+        mode: 'session',
+        sessionId: 'session-1',
+        taskId: undefined,
+        session: { subject: { type: 'keyword', id: keyword.id } },
+        records: [
+          { ...redditRecord('r-inside'), publishedAt: '2026-12-11T10:00:00.000Z' },
+          { ...redditRecord('r-outside'), publishedAt: '2026-12-01T10:00:00.000Z' },
+        ],
+        done: true,
+      }),
+    );
+
+    expect(harness.runs.findById('session-1')).toMatchObject({
+      status: 'completed',
+      windowDeclared: false,
+    });
+    const demand = harness.signals
+      .listBySubject('keyword', keyword.id)
+      .find((signal) => signal.signalType === 'demand');
+    expect(demand?.sampleSize).toBe(2);
+  });
+
+  it('keeps one trend row when a deterministic point already exists', async () => {
+    const harness = createHarness();
+    const keyword = harness.keywords.ensureKeyword('ceramic mugs');
+    const started = await harness.service.startTask(taskInput({ type: 'keyword', id: keyword.id }));
+
+    const digest = createHash('sha256')
+      .update(`${started.runId}\u0000reddit\u0000ceramic mug`)
+      .digest('hex')
+      .slice(0, 32);
+    harness.trends.upsertPoints([
+      {
+        id: `social-trend-${digest}`,
+        platform: 'reddit',
+        provider: 'chrome-extension',
+        term: 'ceramic mug',
+        termKind: 'keyword',
+        observedAt: '2026-12-01T00:00:00.000Z',
+        value: 7,
+      },
+    ]);
+
+    await harness.service.handleBatch(
+      payload({ batchId: 'b1', taskId: started.runId, done: true }),
+    );
+
+    const run = harness.runs.findById(started.runId);
+    expect(run?.status).toBe('completed');
+    const trendWarnings = (run?.warnings ?? []).filter(
+      (warning): warning is string => typeof warning === 'string',
+    );
+    expect(trendWarnings.some((warning) => warning.startsWith('trend point skipped'))).toBe(false);
+    const points = harness.trends.listLatest();
+    expect(points).toHaveLength(1);
+    expect(points[0]).toMatchObject({
+      id: `social-trend-${digest}`,
+      observedAt: '2026-12-01T00:00:00.000Z',
+      value: 7,
+    });
   });
 
   it('scopes listing signals to posts linked to the listing', async () => {

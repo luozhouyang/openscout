@@ -6,7 +6,12 @@ export interface SocialProductLinkCandidate {
   listingId: string;
   mentionType?: SocialMentionType;
   method?: SocialLinkMethod;
-  confidence?: number;
+  /**
+   * Required on purpose: a resolver must state its confidence, and the writer
+   * skips a candidate whose confidence is not a finite number instead of
+   * inventing one.
+   */
+  confidence: number;
 }
 
 export interface SocialProductLinkInput {
