@@ -197,9 +197,9 @@ describe('social capture contracts', () => {
     expect(
       SocialCaptureSessionRequestSchema.safeParse({ ...request, subject: undefined }).success,
     ).toBe(false);
-    expect(
-      SocialCaptureSessionRequestSchema.safeParse({ ...request, query: '   ' }).success,
-    ).toBe(false);
+    expect(SocialCaptureSessionRequestSchema.safeParse({ ...request, query: '   ' }).success).toBe(
+      false,
+    );
     expect(
       SocialCaptureSessionRequestSchema.safeParse({
         ...request,
