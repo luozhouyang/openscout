@@ -5,6 +5,7 @@ import type { SocialCaptureRecord, SocialPost } from '@product-scout/contracts';
 import {
   EvidenceRepository,
   SocialIngestRunRepository,
+  SocialMetricRepository,
   SocialPostListingRepository,
   SocialPostRepository,
   SocialSignalRepository,
@@ -14,7 +15,11 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { createTestDatabase } from '../../../../tests/fixtures/database/seed.ts';
 import { createCoreContainer } from '../container.ts';
-import { SocialIngestService, type SocialIngestServiceOptions } from './social-ingest-service.ts';
+import {
+  SocialIngestService,
+  type SocialIngestBatchInput,
+  type SocialIngestServiceOptions,
+} from './social-ingest-service.ts';
 
 const FIXTURES = new URL('../../../../tests/fixtures/social/zeeschuimer/', import.meta.url);
 const NOW = '2026-12-12T12:00:00.000Z';
@@ -82,6 +87,33 @@ function minimalPost(overrides: Partial<SocialPost> = {}): SocialPost {
     ...overrides,
   };
 }
+
+const redditPost: SocialCaptureRecord = {
+  schemaVersion: 1,
+  captureId: 'capture-reddit-1',
+  platform: 'reddit',
+  externalId: 'r-1',
+  kind: 'post',
+  url: 'https://www.reddit.com/r/ceramics/comments/r-1/stoneware-mug/',
+  title: 'Stoneware mug',
+  text: 'A demo post about a wheel-thrown stoneware mug.',
+  publishedAt: '2026-12-11T10:00:00.000Z',
+  metrics: { likeCount: 12, commentCount: 3 },
+  provenance: {
+    accessMethod: 'user-assisted',
+    provider: 'chrome-extension',
+    sourceUrl: 'https://www.reddit.com/r/ceramics/comments/r-1/stoneware-mug/',
+    capturedAt: NOW,
+  },
+};
+
+const batchInput: SocialIngestBatchInput = {
+  runId: 'run-1',
+  batchId: 'batch-1',
+  platform: 'reddit',
+  capturedAt: NOW,
+  records: [redditPost],
+};
 
 describe('SocialIngestService.importZeeschuimer', () => {
   it('imports a TikTok export into posts, metrics and evidence', async () => {
@@ -369,6 +401,99 @@ describe('SocialIngestService.ingestRecords', () => {
     expect(result.status).toBe('failed');
     expect(result.errorCount).toBe(1);
     expect(result.errors[0]?.code).toBe('INVALID_RECORD');
+  });
+});
+
+describe('SocialIngestService.ingestBatch', () => {
+  it('appends a post batch and its metric/evidence rows', async () => {
+    const database = testDatabase();
+    const service = createService(database);
+    const posts = new SocialPostRepository(database.db);
+    const metrics = new SocialMetricRepository(database.db);
+
+    const result = await service.ingestBatch({
+      runId: 'run-1',
+      batchId: 'batch-1',
+      platform: 'reddit',
+      capturedAt: NOW,
+      records: [redditPost],
+    });
+
+    expect(result.postCount).toBe(1);
+    expect(result.importedCount).toBe(1);
+    expect(result.errorCount).toBe(0);
+    const post = posts.findByPlatformExternalId('reddit', 'r-1');
+    expect(post?.evidenceId).toBe(result.evidenceByPostId[post?.id ?? '']);
+    expect(metrics.listForPost(post?.id ?? '')).toHaveLength(1);
+  });
+
+  it('does not create or finalize a run', async () => {
+    const database = testDatabase();
+    const service = createService(database);
+
+    await service.ingestBatch(batchInput);
+
+    expect(new SocialIngestRunRepository(database.db).list()).toHaveLength(0);
+  });
+
+  it('reports skipped on replay and never duplicates evidence', async () => {
+    const database = testDatabase();
+    const service = createService(database);
+
+    await service.ingestBatch(batchInput);
+    const evidenceAfterFirst = countRows(database, 'evidence');
+
+    const replay = await service.ingestBatch(batchInput);
+
+    expect(replay.importedCount).toBe(0);
+    expect(replay.updatedCount).toBe(0);
+    expect(replay.skippedCount).toBe(1);
+    expect(countRows(database, 'evidence')).toBe(evidenceAfterFirst);
+  });
+
+  it('counts a later observation with new metrics as updated', async () => {
+    const database = testDatabase();
+    const service = createService(database);
+    const posts = new SocialPostRepository(database.db);
+    const metrics = new SocialMetricRepository(database.db);
+    const observedAt = '2026-12-12T13:00:00.000Z';
+
+    await service.ingestBatch(batchInput);
+    const postId = posts.findByPlatformExternalId('reddit', 'r-1')?.id ?? '';
+    const result = await service.ingestBatch({
+      ...batchInput,
+      batchId: 'batch-2',
+      capturedAt: observedAt,
+      records: [
+        {
+          ...redditPost,
+          provenance: { ...redditPost.provenance, capturedAt: observedAt },
+          metrics: { likeCount: 99 },
+        },
+      ],
+    });
+
+    expect(result.importedCount).toBe(0);
+    expect(result.updatedCount).toBe(1);
+    expect(result.skippedCount).toBe(0);
+    expect(metrics.listForPost(postId)).toHaveLength(2);
+  });
+
+  it('reports invalid records without aborting the valid ones', async () => {
+    const database = testDatabase();
+    const service = createService(database);
+
+    const result = await service.ingestBatch({
+      ...batchInput,
+      batchId: 'batch-invalid',
+      records: [{ schemaVersion: 1 } as unknown as SocialCaptureRecord, redditPost],
+    });
+
+    expect(result.postCount).toBe(1);
+    expect(result.importedCount).toBe(1);
+    expect(result.errorCount).toBe(1);
+    expect(result.errors[0]?.code).toBe('INVALID_RECORD');
+    expect(result.warnings.some((warning) => warning.includes('skipped'))).toBe(true);
   });
 });
 

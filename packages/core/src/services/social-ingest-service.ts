@@ -5,6 +5,7 @@ import {
   type JsonObject,
   type JsonValue,
   type SocialCaptureRecord,
+  type SocialPlatform,
   type SocialPost,
   type SocialSignalSubjectType,
 } from '@product-scout/contracts';
@@ -18,9 +19,12 @@ import {
   SocialPostRepository,
   SocialSignalRepository,
   type DatabaseHandle,
+  type DatabaseTransaction,
   type EvidenceInput,
+  type InsertSocialMetricInput,
   type SocialLinkMethod,
   type SocialMentionType,
+  type SocialPostRecord,
   type SocialSignalRecord,
   type UpsertSocialPostInput,
 } from '@product-scout/database';
@@ -132,6 +136,38 @@ export interface SocialIngestResult {
   signals: SocialSignalRecord[];
 }
 
+/** One extension capture batch, already parsed from the wire envelope. */
+export interface SocialIngestBatchInput {
+  /** Run that owns the batch; the caller creates and finalizes it. */
+  runId: string;
+  batchId: string;
+  platform: SocialPlatform;
+  records: readonly SocialCaptureRecord[];
+  /** Batch capture time; record provenance still carries each observation time. */
+  capturedAt: string;
+  pageUrl?: string;
+  /** Non-fatal messages forwarded from the capture envelope. */
+  warnings?: readonly string[];
+}
+
+export interface SocialIngestBatchResult {
+  batchId: string;
+  /** Distinct valid posts written by the batch (imported + updated + skipped). */
+  postCount: number;
+  importedCount: number;
+  updatedCount: number;
+  skippedCount: number;
+  errorCount: number;
+  postIds: string[];
+  /** URL evidence id keyed by stored post id. */
+  evidenceByPostId: Record<string, string>;
+  /** Product-link writes; a later task wires the resolver. */
+  linksInserted: number;
+  linksUpdated: number;
+  warnings: string[];
+  errors: SocialIngestError[];
+}
+
 export interface ComputeAndStoreSignalsInput {
   subject: SocialSignalSubject;
   posts: readonly SocialPost[];
@@ -187,6 +223,29 @@ interface ProcessedRecord {
   imported: boolean;
   updated: boolean;
   snapshot?: SocialMetricSnapshot;
+}
+
+interface BatchPostPlan {
+  record: SocialCaptureRecord;
+  postId: string;
+  existing: SocialPostRecord | undefined;
+  contentHash: string | undefined;
+  evidenceId: string;
+  evidenceInputs: EvidenceInput[];
+  postInput: UpsertSocialPostInput;
+}
+
+interface BatchWriteOutcome {
+  postCount: number;
+  importedCount: number;
+  updatedCount: number;
+  skippedCount: number;
+  postIds: string[];
+  evidenceByPostId: Record<string, string>;
+  linksInserted: number;
+  linksUpdated: number;
+  warnings: string[];
+  errors: SocialIngestError[];
 }
 
 const NO_PRODUCT_LINKS: SocialProductLinkResolver = () => [];
@@ -367,6 +426,22 @@ function asErrorJson(errors: readonly SocialIngestError[]): JsonValue[] {
   return errors.slice(0, MAX_RUN_ERRORS).map(errorToJson);
 }
 
+function recordKey(platform: string, externalId: string): string {
+  return `${platform}\u0000${externalId}`;
+}
+
+/**
+ * A batch can repeat an external id; the last copy wins at the position where
+ * the key first appears, mirroring the repository's batch upsert.
+ */
+function uniqueBatchRecords(records: readonly SocialCaptureRecord[]): SocialCaptureRecord[] {
+  const byKey = new Map<string, SocialCaptureRecord>();
+  for (const record of records) {
+    byKey.set(recordKey(record.platform, record.externalId), record);
+  }
+  return [...byKey.values()];
+}
+
 function clampConfidence(value: number | undefined): number {
   if (value === undefined || !Number.isFinite(value)) {
     return 0.8;
@@ -389,6 +464,7 @@ function describeValidationFailure(record: SocialCaptureRecord): string {
 }
 
 export class SocialIngestService {
+  private readonly database: DatabaseHandle;
   private readonly posts: SocialPostRepository;
   private readonly comments: SocialCommentRepository;
   private readonly metrics: SocialMetricRepository;
@@ -401,6 +477,7 @@ export class SocialIngestService {
   private readonly createId: () => string;
 
   constructor(options: SocialIngestServiceOptions) {
+    this.database = options.database;
     this.posts = options.repositories?.posts ?? new SocialPostRepository(options.database.db);
     this.comments =
       options.repositories?.comments ?? new SocialCommentRepository(options.database.db);
@@ -504,6 +581,58 @@ export class SocialIngestService {
   }
 
   /**
+   * Appends one extension capture batch.
+   *
+   * The caller owns the run: this method creates no run and finalizes none. It
+   * validates each record, then writes posts, metric snapshots and evidence in
+   * a single transaction. Every key is deterministic on the observation, so a
+   * replayed batch inserts nothing and is reported as skipped.
+   */
+  async ingestBatch(input: SocialIngestBatchInput): Promise<SocialIngestBatchResult> {
+    const warnings: string[] = [...(input.warnings ?? [])];
+    const errors: SocialIngestError[] = [];
+    const validRecords: SocialCaptureRecord[] = [];
+
+    for (const [index, record] of input.records.entries()) {
+      const parsed = SocialCaptureRecordSchema.safeParse(record);
+      if (parsed.success) {
+        validRecords.push(parsed.data);
+        continue;
+      }
+
+      const candidate = record as Partial<SocialCaptureRecord>;
+      const message = describeValidationFailure(record);
+      errors.push({
+        code: 'INVALID_RECORD',
+        message,
+        ...(typeof candidate.platform === 'string' ? { platform: candidate.platform } : {}),
+        ...(typeof candidate.externalId === 'string' ? { externalId: candidate.externalId } : {}),
+      });
+      const label =
+        typeof candidate.externalId === 'string' ? candidate.externalId : `record #${index + 1}`;
+      warnings.push(`${label} skipped: ${message}`);
+    }
+
+    const records = uniqueBatchRecords(validRecords);
+    const outcome = this.database.db.transaction((tx) => this.writeBatch(input, records, tx));
+
+    return {
+      batchId: input.batchId,
+      postCount: outcome.postCount,
+      importedCount: outcome.importedCount,
+      updatedCount: outcome.updatedCount,
+      skippedCount: outcome.skippedCount,
+      errorCount: errors.length + outcome.errors.length,
+      postIds: outcome.postIds,
+      evidenceByPostId: outcome.evidenceByPostId,
+      linksInserted: outcome.linksInserted,
+      linksUpdated: outcome.linksUpdated,
+      warnings: [...warnings, ...outcome.warnings].slice(0, MAX_RUN_WARNINGS),
+      errors: [...errors, ...outcome.errors].slice(0, MAX_RUN_ERRORS),
+    };
+  }
+
+  /**
    * Computes platform-scoped signals for a subject and persists the ones that
    * carry evidence. Signals that reference no evidence are skipped with a
    * warning: a conclusion without traceable evidence must not reach the store.
@@ -558,6 +687,180 @@ export class SocialIngestService {
       }));
 
     return inserts.length === 0 ? [] : this.signals.insertMany(inserts);
+  }
+
+  /**
+   * Writes one batch. Runs inside the caller's Drizzle transaction so posts,
+   * metric snapshots and evidence either all land or none do.
+   */
+  private writeBatch(
+    input: SocialIngestBatchInput,
+    records: readonly SocialCaptureRecord[],
+    tx: DatabaseTransaction,
+  ): BatchWriteOutcome {
+    if (records.length === 0) {
+      return {
+        postCount: 0,
+        importedCount: 0,
+        updatedCount: 0,
+        skippedCount: 0,
+        postIds: [],
+        evidenceByPostId: {},
+        linksInserted: 0,
+        linksUpdated: 0,
+        warnings: [],
+        errors: [],
+      };
+    }
+
+    const externalIdsByPlatform = new Map<SocialPlatform, string[]>();
+    for (const record of records) {
+      const ids = externalIdsByPlatform.get(record.platform) ?? [];
+      ids.push(record.externalId);
+      externalIdsByPlatform.set(record.platform, ids);
+    }
+
+    const existingByKey = new Map<string, SocialPostRecord>();
+    for (const [platform, externalIds] of externalIdsByPlatform) {
+      for (const existing of this.posts.findByPlatformExternalIds(platform, externalIds, tx)) {
+        existingByKey.set(recordKey(platform, existing.externalId), existing);
+      }
+    }
+
+    const plans = records.map((record) =>
+      this.planBatchPost(
+        input,
+        record,
+        existingByKey.get(recordKey(record.platform, record.externalId)),
+      ),
+    );
+
+    this.posts.upsertMany(
+      plans.map((plan) => plan.postInput),
+      tx,
+    );
+
+    const metricInputs: InsertSocialMetricInput[] = [];
+    for (const plan of plans) {
+      if (!hasMetrics(plan.record)) {
+        continue;
+      }
+      const observedAt = plan.record.provenance.capturedAt;
+      metricInputs.push({
+        id: metricIdFor(plan.postId, observedAt),
+        postId: plan.postId,
+        observedAt,
+        collectedAt: observedAt,
+        ...plan.record.metrics,
+        sourceRunId: input.runId,
+        evidenceId: evidenceIdFor(
+          plan.record.platform,
+          plan.record.externalId,
+          'metrics',
+          observedAt,
+        ),
+      });
+    }
+    const insertedMetrics = this.metrics.insertMany(metricInputs, tx);
+    const postsWithNewMetric = new Set(insertedMetrics.map((metric) => metric.postId));
+
+    const insertedEvidence = this.evidence.insertMany(
+      plans.flatMap((plan) => plan.evidenceInputs),
+      tx,
+    );
+    const insertedEvidenceIds = new Set(insertedEvidence.map((entry) => entry.id));
+    const postsWithNewEvidence = new Set(
+      plans
+        .filter((plan) => plan.evidenceInputs.some((entry) => insertedEvidenceIds.has(entry.id)))
+        .map((plan) => plan.postId),
+    );
+
+    const postIds: string[] = [];
+    const evidenceByPostId: Record<string, string> = {};
+    let importedCount = 0;
+    let updatedCount = 0;
+    let skippedCount = 0;
+
+    for (const plan of plans) {
+      postIds.push(plan.postId);
+      evidenceByPostId[plan.postId] = plan.evidenceId;
+
+      if (plan.existing === undefined) {
+        importedCount += 1;
+        continue;
+      }
+
+      const contentChanged =
+        plan.existing.contentHash !== plan.contentHash ||
+        plan.existing.url !== plan.record.url ||
+        plan.existing.kind !== plan.record.kind ||
+        plan.existing.publishedAt !== plan.record.publishedAt;
+      if (
+        contentChanged ||
+        postsWithNewMetric.has(plan.postId) ||
+        postsWithNewEvidence.has(plan.postId)
+      ) {
+        updatedCount += 1;
+      } else {
+        skippedCount += 1;
+      }
+    }
+
+    return {
+      postCount: plans.length,
+      importedCount,
+      updatedCount,
+      skippedCount,
+      postIds,
+      evidenceByPostId,
+      linksInserted: 0,
+      linksUpdated: 0,
+      warnings: [],
+      errors: [],
+    };
+  }
+
+  private planBatchPost(
+    input: SocialIngestBatchInput,
+    record: SocialCaptureRecord,
+    existing: SocialPostRecord | undefined,
+  ): BatchPostPlan {
+    const capturedAt = record.provenance.capturedAt;
+    const postId = postIdFor(record.platform, record.externalId);
+    const contentHash = contentHashFor(record);
+    const evidenceId = evidenceIdFor(record.platform, record.externalId, 'url', capturedAt);
+
+    return {
+      record,
+      postId,
+      existing,
+      contentHash,
+      evidenceId,
+      evidenceInputs: buildEvidence(record),
+      postInput: {
+        id: postId,
+        platform: record.platform,
+        externalId: record.externalId,
+        kind: record.kind,
+        url: record.url,
+        title: record.title,
+        text: record.text,
+        language: record.language,
+        authorExternalId: record.author?.externalId,
+        authorHandle: record.author?.handle,
+        authorDisplayName: record.author?.displayName,
+        authorFollowerCount: record.author?.followerCount,
+        lastIngestRunId: input.runId,
+        publishedAt: record.publishedAt,
+        firstSeenAt: capturedAt,
+        lastSeenAt: capturedAt,
+        contentHash,
+        authState: record.provenance.authState,
+        attributes: postAttributes(record),
+        qualityFlags: [],
+        evidenceId,
+      },
+    };
   }
 
   private async runImport(params: RunImportParams): Promise<SocialIngestResult> {
