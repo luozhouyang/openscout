@@ -1,0 +1,163 @@
+import '@testing-library/jest-dom/vitest';
+
+import type { SocialCaptureRunSummary } from '@product-scout/contracts';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { act } from 'react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { I18nProvider } from '../../i18n';
+import { CAP_LIMITS, SocialCaptureForm } from './capture-form';
+
+const { invokeIpcMock } = vi.hoisted(() => ({
+  invokeIpcMock: vi.fn(),
+}));
+
+vi.mock('../../lib/ipc', () => ({
+  invokeIpc: (...args: unknown[]) => invokeIpcMock(...args),
+}));
+
+const RUN: SocialCaptureRunSummary = {
+  id: 'run-9',
+  platform: 'youtube',
+  mode: 'task',
+  status: 'pending',
+  query: 'ceramic mug',
+  subject: { type: 'listing', id: 'listing-9' },
+  postCount: 0,
+  commentCount: 0,
+  errorCount: 0,
+  warnings: [],
+  errors: [],
+  createdAt: '2026-12-12T00:00:00.000Z',
+};
+
+function renderForm(locale: 'zh-CN' | 'en' = 'en'): ReturnType<typeof render> {
+  return render(
+    <I18nProvider initialLocale={locale}>
+      <SocialCaptureForm />
+    </I18nProvider>,
+  );
+}
+
+async function fillMinimalSearch(user: ReturnType<typeof userEvent.setup>): Promise<void> {
+  await user.type(screen.getByLabelText('Search keyword'), 'ceramic mug');
+  await user.type(screen.getByLabelText('Subject ID'), 'keyword-1');
+}
+
+beforeEach(() => {
+  invokeIpcMock.mockReset();
+});
+
+describe('SocialCaptureForm', () => {
+  it('sends every typed cap and the listing subject', async () => {
+    const user = userEvent.setup();
+    invokeIpcMock.mockResolvedValue(RUN);
+
+    renderForm();
+
+    await user.selectOptions(screen.getByLabelText('Platform'), 'youtube');
+    await user.selectOptions(screen.getByLabelText('Target type'), 'url');
+    await user.type(screen.getByLabelText('Page URL'), 'https://www.youtube.com/watch?v=abc');
+    await user.selectOptions(screen.getByLabelText('Capture depth'), 'posts_metrics_comments');
+    await user.type(screen.getByLabelText('Maximum posts'), '25');
+    await user.type(screen.getByLabelText('Maximum search pages'), '3');
+    await user.type(screen.getByLabelText('Maximum detail pages'), '7');
+    await user.type(screen.getByLabelText('Maximum comments per post'), '40');
+    await user.type(screen.getByLabelText('Maximum comments in total'), '200');
+    await user.selectOptions(screen.getByLabelText('Subject type'), 'listing');
+    await user.type(screen.getByLabelText('Subject ID'), 'listing-9');
+
+    await user.click(screen.getByRole('button', { name: 'Start capture' }));
+
+    await waitFor(() => {
+      expect(invokeIpcMock).toHaveBeenCalledTimes(1);
+    });
+    expect(invokeIpcMock).toHaveBeenCalledWith('social.startCapture', {
+      platform: 'youtube',
+      target: { kind: 'url', url: 'https://www.youtube.com/watch?v=abc' },
+      depth: 'posts_metrics_comments',
+      subject: { type: 'listing', id: 'listing-9' },
+      maxItems: 25,
+      maxPages: 3,
+      maxDetailPosts: 7,
+      maxCommentsPerPost: 40,
+      maxComments: 200,
+    });
+    expect(await screen.findByText('Capture run-9 started.')).toBeInTheDocument();
+  });
+
+  it('uses the contract maxima and rejects values above them', async () => {
+    const user = userEvent.setup();
+    invokeIpcMock.mockResolvedValue(RUN);
+
+    renderForm();
+    await fillMinimalSearch(user);
+
+    expect(CAP_LIMITS).toEqual({
+      maxItems: 100,
+      maxPages: 5,
+      maxDetailPosts: 30,
+      maxCommentsPerPost: 100,
+      maxComments: 500,
+    });
+    expect(screen.getByLabelText('Maximum posts')).toHaveAttribute('max', '100');
+    expect(screen.getByLabelText('Maximum detail pages')).toHaveAttribute('max', '30');
+
+    await user.type(screen.getByLabelText('Maximum posts'), '101');
+    await user.type(screen.getByLabelText('Maximum detail pages'), '31');
+    await user.click(screen.getByRole('button', { name: 'Start capture' }));
+
+    expect(screen.getByText('Enter a whole number from 1 to 100.')).toBeInTheDocument();
+    expect(screen.getByText('Enter a whole number from 1 to 30.')).toBeInTheDocument();
+    expect(invokeIpcMock).not.toHaveBeenCalled();
+  });
+
+  it('disables product subjects and states why', () => {
+    renderForm();
+
+    expect(screen.getByRole('option', { name: 'Product (unavailable)' })).toBeDisabled();
+    expect(
+      screen.getByText(
+        /Product subjects are unavailable until the data pipeline creates canonical products/,
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('disables the start button while the start request is pending', async () => {
+    const user = userEvent.setup();
+    let resolveStart: ((run: SocialCaptureRunSummary) => void) | undefined;
+    invokeIpcMock.mockReturnValue(
+      new Promise<SocialCaptureRunSummary>((resolve) => {
+        resolveStart = resolve;
+      }),
+    );
+
+    renderForm();
+    await fillMinimalSearch(user);
+    await user.click(screen.getByRole('button', { name: 'Start capture' }));
+
+    expect(await screen.findByRole('button', { name: 'Starting…' })).toBeDisabled();
+
+    await act(async () => {
+      resolveStart?.(RUN);
+    });
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Start capture' })).toBeEnabled();
+    });
+  });
+
+  it('reports a start failure with its stable code', async () => {
+    const user = userEvent.setup();
+    invokeIpcMock.mockRejectedValue(
+      Object.assign(new Error('extension is not connected'), { code: 'EXTENSION_OFFLINE' }),
+    );
+
+    renderForm();
+    await fillMinimalSearch(user);
+    await user.click(screen.getByRole('button', { name: 'Start capture' }));
+
+    expect(await screen.findByText('Could not start the capture')).toBeInTheDocument();
+    expect(screen.getByText('EXTENSION_OFFLINE: extension is not connected')).toBeInTheDocument();
+  });
+});
