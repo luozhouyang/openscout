@@ -1,9 +1,11 @@
 import { createHash } from 'node:crypto';
 
 import {
+  SocialCaptureCommentSchema,
   SocialCaptureRecordSchema,
   type JsonObject,
   type JsonValue,
+  type SocialCaptureComment,
   type SocialCaptureRecord,
   type SocialPlatform,
   type SocialPost,
@@ -26,6 +28,7 @@ import {
   type SocialMentionType,
   type SocialPostRecord,
   type SocialSignalRecord,
+  type UpsertSocialCommentInput,
   type UpsertSocialPostInput,
 } from '@product-scout/database';
 import { computeSocialSignals, type SocialMetricSnapshot } from '@product-scout/intelligence';
@@ -143,6 +146,8 @@ export interface SocialIngestBatchInput {
   batchId: string;
   platform: SocialPlatform;
   records: readonly SocialCaptureRecord[];
+  /** Comments captured alongside the posts; parents are resolved by external id. */
+  comments?: readonly SocialCaptureComment[];
   /** Batch capture time; record provenance still carries each observation time. */
   capturedAt: string;
   pageUrl?: string;
@@ -157,8 +162,15 @@ export interface SocialIngestBatchResult {
   importedCount: number;
   updatedCount: number;
   skippedCount: number;
+  /** Distinct comments written by the batch; orphans are excluded. */
+  commentCount: number;
+  commentsImportedCount: number;
+  commentsUpdatedCount: number;
+  commentsSkippedCount: number;
   errorCount: number;
   postIds: string[];
+  /** Stored comment ids in upserted order. */
+  commentIds: string[];
   /** URL evidence id keyed by stored post id. */
   evidenceByPostId: Record<string, string>;
   /** Product-link writes; a later task wires the resolver. */
@@ -227,12 +239,27 @@ interface ProcessedRecord {
 
 interface BatchPostPlan {
   record: SocialCaptureRecord;
-  postId: string;
   existing: SocialPostRecord | undefined;
   contentHash: string | undefined;
+  /** URL evidence id for this observation; also stored on the post row. */
   evidenceId: string;
-  evidenceInputs: EvidenceInput[];
   postInput: UpsertSocialPostInput;
+}
+
+interface PlannedBatchComment {
+  comment: SocialCaptureComment;
+  postId: string;
+}
+
+interface BatchCommentOutcome {
+  commentCount: number;
+  commentsImportedCount: number;
+  commentsUpdatedCount: number;
+  commentsSkippedCount: number;
+  commentIds: string[];
+  evidenceInputs: EvidenceInput[];
+  warnings: string[];
+  errors: SocialIngestError[];
 }
 
 interface BatchWriteOutcome {
@@ -240,7 +267,12 @@ interface BatchWriteOutcome {
   importedCount: number;
   updatedCount: number;
   skippedCount: number;
+  commentCount: number;
+  commentsImportedCount: number;
+  commentsUpdatedCount: number;
+  commentsSkippedCount: number;
   postIds: string[];
+  commentIds: string[];
   evidenceByPostId: Record<string, string>;
   linksInserted: number;
   linksUpdated: number;
@@ -260,6 +292,10 @@ function postIdFor(platform: string, externalId: string): string {
 
 function metricIdFor(postId: string, observedAt: string): string {
   return `social-metric-${sha256(`${postId}\u0000${observedAt}`).slice(0, 32)}`;
+}
+
+function commentIdFor(platform: string, externalId: string): string {
+  return `social-comment-${sha256(`${platform}\u0000${externalId}`).slice(0, 32)}`;
 }
 
 function evidenceIdFor(
@@ -332,6 +368,40 @@ function buildEvidence(record: SocialCaptureRecord): EvidenceInput[] {
 
   if (record.metrics !== undefined && Object.keys(record.metrics).length > 0) {
     push('metrics', JSON.stringify(record.metrics));
+  }
+
+  return entries;
+}
+
+function buildCommentEvidence(comment: SocialCaptureComment): EvidenceInput[] {
+  const observedAt = comment.provenance.capturedAt;
+  const sourceId = `${comment.platform}:${comment.externalId}`;
+  const metadata: JsonObject = {
+    platform: comment.platform,
+    provider: comment.provenance.provider,
+    accessMethod: comment.provenance.accessMethod,
+    postExternalId: comment.postExternalId,
+  };
+
+  const entries: EvidenceInput[] = [];
+  const push = (fieldPath: string, normalizedValue: string): void => {
+    entries.push({
+      id: evidenceIdFor(comment.platform, comment.externalId, fieldPath, observedAt),
+      sourceType: SOCIAL_EVIDENCE_SOURCE_TYPE,
+      sourceId,
+      sourceUrl: comment.provenance.sourceUrl,
+      observedAt,
+      collectedAt: observedAt,
+      fieldPath,
+      normalizedValue: boundedEvidenceValue(normalizedValue),
+      methodology: SOCIAL_EVIDENCE_METHODOLOGY,
+      metadata,
+    });
+  };
+
+  push('text', comment.text);
+  if (comment.metrics !== undefined && Object.keys(comment.metrics).length > 0) {
+    push('metrics', JSON.stringify(comment.metrics));
   }
 
   return entries;
@@ -431,8 +501,9 @@ function recordKey(platform: string, externalId: string): string {
 }
 
 /**
- * A batch can repeat an external id; the last copy wins at the position where
- * the key first appears, mirroring the repository's batch upsert.
+ * Post rows only: a batch can repeat an external id, and the last copy wins at
+ * the position where the key first appears, mirroring the repository's batch
+ * upsert. Metrics and evidence still iterate every observation.
  */
 function uniqueBatchRecords(records: readonly SocialCaptureRecord[]): SocialCaptureRecord[] {
   const byKey = new Map<string, SocialCaptureRecord>();
@@ -442,6 +513,32 @@ function uniqueBatchRecords(records: readonly SocialCaptureRecord[]): SocialCapt
   return [...byKey.values()];
 }
 
+/**
+ * Comments repeat on replay like posts: the last copy of a key wins at the
+ * position where the key first appears, mirroring the repository's batch upsert.
+ */
+function uniqueBatchComments(comments: readonly SocialCaptureComment[]): SocialCaptureComment[] {
+  const byKey = new Map<string, SocialCaptureComment>();
+  for (const comment of comments) {
+    byKey.set(recordKey(comment.platform, comment.externalId), comment);
+  }
+  return [...byKey.values()];
+}
+
+function requireStoredPost(
+  storedByKey: ReadonlyMap<string, SocialPostRecord>,
+  record: SocialCaptureRecord,
+): SocialPostRecord {
+  const stored = storedByKey.get(recordKey(record.platform, record.externalId));
+  if (stored === undefined) {
+    throw new AppError(
+      'INTERNAL_ERROR',
+      `social post ${record.platform}/${record.externalId} was not returned by the batch upsert`,
+    );
+  }
+  return stored;
+}
+
 function clampConfidence(value: number | undefined): number {
   if (value === undefined || !Number.isFinite(value)) {
     return 0.8;
@@ -449,18 +546,44 @@ function clampConfidence(value: number | undefined): number {
   return Math.max(0, Math.min(1, value));
 }
 
-function describeValidationFailure(record: SocialCaptureRecord): string {
-  const parsed = SocialCaptureRecordSchema.safeParse(record);
-  if (parsed.success) {
-    return 'record is valid';
-  }
-  const fields = [...new Set(parsed.error.issues.map((issue) => issue.path.join('.')))]
+function describeIssues(issues: ReadonlyArray<{ path: ReadonlyArray<PropertyKey> }>): string {
+  const fields = [...new Set(issues.map((issue) => issue.path.join('.')))]
     .filter((field) => field.length > 0)
     .slice(0, 10)
     .join(', ');
   return fields.length === 0
-    ? 'record failed contract validation'
-    : `record failed contract validation (${fields})`;
+    ? 'failed contract validation'
+    : `failed contract validation (${fields})`;
+}
+
+function describeValidationFailure(record: SocialCaptureRecord): string {
+  const parsed = SocialCaptureRecordSchema.safeParse(record);
+  return parsed.success ? 'record is valid' : `record ${describeIssues(parsed.error.issues)}`;
+}
+
+function describeCommentValidationFailure(comment: SocialCaptureComment): string {
+  const parsed = SocialCaptureCommentSchema.safeParse(comment);
+  return parsed.success ? 'comment is valid' : `comment ${describeIssues(parsed.error.issues)}`;
+}
+
+function emptyBatchOutcome(): BatchWriteOutcome {
+  return {
+    postCount: 0,
+    importedCount: 0,
+    updatedCount: 0,
+    skippedCount: 0,
+    commentCount: 0,
+    commentsImportedCount: 0,
+    commentsUpdatedCount: 0,
+    commentsSkippedCount: 0,
+    postIds: [],
+    commentIds: [],
+    evidenceByPostId: {},
+    linksInserted: 0,
+    linksUpdated: 0,
+    warnings: [],
+    errors: [],
+  };
 }
 
 export class SocialIngestService {
@@ -584,37 +707,26 @@ export class SocialIngestService {
    * Appends one extension capture batch.
    *
    * The caller owns the run: this method creates no run and finalizes none. It
-   * validates each record, then writes posts, metric snapshots and evidence in
-   * a single transaction. Every key is deterministic on the observation, so a
-   * replayed batch inserts nothing and is reported as skipped.
+   * validates each record and comment, then writes posts, metric snapshots,
+   * comments and evidence in a single transaction. Every key is deterministic
+   * on the observation, so a replayed batch inserts nothing new.
+   *
+   * Posts are upserted once per `(platform, externalId)`, while metrics and
+   * evidence cover every observation in the batch. A comments-only batch is
+   * valid as long as each comment's post is already stored.
    */
   async ingestBatch(input: SocialIngestBatchInput): Promise<SocialIngestBatchResult> {
     const warnings: string[] = [...(input.warnings ?? [])];
     const errors: SocialIngestError[] = [];
-    const validRecords: SocialCaptureRecord[] = [];
+    const records = this.validateBatchRecords(input, warnings, errors);
+    const validatedComments = this.validateBatchComments(input, warnings, errors);
 
-    for (const [index, record] of input.records.entries()) {
-      const parsed = SocialCaptureRecordSchema.safeParse(record);
-      if (parsed.success) {
-        validRecords.push(parsed.data);
-        continue;
-      }
-
-      const candidate = record as Partial<SocialCaptureRecord>;
-      const message = describeValidationFailure(record);
-      errors.push({
-        code: 'INVALID_RECORD',
-        message,
-        ...(typeof candidate.platform === 'string' ? { platform: candidate.platform } : {}),
-        ...(typeof candidate.externalId === 'string' ? { externalId: candidate.externalId } : {}),
-      });
-      const label =
-        typeof candidate.externalId === 'string' ? candidate.externalId : `record #${index + 1}`;
-      warnings.push(`${label} skipped: ${message}`);
-    }
-
-    const records = uniqueBatchRecords(validRecords);
-    const outcome = this.database.db.transaction((tx) => this.writeBatch(input, records, tx));
+    const outcome =
+      records.length === 0 && validatedComments.comments.length === 0
+        ? emptyBatchOutcome()
+        : this.database.db.transaction((tx) =>
+            this.writeBatch(input, records, validatedComments.comments, tx),
+          );
 
     return {
       batchId: input.batchId,
@@ -622,14 +734,104 @@ export class SocialIngestService {
       importedCount: outcome.importedCount,
       updatedCount: outcome.updatedCount,
       skippedCount: outcome.skippedCount,
+      commentCount: outcome.commentCount,
+      commentsImportedCount: outcome.commentsImportedCount,
+      commentsUpdatedCount: outcome.commentsUpdatedCount,
+      commentsSkippedCount: validatedComments.skippedCount + outcome.commentsSkippedCount,
       errorCount: errors.length + outcome.errors.length,
       postIds: outcome.postIds,
+      commentIds: outcome.commentIds,
       evidenceByPostId: outcome.evidenceByPostId,
       linksInserted: outcome.linksInserted,
       linksUpdated: outcome.linksUpdated,
       warnings: [...warnings, ...outcome.warnings].slice(0, MAX_RUN_WARNINGS),
       errors: [...errors, ...outcome.errors].slice(0, MAX_RUN_ERRORS),
     };
+  }
+
+  private validateBatchRecords(
+    input: SocialIngestBatchInput,
+    warnings: string[],
+    errors: SocialIngestError[],
+  ): SocialCaptureRecord[] {
+    const records: SocialCaptureRecord[] = [];
+    for (const [index, record] of input.records.entries()) {
+      const parsed = SocialCaptureRecordSchema.safeParse(record);
+      if (!parsed.success) {
+        const candidate = record as Partial<SocialCaptureRecord>;
+        const message = describeValidationFailure(record);
+        errors.push({
+          code: 'INVALID_RECORD',
+          message,
+          ...(typeof candidate.platform === 'string' ? { platform: candidate.platform } : {}),
+          ...(typeof candidate.externalId === 'string' ? { externalId: candidate.externalId } : {}),
+        });
+        const label =
+          typeof candidate.externalId === 'string' ? candidate.externalId : `record #${index + 1}`;
+        warnings.push(`${label} skipped: ${message}`);
+        continue;
+      }
+
+      if (parsed.data.platform !== input.platform) {
+        const message = `platform ${parsed.data.platform} does not match batch platform ${input.platform}`;
+        errors.push({
+          code: 'PLATFORM_MISMATCH',
+          message,
+          platform: parsed.data.platform,
+          externalId: parsed.data.externalId,
+        });
+        warnings.push(`${parsed.data.externalId} skipped: ${message}`);
+        continue;
+      }
+
+      records.push(parsed.data);
+    }
+    return records;
+  }
+
+  private validateBatchComments(
+    input: SocialIngestBatchInput,
+    warnings: string[],
+    errors: SocialIngestError[],
+  ): { comments: SocialCaptureComment[]; skippedCount: number } {
+    const comments: SocialCaptureComment[] = [];
+    let skippedCount = 0;
+    for (const [index, comment] of (input.comments ?? []).entries()) {
+      const parsed = SocialCaptureCommentSchema.safeParse(comment);
+      if (!parsed.success) {
+        skippedCount += 1;
+        const candidate = comment as Partial<SocialCaptureComment>;
+        const message = describeCommentValidationFailure(comment);
+        errors.push({
+          code: 'INVALID_COMMENT',
+          message,
+          ...(typeof candidate.platform === 'string' ? { platform: candidate.platform } : {}),
+          ...(typeof candidate.externalId === 'string' ? { externalId: candidate.externalId } : {}),
+        });
+        const label =
+          typeof candidate.externalId === 'string'
+            ? `comment ${candidate.externalId}`
+            : `comment #${index + 1}`;
+        warnings.push(`${label} skipped: ${message}`);
+        continue;
+      }
+
+      if (parsed.data.platform !== input.platform) {
+        skippedCount += 1;
+        const message = `comment platform ${parsed.data.platform} does not match batch platform ${input.platform}`;
+        errors.push({
+          code: 'PLATFORM_MISMATCH',
+          message,
+          platform: parsed.data.platform,
+          externalId: parsed.data.externalId,
+        });
+        warnings.push(`comment ${parsed.data.externalId} skipped: ${message}`);
+        continue;
+      }
+
+      comments.push(parsed.data);
+    }
+    return { comments, skippedCount };
   }
 
   /**
@@ -691,43 +893,36 @@ export class SocialIngestService {
 
   /**
    * Writes one batch. Runs inside the caller's Drizzle transaction so posts,
-   * metric snapshots and evidence either all land or none do.
+   * metric snapshots, comments and evidence either all land or none do.
+   *
+   * Only the post rows are deduplicated by `(platform, externalId)`; metrics
+   * and evidence iterate every observation so two captures of the same post at
+   * different times both contribute rows. Foreign keys always use the stored
+   * post id returned by `upsertMany`, never the locally computed id.
    */
   private writeBatch(
     input: SocialIngestBatchInput,
     records: readonly SocialCaptureRecord[],
+    comments: readonly SocialCaptureComment[],
     tx: DatabaseTransaction,
   ): BatchWriteOutcome {
-    if (records.length === 0) {
-      return {
-        postCount: 0,
-        importedCount: 0,
-        updatedCount: 0,
-        skippedCount: 0,
-        postIds: [],
-        evidenceByPostId: {},
-        linksInserted: 0,
-        linksUpdated: 0,
-        warnings: [],
-        errors: [],
-      };
-    }
+    const postRecords = uniqueBatchRecords(records);
 
-    const externalIdsByPlatform = new Map<SocialPlatform, string[]>();
-    for (const record of records) {
-      const ids = externalIdsByPlatform.get(record.platform) ?? [];
-      ids.push(record.externalId);
-      externalIdsByPlatform.set(record.platform, ids);
+    const postExternalIds = new Set(postRecords.map((record) => record.externalId));
+    for (const comment of comments) {
+      postExternalIds.add(comment.postExternalId);
     }
 
     const existingByKey = new Map<string, SocialPostRecord>();
-    for (const [platform, externalIds] of externalIdsByPlatform) {
-      for (const existing of this.posts.findByPlatformExternalIds(platform, externalIds, tx)) {
-        existingByKey.set(recordKey(platform, existing.externalId), existing);
-      }
+    for (const existing of this.posts.findByPlatformExternalIds(
+      input.platform,
+      [...postExternalIds],
+      tx,
+    )) {
+      existingByKey.set(recordKey(existing.platform, existing.externalId), existing);
     }
 
-    const plans = records.map((record) =>
+    const plans = postRecords.map((record) =>
       this.planBatchPost(
         input,
         record,
@@ -735,44 +930,69 @@ export class SocialIngestService {
       ),
     );
 
-    this.posts.upsertMany(
+    const storedPosts = this.posts.upsertMany(
       plans.map((plan) => plan.postInput),
       tx,
     );
+    const storedByKey = new Map(
+      storedPosts.map((post) => [recordKey(post.platform, post.externalId), post]),
+    );
+
+    // Comments may target a post that is not part of this batch; resolve those
+    // from the stored rows as well.
+    const postIdByExternalId = new Map<string, string>();
+    for (const post of storedPosts) {
+      postIdByExternalId.set(post.externalId, post.id);
+    }
+    for (const post of existingByKey.values()) {
+      if (!postIdByExternalId.has(post.externalId)) {
+        postIdByExternalId.set(post.externalId, post.id);
+      }
+    }
 
     const metricInputs: InsertSocialMetricInput[] = [];
-    for (const plan of plans) {
-      if (!hasMetrics(plan.record)) {
-        continue;
-      }
-      const observedAt = plan.record.provenance.capturedAt;
-      metricInputs.push({
-        id: metricIdFor(plan.postId, observedAt),
-        postId: plan.postId,
-        observedAt,
-        collectedAt: observedAt,
-        ...plan.record.metrics,
-        sourceRunId: input.runId,
-        evidenceId: evidenceIdFor(
-          plan.record.platform,
-          plan.record.externalId,
-          'metrics',
+    const evidenceInputs: EvidenceInput[] = [];
+    const evidenceIdsByKey = new Map<string, string[]>();
+    for (const record of records) {
+      const stored = requireStoredPost(storedByKey, record);
+      const observedAt = record.provenance.capturedAt;
+
+      if (hasMetrics(record)) {
+        metricInputs.push({
+          id: metricIdFor(stored.id, observedAt),
+          postId: stored.id,
           observedAt,
-        ),
-      });
+          collectedAt: observedAt,
+          ...record.metrics,
+          sourceRunId: input.runId,
+          evidenceId: evidenceIdFor(record.platform, record.externalId, 'metrics', observedAt),
+        });
+      }
+
+      const recordEvidence = buildEvidence(record);
+      evidenceInputs.push(...recordEvidence);
+      const key = recordKey(record.platform, record.externalId);
+      const evidenceIds = evidenceIdsByKey.get(key) ?? [];
+      evidenceIds.push(...recordEvidence.map((entry) => entry.id));
+      evidenceIdsByKey.set(key, evidenceIds);
     }
+
     const insertedMetrics = this.metrics.insertMany(metricInputs, tx);
     const postsWithNewMetric = new Set(insertedMetrics.map((metric) => metric.postId));
 
-    const insertedEvidence = this.evidence.insertMany(
-      plans.flatMap((plan) => plan.evidenceInputs),
-      tx,
-    );
+    const commentOutcome = this.writeBatchComments(input, comments, postIdByExternalId, tx);
+    evidenceInputs.push(...commentOutcome.evidenceInputs);
+
+    const insertedEvidence = this.evidence.insertMany(evidenceInputs, tx);
     const insertedEvidenceIds = new Set(insertedEvidence.map((entry) => entry.id));
     const postsWithNewEvidence = new Set(
-      plans
-        .filter((plan) => plan.evidenceInputs.some((entry) => insertedEvidenceIds.has(entry.id)))
-        .map((plan) => plan.postId),
+      storedPosts
+        .filter((post) =>
+          (evidenceIdsByKey.get(recordKey(post.platform, post.externalId)) ?? []).some((id) =>
+            insertedEvidenceIds.has(id),
+          ),
+        )
+        .map((post) => post.id),
     );
 
     const postIds: string[] = [];
@@ -782,8 +1002,9 @@ export class SocialIngestService {
     let skippedCount = 0;
 
     for (const plan of plans) {
-      postIds.push(plan.postId);
-      evidenceByPostId[plan.postId] = plan.evidenceId;
+      const stored = requireStoredPost(storedByKey, plan.record);
+      postIds.push(stored.id);
+      evidenceByPostId[stored.id] = plan.evidenceId;
 
       if (plan.existing === undefined) {
         importedCount += 1;
@@ -797,8 +1018,8 @@ export class SocialIngestService {
         plan.existing.publishedAt !== plan.record.publishedAt;
       if (
         contentChanged ||
-        postsWithNewMetric.has(plan.postId) ||
-        postsWithNewEvidence.has(plan.postId)
+        postsWithNewMetric.has(stored.id) ||
+        postsWithNewEvidence.has(stored.id)
       ) {
         updatedCount += 1;
       } else {
@@ -811,12 +1032,17 @@ export class SocialIngestService {
       importedCount,
       updatedCount,
       skippedCount,
+      commentCount: commentOutcome.commentCount,
+      commentsImportedCount: commentOutcome.commentsImportedCount,
+      commentsUpdatedCount: commentOutcome.commentsUpdatedCount,
+      commentsSkippedCount: commentOutcome.commentsSkippedCount,
       postIds,
+      commentIds: commentOutcome.commentIds,
       evidenceByPostId,
       linksInserted: 0,
       linksUpdated: 0,
-      warnings: [],
-      errors: [],
+      warnings: commentOutcome.warnings,
+      errors: commentOutcome.errors,
     };
   }
 
@@ -826,19 +1052,16 @@ export class SocialIngestService {
     existing: SocialPostRecord | undefined,
   ): BatchPostPlan {
     const capturedAt = record.provenance.capturedAt;
-    const postId = postIdFor(record.platform, record.externalId);
     const contentHash = contentHashFor(record);
     const evidenceId = evidenceIdFor(record.platform, record.externalId, 'url', capturedAt);
 
     return {
       record,
-      postId,
       existing,
       contentHash,
       evidenceId,
-      evidenceInputs: buildEvidence(record),
       postInput: {
-        id: postId,
+        id: postIdFor(record.platform, record.externalId),
         platform: record.platform,
         externalId: record.externalId,
         kind: record.kind,
@@ -860,6 +1083,161 @@ export class SocialIngestService {
         qualityFlags: [],
         evidenceId,
       },
+    };
+  }
+
+  /**
+   * Resolves and upserts the batch's comments.
+   *
+   * A comment needs its post to exist in this batch or the database. Parents
+   * are resolved by external id within the same post; an unknown parent keeps
+   * the comment top-level with a warning. Ids are deterministic, and existing
+   * rows keep their surrogate id via the repository's conflict update.
+   */
+  private writeBatchComments(
+    input: SocialIngestBatchInput,
+    comments: readonly SocialCaptureComment[],
+    postIdByExternalId: ReadonlyMap<string, string>,
+    tx: DatabaseTransaction,
+  ): BatchCommentOutcome {
+    const warnings: string[] = [];
+    const errors: SocialIngestError[] = [];
+    const planned: PlannedBatchComment[] = [];
+    let skippedCount = 0;
+
+    for (const comment of uniqueBatchComments(comments)) {
+      const postId = postIdByExternalId.get(comment.postExternalId);
+      if (postId === undefined) {
+        skippedCount += 1;
+        const message = `post ${comment.postExternalId} is not in the batch or database`;
+        warnings.push(`comment ${comment.externalId} skipped: ${message}`);
+        errors.push({
+          code: 'COMMENT_POST_NOT_FOUND',
+          message: `comment ${comment.externalId}: ${message}`,
+          platform: comment.platform,
+          externalId: comment.externalId,
+        });
+        continue;
+      }
+      planned.push({ comment, postId });
+    }
+
+    const lookupIds = new Set<string>();
+    for (const entry of planned) {
+      lookupIds.add(entry.comment.externalId);
+      const parentExternalId = entry.comment.parentExternalId;
+      if (parentExternalId !== undefined) {
+        lookupIds.add(parentExternalId);
+      }
+    }
+
+    // Existing rows are read before the upsert so replay counts are exact and
+    // a comment keeps its original surrogate id across refreshes.
+    const existing = this.comments.findByPlatformExternalIds(input.platform, [...lookupIds], tx);
+    const existingByExternalId = new Map(existing.map((comment) => [comment.externalId, comment]));
+
+    const plannedByExternalId = new Map(planned.map((entry) => [entry.comment.externalId, entry]));
+    const idByExternalId = new Map(
+      planned.map((entry) => [
+        entry.comment.externalId,
+        existingByExternalId.get(entry.comment.externalId)?.id ??
+          commentIdFor(entry.comment.platform, entry.comment.externalId),
+      ]),
+    );
+
+    const inputs: UpsertSocialCommentInput[] = [];
+    for (const entry of planned) {
+      const { comment, postId } = entry;
+      let parentId: string | undefined;
+      const parentExternalId = comment.parentExternalId;
+      if (parentExternalId !== undefined) {
+        const plannedParent = plannedByExternalId.get(parentExternalId);
+        const storedParent = existingByExternalId.get(parentExternalId);
+        if (plannedParent !== undefined && plannedParent.postId === postId) {
+          parentId = idByExternalId.get(parentExternalId);
+        } else if (storedParent !== undefined && storedParent.postId === postId) {
+          parentId = storedParent.id;
+        } else {
+          warnings.push(
+            `comment ${comment.externalId} kept top-level: parent ${parentExternalId} was not found on post ${comment.postExternalId}`,
+          );
+        }
+      }
+
+      const id = idByExternalId.get(comment.externalId);
+      if (id === undefined) {
+        throw new AppError(
+          'INTERNAL_ERROR',
+          `social comment ${comment.platform}/${comment.externalId} has no planned id`,
+        );
+      }
+      inputs.push(this.planBatchComment(input, comment, postId, id, parentId));
+    }
+
+    let commentsImportedCount = 0;
+    let commentsUpdatedCount = 0;
+    for (const entry of planned) {
+      if (existingByExternalId.has(entry.comment.externalId)) {
+        commentsUpdatedCount += 1;
+      } else {
+        commentsImportedCount += 1;
+      }
+    }
+
+    const stored = inputs.length === 0 ? [] : this.comments.upsertMany(inputs, tx);
+    const writtenExternalIds = new Set(inputs.map((entry) => entry.externalId));
+    const evidenceInputs = comments
+      .filter((comment) => writtenExternalIds.has(comment.externalId))
+      .flatMap((comment) => buildCommentEvidence(comment));
+
+    return {
+      commentCount: inputs.length,
+      commentsImportedCount,
+      commentsUpdatedCount,
+      commentsSkippedCount: skippedCount,
+      commentIds: stored.map((comment) => comment.id),
+      evidenceInputs,
+      warnings,
+      errors,
+    };
+  }
+
+  private planBatchComment(
+    input: SocialIngestBatchInput,
+    comment: SocialCaptureComment,
+    postId: string,
+    id: string,
+    parentId: string | undefined,
+  ): UpsertSocialCommentInput {
+    return {
+      id,
+      postId,
+      platform: comment.platform,
+      externalId: comment.externalId,
+      ...(parentId === undefined ? {} : { parentId }),
+      ...(comment.author === undefined
+        ? {}
+        : {
+            authorExternalId: comment.author.externalId,
+            authorHandle: comment.author.handle,
+            authorDisplayName: comment.author.displayName,
+          }),
+      text: comment.text,
+      language: comment.language,
+      ...(comment.metrics?.likeCount === undefined ? {} : { likeCount: comment.metrics.likeCount }),
+      // A comment's reply counter is its own comment count on the platform.
+      ...(comment.metrics?.commentCount === undefined
+        ? {}
+        : { replyCount: comment.metrics.commentCount }),
+      publishedAt: comment.publishedAt,
+      collectedAt: comment.provenance.capturedAt,
+      sourceRunId: input.runId,
+      evidenceId: evidenceIdFor(
+        comment.platform,
+        comment.externalId,
+        'text',
+        comment.provenance.capturedAt,
+      ),
     };
   }
 

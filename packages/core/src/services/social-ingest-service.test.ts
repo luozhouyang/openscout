@@ -1,9 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-import type { SocialCaptureRecord, SocialPost } from '@product-scout/contracts';
+import type {
+  SocialCaptureComment,
+  SocialCaptureRecord,
+  SocialPost,
+} from '@product-scout/contracts';
 import {
   EvidenceRepository,
+  SocialCommentRepository,
   SocialIngestRunRepository,
   SocialMetricRepository,
   SocialPostListingRepository,
@@ -99,6 +104,22 @@ const redditPost: SocialCaptureRecord = {
   text: 'A demo post about a wheel-thrown stoneware mug.',
   publishedAt: '2026-12-11T10:00:00.000Z',
   metrics: { likeCount: 12, commentCount: 3 },
+  provenance: {
+    accessMethod: 'user-assisted',
+    provider: 'chrome-extension',
+    sourceUrl: 'https://www.reddit.com/r/ceramics/comments/r-1/stoneware-mug/',
+    capturedAt: NOW,
+  },
+};
+
+const redditComment: SocialCaptureComment = {
+  schemaVersion: 1,
+  captureId: 'capture-comment-1',
+  platform: 'reddit',
+  postExternalId: 'r-1',
+  externalId: 'comment-1',
+  text: 'That glaze is beautiful.',
+  publishedAt: '2026-12-11T11:00:00.000Z',
   provenance: {
     accessMethod: 'user-assisted',
     provider: 'chrome-extension',
@@ -494,6 +515,216 @@ describe('SocialIngestService.ingestBatch', () => {
     expect(result.errorCount).toBe(1);
     expect(result.errors[0]?.code).toBe('INVALID_RECORD');
     expect(result.warnings.some((warning) => warning.includes('skipped'))).toBe(true);
+  });
+
+  it('upserts a repeated post once but records every observation', async () => {
+    const database = testDatabase();
+    const service = createService(database);
+    const observedAt = '2026-12-12T13:00:00.000Z';
+
+    const result = await service.ingestBatch({
+      ...batchInput,
+      records: [
+        redditPost,
+        {
+          ...redditPost,
+          provenance: { ...redditPost.provenance, capturedAt: observedAt },
+          metrics: { likeCount: 20 },
+        },
+      ],
+    });
+
+    expect(result.postCount).toBe(1);
+    expect(result.postIds).toHaveLength(1);
+    expect(result.importedCount).toBe(1);
+    expect(countRows(database, 'social_posts')).toBe(1);
+    expect(countRows(database, 'social_post_metrics')).toBe(2);
+    // Every observation contributes title/text/url/publishedAt/metrics evidence.
+    expect(countRows(database, 'evidence')).toBe(10);
+    const post = new SocialPostRepository(database.db).findByPlatformExternalId('reddit', 'r-1');
+    expect(post?.evidenceId).toBe(result.evidenceByPostId[post?.id ?? '']);
+  });
+
+  it('uses the stored post id for metric and comment foreign keys', async () => {
+    const database = testDatabase();
+    const service = createService(database);
+    const posts = new SocialPostRepository(database.db);
+    const comments = new SocialCommentRepository(database.db);
+    const metrics = new SocialMetricRepository(database.db);
+
+    posts.upsert({
+      id: 'legacy-post',
+      platform: 'reddit',
+      externalId: 'r-1',
+      kind: 'post',
+      url: redditPost.url,
+      firstSeenAt: '2026-12-01T00:00:00.000Z',
+      lastSeenAt: '2026-12-01T00:00:00.000Z',
+    });
+
+    const result = await service.ingestBatch({ ...batchInput, comments: [redditComment] });
+
+    expect(result.postIds).toEqual(['legacy-post']);
+    expect(result.evidenceByPostId['legacy-post']).toMatch(/^evidence-social-/);
+    expect(metrics.listForPost('legacy-post')).toHaveLength(1);
+    expect(comments.listByPost('legacy-post')).toHaveLength(1);
+    expect(posts.findByPlatformExternalId('reddit', 'r-1')?.id).toBe('legacy-post');
+  });
+
+  it('rejects a record from another platform without writing it', async () => {
+    const database = testDatabase();
+    const service = createService(database);
+
+    const result = await service.ingestBatch({
+      ...batchInput,
+      records: [{ ...redditPost, platform: 'x' }],
+    });
+
+    expect(result.postCount).toBe(0);
+    expect(result.errorCount).toBe(1);
+    expect(result.errors[0]?.code).toBe('PLATFORM_MISMATCH');
+    expect(
+      result.warnings.some((warning) => warning.includes('does not match batch platform')),
+    ).toBe(true);
+    expect(countRows(database, 'social_posts')).toBe(0);
+  });
+
+  it('processes a comments-only batch against a stored post', async () => {
+    const database = testDatabase();
+    const service = createService(database);
+    const posts = new SocialPostRepository(database.db);
+    const comments = new SocialCommentRepository(database.db);
+
+    await service.ingestBatch(batchInput);
+    const postId = posts.findByPlatformExternalId('reddit', 'r-1')?.id ?? '';
+
+    const result = await service.ingestBatch({
+      ...batchInput,
+      batchId: 'batch-comments',
+      records: [],
+      comments: [redditComment],
+    });
+
+    expect(result.postCount).toBe(0);
+    expect(result.commentCount).toBe(1);
+    expect(result.commentsImportedCount).toBe(1);
+    expect(result.commentIds).toHaveLength(1);
+    expect(comments.listByPost(postId)).toHaveLength(1);
+  });
+
+  it('resolves a comment parent and skips an orphan', async () => {
+    const database = testDatabase();
+    const service = createService(database);
+    const posts = new SocialPostRepository(database.db);
+    const comments = new SocialCommentRepository(database.db);
+
+    const result = await service.ingestBatch({
+      ...batchInput,
+      comments: [
+        { ...redditComment, externalId: 'c-1' },
+        { ...redditComment, externalId: 'c-2', parentExternalId: 'c-1' },
+        { ...redditComment, externalId: 'c-3', postExternalId: 'missing-post' },
+      ],
+    });
+
+    expect(result.commentCount).toBe(2);
+    expect(result.commentsImportedCount).toBe(2);
+    expect(result.commentsSkippedCount).toBe(1);
+    expect(result.errors[0]?.code).toBe('COMMENT_POST_NOT_FOUND');
+    expect(result.warnings.some((warning) => warning.includes('missing-post'))).toBe(true);
+
+    const postId = posts.findByPlatformExternalId('reddit', 'r-1')?.id ?? '';
+    const stored = comments.listByPost(postId);
+    expect(stored.find((comment) => comment.externalId === 'c-2')?.parentId).toBe(
+      stored.find((comment) => comment.externalId === 'c-1')?.id,
+    );
+    expect(new Set(result.commentIds)).toEqual(new Set(stored.map((comment) => comment.id)));
+  });
+
+  it('refreshes comment text on replay without duplicating it', async () => {
+    const database = testDatabase();
+    const service = createService(database);
+    const posts = new SocialPostRepository(database.db);
+    const comments = new SocialCommentRepository(database.db);
+
+    await service.ingestBatch({ ...batchInput, comments: [redditComment] });
+    const evidenceAfterFirst = countRows(database, 'evidence');
+
+    const replay = await service.ingestBatch({
+      ...batchInput,
+      comments: [{ ...redditComment, text: 'edited text' }],
+    });
+
+    expect(replay.commentsImportedCount).toBe(0);
+    expect(replay.commentsUpdatedCount).toBe(1);
+    expect(countRows(database, 'evidence')).toBe(evidenceAfterFirst);
+
+    const postId = posts.findByPlatformExternalId('reddit', 'r-1')?.id ?? '';
+    const stored = comments.listByPost(postId);
+    expect(stored).toHaveLength(1);
+    expect(stored[0]?.text).toBe('edited text');
+  });
+
+  it('keeps an unknown parent comment top-level with a warning', async () => {
+    const database = testDatabase();
+    const service = createService(database);
+    const posts = new SocialPostRepository(database.db);
+    const comments = new SocialCommentRepository(database.db);
+
+    const result = await service.ingestBatch({
+      ...batchInput,
+      comments: [{ ...redditComment, externalId: 'c-1', parentExternalId: 'missing-parent' }],
+    });
+
+    expect(result.commentCount).toBe(1);
+    expect(result.warnings.some((warning) => warning.includes('missing-parent'))).toBe(true);
+
+    const postId = posts.findByPlatformExternalId('reddit', 'r-1')?.id ?? '';
+    expect(comments.listByPost(postId)[0]?.parentId).toBeUndefined();
+  });
+
+  it('writes text and metric evidence for a comment', async () => {
+    const database = testDatabase();
+    const service = createService(database);
+    const posts = new SocialPostRepository(database.db);
+    const comments = new SocialCommentRepository(database.db);
+
+    await service.ingestBatch({
+      ...batchInput,
+      comments: [{ ...redditComment, externalId: 'c-evidence', metrics: { likeCount: 7 } }],
+    });
+
+    const evidence = new EvidenceRepository(database.db).listBySource(
+      'user_provided',
+      'reddit:c-evidence',
+    );
+    expect(new Set(evidence.map((entry) => entry.fieldPath))).toEqual(new Set(['metrics', 'text']));
+    const textEvidence = evidence.find((entry) => entry.fieldPath === 'text');
+    expect(textEvidence?.metadata).toMatchObject({
+      platform: 'reddit',
+      postExternalId: 'r-1',
+    });
+
+    const postId = posts.findByPlatformExternalId('reddit', 'r-1')?.id ?? '';
+    expect(comments.listByPost(postId)[0]?.evidenceId).toBe(textEvidence?.id);
+  });
+
+  it('skips an invalid comment with a warning and an error', async () => {
+    const database = testDatabase();
+    const service = createService(database);
+    const comments = new SocialCommentRepository(database.db);
+
+    const result = await service.ingestBatch({
+      ...batchInput,
+      comments: [{ ...redditComment, text: '' }],
+    });
+
+    expect(result.commentCount).toBe(0);
+    expect(result.commentsSkippedCount).toBe(1);
+    expect(result.errorCount).toBe(1);
+    expect(result.errors[0]?.code).toBe('INVALID_COMMENT');
+    expect(result.warnings.some((warning) => warning.includes('comment'))).toBe(true);
+    expect(comments.listByPost('missing')).toHaveLength(0);
   });
 });
 
