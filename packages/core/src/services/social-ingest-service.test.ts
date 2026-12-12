@@ -1,0 +1,418 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+import type { SocialCaptureRecord, SocialPost } from '@product-scout/contracts';
+import {
+  EvidenceRepository,
+  SocialIngestRunRepository,
+  SocialPostListingRepository,
+  SocialPostRepository,
+  SocialSignalRepository,
+  type DatabaseHandle,
+} from '@product-scout/database';
+import { afterEach, describe, expect, it } from 'vitest';
+
+import { createTestDatabase } from '../../../../tests/fixtures/database/seed.ts';
+import { createCoreContainer } from '../container.ts';
+import { SocialIngestService, type SocialIngestServiceOptions } from './social-ingest-service.ts';
+
+const FIXTURES = new URL('../../../../tests/fixtures/social/zeeschuimer/', import.meta.url);
+const NOW = '2026-12-12T12:00:00.000Z';
+
+function fixture(name: string): string {
+  return readFileSync(fileURLToPath(new URL(name, FIXTURES)), 'utf8');
+}
+
+const openDatabases: DatabaseHandle[] = [];
+
+function testDatabase(): DatabaseHandle {
+  const database = createTestDatabase();
+  openDatabases.push(database);
+  return database;
+}
+
+afterEach(() => {
+  for (const database of openDatabases.splice(0)) {
+    database.close();
+  }
+});
+
+function createService(
+  database: DatabaseHandle,
+  options: Partial<Pick<SocialIngestServiceOptions, 'productLinkResolver'>> = {},
+): SocialIngestService {
+  let counter = 0;
+  return new SocialIngestService({
+    database,
+    now: () => new Date(NOW),
+    createId: () => `run-${++counter}`,
+    ...options,
+  });
+}
+
+type CountableTable = 'social_posts' | 'social_post_metrics' | 'evidence' | 'social_signals';
+
+function countRows(database: DatabaseHandle, table: CountableTable): number {
+  const row = database.sqlite.prepare(`SELECT COUNT(*) AS count FROM ${table}`).get() as {
+    count: number;
+  };
+  return row.count;
+}
+
+function minimalPost(overrides: Partial<SocialPost> = {}): SocialPost {
+  return {
+    id: 'social-post-test',
+    platform: 'tiktok',
+    externalId: 'demo-1',
+    kind: 'short',
+    url: 'https://www.tiktok.com/@demo/video/demo-1',
+    hashtags: [],
+    mentions: [],
+    media: [],
+    productLinks: [],
+    engagement: { viewCount: 100, likeCount: 10 },
+    provenance: {
+      accessMethod: 'user-assisted',
+      providerId: 'zeeschuimer',
+      sourceUrl: 'https://www.tiktok.com/@demo/video/demo-1',
+      collectedAt: NOW,
+    },
+    qualityFlags: [],
+    attributes: {},
+    ...overrides,
+  };
+}
+
+describe('SocialIngestService.importZeeschuimer', () => {
+  it('imports a TikTok export into posts, metrics and evidence', async () => {
+    const database = testDatabase();
+    const service = createService(database);
+
+    const result = await service.importZeeschuimer({
+      ndjson: fixture('tiktok.ndjson'),
+      query: 'ceramics',
+    });
+
+    expect(result.status).toBe('completed');
+    expect(result.recordCount).toBe(3);
+    expect(result.importedCount).toBe(2);
+    expect(result.updatedCount).toBe(1);
+    expect(result.skippedCount).toBe(0);
+    expect(result.errorCount).toBe(0);
+    expect(result.postIds).toHaveLength(2);
+
+    const runs = new SocialIngestRunRepository(database.db).list();
+    expect(runs).toHaveLength(1);
+    expect(runs[0]).toMatchObject({
+      kind: 'zeeschuimer-import',
+      accessMethod: 'user-assisted',
+      provider: 'zeeschuimer',
+      status: 'completed',
+      query: 'ceramics',
+      platforms: ['tiktok'],
+      recordCount: 3,
+      importedCount: 2,
+      updatedCount: 1,
+      skippedCount: 0,
+      errorCount: 0,
+    });
+    expect(runs[0]?.fileHash).toMatch(/^[0-9a-f]{64}$/);
+
+    const posts = new SocialPostRepository(database.db).listByPlatform('tiktok');
+    expect(posts).toHaveLength(2);
+    const first = posts.find((post) => post.externalId === '7300000000000000001');
+    expect(first?.attributes).toMatchObject({
+      productLinks: ['https://shop.example.test/products/ceramic-mug'],
+    });
+    expect(first?.evidenceId).toMatch(/^evidence-social-/);
+
+    expect(countRows(database, 'social_post_metrics')).toBe(3);
+
+    const evidence = new EvidenceRepository(database.db).listBySource(
+      'user_provided',
+      'tiktok:7300000000000000001',
+    );
+    expect(evidence).toHaveLength(8);
+    for (const entry of evidence) {
+      expect(entry.methodology).toBe('zeeschuimer-ndjson-v1');
+      expect(entry.sourceUrl).toBe(
+        'https://www.tiktok.com/@demo_ceramics_studio/video/7300000000000000001',
+      );
+      expect(entry.metadata).toMatchObject({
+        platform: 'tiktok',
+        provider: 'zeeschuimer',
+        accessMethod: 'user-assisted',
+      });
+      expect(entry.observedAt).not.toBeUndefined();
+    }
+  });
+
+  it('streams an async iterable and hashes the same bytes as a string', async () => {
+    const database = testDatabase();
+    const service = createService(database);
+    const content = fixture('instagram.ndjson');
+    const split = Math.floor(content.length / 2);
+
+    async function* chunks(): AsyncGenerator<string> {
+      yield content.slice(0, split);
+      yield content.slice(split);
+    }
+
+    const fromStream = await service.importZeeschuimer({ ndjson: chunks() });
+    const fromString = await service.importZeeschuimer({ ndjson: content });
+
+    expect(fromStream.status).toBe('completed');
+    expect(fromStream.importedCount).toBe(2);
+    expect(fromString.skippedCount).toBe(3);
+
+    const runs = new SocialIngestRunRepository(database.db).list();
+    expect(runs).toHaveLength(2);
+    expect(runs[0]?.fileHash).toBe(runs[1]?.fileHash);
+    expect(runs[0]?.fileHash).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it('treats a replayed file as a no-op', async () => {
+    const database = testDatabase();
+    const service = createService(database);
+    const ndjson = fixture('tiktok.ndjson');
+
+    await service.importZeeschuimer({ ndjson });
+    const postsBefore = countRows(database, 'social_posts');
+    const metricsBefore = countRows(database, 'social_post_metrics');
+    const evidenceBefore = countRows(database, 'evidence');
+
+    const replay = await service.importZeeschuimer({ ndjson });
+
+    expect(replay.status).toBe('completed');
+    expect(replay.importedCount).toBe(0);
+    expect(replay.updatedCount).toBe(0);
+    expect(replay.skippedCount).toBe(3);
+    expect(replay.errorCount).toBe(0);
+    expect(countRows(database, 'social_posts')).toBe(postsBefore);
+    expect(countRows(database, 'social_post_metrics')).toBe(metricsBefore);
+    expect(countRows(database, 'evidence')).toBe(evidenceBefore);
+  });
+
+  it('reports malformed lines as partial instead of failing the file', async () => {
+    const database = testDatabase();
+    const service = createService(database);
+
+    const result = await service.importZeeschuimer({ ndjson: fixture('malformed.ndjson') });
+
+    expect(result.status).toBe('partial');
+    expect(result.recordCount).toBe(5);
+    expect(result.importedCount).toBe(1);
+    expect(result.errorCount).toBe(4);
+    expect(result.errors.map((error) => error.code)).toEqual(
+      expect.arrayContaining([
+        'INVALID_JSON',
+        'UNKNOWN_PLATFORM',
+        'MISSING_IMPORT_META',
+        'MISSING_EXTERNAL_ID',
+      ]),
+    );
+    expect(new SocialPostRepository(database.db).listByPlatform('tiktok')).toHaveLength(1);
+  });
+
+  it('fails an empty import instead of reporting a hollow success', async () => {
+    const database = testDatabase();
+    const service = createService(database);
+
+    const result = await service.importZeeschuimer({ ndjson: '  \n\n' });
+
+    expect(result.status).toBe('failed');
+    expect(result.recordCount).toBe(0);
+    expect(result.errorCount).toBe(1);
+    expect(result.errors[0]?.code).toBe('NO_RECORDS');
+    expect(new SocialIngestRunRepository(database.db).list()[0]?.status).toBe('failed');
+  });
+
+  it('computes and stores signals only when a subject is supplied', async () => {
+    const database = testDatabase();
+    const service = createService(database);
+    const subject = { type: 'niche' as const, id: 'niche-mugs' };
+
+    const withoutSubject = await service.importZeeschuimer({
+      ndjson: fixture('tiktok.ndjson'),
+    });
+    expect(withoutSubject.signals).toEqual([]);
+
+    const withSubject = await service.importZeeschuimer({
+      ndjson: fixture('tiktok.ndjson'),
+      subject,
+    });
+
+    expect(withSubject.signals.length).toBeGreaterThan(0);
+    expect(withSubject.signals.map((signal) => signal.signalType).sort()).toEqual([
+      'creator_attention',
+      'demand',
+      'viral_momentum',
+    ]);
+
+    const stored = new SocialSignalRepository(database.db).listBySubject(subject.type, subject.id);
+    expect(stored).toHaveLength(withSubject.signals.length);
+    for (const signal of stored) {
+      expect(signal.evidenceIds.length).toBeGreaterThan(0);
+      expect(signal.version).toBe('social-signal-v1');
+      expect(signal.subjectType).toBe('niche');
+      expect(signal.subjectId).toBe('niche-mugs');
+    }
+  });
+
+  it('does not duplicate signals when the same window is recomputed', async () => {
+    const database = testDatabase();
+    const service = createService(database);
+    const subject = { type: 'niche' as const, id: 'niche-mugs' };
+    const ndjson = fixture('tiktok.ndjson');
+
+    const first = await service.importZeeschuimer({ ndjson, subject });
+    expect(first.signals.length).toBeGreaterThan(0);
+    const countBefore = countRows(database, 'social_signals');
+
+    const second = await service.importZeeschuimer({ ndjson, subject });
+
+    expect(second.signals).toEqual([]);
+    expect(countRows(database, 'social_signals')).toBe(countBefore);
+  });
+
+  it('resolves product links through the injected resolver', async () => {
+    const database = testDatabase();
+    const service = createService(database, {
+      productLinkResolver: () => [{ listingId: 'listing-mug-set', confidence: 0.9 }],
+    });
+
+    await service.importZeeschuimer({ ndjson: fixture('pinterest.ndjson') });
+
+    const links = new SocialPostListingRepository(database.db).listByListing('listing-mug-set');
+    expect(links).toHaveLength(2);
+    for (const link of links) {
+      expect(link.mentionType).toBe('product_link');
+      expect(link.method).toBe('url');
+      expect(link.confidence).toBe(0.9);
+    }
+  });
+});
+
+describe('SocialIngestService.ingestRecords', () => {
+  it('ingests already-mapped records through the same stages', async () => {
+    const database = testDatabase();
+    const service = createService(database);
+
+    const record: SocialCaptureRecord = {
+      schemaVersion: 1,
+      captureId: 'capture-1',
+      platform: 'x',
+      externalId: 'x-post-1',
+      kind: 'post',
+      url: 'https://x.com/demo/status/x-post-1',
+      text: 'A demo post about a stoneware mug.',
+      metrics: { likeCount: 4, repostCount: 1 },
+      provenance: {
+        accessMethod: 'user-assisted',
+        provider: 'zeeschuimer',
+        sourceUrl: 'https://x.com/demo/status/x-post-1',
+        capturedAt: NOW,
+      },
+    };
+
+    const result = await service.ingestRecords([record]);
+
+    expect(result.status).toBe('completed');
+    expect(result.importedCount).toBe(1);
+    expect(result.errorCount).toBe(0);
+    const post = new SocialPostRepository(database.db).findByPlatformExternalId('x', 'x-post-1');
+    expect(post?.text).toBe('A demo post about a stoneware mug.');
+    expect(countRows(database, 'social_post_metrics')).toBe(1);
+  });
+
+  it('counts an edited post as updated without duplicating evidence', async () => {
+    const database = testDatabase();
+    const service = createService(database);
+    const base: SocialCaptureRecord = {
+      schemaVersion: 1,
+      captureId: 'capture-edit-1',
+      platform: 'x',
+      externalId: 'x-post-edit',
+      kind: 'post',
+      url: 'https://x.com/demo/status/x-post-edit',
+      text: 'First version of the post.',
+      metrics: { likeCount: 2 },
+      provenance: {
+        accessMethod: 'user-assisted',
+        provider: 'zeeschuimer',
+        sourceUrl: 'https://x.com/demo/status/x-post-edit',
+        capturedAt: NOW,
+      },
+    };
+
+    await service.ingestRecords([base]);
+    const evidenceBefore = countRows(database, 'evidence');
+
+    const result = await service.ingestRecords([{ ...base, text: 'Second version.' }]);
+
+    expect(result.updatedCount).toBe(1);
+    expect(result.importedCount).toBe(0);
+    expect(result.skippedCount).toBe(0);
+    expect(
+      new SocialPostRepository(database.db).findByPlatformExternalId('x', 'x-post-edit')?.text,
+    ).toBe('Second version.');
+    expect(countRows(database, 'evidence')).toBe(evidenceBefore);
+  });
+
+  it('fails when every record violates the capture contract', async () => {
+    const database = testDatabase();
+    const service = createService(database);
+    const invalid = { schemaVersion: 1 } as unknown as SocialCaptureRecord;
+
+    const result = await service.ingestRecords([invalid]);
+
+    expect(result.status).toBe('failed');
+    expect(result.errorCount).toBe(1);
+    expect(result.errors[0]?.code).toBe('INVALID_RECORD');
+  });
+});
+
+describe('SocialIngestService.computeAndStoreSignals', () => {
+  it('skips signals without evidence and warns', () => {
+    const database = testDatabase();
+    const service = createService(database);
+    const warnings: string[] = [];
+
+    const signals = service.computeAndStoreSignals({
+      subject: { type: 'niche', id: 'niche-mugs' },
+      posts: [minimalPost()],
+      window: { from: '2026-12-01T00:00:00Z', to: NOW },
+      now: NOW,
+      onWarning: (message) => warnings.push(message),
+    });
+
+    expect(signals).toEqual([]);
+    expect(warnings.length).toBeGreaterThan(0);
+    expect(warnings[0]).toContain('no evidence');
+    expect(countRows(database, 'social_signals')).toBe(0);
+  });
+});
+
+describe('createCoreContainer social wiring', () => {
+  it('exposes social repositories and the ingest service', () => {
+    const database = testDatabase();
+    const container = createCoreContainer({
+      database,
+      now: () => new Date(NOW),
+      createId: () => 'run-container',
+    });
+
+    try {
+      expect(container.socialIngestService).toBeInstanceOf(SocialIngestService);
+      expect(container.repositories.socialPosts).toBeDefined();
+      expect(container.repositories.socialComments).toBeDefined();
+      expect(container.repositories.socialMetrics).toBeDefined();
+      expect(container.repositories.socialTrends).toBeDefined();
+      expect(container.repositories.socialSignals).toBeDefined();
+      expect(container.repositories.socialIngestRuns).toBeDefined();
+      expect(container.repositories.socialPostListings).toBeDefined();
+    } finally {
+      container.close();
+    }
+  });
+});

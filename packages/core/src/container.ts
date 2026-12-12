@@ -20,6 +20,13 @@ import {
   ResearchRunRepository,
   ReviewRepository,
   SellerRepository,
+  SocialCommentRepository,
+  SocialIngestRunRepository,
+  SocialMetricRepository,
+  SocialPostListingRepository,
+  SocialPostRepository,
+  SocialSignalRepository,
+  SocialTrendRepository,
   type DatabaseHandle,
 } from '@product-scout/database';
 import {
@@ -63,6 +70,10 @@ import { syncPlatformCatalogue } from './services/platform-catalogue.ts';
 import { ResearchService } from './services/research-service.ts';
 import { createOpportunityWriter } from './services/opportunity-writer.ts';
 import { ResearchRunService, type ReportWriterPort } from './services/research-run-service.ts';
+import {
+  SocialIngestService,
+  type SocialProductLinkResolver,
+} from './services/social-ingest-service.ts';
 
 /**
  * Composition root for the non-Electron application services.
@@ -91,6 +102,8 @@ export interface CoreContainerOptions {
   pipeline?: CollectionServiceOptions['pipeline'];
   /** Persists finalized research documents; defaults to a throwing stub. */
   reportWriter?: ReportWriterPort;
+  /** Optional social post → listing resolver; defaults to a no-op. */
+  socialProductLinkResolver?: SocialProductLinkResolver;
 }
 
 export type {
@@ -147,6 +160,13 @@ export interface CoreRepositories {
   research: ResearchRepository;
   reviews: ReviewRepository;
   sellers: SellerRepository;
+  socialComments: SocialCommentRepository;
+  socialIngestRuns: SocialIngestRunRepository;
+  socialMetrics: SocialMetricRepository;
+  socialPostListings: SocialPostListingRepository;
+  socialPosts: SocialPostRepository;
+  socialSignals: SocialSignalRepository;
+  socialTrends: SocialTrendRepository;
 }
 
 export interface CoreContainer {
@@ -162,6 +182,7 @@ export interface CoreContainer {
   collectionService: CollectionService;
   researchService: ResearchService;
   researchRunService: ResearchRunService;
+  socialIngestService: SocialIngestService;
   dataEngine: {
     runPipeline: typeof runDataPipeline;
     normalizeListing: typeof normalizeListing;
@@ -223,6 +244,13 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
       research: new ResearchRepository(database.db),
       reviews: new ReviewRepository(database.db),
       sellers: new SellerRepository(database.db),
+      socialComments: new SocialCommentRepository(database.db),
+      socialIngestRuns: new SocialIngestRunRepository(database.db),
+      socialMetrics: new SocialMetricRepository(database.db),
+      socialPostListings: new SocialPostListingRepository(database.db),
+      socialPosts: new SocialPostRepository(database.db),
+      socialSignals: new SocialSignalRepository(database.db),
+      socialTrends: new SocialTrendRepository(database.db),
     };
 
     // Publish the registered marketplaces into the local catalogue so the
@@ -252,6 +280,24 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
       ...(options.createId === undefined ? {} : { createId: options.createId }),
     });
 
+    const socialIngestService = new SocialIngestService({
+      database,
+      repositories: {
+        posts: repositories.socialPosts,
+        comments: repositories.socialComments,
+        metrics: repositories.socialMetrics,
+        postListings: repositories.socialPostListings,
+        signals: repositories.socialSignals,
+        runs: repositories.socialIngestRuns,
+        evidence: repositories.evidence,
+      },
+      ...(options.socialProductLinkResolver === undefined
+        ? {}
+        : { productLinkResolver: options.socialProductLinkResolver }),
+      ...(options.now === undefined ? {} : { now: options.now }),
+      ...(options.createId === undefined ? {} : { createId: options.createId }),
+    });
+
     return {
       database,
       ownsDatabase,
@@ -264,6 +310,7 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
       collectionService,
       researchService,
       researchRunService,
+      socialIngestService,
       dataEngine: {
         runPipeline: runDataPipeline,
         normalizeListing,
