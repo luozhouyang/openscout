@@ -109,19 +109,26 @@ describe('createSocialAdapterRegistry invariants', () => {
     ).toThrow(/Duplicate social platform adapter: reddit/);
   });
 
-  it('registers the six default platforms as unsupported', () => {
+  it('registers fixture-backed adapters and keeps Reddit/Instagram unsupported', () => {
     const registry = createDefaultSocialAdapterRegistry();
 
     expect(registry.all().map((adapter) => adapter.platform)).toEqual(PLATFORMS);
-    for (const adapter of registry.all()) {
-      expect(adapter.version).toBe(UNSUPPORTED_ADAPTER_VERSION);
-      expect(adapter.capabilities).toEqual({ search: false, detail: false, comments: false });
+    for (const platform of ['tiktok', 'pinterest', 'youtube', 'x'] as const) {
+      const adapter = registry.get(platform);
+      expect(adapter?.version).not.toBe(UNSUPPORTED_ADAPTER_VERSION);
+      expect(adapter?.capabilities.search).toBe(true);
+      expect(adapter?.capabilities.detail).toBe(false);
+      expect(adapter?.capabilities.comments).toBe(false);
+    }
+    for (const platform of ['reddit', 'instagram'] as const) {
+      const adapter = registry.get(platform);
+      expect(adapter?.version).toBe(UNSUPPORTED_ADAPTER_VERSION);
+      expect(adapter?.capabilities).toEqual({ search: false, detail: false, comments: false });
     }
 
     // Capability reporting is per adapter, so a platform that later proves only
     // comments still reports the others as false.
     expect(registry.get('pinterest')?.capabilities.comments).toBe(false);
-    expect(registry.get('youtube')?.capabilities.search).toBe(false);
     expect(socialAdapterRegistry.all().map((adapter) => adapter.platform)).toEqual(
       registry.all().map((adapter) => adapter.platform),
     );
