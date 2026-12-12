@@ -15,15 +15,15 @@ import { createYoutubeAdapter } from './youtube.ts';
  * Adapters are inspected in host-table order, so resolution is deterministic.
  */
 
-/** Registrable host for each supported platform; subdomains are included. */
+/** Registrable hosts for each supported platform; subdomains are included. */
 const SOCIAL_PLATFORM_HOSTS = {
-  tiktok: 'tiktok.com',
-  pinterest: 'pinterest.com',
-  reddit: 'reddit.com',
-  instagram: 'instagram.com',
-  youtube: 'youtube.com',
-  x: 'x.com',
-} as const satisfies Record<SocialPlatform, string>;
+  tiktok: ['tiktok.com'],
+  pinterest: ['pinterest.com'],
+  reddit: ['reddit.com'],
+  instagram: ['instagram.com'],
+  youtube: ['youtube.com'],
+  x: ['x.com', 'twitter.com'],
+} as const satisfies Record<SocialPlatform, readonly string[]>;
 
 /** Every platform the extension can attempt, in host-table order. */
 export const SOCIAL_CAPTURE_PLATFORMS = Object.keys(
@@ -55,9 +55,10 @@ function platformForHostname(hostname: string): SocialPlatform | undefined {
   const host = hostname.toLowerCase().replace(/\.$/, '');
 
   for (const platform of SOCIAL_CAPTURE_PLATFORMS) {
-    const domain = SOCIAL_PLATFORM_HOSTS[platform];
-    if (host === domain || host.endsWith(`.${domain}`)) {
-      return platform;
+    for (const domain of SOCIAL_PLATFORM_HOSTS[platform]) {
+      if (host === domain || host.endsWith(`.${domain}`)) {
+        return platform;
+      }
     }
   }
 

@@ -27,6 +27,9 @@ const ADAPTER_VERSION = '1';
 /** Canonical web origin used for derived post URLs. */
 const X_WEB_ORIGIN = 'https://x.com';
 
+/** GraphQL SearchTimeline path with its rotating operation id segment. */
+const SEARCH_TIMELINE_PATH = /^\/i\/api\/graphql\/[A-Za-z0-9_-]+\/SearchTimeline\/?$/;
+
 /** Product-link cap from `SocialCaptureRecordSchema`. */
 const MAX_PRODUCT_LINKS = 20;
 
@@ -362,11 +365,7 @@ export function createXAdapter(): SocialPlatformAdapter {
     },
 
     matchesResponse(url: URL): boolean {
-      return (
-        matchesXHost(url.hostname) &&
-        url.pathname.includes('/i/api/graphql/') &&
-        url.pathname.endsWith('/SearchTimeline')
-      );
+      return matchesXHost(url.hostname) && SEARCH_TIMELINE_PATH.test(url.pathname);
     },
 
     normalize(input: SocialNormalizeInput): SocialNormalizationResult {

@@ -51,6 +51,8 @@ describe('createSocialAdapterRegistry host resolution', () => {
       ['https://x.com/search?q=mug', 'x'],
       ['https://www.x.com/search?q=mug', 'x'],
       ['https://m.x.com/search?q=mug', 'x'],
+      ['https://twitter.com/search?q=mug', 'x'],
+      ['https://mobile.twitter.com/search?q=mug', 'x'],
     ];
 
     for (const [url, platform] of cases) {
@@ -70,6 +72,7 @@ describe('createSocialAdapterRegistry host resolution', () => {
       'https://notreddit.com/r/mugs',
       'https://reddit.complete.test/r/mugs',
       'https://m.youtube.com.evil.test/results',
+      'https://twitter.com.evil.test/search',
     ]) {
       expect(registry.forUrl(new URL(url))).toBeUndefined();
     }

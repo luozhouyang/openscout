@@ -4,6 +4,7 @@ import { SOCIAL_CAPTURE_MATCHES } from './allowlists.ts';
 import {
   SOCIAL_HOST_PATTERNS,
   SOCIAL_OPTIONAL_HOST_PERMISSIONS,
+  SOCIAL_PLATFORM_HOST_PATTERNS,
   ensureSocialHostPermission,
   hasSocialHostPermission,
   type SocialPermissionsApi,
@@ -33,12 +34,15 @@ function api(
 }
 
 describe('social host permissions', () => {
-  it('keeps one pattern per platform aligned with the content-script matches', () => {
+  it('keeps one pattern set per platform aligned with the content-script matches', () => {
     const patterns = Object.values(SOCIAL_HOST_PATTERNS);
+    const platformPatterns = Object.values(SOCIAL_PLATFORM_HOST_PATTERNS);
     expect(patterns).toHaveLength(6);
-    expect([...patterns].sort()).toEqual([...SOCIAL_CAPTURE_MATCHES].sort());
-    expect(SOCIAL_OPTIONAL_HOST_PERMISSIONS).toEqual(patterns);
+    expect(platformPatterns).toHaveLength(6);
+    expect(platformPatterns.flat().sort()).toEqual([...SOCIAL_CAPTURE_MATCHES].sort());
+    expect(SOCIAL_OPTIONAL_HOST_PERMISSIONS).toEqual(platformPatterns.flat());
     expect(SOCIAL_HOST_PATTERNS.x).toBe('https://x.com/*');
+    expect(SOCIAL_PLATFORM_HOST_PATTERNS.x).toEqual(['https://x.com/*', 'https://*.twitter.com/*']);
     expect(SOCIAL_HOST_PATTERNS.reddit).toBe('https://*.reddit.com/*');
   });
 
@@ -68,6 +72,15 @@ describe('social host permissions', () => {
     expect(fake.request.mock.calls).toEqual([[{ origins: ['https://*.youtube.com/*'] }]]);
   });
 
+  it('requests both X host origins together', async () => {
+    const fake = api({ request: vi.fn().mockResolvedValue(true) });
+
+    await expect(ensureSocialHostPermission('x', fake.permissions)).resolves.toBe(true);
+    expect(fake.request.mock.calls).toEqual([
+      [{ origins: ['https://x.com/*', 'https://*.twitter.com/*'] }],
+    ]);
+  });
+
   it('reports a denied prompt as not granted', async () => {
     const fake = api({ request: vi.fn().mockResolvedValue(false) });
 
@@ -91,8 +104,12 @@ describe('social host permissions', () => {
 
     await expect(hasSocialHostPermission('x', granted.permissions)).resolves.toBe(true);
     await expect(hasSocialHostPermission('x', missing.permissions)).resolves.toBe(false);
-    expect(granted.contains.mock.calls).toEqual([[{ origins: ['https://x.com/*'] }]]);
-    expect(missing.contains.mock.calls).toEqual([[{ origins: ['https://x.com/*'] }]]);
+    expect(granted.contains.mock.calls).toEqual([
+      [{ origins: ['https://x.com/*', 'https://*.twitter.com/*'] }],
+    ]);
+    expect(missing.contains.mock.calls).toEqual([
+      [{ origins: ['https://x.com/*', 'https://*.twitter.com/*'] }],
+    ]);
     expect(granted.request.mock.calls).toEqual([]);
     expect(missing.request.mock.calls).toEqual([]);
   });

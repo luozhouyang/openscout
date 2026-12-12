@@ -1,9 +1,13 @@
 import type { SocialPlatform } from '@product-scout/contracts';
 import { browser } from 'wxt/browser';
 
-import { SOCIAL_HOST_PATTERNS } from './hosts.ts';
+import { SOCIAL_PLATFORM_HOST_PATTERNS } from './hosts.ts';
 
-export { SOCIAL_HOST_PATTERNS, SOCIAL_OPTIONAL_HOST_PERMISSIONS } from './hosts.ts';
+export {
+  SOCIAL_HOST_PATTERNS,
+  SOCIAL_OPTIONAL_HOST_PERMISSIONS,
+  SOCIAL_PLATFORM_HOST_PATTERNS,
+} from './hosts.ts';
 
 /**
  * Social host permissions (design §5.1).
@@ -61,7 +65,7 @@ export async function ensureSocialHostPermission(
   platform: SocialPlatform,
   permissions?: SocialPermissionsApi,
 ): Promise<boolean> {
-  const origins = [SOCIAL_HOST_PATTERNS[platform]];
+  const origins = [...SOCIAL_PLATFORM_HOST_PATTERNS[platform]];
   try {
     const api = permissions ?? defaultPermissionsApi();
     return (await api.request({ origins })) === true;
@@ -75,7 +79,7 @@ export async function hasSocialHostPermission(
   platform: SocialPlatform,
   permissions?: SocialPermissionsApi,
 ): Promise<boolean> {
-  const origins = [SOCIAL_HOST_PATTERNS[platform]];
+  const origins = [...SOCIAL_PLATFORM_HOST_PATTERNS[platform]];
   try {
     const api = permissions ?? defaultPermissionsApi();
     return await api.contains({ origins });

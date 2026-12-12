@@ -387,6 +387,27 @@ describe('createXAdapter URL rules', () => {
       ),
     ).toBe(true);
     expect(
+      adapter.matchesResponse(new URL('https://x.com/i/api/graphql/another-id/SearchTimeline/')),
+    ).toBe(true);
+    expect(
+      adapter.matchesResponse(
+        new URL('https://twitter.com/i/api/graphql/another-id/SearchTimeline'),
+      ),
+    ).toBe(true);
+    expect(
+      adapter.matchesResponse(
+        new URL('https://mobile.twitter.com/i/api/graphql/another-id/SearchTimeline/'),
+      ),
+    ).toBe(true);
+    expect(
+      adapter.matchesResponse(new URL('https://x.com/i/api/graphql/bad.operation/SearchTimeline')),
+    ).toBe(false);
+    expect(
+      adapter.matchesResponse(
+        new URL('https://x.com/i/api/graphql/another-id/SearchTimeline/extra'),
+      ),
+    ).toBe(false);
+    expect(
       adapter.matchesResponse(new URL('https://x.com/i/api/graphql/another-id/UserTweets')),
     ).toBe(false);
     expect(
@@ -400,6 +421,11 @@ describe('createXAdapter URL rules', () => {
     ).toBe(false);
     expect(
       adapter.matchesResponse(new URL('https://notx.com/i/api/graphql/another-id/SearchTimeline')),
+    ).toBe(false);
+    expect(
+      adapter.matchesResponse(
+        new URL('https://twitter.com.evil.test/i/api/graphql/another-id/SearchTimeline'),
+      ),
     ).toBe(false);
   });
 });
