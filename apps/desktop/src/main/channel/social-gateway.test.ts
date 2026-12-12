@@ -1,7 +1,9 @@
 import {
   SOCIAL_CAPTURE_ACK_ENVELOPE_TYPE,
   SOCIAL_CAPTURE_BATCH_ENVELOPE_TYPE,
+  SOCIAL_CAPTURE_SESSION_REQUEST_ENVELOPE_TYPE,
   SOCIAL_CAPTURE_STATUS_ENVELOPE_TYPE,
+  SocialCaptureSessionRequestSchema,
   type MessageEnvelope,
   type SocialCaptureAck,
   type SocialCaptureBatchPayload,
@@ -373,6 +375,56 @@ describe('createSocialCaptureGateway', () => {
       commentCount: 0,
     });
     expect(emitted).toEqual([{ channel: 'social.capture.updated', payload: summary }]);
+  });
+
+  it('sends exactly one session request envelope and creates no run', async () => {
+    const { capture, sent, emitted, gateway } = harness();
+
+    const result = await gateway.requestSession({
+      platform: 'pinterest',
+      query: '  ceramic mug  ',
+      subject: { type: 'keyword', id: 'keyword-1' },
+      caps: { maxItems: 20, maxPages: 10 },
+    });
+
+    expect(capture.startTask).not.toHaveBeenCalled();
+    expect(emitted).toHaveLength(0);
+    expect(sent).toHaveLength(1);
+    const envelope = sent[0];
+    expect(envelope?.type).toBe(SOCIAL_CAPTURE_SESSION_REQUEST_ENVELOPE_TYPE);
+    expect(envelope?.source).toBe('desktop');
+    expect(envelope?.target).toBe('extension');
+    expect(envelope?.correlationId).toBe(result.requestId);
+    expect(SocialCaptureSessionRequestSchema.parse(envelope?.payload)).toEqual({
+      requestId: result.requestId,
+      platform: 'pinterest',
+      query: 'ceramic mug',
+      subject: { type: 'keyword', id: 'keyword-1' },
+      caps: { maxItems: 20, maxPages: 10 },
+    });
+  });
+
+  it('rejects an invalid session request before sending anything', async () => {
+    const { capture, sent, gateway } = harness();
+
+    await expect(
+      gateway.requestSession({
+        platform: 'pinterest',
+        query: '   ',
+        subject: { type: 'keyword', id: 'keyword-1' },
+      }),
+    ).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+    await expect(
+      gateway.requestSession({
+        platform: 'pinterest',
+        query: 'ceramic mug',
+        subject: { type: 'keyword', id: 'keyword-1' },
+        caps: { maxItems: 101 },
+      }),
+    ).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+
+    expect(capture.startTask).not.toHaveBeenCalled();
+    expect(sent).toHaveLength(0);
   });
 
   it('cancels a run and returns the mapped summary', async () => {

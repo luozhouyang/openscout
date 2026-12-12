@@ -44,6 +44,7 @@ describe('preload api surface', () => {
       'listPosts',
       'onCaptureUpdated',
       'startCapture',
+      'startSession',
     ]);
     expect(api).not.toHaveProperty('ipcRenderer');
     expect(api).not.toHaveProperty('require');
@@ -159,6 +160,11 @@ describe('preload api surface', () => {
     };
 
     await api.social.startCapture(start);
+    await api.social.startSession({
+      platform: 'pinterest',
+      query: 'ceramic mug',
+      subject: { type: 'keyword', id: 'keyword-1' },
+    });
     await api.social.cancelCapture({ runId: 'run-1' });
     await api.social.getCapture({ runId: 'run-1', postLimit: 10 });
     await api.social.listCaptures();
@@ -168,6 +174,14 @@ describe('preload api surface', () => {
 
     expect(invoke.mock.calls).toEqual([
       ['social.startCapture', start],
+      [
+        'social.startSession',
+        {
+          platform: 'pinterest',
+          query: 'ceramic mug',
+          subject: { type: 'keyword', id: 'keyword-1' },
+        },
+      ],
       ['social.cancelCapture', { runId: 'run-1' }],
       ['social.getCapture', { runId: 'run-1', postLimit: 10 }],
       ['social.listCaptures', {}],

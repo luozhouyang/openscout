@@ -3,6 +3,7 @@ import type {
   SocialCaptureTaskDepth,
   SocialPlatform,
   SocialStartCaptureInput,
+  SocialStartCaptureSessionInput,
 } from '@product-scout/contracts';
 import { Alert, AlertDescription, AlertTitle } from '@product-scout/ui/components/alert';
 import { Button } from '@product-scout/ui/components/button';
@@ -21,7 +22,7 @@ import { useState, type FormEvent } from 'react';
 
 import { useT } from '../../i18n';
 import { describeCaptureError } from './capture-errors';
-import { useStartCapture } from './use-social-capture';
+import { useStartCapture, useStartSession } from './use-social-capture';
 
 const PLATFORMS: readonly SocialPlatform[] = [
   'tiktok',
@@ -149,6 +150,7 @@ export interface SocialCaptureFormProps {
 export function SocialCaptureForm({ onStarted }: SocialCaptureFormProps) {
   const t = useT();
   const { start, starting } = useStartCapture();
+  const { startSession, startingSession } = useStartSession();
 
   const [platform, setPlatform] = useState<SocialPlatform>('tiktok');
   const [targetKind, setTargetKind] = useState<TargetKind>('search');
@@ -162,10 +164,41 @@ export function SocialCaptureForm({ onStarted }: SocialCaptureFormProps) {
   const [errors, setErrors] = useState<FieldErrors>({});
   const [submitError, setSubmitError] = useState<string | undefined>(undefined);
   const [startedRun, setStartedRun] = useState<SocialCaptureRunSummary | undefined>(undefined);
+  const [sessionRequested, setSessionRequested] = useState(false);
+  const [sessionError, setSessionError] = useState<string | undefined>(undefined);
 
   const updateCap = (key: CapField, value: string): void => {
     setCaps((current) => ({ ...current, [key]: value }));
     setErrors((current) => withoutError(current, key));
+  };
+
+  // A session needs the same keyword and subject the task form validates, but
+  // no target URL or depth: the extension follows the active social tab.
+  const trimmedQuery = query.trim();
+  const trimmedSubjectId = subjectId.trim();
+  const canRequestSession =
+    targetKind === 'search' &&
+    trimmedQuery.length > 0 &&
+    trimmedQuery.length <= 200 &&
+    trimmedSubjectId.length > 0 &&
+    !startingSession;
+
+  const handleStartSession = async (): Promise<void> => {
+    setSessionError(undefined);
+    setSessionRequested(false);
+
+    const input: SocialStartCaptureSessionInput = {
+      platform,
+      query: trimmedQuery,
+      subject: { type: subjectType, id: trimmedSubjectId },
+    };
+
+    try {
+      await startSession(input);
+      setSessionRequested(true);
+    } catch (error) {
+      setSessionError(describeCaptureError(error, t('social.form.sessionError.fallback')));
+    }
   };
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
@@ -466,9 +499,34 @@ export function SocialCaptureForm({ onStarted }: SocialCaptureFormProps) {
                 {t('social.form.started', { id: startedRun.id })}
               </p>
             )}
+
+            {sessionError === undefined ? null : (
+              <Alert variant="destructive">
+                <CircleAlert />
+                <AlertTitle>{t('social.form.sessionError.title')}</AlertTitle>
+                <AlertDescription>{sessionError}</AlertDescription>
+              </Alert>
+            )}
+
+            {sessionRequested ? (
+              <p role="status" className="text-sm text-muted-foreground">
+                {t('social.form.sessionRequested')}
+              </p>
+            ) : null}
           </CardContent>
 
-          <CardFooter className="mt-4 justify-end">
+          <CardFooter className="mt-4 justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={!canRequestSession}
+              onClick={() => {
+                void handleStartSession();
+              }}
+            >
+              {startingSession ? t('social.form.startingSession') : t('social.form.startSession')}
+            </Button>
             <Button type="submit" size="sm" disabled={starting}>
               {starting ? t('social.form.starting') : t('social.form.start')}
             </Button>

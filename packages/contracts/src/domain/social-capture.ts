@@ -1,6 +1,9 @@
 import { z } from 'zod';
 
-import { SocialCaptureTaskTargetSchema } from '../messaging/social.ts';
+import {
+  SocialCaptureSessionRequestSchema,
+  SocialCaptureTaskTargetSchema,
+} from '../messaging/social.ts';
 import { IdSchema, IsoDateSchema, NonNegativeIntSchema } from '../schemas/primitives.ts';
 import { SocialPlatformSchema, SocialSignalSubjectTypeSchema } from './social.ts';
 
@@ -80,6 +83,27 @@ export const SocialStartCaptureInputSchema = z.object({
 });
 
 export type SocialStartCaptureInput = z.infer<typeof SocialStartCaptureInputSchema>;
+
+/**
+ * Renderer request to ask the extension to start a user-assisted session.
+ *
+ * The desktop resolves the subject first; the extension only arms the active
+ * social tab and generates the session id, so no run exists until its first
+ * batch arrives. Derived from the wire request so platform, query, subject and
+ * caps can never drift from the envelope contract.
+ */
+export const SocialStartCaptureSessionInputSchema = SocialCaptureSessionRequestSchema.omit({
+  requestId: true,
+});
+
+export type SocialStartCaptureSessionInput = z.infer<typeof SocialStartCaptureSessionInputSchema>;
+
+/** Acknowledgement that one session-start request was sent to the extension. */
+export const SocialStartCaptureSessionResultSchema = z.object({
+  requestId: IdSchema,
+});
+
+export type SocialStartCaptureSessionResult = z.infer<typeof SocialStartCaptureSessionResultSchema>;
 
 /** One stored comment as listed under its post in the capture workspace. */
 export const SocialCommentSummarySchema = z.object({

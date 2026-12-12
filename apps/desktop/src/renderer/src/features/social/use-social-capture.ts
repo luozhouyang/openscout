@@ -1,4 +1,8 @@
-import type { SocialCaptureRunSummary, SocialStartCaptureInput } from '@product-scout/contracts';
+import type {
+  SocialCaptureRunSummary,
+  SocialStartCaptureInput,
+  SocialStartCaptureSessionInput,
+} from '@product-scout/contracts';
 import { useCallback, useState } from 'react';
 
 import { invokeIpc } from '../../lib/ipc';
@@ -25,6 +29,31 @@ export function useStartCapture(): UseStartCaptureResult {
   }, []);
 
   return { start, starting };
+}
+
+export interface UseStartSessionResult {
+  startSession: (input: SocialStartCaptureSessionInput) => Promise<{ requestId: string }>;
+  startingSession: boolean;
+}
+
+/**
+ * User-assisted session start used by the form. It only asks the extension
+ * for host permission; the desktop creates no run and the session appears in
+ * the run list after the extension's first batch.
+ */
+export function useStartSession(): UseStartSessionResult {
+  const [startingSession, setStartingSession] = useState(false);
+
+  const startSession = useCallback(async (input: SocialStartCaptureSessionInput) => {
+    setStartingSession(true);
+    try {
+      return await invokeIpc('social.startSession', input);
+    } finally {
+      setStartingSession(false);
+    }
+  }, []);
+
+  return { startSession, startingSession };
 }
 
 export interface UseCancelCaptureResult {

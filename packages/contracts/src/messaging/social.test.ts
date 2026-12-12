@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   SocialCaptureBatchPayloadSchema,
   SocialCaptureCommentSchema,
+  SocialCaptureSessionRequestSchema,
   SocialCaptureTaskSchema,
   SocialCaptureStatusSchema,
 } from './social.ts';
@@ -181,6 +182,30 @@ describe('social capture contracts', () => {
     };
 
     expect(SocialCaptureBatchPayloadSchema.safeParse(batch).success).toBe(false);
+  });
+
+  it('validates a desktop session request', () => {
+    const request = {
+      requestId: 'session-request-1',
+      platform: 'pinterest' as const,
+      query: 'ceramic mug',
+      subject: { type: 'keyword' as const, id: 'keyword-1' },
+      caps: { maxItems: 20, maxPages: 5 },
+    };
+
+    expect(SocialCaptureSessionRequestSchema.safeParse(request).success).toBe(true);
+    expect(
+      SocialCaptureSessionRequestSchema.safeParse({ ...request, subject: undefined }).success,
+    ).toBe(false);
+    expect(
+      SocialCaptureSessionRequestSchema.safeParse({ ...request, query: '   ' }).success,
+    ).toBe(false);
+    expect(
+      SocialCaptureSessionRequestSchema.safeParse({
+        ...request,
+        caps: { maxItems: 101 },
+      }).success,
+    ).toBe(false);
   });
 
   it('validates terminal status values', () => {

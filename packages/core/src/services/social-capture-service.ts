@@ -145,6 +145,25 @@ export interface StartSocialCaptureTaskInput {
   extensionVersion?: string;
 }
 
+/**
+ * One desktop request to start a user-assisted capture session.
+ *
+ * Unlike a task, the desktop does not pick a target URL or depth: the
+ * extension asks the user for host access and follows whatever social tab is
+ * active. No run is created until the first session batch arrives.
+ */
+export interface StartSocialCaptureSessionInput {
+  platform: SocialPlatform;
+  query: string;
+  subject: SocialSignalSubject;
+  caps?: {
+    maxItems?: number;
+    maxPages?: number;
+    maxCommentsPerPost?: number;
+    maxComments?: number;
+  };
+}
+
 export interface SocialCaptureTaskResult {
   runId: string;
   status: SocialIngestRunStatus;

@@ -10,6 +10,7 @@ import {
   type SocialPostsListInput,
   type SocialPostsListResult,
   type SocialStartCaptureInput,
+  type SocialStartCaptureSessionInput,
   type JsonValue,
 } from '@product-scout/contracts';
 import type { SocialCommentRecord, SocialIngestRunRecord } from '@product-scout/database';
@@ -31,6 +32,7 @@ import { toSocialCaptureRunSummary } from '../../channel/social-gateway.ts';
 /** Every channel the renderer may invoke on the social workspace. */
 export const SOCIAL_IPC_CHANNELS = [
   'social.startCapture',
+  'social.startSession',
   'social.cancelCapture',
   'social.getCapture',
   'social.listCaptures',
@@ -183,6 +185,11 @@ export interface SocialRunReadPort {
 export interface SocialCaptureControlPort {
   startTask(input: SocialStartCaptureInput): Promise<{ runId?: string; id?: string }>;
   cancel(runId: string): Promise<unknown>;
+  /**
+   * Fire-and-forget session start. Optional so a desktop built before this
+   * channel reports `NOT_IMPLEMENTED` instead of sending nothing.
+   */
+  requestSession?(input: SocialStartCaptureSessionInput): Promise<{ requestId: string }>;
 }
 
 /**
@@ -375,6 +382,17 @@ export function createSocialIpcHandlers(dependencies: SocialIpcDependencies): So
         );
       }
       return renderRun(run, runId);
+    },
+
+    'social.startSession': async (input): Promise<{ requestId: string }> => {
+      const controls = requireCapture('social.startSession');
+      if (controls.requestSession === undefined) {
+        throw missingService('social.startSession');
+      }
+      // Fire-and-forget: no run is created here. The extension arms the active
+      // social tab and the run appears only after its first session batch.
+      const { requestId } = await controls.requestSession(input);
+      return { requestId };
     },
 
     'social.cancelCapture': async (input): Promise<SocialCaptureRunSummary> => {

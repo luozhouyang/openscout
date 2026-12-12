@@ -432,6 +432,9 @@ function buildHandlers(services: IpcServices): Record<IpcChannel, IpcHandler> {
     handlers['social.startCapture'] = fromMap('social.startCapture', (input) =>
       social['social.startCapture'](input),
     );
+    handlers['social.startSession'] = fromMap('social.startSession', (input) =>
+      social['social.startSession'](input),
+    );
     handlers['social.cancelCapture'] = fromMap('social.cancelCapture', (input) =>
       social['social.cancelCapture'](input),
     );

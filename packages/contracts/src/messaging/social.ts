@@ -43,6 +43,33 @@ export const SOCIAL_CAPTURE_STATUS_ENVELOPE_TYPE = 'social.capture.status';
 /** Daemon → extension task cancellation envelope type. */
 export const SOCIAL_CAPTURE_CANCEL_ENVELOPE_TYPE = 'social.capture.cancel';
 
+/** Daemon → extension user-assisted session start request envelope type. */
+export const SOCIAL_CAPTURE_SESSION_REQUEST_ENVELOPE_TYPE = 'social.capture.session.request';
+
+/**
+ * One desktop request to start a user-assisted session.
+ *
+ * The desktop resolves the keyword subject first (the extension cannot create
+ * one), then asks the extension to request host access from a user gesture and
+ * arm the active social tab. The extension generates the session id.
+ */
+export const SocialCaptureSessionRequestSchema = z.object({
+  requestId: IdSchema,
+  platform: SocialPlatformSchema,
+  query: z.string().trim().min(1).max(200),
+  subject: z.object({ type: SocialSignalSubjectTypeSchema, id: IdSchema }),
+  caps: z
+    .object({
+      maxItems: z.number().int().min(1).max(100).optional(),
+      maxPages: z.number().int().min(1).max(20).optional(),
+      maxCommentsPerPost: z.number().int().min(1).max(100).optional(),
+      maxComments: z.number().int().min(1).max(500).optional(),
+    })
+    .optional(),
+});
+
+export type SocialCaptureSessionRequest = z.infer<typeof SocialCaptureSessionRequestSchema>;
+
 export const SocialCaptureAuthorSchema = z.object({
   externalId: z.string().min(1),
   handle: z.string().max(200).optional(),

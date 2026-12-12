@@ -1,7 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 
-import type { ReportWriterPort, StartSocialCaptureTaskInput } from '@product-scout/core';
+import type {
+  ReportWriterPort,
+  StartSocialCaptureSessionInput,
+  StartSocialCaptureTaskInput,
+} from '@product-scout/core';
 import {
   createCoreContainer,
   type CollectionTransport,
@@ -113,6 +117,11 @@ export interface DesktopSocialCapture {
   start(input: StartSocialCaptureTaskInput): Promise<SocialCaptureRunSummary>;
   /** IPC-facing alias for `start`, matching the core service method name. */
   startTask(input: StartSocialCaptureTaskInput): Promise<SocialCaptureRunSummary>;
+  /**
+   * Asks the extension to start a user-assisted session. Fire-and-forget: no
+   * run is created until the extension's first session batch arrives.
+   */
+  requestSession(input: StartSocialCaptureSessionInput): Promise<{ requestId: string }>;
   cancel(runId: string): Promise<SocialCaptureRunSummary>;
   getRun(runId: string): SocialCaptureRunSummary | undefined;
   /** Alias kept for IPC handlers that name the operation after its output. */
@@ -569,6 +578,7 @@ function createDesktopSocialCapture(
   return {
     start: (input) => gateway.start(input),
     startTask: (input) => gateway.start(input),
+    requestSession: (input) => gateway.requestSession(input),
     cancel: (runId) => gateway.cancel(runId),
     getRun: readSummary,
     runSummary: readSummary,

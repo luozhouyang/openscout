@@ -3,19 +3,26 @@ import { randomUUID } from 'node:crypto';
 import {
   SOCIAL_CAPTURE_ACK_ENVELOPE_TYPE,
   SOCIAL_CAPTURE_BATCH_ENVELOPE_TYPE,
+  SOCIAL_CAPTURE_SESSION_REQUEST_ENVELOPE_TYPE,
   SOCIAL_CAPTURE_STATUS_ENVELOPE_TYPE,
   SocialCaptureBatchPayloadSchema,
   SocialCaptureRunSummarySchema,
+  SocialCaptureSessionRequestSchema,
   SocialCaptureStatusSchema,
   SocialCaptureSubjectSchema,
   type JsonValue,
   type MessageEnvelope,
   type SocialCaptureAck,
   type SocialCaptureRunSummary,
+  type SocialCaptureSessionRequest,
   type SocialCaptureStatus,
   type SocialPlatform,
 } from '@product-scout/contracts';
-import type { SocialCaptureService, StartSocialCaptureTaskInput } from '@product-scout/core';
+import type {
+  SocialCaptureService,
+  StartSocialCaptureSessionInput,
+  StartSocialCaptureTaskInput,
+} from '@product-scout/core';
 import type { SocialIngestRunRecord } from '@product-scout/database';
 import { AppError } from '@product-scout/shared';
 
@@ -56,6 +63,14 @@ export interface SocialCaptureGatewayOptions {
 
 export interface SocialCaptureGateway {
   start(input: StartSocialCaptureTaskInput): Promise<SocialCaptureRunSummary>;
+  /**
+   * Asks the extension to start a user-assisted session from its own UI.
+   *
+   * Fire-and-forget: the request only carries the resolved subject and caps;
+   * the extension owns host permission and the session id, and the desktop
+   * creates no run until the first session batch arrives.
+   */
+  requestSession(input: StartSocialCaptureSessionInput): Promise<{ requestId: string }>;
   cancel(runId: string): Promise<SocialCaptureRunSummary>;
   handleEnvelope(envelope: MessageEnvelope): Promise<void>;
   dispose(): void;
@@ -345,6 +360,44 @@ export function createSocialCaptureGateway(
     return summary;
   }
 
+  async function requestSession(
+    input: StartSocialCaptureSessionInput,
+  ): Promise<{ requestId: string }> {
+    if (disposed) {
+      throw new AppError('INTERNAL_ERROR', 'social capture gateway has been disposed');
+    }
+    const requestId = randomUUID();
+    const parsed = SocialCaptureSessionRequestSchema.safeParse({
+      requestId,
+      platform: input.platform,
+      query: input.query,
+      subject: input.subject,
+      ...(input.caps === undefined ? {} : { caps: input.caps }),
+    });
+    if (!parsed.success) {
+      throw new AppError(
+        'INVALID_INPUT',
+        `invalid social capture session request: ${parsed.error.message}`,
+      );
+    }
+
+    const request: SocialCaptureSessionRequest = parsed.data;
+    const envelope: MessageEnvelope<SocialCaptureSessionRequest> = {
+      id: randomUUID(),
+      version: '1',
+      type: SOCIAL_CAPTURE_SESSION_REQUEST_ENVELOPE_TYPE,
+      timestamp: now().toISOString(),
+      source: 'desktop',
+      target: 'extension',
+      correlationId: request.requestId,
+      payload: request,
+    };
+    // One envelope only. The extension turns it into a user gesture prompt;
+    // a disconnected channel throws here so the renderer can report it.
+    options.send(envelope);
+    return { requestId: request.requestId };
+  }
+
   async function cancel(runId: string): Promise<SocialCaptureRunSummary> {
     const run = await options.capture.cancel(runId);
     const summary = toSocialCaptureRunSummary(run);
@@ -362,6 +415,7 @@ export function createSocialCaptureGateway(
 
   return {
     start,
+    requestSession,
     cancel,
     async handleEnvelope(envelope: MessageEnvelope): Promise<void> {
       if (disposed) {

@@ -123,6 +123,9 @@ function captureMocks() {
   return {
     startTask: vi.fn<SocialCaptureControlPort['startTask']>(async () => ({ runId: 'run-1' })),
     cancel: vi.fn<SocialCaptureControlPort['cancel']>(async () => undefined),
+    requestSession: vi.fn<NonNullable<SocialCaptureControlPort['requestSession']>>(async () => ({
+      requestId: 'session-request-1',
+    })),
   };
 }
 
@@ -160,9 +163,10 @@ function expectedRunSummary(
 }
 
 describe('social IPC surface', () => {
-  it('exposes the five capture channels plus the existing list channels', () => {
+  it('exposes the six capture channels plus the existing list channels', () => {
     expect(SOCIAL_IPC_CHANNELS).toEqual([
       'social.startCapture',
+      'social.startSession',
       'social.cancelCapture',
       'social.getCapture',
       'social.listCaptures',
@@ -229,6 +233,37 @@ describe('social.startCapture', () => {
   it('reports NOT_IMPLEMENTED when the capture service is not wired', async () => {
     const handlers = createSocialIpcHandlers({ posts: fakePosts() });
     await expect(handlers['social.startCapture'](START_INPUT)).rejects.toMatchObject({
+      code: 'NOT_IMPLEMENTED',
+    });
+  });
+});
+
+describe('social.startSession', () => {
+  const SESSION_INPUT = {
+    platform: 'pinterest' as const,
+    query: 'ceramic mug',
+    subject: { type: 'keyword' as const, id: 'keyword-1' },
+    caps: { maxItems: 20 },
+  };
+
+  it('forwards the request to the extension gateway and returns the request id', async () => {
+    const { startTask, cancel, requestSession } = captureMocks();
+    const handlers = createSocialIpcHandlers({
+      posts: fakePosts(),
+      capture: { startTask, cancel, requestSession },
+    });
+
+    const result = await handlers['social.startSession'](SESSION_INPUT);
+
+    expect(requestSession).toHaveBeenCalledWith(SESSION_INPUT);
+    expect(startTask).not.toHaveBeenCalled();
+    expect(result).toEqual({ requestId: 'session-request-1' });
+    expect(IpcMap['social.startSession'].output.safeParse(result).success).toBe(true);
+  });
+
+  it('reports NOT_IMPLEMENTED when the capture service is not wired', async () => {
+    const handlers = createSocialIpcHandlers({ posts: fakePosts() });
+    await expect(handlers['social.startSession'](SESSION_INPUT)).rejects.toMatchObject({
       code: 'NOT_IMPLEMENTED',
     });
   });
@@ -705,6 +740,13 @@ describe('social IPC registration', () => {
       router.invoke('social.startCapture', FILE_EVENT, START_INPUT),
     ).resolves.toMatchObject({ id: 'run-1' });
     await expect(
+      router.invoke('social.startSession', FILE_EVENT, {
+        platform: 'pinterest',
+        query: 'ceramic mug',
+        subject: { type: 'keyword', id: 'keyword-1' },
+      }),
+    ).resolves.toEqual({ requestId: 'session-request-1' });
+    await expect(
       router.invoke('social.cancelCapture', FILE_EVENT, { runId: 'run-1' }),
     ).resolves.toMatchObject({ id: 'run-1' });
     await expect(
@@ -735,6 +777,14 @@ describe('social IPC registration', () => {
     const router = createIpcRouter({}, { rendererRoot: '/app/out/renderer' });
     const calls: Array<[string, unknown]> = [
       ['social.startCapture', START_INPUT],
+      [
+        'social.startSession',
+        {
+          platform: 'pinterest',
+          query: 'ceramic mug',
+          subject: { type: 'keyword', id: 'keyword-1' },
+        },
+      ],
       ['social.cancelCapture', { runId: 'run-1' }],
       ['social.getCapture', { runId: 'run-1' }],
       ['social.listCaptures', {}],

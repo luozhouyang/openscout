@@ -87,6 +87,45 @@ describe('SocialCaptureForm', () => {
     expect(await screen.findByText('Capture run-9 started.')).toBeInTheDocument();
   });
 
+  it('requests a user-assisted session and shows the extension notice', async () => {
+    const user = userEvent.setup();
+    invokeIpcMock.mockResolvedValue({ requestId: 'session-request-1' });
+
+    renderForm();
+    await fillMinimalSearch(user);
+    await user.click(screen.getByRole('button', { name: 'Start a session in the browser' }));
+
+    await waitFor(() => {
+      expect(invokeIpcMock).toHaveBeenCalledTimes(1);
+    });
+    expect(invokeIpcMock).toHaveBeenCalledWith('social.startSession', {
+      platform: 'tiktok',
+      query: 'ceramic mug',
+      subject: { type: 'keyword', id: 'keyword-1' },
+    });
+    expect(
+      await screen.findByText(
+        'Extension permission requested. Confirm it in the browser extension popup and keep the social tab open.',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('keeps the session button disabled until a keyword and subject are entered', async () => {
+    const user = userEvent.setup();
+    renderForm();
+
+    const sessionButton = screen.getByRole('button', {
+      name: 'Start a session in the browser',
+    });
+    expect(sessionButton).toBeDisabled();
+
+    await user.type(screen.getByLabelText('Search keyword'), 'ceramic mug');
+    expect(sessionButton).toBeDisabled();
+
+    await user.type(screen.getByLabelText('Subject ID'), 'keyword-1');
+    expect(sessionButton).toBeEnabled();
+  });
+
   it('uses the contract maxima and rejects values above them', async () => {
     const user = userEvent.setup();
     invokeIpcMock.mockResolvedValue(RUN);

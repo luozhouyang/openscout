@@ -36,6 +36,8 @@ import {
   SocialCaptureRunSummarySchema,
   SocialCommentSummarySchema,
   SocialStartCaptureInputSchema,
+  SocialStartCaptureSessionInputSchema,
+  SocialStartCaptureSessionResultSchema,
 } from '../domain/social-capture.ts';
 import { SocialContentKindSchema, SocialPlatformSchema } from '../domain/social.ts';
 import { PricingStrategySchema, SupplierQuoteSchema, SupplierSchema } from '../domain/supplier.ts';
@@ -691,6 +693,10 @@ export const IpcMap = {
   'social.startCapture': {
     input: SocialStartCaptureInputSchema,
     output: SocialCaptureRunSummarySchema,
+  },
+  'social.startSession': {
+    input: SocialStartCaptureSessionInputSchema,
+    output: SocialStartCaptureSessionResultSchema,
   },
   'social.cancelCapture': {
     input: z.object({ runId: IdSchema }),

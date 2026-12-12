@@ -57,6 +57,9 @@ export interface ProductIntelligenceApi {
     startCapture: (
       input: IpcInput<'social.startCapture'>,
     ) => Promise<IpcOutput<'social.startCapture'>>;
+    startSession: (
+      input: IpcInput<'social.startSession'>,
+    ) => Promise<IpcOutput<'social.startSession'>>;
     cancelCapture: (
       input: IpcInput<'social.cancelCapture'>,
     ) => Promise<IpcOutput<'social.cancelCapture'>>;
@@ -128,6 +131,7 @@ export function createApi(ipcRenderer: IpcRendererLike): ProductIntelligenceApi 
     },
     social: {
       startCapture: (input) => invoke('social.startCapture', input),
+      startSession: (input) => invoke('social.startSession', input),
       cancelCapture: (input) => invoke('social.cancelCapture', input),
       getCapture: (input) => invoke('social.getCapture', input),
       listCaptures: (input) => invoke('social.listCaptures', input ?? {}),
