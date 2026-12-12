@@ -15,6 +15,8 @@
     "check": "vp check",
     "check:fix": "vp check --fix",
     "check:boundaries": "vpx tools/check-boundaries/src/bin.ts",
+    "social-capture:record": "vpx tools/social-capture/record.ts",
+    "social-capture:sanitize": "vpx tools/social-capture/sanitize.ts",
     "ready": "vp check && pnpm check:boundaries && vp run -r test && vp run -r build"
   },
   "devDependencies": {

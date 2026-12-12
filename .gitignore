@@ -1,6 +1,9 @@
 # Local runtime artifacts (live-smoke failure captures)
 artifacts/
 
+# Raw social captures: sanitize into tests/fixtures/social/captured before committing
+.social-captures/
+
 # Logs
 logs
 *.log
