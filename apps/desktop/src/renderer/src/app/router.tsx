@@ -35,6 +35,7 @@ function RedirectTo({ to }: { to: string }) {
 
 const ROUTES: Readonly<Record<string, ComponentType>> = {
   [DEFAULT_PATH]: DashboardPage,
+  '/discovery': () => <RedirectTo to="/discovery/trending" />,
   '/discovery/trending': DiscoveryPage,
   '/discovery/niches': DiscoveryPage,
   '/discovery/opportunities': DiscoveryPage,

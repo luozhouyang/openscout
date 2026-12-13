@@ -1,6 +1,8 @@
+import { render } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import { NAV_ITEMS, SETTINGS_NAV_ITEM } from '../components/app-sidebar';
+import { DiscoveryPage } from '../routes/discovery';
 import { NotFoundPage } from '../routes/not-found';
 import { readHashPath, readProductId, resolveRoute } from './router';
 
@@ -39,6 +41,18 @@ describe('navigation/route parity', () => {
   it('maps legacy paths to redirect components', () => {
     expect(resolveRoute('/listings')).not.toBe(NotFoundPage);
     expect(resolveRoute('/market/customer')).not.toBe(NotFoundPage);
+  });
+
+  it('redirects the bare discovery path to the trending page', () => {
+    const RedirectComponent = resolveRoute('/discovery');
+    expect(RedirectComponent).not.toBe(NotFoundPage);
+    expect(RedirectComponent).not.toBe(DiscoveryPage);
+
+    window.location.hash = '#/discovery';
+    const { unmount } = render(<RedirectComponent />);
+    expect(window.location.hash).toBe('#/discovery/trending');
+    unmount();
+    window.location.hash = '';
   });
 
   it('normalizes hash paths to canonical routes', () => {
