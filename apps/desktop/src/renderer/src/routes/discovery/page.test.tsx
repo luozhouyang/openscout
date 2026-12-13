@@ -56,4 +56,39 @@ describe('DiscoveryPage', () => {
       opportunityId: 'op1',
     });
   });
+
+  it('links to the existing product when the opportunity was already promoted', async () => {
+    const opportunity = {
+      id: 'op1',
+      name: 'Botanical wall art',
+      targetMarkets: ['US'],
+      platforms: ['etsy'],
+      status: 'candidate',
+      createdAt: '2026-12-01T00:00:00.000Z',
+    };
+    useIpcQueryMock.mockImplementation((channel: string) => {
+      if (channel === 'opportunities.list') {
+        return { data: [opportunity], isLoading: false, error: null };
+      }
+      if (channel === 'opportunities.get') {
+        return {
+          data: { opportunity, evidence: [], linkedProductIds: ['p9'] },
+          isLoading: false,
+          error: null,
+        };
+      }
+      return { data: undefined, isLoading: false, error: null };
+    });
+    render(
+      <I18nProvider initialLocale="en">
+        <DiscoveryPage />
+      </I18nProvider>,
+    );
+
+    await userEvent.click(screen.getByRole('tab', { name: 'Opportunities' }));
+
+    const promotedLink = await screen.findByRole('link', { name: 'Promoted' });
+    expect(promotedLink).toHaveAttribute('href', '#/products/p9');
+    expect(screen.queryByRole('button', { name: 'Promote to product' })).not.toBeInTheDocument();
+  });
 });

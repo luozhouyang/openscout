@@ -42,15 +42,13 @@ export function PromoteOpportunityButton({
 
   if (productId !== undefined) {
     return (
-      <span className="flex flex-wrap items-center gap-2">
+      <a
+        href={`#/products/${productId}`}
+        title={t('discovery.promote.viewProduct')}
+        className="inline-flex items-center gap-2 rounded-lg underline-offset-4 hover:underline"
+      >
         <Badge variant="secondary">{t('discovery.promote.promoted')}</Badge>
-        <a
-          href={`#/products/${productId}`}
-          className="text-sm font-medium text-primary underline-offset-4 hover:underline"
-        >
-          {t('discovery.promote.viewProduct')}
-        </a>
-      </span>
+      </a>
     );
   }
 

@@ -117,6 +117,25 @@ describe('opportunities.get', () => {
     expect(source.listEvidence).toHaveBeenCalledWith('opp-1');
   });
 
+  it('includes linked product ids when a link source is provided and defaults to []', async () => {
+    const source = stubSource();
+    const listProductIdsByOpportunity = vi.fn(() => ['p9']);
+    const withLinks = createOpportunitiesIpcHandlers({
+      opportunities: source,
+      links: { listProductIdsByOpportunity },
+    });
+
+    const linked = await withLinks['opportunities.get']({ id: 'opp-1' });
+    expect(linked.linkedProductIds).toEqual(['p9']);
+    expect(listProductIdsByOpportunity).toHaveBeenCalledWith('opp-1');
+    expect(OpportunityDetailSchema.parse(linked)).toEqual(linked);
+
+    const withoutLinks = createOpportunitiesIpcHandlers({ opportunities: stubSource() });
+    const unlinked = await withoutLinks['opportunities.get']({ id: 'opp-1' });
+    expect(unlinked.linkedProductIds).toEqual([]);
+    expect(OpportunityDetailSchema.parse(unlinked)).toEqual(unlinked);
+  });
+
   it('omits the score when no dimension was ever scored', async () => {
     const source = stubSource({
       getLatestScores: vi.fn(() => []),

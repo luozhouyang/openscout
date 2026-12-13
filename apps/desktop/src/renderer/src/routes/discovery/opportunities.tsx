@@ -74,6 +74,9 @@ function OpportunityDetailPanel({
   const t = useT();
   const { data, error, isLoading } = useIpcQuery('opportunities.get', { id: opportunityId });
   const detail = isOpportunityDetail(data) ? data : undefined;
+  // Persisted links win; the in-session map covers a promotion made just now,
+  // before the detail query refetches.
+  const linkedProductId = detail?.linkedProductIds?.[0] ?? productId;
 
   useEffect(() => {
     if (detail !== undefined) {
@@ -98,7 +101,7 @@ function OpportunityDetailPanel({
         <div className="flex shrink-0 items-center gap-2">
           <PromoteOpportunityButton
             opportunityId={opportunityId}
-            productId={productId}
+            productId={linkedProductId}
             onPromoted={onPromoted}
           />
           <Button

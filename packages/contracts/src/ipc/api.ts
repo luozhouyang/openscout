@@ -341,6 +341,7 @@ export const OpportunityDetailSchema = z.object({
   opportunity: OpportunitySchema,
   score: OpportunityScoreSchema.optional(),
   evidence: z.array(OpportunityEvidenceSchema),
+  linkedProductIds: z.array(IdSchema).default([]),
 });
 
 export type OpportunityDetail = z.infer<typeof OpportunityDetailSchema>;

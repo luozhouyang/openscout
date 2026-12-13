@@ -224,6 +224,20 @@ export class ProductLinkRepository {
     );
   }
 
+  /**
+   * Product ids linked to an opportunity, ordered by product id so callers get
+   * a deterministic list regardless of insertion order.
+   */
+  listProductIdsByOpportunity(opportunityId: string): string[] {
+    return this.db
+      .select({ productId: productOpportunities.productId })
+      .from(productOpportunities)
+      .where(eq(productOpportunities.opportunityId, opportunityId))
+      .orderBy(asc(productOpportunities.productId))
+      .all()
+      .map((row) => row.productId);
+  }
+
   listOpportunities(productId: string): ProductOpportunityLinkRecord[] {
     return this.db
       .select()

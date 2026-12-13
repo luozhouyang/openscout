@@ -39,6 +39,14 @@ describe('ProductLinkRepository', () => {
     ).not.toThrow();
   });
 
+  it('lists linked product ids for an opportunity in product id order', () => {
+    links.linkOpportunity({ productId: 'p2', opportunityId: 'opp-1', origin: 'promoted' });
+    links.linkOpportunity({ productId: 'p1', opportunityId: 'opp-1', origin: 'promoted' });
+
+    expect(links.listProductIdsByOpportunity('opp-1')).toEqual(['p1', 'p2']);
+    expect(links.listProductIdsByOpportunity('opp-missing')).toEqual([]);
+  });
+
   it('moves links into the target product and deduplicates', () => {
     links.upsertKeyword({
       productId: 'p1',
