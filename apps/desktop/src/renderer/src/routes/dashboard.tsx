@@ -10,6 +10,7 @@ import {
   DashboardSummary,
   type DashboardSummaryData,
 } from '../features/dashboard/dashboard-summary';
+import { ProductCards } from '../features/dashboard/product-cards';
 import { useIpcQuery } from '../hooks/use-ipc-query';
 import { useT } from '../i18n';
 
@@ -103,7 +104,10 @@ export function DashboardPage() {
       {isLoading && data === undefined ? (
         <LoadingDashboard />
       ) : (
-        <DashboardSummary summary={summary} />
+        <div className="flex flex-col gap-4">
+          <ProductCards />
+          <DashboardSummary summary={summary} />
+        </div>
       )}
     </PageShell>
   );
