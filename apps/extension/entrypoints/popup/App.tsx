@@ -66,6 +66,32 @@ const CONNECTION_LABEL_KEY: Record<ExtensionState['connection'], string> = {
   disconnected: 'connection.disconnected',
 };
 
+/** Short, user-facing summaries for the stable failure codes. */
+const TASK_ERROR_KEYS: Record<string, string> = {
+  CAPTCHA: 'popup.taskError.CAPTCHA',
+  BLOCKED: 'popup.taskError.BLOCKED',
+  FORBIDDEN: 'popup.taskError.FORBIDDEN',
+  RATE_LIMITED: 'popup.taskError.RATE_LIMITED',
+  AUTH_STATE_MISMATCH: 'popup.taskError.AUTH_STATE_MISMATCH',
+  EXTRACTION_FAILED: 'popup.taskError.EXTRACTION_FAILED',
+  PLATFORM_DISABLED: 'popup.taskError.PLATFORM_DISABLED',
+  PLATFORM_UNAVAILABLE: 'popup.taskError.PLATFORM_UNAVAILABLE',
+  NAVIGATION_FAILED: 'popup.taskError.NAVIGATION_FAILED',
+  CONTENT_NOT_READY: 'popup.taskError.CONTENT_NOT_READY',
+  ARM_FAILED: 'popup.taskError.ARM_FAILED',
+  SEARCH_TIMEOUT: 'popup.taskError.SEARCH_TIMEOUT',
+  DETAIL_TIMEOUT: 'popup.taskError.SEARCH_TIMEOUT',
+  INTERNAL_ERROR: 'popup.taskError.INTERNAL_ERROR',
+  NOT_IMPLEMENTED: 'popup.taskError.NOT_IMPLEMENTED',
+  CONNECTOR_UNSUPPORTED: 'popup.taskError.CONNECTOR_UNSUPPORTED',
+  INVALID_INPUT: 'popup.taskError.INVALID_INPUT',
+};
+
+function taskErrorSummary(task: TaskRecord, t: Translate): string {
+  const key = task.errorCode === undefined ? undefined : TASK_ERROR_KEYS[task.errorCode];
+  return t(key ?? 'popup.taskError.generic');
+}
+
 interface ActiveTab {
   id: number;
   url: string;
@@ -895,6 +921,11 @@ export function App() {
                         {task.platform ?? t('popup.unknownPlatform')} ·{' '}
                         {t('popup.records', { count: task.recordsCollected })}
                       </p>
+                      {task.status === 'failed' ? (
+                        <p className="mt-1 text-xs leading-snug text-destructive">
+                          {taskErrorSummary(task, t)}
+                        </p>
+                      ) : null}
                     </div>
                     <Badge variant={task.status === 'failed' ? 'destructive' : 'secondary'}>
                       {t(STATUS_LABEL_KEY[task.status])}

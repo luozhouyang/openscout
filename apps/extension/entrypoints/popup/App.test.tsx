@@ -190,6 +190,38 @@ describe('popup App', () => {
     expect(await screen.findByText('已重新开始同步。')).toBeInTheDocument();
   });
 
+  it('shows a short error summary for a failed history item', async () => {
+    mocks.sendInternalRequest.mockResolvedValue({
+      ok: true,
+      state: {
+        ...state(null),
+        tasks: [
+          {
+            taskId: 'task-failed',
+            name: 'etsy search: mug',
+            status: 'failed',
+            platform: 'etsy',
+            recordsCollected: 0,
+            errorCode: 'CAPTCHA',
+            error: 'Etsy returned a captcha challenge for https://www.etsy.com/search?q=mug',
+            updatedAt: '2026-12-13T00:00:00.000Z',
+          },
+        ],
+      },
+    });
+
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.click(await screen.findByRole('tab', { name: '历史' }));
+
+    expect(
+      await screen.findByText('平台要求验证码，请在浏览器中完成验证后重试。'),
+    ).toBeInTheDocument();
+    // The card deliberately shows a summary, never the raw error payload.
+    expect(screen.queryByText(/captcha challenge/)).not.toBeInTheDocument();
+  });
+
   it('shows the unsynced quick count and hides quick tasks from history', async () => {
     mocks.sendInternalRequest.mockResolvedValue({
       ok: true,

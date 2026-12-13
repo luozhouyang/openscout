@@ -96,6 +96,19 @@ describe('extension i18n', () => {
     expect(translate('en', 'popup.ctaReauthorize')).toBe('Re-authorize');
   });
 
+  it('has task error summaries in both locales', () => {
+    for (const key of [
+      'popup.taskError.generic',
+      'popup.taskError.CAPTCHA',
+      'popup.taskError.EXTRACTION_FAILED',
+      'popup.taskError.RATE_LIMITED',
+    ]) {
+      expect(hasMessage(key)).toBe(true);
+      expect(translate('en', key)).not.toBe(key);
+    }
+    expect(translate('zh-CN', 'popup.taskError.generic')).toBe('采集失败，请稍后重试。');
+  });
+
   it('falls back to Chinese and reports known keys', () => {
     expect(translate('en', 'missing.key')).toBe('missing.key');
     expect(hasMessage('popup.title')).toBe(true);
