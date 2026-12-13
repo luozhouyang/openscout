@@ -46,6 +46,7 @@ import { buildFallbackQuickRecord } from '../quick-add/fallback';
 import { selectCardRecord } from '../quick-add/payload';
 import { planQuickToast, type QuickToastSnapshot } from '../quick-add/toast';
 import { describeResponseError } from '../src/errors';
+import { sendRuntimeMessageQuietly } from '../src/extension-context';
 import { initActiveLocale, t } from '../src/i18n';
 import { applyStoredTheme } from '../src/theme';
 import { PLATFORM_MATCHES } from '../platform-manifest';
@@ -98,8 +99,10 @@ let contextTarget: CachedContextTarget | null = null;
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
 
 function sendPlatformStatusReport(report: PlatformStatusReportMessage): void {
-  // A closed worker/no receiver must never disturb collection.
-  void browser.runtime.sendMessage(report).catch(() => undefined);
+  // A closed worker/no receiver must never disturb collection. Chrome also
+  // throws synchronously when the extension was reloaded while this page
+  // stayed open, so the plain `.catch()` form was not enough.
+  sendRuntimeMessageQuietly(report);
 }
 
 /** Manual popup check: report even if the tab is momentarily hidden. */

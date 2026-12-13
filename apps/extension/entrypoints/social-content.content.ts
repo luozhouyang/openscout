@@ -14,6 +14,7 @@ import {
   PLATFORM_STATUS_STORAGE_KEY,
   PlatformStatusStore,
 } from '../platforms/status';
+import { sendRuntimeMessageQuietly } from '../src/extension-context';
 import { socialAdapterRegistry } from '../social/adapters/registry';
 import { SOCIAL_CAPTURE_MATCHES } from '../social/allowlists';
 import {
@@ -326,8 +327,10 @@ export default defineContentScript({
     });
 
     const sendPlatformStatusReport = (report: PlatformStatusReportMessage): void => {
-      // A transiently closed worker must never break capture startup.
-      void browser.runtime.sendMessage(report).catch(() => undefined);
+      // A transiently closed worker must never break capture startup. This
+      // also covers Chrome's synchronous "Extension context invalidated"
+      // throw after a reload/update while the page stayed open.
+      sendRuntimeMessageQuietly(report);
     };
     const reportPlatformStatusNow = (): void => {
       const report = buildPlatformStatusReport(document, window.location.href, 'social');
