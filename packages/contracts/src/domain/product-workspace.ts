@@ -140,11 +140,23 @@ export const ProductSplitInputSchema = z.object({
 });
 export type ProductSplitInput = z.infer<typeof ProductSplitInputSchema>;
 
-export const ProductResolveMatchInputSchema = z.object({
-  matchId: IdSchema,
-  action: z.enum(['merge', 'reject']),
-  targetProductId: IdSchema.optional(),
-});
+export const ProductResolveMatchInputSchema = z
+  .object({
+    matchId: IdSchema,
+    action: z.enum(['merge', 'reject']),
+    targetProductId: IdSchema.optional(),
+  })
+  .superRefine((value, ctx) => {
+    // A merge has to name the product the match is folded into; rejecting a
+    // match needs no target, and a stray target is ignored.
+    if (value.action === 'merge' && value.targetProductId === undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['targetProductId'],
+        message: 'targetProductId is required when action is "merge"',
+      });
+    }
+  });
 export type ProductResolveMatchInput = z.infer<typeof ProductResolveMatchInputSchema>;
 
 export const ProductUpdateKeywordsInputSchema = z.object({

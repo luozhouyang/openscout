@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ProductDetailSchema,
   ProductListResultSchema,
+  ProductResolveMatchInputSchema,
   ProductUpdateInputSchema,
 } from './product-workspace.ts';
 
@@ -24,6 +25,26 @@ describe('product workspace contracts', () => {
       total: 1,
     });
     expect(parsed.items[0]?.reviewCount).toBeUndefined();
+  });
+
+  it('requires a target product when merging a match', () => {
+    expect(() =>
+      ProductResolveMatchInputSchema.parse({ matchId: 'm1', action: 'merge' }),
+    ).toThrow();
+    expect(
+      ProductResolveMatchInputSchema.parse({
+        matchId: 'm1',
+        action: 'merge',
+        targetProductId: 'p1',
+      }),
+    ).toEqual({ matchId: 'm1', action: 'merge', targetProductId: 'p1' });
+  });
+
+  it('accepts a match rejection without a target product', () => {
+    expect(ProductResolveMatchInputSchema.parse({ matchId: 'm1', action: 'reject' })).toEqual({
+      matchId: 'm1',
+      action: 'reject',
+    });
   });
 
   it('accepts a status-only update payload', () => {
