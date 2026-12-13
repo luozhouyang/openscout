@@ -40,14 +40,14 @@ describe('tool-surface budget', () => {
       expect(CORE_TOOL_NAMES).toContain(name);
     }
     expect(CORE_TOOL_NAMES).toHaveLength(15);
-    expect(EXPECTED_TOOL_NAMES).toHaveLength(37);
+    expect(EXPECTED_TOOL_NAMES).toHaveLength(42);
   });
 
-  it('keeps the full budget at all 37 tools', () => {
+  it('keeps the full budget at all 42 tools', () => {
     const definitions = createResearchToolDefinitions(createFakeServices());
     const full = resolveToolset('full', definitions);
     expect(full.map((definition) => definition.name)).toEqual([...EXPECTED_TOOL_NAMES]);
-    expect(full).toHaveLength(37);
+    expect(full).toHaveLength(42);
   });
 
   it('filters the registry down to the core budget and hides non-core tools', async () => {
@@ -69,6 +69,6 @@ describe('tool-surface budget', () => {
   it('still exposes the full registry by default', () => {
     const registry = createToolRegistry(createFakeServices());
     expect(registry.names).toEqual([...EXPECTED_TOOL_NAMES]);
-    expect(registry.names).toHaveLength(37);
+    expect(registry.names).toHaveLength(42);
   });
 });

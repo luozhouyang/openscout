@@ -497,4 +497,9 @@ export const EXPECTED_TOOL_NAMES = [
   'search_social_comments',
   'get_product_social_signals',
   'get_social_trends',
+  'list_products',
+  'get_product',
+  'get_product_analysis',
+  'merge_products',
+  'promote_opportunity_to_product',
 ] as const;

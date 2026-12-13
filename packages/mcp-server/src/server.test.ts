@@ -37,7 +37,7 @@ describe('research MCP server', () => {
     cleanup = undefined;
   });
 
-  it('lists all 37 tools over an MCP transport', async () => {
+  it('lists all 42 tools over an MCP transport', async () => {
     const connection = await connect();
     cleanup = connection.close;
 
