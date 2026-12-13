@@ -520,6 +520,100 @@ describe('createSocialHook fetch observation', () => {
     hook.dispose();
   });
 
+  it('accepts Instagram GraphQL served as text/javascript', async () => {
+    const gqlBody = { data: { search: { edges: [] } } };
+    const target = fakeTarget(
+      vi.fn(() =>
+        Promise.resolve(
+          makeResponse({
+            body: gqlBody,
+            contentType: 'text/javascript; charset=utf-8',
+          }) as unknown as Response,
+        ),
+      ),
+    );
+    const posted: unknown[] = [];
+    const hook = createSocialHook({
+      target,
+      isAllowed: () => true,
+      post: (message) => posted.push(message),
+      now: () => '2026-12-12T00:00:00.000Z',
+    });
+
+    await target.fetch('https://www.instagram.com/api/graphql');
+    await flush();
+
+    expect(messages(posted)).toEqual([
+      {
+        channel: SOCIAL_HOOK_CHANNEL,
+        url: 'https://www.instagram.com/api/graphql',
+        status: 200,
+        contentType: 'text/javascript; charset=utf-8',
+        body: gqlBody,
+        pageUrl: PAGE_URL,
+        capturedAt: '2026-12-12T00:00:00.000Z',
+      },
+    ]);
+    expect(hook.observedCount()).toBe(1);
+    hook.dispose();
+  });
+
+  it('ignores text/javascript outside the exact Instagram GraphQL path', async () => {
+    const target = fakeTarget(
+      vi.fn(() =>
+        Promise.resolve(
+          makeResponse({
+            body: { data: {} },
+            contentType: 'text/javascript; charset=utf-8',
+          }) as unknown as Response,
+        ),
+      ),
+    );
+    const posted: unknown[] = [];
+    const hook = createSocialHook({
+      target,
+      isAllowed: () => true,
+      post: (message) => posted.push(message),
+    });
+
+    await target.fetch('https://www.instagram.com/graphql/query');
+    await target.fetch('https://www.instagram.com/api/graphql/extra');
+    await flush();
+
+    expect(posted).toHaveLength(0);
+    expect(hook.observedCount()).toBe(0);
+    hook.dispose();
+  });
+
+  it('ignores Instagram GraphQL paths on lookalike or non-Instagram hosts', async () => {
+    const target = fakeTarget(
+      vi.fn(() =>
+        Promise.resolve(
+          makeResponse({
+            body: { data: {} },
+            contentType: 'text/javascript; charset=utf-8',
+          }) as unknown as Response,
+        ),
+      ),
+    );
+    const posted: unknown[] = [];
+    const hook = createSocialHook({
+      target,
+      isAllowed: () => true,
+      post: (message) => posted.push(message),
+    });
+
+    await target.fetch('https://example.test/api/graphql');
+    await target.fetch('https://www.instagram.com.evil.test/api/graphql');
+    await target.fetch('https://notinstagram.com/api/graphql');
+    await target.fetch('http://www.instagram.com/api/graphql');
+    await flush();
+
+    expect(posted).toHaveLength(0);
+    expect(hook.observedCount()).toBe(0);
+    hook.dispose();
+  });
+
   it('rejects other HTML/text types and unallowlisted or oversized partials', async () => {
     const responses = new Map<string, FakeResponse>([
       [
@@ -941,6 +1035,85 @@ describe('createSocialHook XMLHttpRequest observation', () => {
       url: 'https://www.reddit.com/svc/shreddit/search/?q=ceramic+mug&type=posts',
     });
     expect(hook.observedCount()).toBe(2);
+    hook.dispose();
+  });
+
+  it('accepts Instagram GraphQL XHR served as text/javascript', async () => {
+    const target = fakeTarget(vi.fn());
+    const posted: unknown[] = [];
+    const hook = createSocialHook({
+      target,
+      isAllowed: () => true,
+      post: (message) => posted.push(message),
+    });
+
+    const xhr = newXhr(target);
+    xhr.open('GET', 'https://www.instagram.com/api/graphql');
+    xhr.send();
+    xhr.respond({
+      json: { data: { search: { edges: [] } } },
+      contentType: 'text/javascript; charset=utf-8',
+    });
+    await flush();
+
+    expect(messages(posted)).toHaveLength(1);
+    expect(messages(posted)[0]?.body).toEqual({ data: { search: { edges: [] } } });
+    expect(hook.observedCount()).toBe(1);
+    hook.dispose();
+  });
+
+  it('ignores XHR text/javascript outside the exact Instagram GraphQL path', async () => {
+    const target = fakeTarget(vi.fn());
+    const posted: unknown[] = [];
+    const hook = createSocialHook({
+      target,
+      isAllowed: () => true,
+      post: (message) => posted.push(message),
+    });
+
+    const wrongPath = newXhr(target);
+    wrongPath.open('GET', 'https://www.instagram.com/graphql/query');
+    wrongPath.send();
+    wrongPath.respond({
+      json: { data: {} },
+      contentType: 'text/javascript; charset=utf-8',
+    });
+
+    const extraPath = newXhr(target);
+    extraPath.open('GET', 'https://www.instagram.com/api/graphql/extra');
+    extraPath.send();
+    extraPath.respond({
+      json: { data: {} },
+      contentType: 'text/javascript; charset=utf-8',
+    });
+    await flush();
+
+    expect(posted).toHaveLength(0);
+    expect(hook.observedCount()).toBe(0);
+    hook.dispose();
+  });
+
+  it('checks the final XHR response URL for the Instagram endpoint', async () => {
+    const target = fakeTarget(vi.fn());
+    const posted: unknown[] = [];
+    const hook = createSocialHook({
+      target,
+      isAllowed: () => true,
+      post: (message) => posted.push(message),
+    });
+
+    const xhr = newXhr(target);
+    xhr.open('GET', 'https://www.instagram.com/graphql/query');
+    xhr.send();
+    xhr.respond({
+      responseUrl: 'https://www.instagram.com/api/graphql',
+      json: { data: { fromFinalUrl: true } },
+      contentType: 'text/javascript; charset=utf-8',
+    });
+    await flush();
+
+    expect(messages(posted)).toHaveLength(1);
+    expect(messages(posted)[0]?.body).toEqual({ data: { fromFinalUrl: true } });
     hook.dispose();
   });
 

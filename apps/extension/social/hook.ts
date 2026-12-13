@@ -4,8 +4,9 @@
  * The hook wraps `window.fetch` and `window.XMLHttpRequest` without changing
  * page behaviour: the original fetch promise is returned untouched, request
  * headers/bodies/cookies are never read, and every observation is isolated in
- * try/catch. Only allowlisted JSON responses and Reddit HTML search partials
- * are forwarded to the isolated world through `post`.
+ * try/catch. Only allowlisted JSON responses, Reddit HTML search partials
+ * and Instagram's JSON-bodied `text/javascript` GraphQL responses are
+ * forwarded to the isolated world through `post`.
  */
 
 export const SOCIAL_HOOK_CHANNEL = 'product-scout.social.v1';
@@ -47,7 +48,7 @@ export interface SocialHookOptions {
 export interface SocialHook {
   /** Restores the original fetch/XHR and stops all observation. */
   dispose(): void;
-  /** Number of allowlisted JSON or Reddit partial responses inspected so far. */
+  /** Number of allowlisted JSON, Reddit partial or Instagram GraphQL responses inspected so far. */
   observedCount(): number;
 }
 
@@ -181,6 +182,22 @@ function isJsonContentType(contentType: string): boolean {
 
 function isRedditPartialContentType(contentType: string): boolean {
   return contentTypeBase(contentType) === REDDIT_PARTIAL_CONTENT_TYPE;
+}
+
+/**
+ * Instagram serves its search GraphQL payload as `text/javascript`. Only the
+ * exact endpoint is JSON-shaped; `/graphql/query` and lookalike hosts stay
+ * outside this exception even when the injected allowlist is wider.
+ */
+function isInstagramGraphqlResponse(url: URL, contentType: string): boolean {
+  if (url.protocol !== 'https:' || contentTypeBase(contentType) !== 'text/javascript') {
+    return false;
+  }
+  const host = url.hostname.toLowerCase();
+  if (host !== 'instagram.com' && !host.endsWith('.instagram.com')) {
+    return false;
+  }
+  return /^\/api\/graphql\/?$/.test(url.pathname);
 }
 
 function isStreamingContentType(contentType: string): boolean {
@@ -345,7 +362,7 @@ export function createSocialHook(options: SocialHookOptions): SocialHook {
       }
 
       const contentType = response.headers.get('content-type') ?? '';
-      const isJson = isJsonContentType(contentType);
+      const isJson = isJsonContentType(contentType) || isInstagramGraphqlResponse(url, contentType);
       const isRedditPartial = isRedditPartialContentType(contentType);
       if ((!isJson && !isRedditPartial) || isStreamingContentType(contentType)) {
         return;
@@ -389,7 +406,8 @@ export function createSocialHook(options: SocialHookOptions): SocialHook {
         return;
       }
       const contentType = xhr.getResponseHeader('content-type') ?? '';
-      const isJson = isJsonContentType(contentType);
+      const isJson =
+        isJsonContentType(contentType) || isInstagramGraphqlResponse(finalUrl, contentType);
       const isRedditPartial = isRedditPartialContentType(contentType);
       if ((!isJson && !isRedditPartial) || isStreamingContentType(contentType)) {
         return;

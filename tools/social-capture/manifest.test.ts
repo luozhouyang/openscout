@@ -41,7 +41,7 @@ interface WrittenFixture {
 async function writeFixture(
   root: string,
   options: {
-    platform?: 'reddit' | 'youtube';
+    platform?: 'reddit' | 'youtube' | 'instagram';
     name?: string;
     body?: unknown;
     serialize?: (body: unknown) => string;
@@ -214,6 +214,34 @@ describe('validateCapturedManifest', () => {
 
     const duplicateResult = await validateCapturedManifest(duplicate.manifestPath);
     expect(duplicateResult.issues.map((issue) => issue.code)).toContain('duplicate-fixture');
+  });
+
+  it('rejects text/javascript outside the captured Instagram endpoint', async () => {
+    const wrongPlatform = await makeTempDirectory();
+    const written = await writeFixture(wrongPlatform, {
+      entryOverrides: { contentType: 'text/javascript' },
+    });
+    const wrongPlatformResult = await validateCapturedManifest(written.manifestPath);
+    expect(wrongPlatformResult.ok).toBe(false);
+    expect(wrongPlatformResult.issues.map((issue) => issue.code)).toContain('invalid-manifest');
+
+    for (const sourceUrl of [
+      'https://www.instagram.com/graphql/query',
+      'https://www.instagram.com.evil.test/api/graphql',
+      'https://www.instagram.com/api/graphql/extra',
+    ]) {
+      const root = await makeTempDirectory();
+      const fixture = await writeFixture(root, {
+        platform: 'instagram',
+        entryOverrides: { contentType: 'text/javascript', sourceUrl },
+      });
+      const result = await validateCapturedManifest(fixture.manifestPath);
+      expect(result.ok, sourceUrl).toBe(false);
+      expect(
+        result.issues.map((issue) => issue.code),
+        sourceUrl,
+      ).toContain('invalid-manifest');
+    }
   });
 
   it('accepts an empty fixture root but flags platform directories without manifests', async () => {

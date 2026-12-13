@@ -457,6 +457,75 @@ describe('sanitizeCapture', () => {
     expect(validation.ok).toBe(true);
   });
 
+  it('accepts an Instagram GraphQL response served as text/javascript', async () => {
+    const root = await makeTempDirectory();
+    const captureDirectory = join(root, 'raw');
+    const outDir = join(root, 'fixtures');
+    const body = { data: { xdt_fbsearch__top_serp_graphql: { edges: [] } } };
+    await writeCapture(captureDirectory, [body], {
+      platform: 'instagram',
+      url: 'https://www.instagram.com/api/graphql',
+      contentType: 'text/javascript; charset=utf-8',
+    });
+
+    const result = await sanitizeCapture({ captureDir: captureDirectory, kind: 'search', outDir });
+    const fixtureBody = JSON.parse(await readFile(result.fixturePath, 'utf8')) as unknown;
+    const validation = await validateCapturedManifest(result.manifestPath);
+
+    expect(result.entry).toMatchObject({
+      platform: 'instagram',
+      contentType: 'text/javascript',
+      sourceUrl: 'https://www.instagram.com/api/graphql',
+    });
+    expect(fixtureBody).toEqual(sanitizeBody(body, 'instagram'));
+    expect(validation.ok).toBe(true);
+  });
+
+  it('rejects text/javascript bodies outside the captured Instagram endpoint', async () => {
+    const cases = [
+      { platform: 'instagram', url: 'https://www.instagram.com/graphql/query' },
+      { platform: 'instagram', url: 'https://www.instagram.com/api/graphql/extra' },
+      { platform: 'instagram', url: 'https://www.instagram.com.evil.test/api/graphql' },
+      { platform: 'reddit', url: 'https://www.reddit.com/api/graphql' },
+      { platform: 'x', url: 'https://x.com/api/graphql' },
+    ] as const;
+
+    for (const [index, entry] of cases.entries()) {
+      const root = await makeTempDirectory();
+      const captureDirectory = join(root, 'raw');
+      await writeCapture(captureDirectory, [{ data: {} }], {
+        platform: entry.platform,
+        url: entry.url,
+        contentType: 'text/javascript; charset=utf-8',
+      });
+
+      await expect(
+        sanitizeCapture({
+          captureDir: captureDirectory,
+          kind: 'search',
+          outDir: join(root, 'fixtures'),
+          name: `reject-${index}`,
+        }),
+      ).rejects.toThrow(/not JSON/);
+    }
+  });
+
+  it('parses a JSON string body for the captured Instagram endpoint', async () => {
+    const root = await makeTempDirectory();
+    const captureDirectory = join(root, 'raw');
+    const outDir = join(root, 'fixtures');
+    const body = { data: { xdt_fbsearch__top_serp_graphql: { edges: [] } } };
+    await writeCapture(captureDirectory, [JSON.stringify(body)], {
+      platform: 'instagram',
+      url: 'https://www.instagram.com/api/graphql',
+      contentType: 'text/javascript; charset=utf-8',
+    });
+
+    const result = await sanitizeCapture({ captureDir: captureDirectory, kind: 'search', outDir });
+    const fixtureBody = JSON.parse(await readFile(result.fixturePath, 'utf8')) as unknown;
+    expect(fixtureBody).toEqual(sanitizeBody(body, 'instagram'));
+  });
+
   it('is byte-identical when re-run for the same raw response', async () => {
     const root = await makeTempDirectory();
     const captureDirectory = join(root, 'raw');

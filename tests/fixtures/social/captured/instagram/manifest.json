@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "platform": "instagram",
+  "fixtures": [
+    {
+      "name": "search",
+      "path": "search.json",
+      "kind": "search",
+      "platform": "instagram",
+      "sourceUrl": "https://www.instagram.com/api/graphql",
+      "capturedAt": "2026-12-13T04:54:45.342Z",
+      "contentType": "text/javascript",
+      "byteLength": 326412,
+      "sha256": "87bbd88e77223737bb4def0295789b6217efeb81e113cec5acbb3dbfe15f1d85",
+      "sanitizerVersion": "2"
+    }
+  ]
+}

@@ -119,8 +119,11 @@ unsupported until the three minimum kinds are committed.
 
 ### Current coverage
 
-Search fixtures exist for YouTube, TikTok, Pinterest, X and Reddit (the Reddit
-fixture is a `text/vnd.reddit.partial+html` search partial, not JSON). No detail
+Search fixtures exist for YouTube, TikTok, Pinterest, X, Reddit and Instagram
+(the Reddit fixture is a `text/vnd.reddit.partial+html` search partial, not
+JSON). Instagram serves its keyword-search GraphQL body as
+`text/javascript` even though the body is JSON; the sanitizer accepts that
+content type only for the exact `instagram.com/api/graphql` endpoint. No detail
 or comments fixtures have been recorded yet, so these platforms are **not fully
 supported**; do not claim full platform support, detail parsing or comment
 parentage coverage until those kinds are committed.

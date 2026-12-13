@@ -112,11 +112,11 @@ describe('createSocialAdapterRegistry invariants', () => {
     ).toThrow(/Duplicate social platform adapter: reddit/);
   });
 
-  it('registers fixture-backed adapters and keeps only Instagram unsupported', () => {
+  it('registers a fixture-backed adapter for every platform', () => {
     const registry = createDefaultSocialAdapterRegistry();
 
     expect(registry.all().map((adapter) => adapter.platform)).toEqual(PLATFORMS);
-    for (const platform of ['tiktok', 'pinterest', 'reddit', 'youtube', 'x'] as const) {
+    for (const platform of PLATFORMS) {
       const adapter = registry.get(platform);
       expect(adapter?.version).not.toBe(UNSUPPORTED_ADAPTER_VERSION);
       expect(adapter?.capabilities.search).toBe(true);
@@ -135,8 +135,12 @@ describe('createSocialAdapterRegistry invariants', () => {
     ).toBe(true);
 
     const instagram = registry.get('instagram');
-    expect(instagram?.version).toBe(UNSUPPORTED_ADAPTER_VERSION);
-    expect(instagram?.capabilities).toEqual({ search: false, detail: false, comments: false });
+    expect(instagram?.version).toBe('1');
+    expect(instagram?.capabilities).toEqual({ search: true, detail: false, comments: false });
+    expect(
+      instagram?.matchesPage(new URL('https://www.instagram.com/explore/search/keyword/?q=mug')),
+    ).toBe('search');
+    expect(instagram?.matchesResponse(new URL('https://www.instagram.com/api/graphql'))).toBe(true);
 
     // Capability reporting is per adapter, so a platform that later proves only
     // comments still reports the others as false.

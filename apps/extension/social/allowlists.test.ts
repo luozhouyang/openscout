@@ -50,6 +50,9 @@ describe('isAllowlistedSocialResponse', () => {
         'https://www.reddit.com/svc/shreddit/search',
         'https://old.reddit.com/svc/shreddit/search/?q=ceramic+mug&type=posts',
         'https://m.reddit.com/svc/shreddit/search/',
+        'https://www.instagram.com/api/graphql',
+        'https://www.instagram.com/api/graphql/',
+        'https://m.instagram.com/api/graphql?query=abc',
       ]) {
         expect(isAllowlistedSocialResponse(new URL(url)), url).toBe(true);
       }
@@ -76,6 +79,10 @@ describe('isAllowlistedSocialResponse', () => {
         'https://www.reddit.com/svc/shreddit/search//',
         'https://www.reddit.com/svc/shreddit/search/other',
         'https://www.reddit.com/svc/shreddit/community-more-posts/best/',
+        'https://www.instagram.com/graphql/query',
+        'https://www.instagram.com/api/graphql/extra',
+        'https://www.instagram.com/api/graphql//',
+        'https://www.instagram.com/api/v1/fbsearch/web/top_serp/',
       ]) {
         expect(isAllowlistedSocialResponse(new URL(url)), url).toBe(false);
       }
@@ -103,6 +110,9 @@ describe('isAllowlistedSocialResponse', () => {
         'https://x.com.evil.test/i/api/graphql/WcMk5GS1l9BTv_pVWxqS8A/SearchTimeline',
         'https://twitter.com.evil.test/i/api/graphql/WcMk5GS1l9BTv_pVWxqS8A/SearchTimeline',
         'https://notyoutube.com/youtubei/v1/search',
+        'https://www.instagram.com.evil.test/api/graphql',
+        'https://notinstagram.com/api/graphql',
+        'http://www.instagram.com/api/graphql',
         'http://www.youtube.com/youtubei/v1/search',
         'http://www.tiktok.com/api/search/general/full/',
         'http://www.pinterest.com/resource/BaseSearchResource/get/',
@@ -114,7 +124,7 @@ describe('isAllowlistedSocialResponse', () => {
       }
     });
 
-    it('keeps uncaptured Reddit and Instagram paths denied', () => {
+    it('keeps uncaptured Reddit paths and non-GraphQL Instagram paths denied', () => {
       for (const url of [
         'https://www.reddit.com/r/mugs/.json',
         'https://www.reddit.com/search/?q=ceramic+mug&type=posts',

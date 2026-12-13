@@ -1,5 +1,6 @@
 import type { SocialPlatform } from '@product-scout/contracts';
 
+import { createInstagramAdapter } from './instagram.ts';
 import { createPinterestAdapter } from './pinterest.ts';
 import { createRedditAdapter } from './reddit.ts';
 import { createTiktokAdapter } from './tiktok.ts';
@@ -31,21 +32,15 @@ export const SOCIAL_CAPTURE_PLATFORMS = Object.keys(
   SOCIAL_PLATFORM_HOSTS,
 ) as readonly SocialPlatform[];
 
-/**
- * Adapters with recorded search fixtures. Instagram stays unsupported until a
- * real response is captured; its capture needs a logged-in session.
- */
+/** Adapters with recorded search fixtures. */
 const SOCIAL_ADAPTER_FACTORIES = {
   tiktok: createTiktokAdapter,
   pinterest: createPinterestAdapter,
   reddit: createRedditAdapter,
+  instagram: createInstagramAdapter,
   youtube: createYoutubeAdapter,
   x: createXAdapter,
 } as const satisfies Partial<Record<SocialPlatform, () => SocialPlatformAdapter>>;
-
-const SOCIAL_ADAPTER_UNSUPPORTED_REASONS = {
-  instagram: 'no sanitized response fixture has been captured yet',
-} as const satisfies Partial<Record<SocialPlatform, string>>;
 
 /** Resolves a hostname to its platform, accepting `www`/`m`/other subdomains. */
 function platformForHostname(hostname: string): SocialPlatform | undefined {
@@ -116,11 +111,7 @@ export function createDefaultSocialAdapterRegistry(): SocialAdapterRegistry {
       if (factory !== undefined) {
         return factory();
       }
-      const reason =
-        SOCIAL_ADAPTER_UNSUPPORTED_REASONS[
-          platform as keyof typeof SOCIAL_ADAPTER_UNSUPPORTED_REASONS
-        ] ?? 'the adapter is not implemented yet';
-      return createUnsupportedAdapter(platform, reason);
+      return createUnsupportedAdapter(platform, 'the adapter is not implemented yet');
     }),
   );
 }

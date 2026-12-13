@@ -228,6 +228,20 @@ function scanForRawReferences(text: string, source: string, issues: ManifestIssu
   }
 }
 
+/** Instagram serves the captured keyword-search GraphQL body as text/javascript. */
+export function isInstagramGraphqlSource(sourceUrl: string): boolean {
+  try {
+    const url = new URL(sourceUrl);
+    return (
+      url.protocol === 'https:' &&
+      (url.hostname === 'instagram.com' || url.hostname.endsWith('.instagram.com')) &&
+      (url.pathname === '/api/graphql' || url.pathname === '/api/graphql/')
+    );
+  } catch {
+    return false;
+  }
+}
+
 function isCleanSourceUrl(value: unknown): value is string {
   if (typeof value !== 'string') {
     return false;
@@ -435,11 +449,16 @@ export async function validateCapturedManifest(
     const contentType = entry['contentType'];
     const isJson = typeof contentType === 'string' && contentType.toLowerCase().includes('json');
     const isRedditPartial = platform === 'reddit' && contentType === REDDIT_PARTIAL_CONTENT_TYPE;
-    if (!isJson && !isRedditPartial) {
+    const isInstagramGraphql =
+      platform === 'instagram' &&
+      contentType === 'text/javascript' &&
+      typeof entry['sourceUrl'] === 'string' &&
+      isInstagramGraphqlSource(entry['sourceUrl']);
+    if (!isJson && !isRedditPartial && !isInstagramGraphql) {
       addIssue(
         issues,
         'invalid-manifest',
-        `${label}.contentType must describe JSON or a Reddit HTML partial`,
+        `${label}.contentType must describe JSON, a Reddit HTML partial, or an Instagram GraphQL response`,
         resolvedManifestPath,
       );
     }

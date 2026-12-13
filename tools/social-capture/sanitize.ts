@@ -11,6 +11,7 @@ import {
   REDDIT_PARTIAL_CONTENT_TYPE,
   SANITIZER_VERSION,
   isFixtureKind,
+  isInstagramGraphqlSource,
   isSocialPlatform,
   readCapturedManifest,
   sha256,
@@ -1091,6 +1092,16 @@ export async function sanitizeCapture(
       capturedAt,
       body: sanitizeRedditPartialHtml(response.body, platform),
     };
+  } else if (
+    platform === 'instagram' &&
+    contentType === 'text/javascript' &&
+    isInstagramGraphqlSource(rawUrl)
+  ) {
+    // The hook already parsed this JSON body; accept the real Instagram
+    // content type without weakening the check for any other response.
+    const graphqlBody =
+      typeof response.body === 'string' ? (JSON.parse(response.body) as unknown) : response.body;
+    body = sanitizeBody(graphqlBody, platform);
   } else {
     assertJsonContentType(rawContentType, responsePath);
     body = sanitizeBody(response.body, platform);

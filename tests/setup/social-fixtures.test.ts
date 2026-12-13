@@ -70,7 +70,14 @@ async function writePlatformFixtures(
 }
 
 /** Committed platforms with a search fixture; adapters replay these in Task B8. */
-const COMMITTED_SEARCH_PLATFORMS = ['youtube', 'tiktok', 'pinterest', 'x', 'reddit'] as const;
+const COMMITTED_SEARCH_PLATFORMS = [
+  'youtube',
+  'tiktok',
+  'pinterest',
+  'x',
+  'reddit',
+  'instagram',
+] as const;
 
 /**
  * Top-level keys each real sanitized search response must expose. These come
@@ -85,6 +92,7 @@ const EXPECTED_SEARCH_KEYS: Record<(typeof COMMITTED_SEARCH_PLATFORMS)[number], 
     tiktok: ['data'],
     pinterest: ['resource_response'],
     x: ['data'],
+    instagram: ['data'],
     // Reddit search is an HTML partial, not JSON. The fixture wrapper keeps
     // the sanitized fragment and its wire content type together.
     reddit: ['body', 'contentType'],
@@ -102,6 +110,7 @@ const ORIGINAL_LOOKING_DENY_LIST = [
   'tiktok.com',
   'pinterest.com',
   'x.com',
+  'instagram.com',
   'www.',
 ] as const;
 
