@@ -5,7 +5,7 @@ import type {
   OpportunityScoreRecord,
   UpsertOpportunityInput,
 } from '@product-scout/database';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   createOpportunityWriter,
@@ -82,6 +82,100 @@ describe('createOpportunityWriter', () => {
 
     expect(written[0]?.score).toBe(100);
     expect(scores[0]?.score).toBe(0);
+  });
+
+  it('persists niche keywords per market and listing membership', () => {
+    const { repository } = createRepository();
+    const niches = {
+      upsert: vi.fn(),
+      replaceKeywords: vi.fn(),
+      replaceListings: vi.fn(),
+    };
+    const keywords = {
+      ensureKeyword: vi.fn((term: string, marketId?: string) => ({
+        id: `kw-${marketId ?? 'global'}-${term}`,
+        term,
+        normalizedTerm: term.toLowerCase(),
+        ...(marketId === undefined ? {} : { marketId }),
+      })),
+    };
+    const writer = createOpportunityWriter(repository, { niches, keywords });
+
+    writer.persistOpportunities({
+      researchId: 'r1',
+      markets: ['US'],
+      platforms: ['etsy'],
+      evidenceIds: ['ev1'],
+      opportunities: [{ id: 'op1', nicheId: 'n1', name: 'Botanical wall art', confidence: 0.7 }],
+      niches: [
+        {
+          id: 'n1',
+          name: 'Botanical wall art',
+          marketIds: ['US'],
+          keywords: ['botanical wall art', 'wall decor'],
+          listingIds: ['l1', 'l2'],
+        },
+      ],
+    });
+
+    expect(niches.upsert).toHaveBeenCalledWith(expect.objectContaining({ id: 'n1' }));
+    expect(niches.replaceKeywords).toHaveBeenCalledWith('n1', [
+      'kw-US-botanical wall art',
+      'kw-US-wall decor',
+    ]);
+    expect(niches.replaceListings).toHaveBeenCalledWith('n1', ['l1', 'l2']);
+  });
+
+  it('stores keywords globally and skips niche writes without niche repositories', () => {
+    const { repository } = createRepository();
+    const niches = {
+      upsert: vi.fn(),
+      replaceKeywords: vi.fn(),
+      replaceListings: vi.fn(),
+    };
+    const keywords = {
+      ensureKeyword: vi.fn((term: string, marketId?: string) => ({
+        id: `kw-${marketId ?? 'global'}-${term}`,
+        term,
+        normalizedTerm: term.toLowerCase(),
+        ...(marketId === undefined ? {} : { marketId }),
+      })),
+    };
+    const writer = createOpportunityWriter(repository, { niches, keywords });
+
+    writer.persistOpportunities({
+      ...baseInput,
+      opportunities: [],
+      niches: [
+        {
+          id: 'n2',
+          name: 'Global niche',
+          marketIds: [],
+          keywords: ['wall decor'],
+          listingIds: [],
+        },
+      ],
+    });
+
+    expect(keywords.ensureKeyword).toHaveBeenCalledWith('wall decor', undefined);
+    expect(niches.replaceKeywords).toHaveBeenCalledWith('n2', ['kw-global-wall decor']);
+    expect(niches.upsert).toHaveBeenCalledWith(expect.not.objectContaining({ marketId: 'US' }));
+
+    // No niche repositories: opportunity-only persistence stays a no-op sink.
+    createOpportunityWriter(repository).persistOpportunities({
+      ...baseInput,
+      opportunities: [],
+      niches: [
+        {
+          id: 'n3',
+          name: 'Skipped niche',
+          marketIds: [],
+          keywords: ['wall decor'],
+          listingIds: [],
+        },
+      ],
+    });
+    expect(niches.upsert).toHaveBeenCalledTimes(1);
   });
 
   it('omits the score for product-gap drafts that carry no confidence', () => {
