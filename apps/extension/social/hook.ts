@@ -67,21 +67,73 @@ const STREAMING_CONTENT_TYPES = new Set([
   'text/event-stream',
 ]);
 
-type FetchLike = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
-
-type XhrOpen = (
-  method: string,
-  url: string | URL,
-  async?: boolean,
-  username?: string | null,
-  password?: string | null,
-) => void;
-
 function normalizeLimit(value: number | undefined, fallback: number): number {
   if (value === undefined || !Number.isFinite(value) || value < 0) {
     return fallback;
   }
   return Math.floor(value);
+}
+
+/** The object in `scope`'s prototype chain that owns `key` outright. */
+function findPropertyOwner(scope: object, key: string): object | undefined {
+  try {
+    let owner: object | null = scope;
+    while (owner !== null) {
+      if (Object.hasOwn(owner, key)) {
+        return owner;
+      }
+      owner = Object.getPrototypeOf(owner) as object | null;
+    }
+  } catch {
+    // A cross-realm or hostile prototype chain is left untouched.
+  }
+  return undefined;
+}
+
+/**
+ * Replaces a data property in place so its descriptor flags and own-property
+ * placement do not change, and returns a restore function.
+ */
+function replaceDataProperty(owner: object, key: string, value: unknown): (() => void) | undefined {
+  let descriptor: PropertyDescriptor | undefined;
+  try {
+    descriptor = Object.getOwnPropertyDescriptor(owner, key);
+  } catch {
+    return undefined;
+  }
+  if (descriptor === undefined || !('value' in descriptor)) {
+    return undefined;
+  }
+  if (descriptor.configurable !== true && descriptor.writable !== true) {
+    return undefined;
+  }
+  try {
+    Object.defineProperty(owner, key, { ...descriptor, value });
+  } catch {
+    return undefined;
+  }
+  return () => {
+    try {
+      const current = Object.getOwnPropertyDescriptor(owner, key);
+      if (current !== undefined && current.value === value) {
+        Object.defineProperty(owner, key, descriptor);
+      }
+    } catch {
+      // The page may have made the property non-configurable after install.
+    }
+  };
+}
+
+function isThenable(value: unknown): value is PromiseLike<unknown> {
+  try {
+    return (
+      value !== null &&
+      (typeof value === 'object' || typeof value === 'function') &&
+      typeof (value as { then?: unknown }).then === 'function'
+    );
+  } catch {
+    return false;
+  }
 }
 
 function currentPageUrl(scope: SocialHookWindow): string {
@@ -214,6 +266,14 @@ async function readResponseText(
   }
 }
 
+/**
+ * Installs fetch/XHR observation on one window.
+ *
+ * Only one hook may be active per window: XHR methods live on the shared
+ * `XMLHttpRequest.prototype`, so concurrent direct calls would nest proxies and
+ * dispose out of order. `installSocialHookControl` enforces this; direct
+ * callers must not run two hooks against the same window.
+ */
 export function createSocialHook(options: SocialHookOptions): SocialHook {
   const scope: SocialHookWindow = options.target ?? window;
   const isAllowed = options.isAllowed;
@@ -230,7 +290,8 @@ export function createSocialHook(options: SocialHookOptions): SocialHook {
 
   let disposed = false;
   let inspected = 0;
-  const xhrCleanups = new Map<XMLHttpRequest, () => void>();
+  const xhrUrls = new WeakMap<object, URL | undefined>();
+  const xhrWatches = new Map<XMLHttpRequest, () => void>();
 
   function allowed(url: URL): boolean {
     try {
@@ -382,121 +443,181 @@ export function createSocialHook(options: SocialHookOptions): SocialHook {
     }
   }
 
-  function instrumentXhr(xhr: XMLHttpRequest): void {
-    const state: { url: URL | undefined } = { url: undefined };
-    // Kept unbound so a page that calls open with a different receiver keeps
-    // its original behaviour; the patched call applies it to `this`.
-    // eslint-disable-next-line typescript/unbound-method -- called with apply(this)
-    const originalOpen = xhr.open;
-    const patchedOpen = function (
-      this: XMLHttpRequest,
-      method: string,
-      url: string | URL,
-      ...rest: unknown[]
-    ): void {
-      state.url = toAbsoluteUrl(url, baseUrl(scope));
-      (originalOpen as (...args: unknown[]) => void).apply(this, [method, url, ...rest]);
-    };
+  function installXhrWatch(xhr: XMLHttpRequest): void {
+    if (disposed || xhrWatches.has(xhr)) {
+      return;
+    }
 
     function cleanup(): void {
-      xhrCleanups.delete(xhr);
-      // Drop the only hook-owned reference to the response URL and response.
-      state.url = undefined;
+      // Deleting first makes a terminal event and dispose idempotent.
+      if (!xhrWatches.delete(xhr)) {
+        return;
+      }
+      xhrUrls.delete(xhr);
       for (const type of ['load', 'error', 'abort', 'timeout'] as const) {
         try {
-          if (type === 'load') {
-            xhr.removeEventListener('load', onLoad);
-          } else {
-            xhr.removeEventListener(type, cleanup);
-          }
+          xhr.removeEventListener(type, type === 'load' ? onLoad : onFailure);
         } catch {
           // The instance may already be unusable.
         }
       }
-      try {
-        if ((xhr as { open: unknown }).open === patchedOpen) {
-          xhr.open = originalOpen;
-        }
-      } catch {
-        // Leave a partially patched instance rather than throwing on cleanup.
-      }
     }
 
-    const onLoad = (): void => {
+    function onLoad(): void {
       try {
-        inspectXhrResponse(xhr, state.url);
+        inspectXhrResponse(xhr, xhrUrls.get(xhr));
       } finally {
         cleanup();
       }
-    };
+    }
 
+    function onFailure(): void {
+      cleanup();
+    }
+
+    // Register before adding listeners so a failed add cannot leak the instance.
+    xhrWatches.set(xhr, cleanup);
     try {
-      xhr.open = patchedOpen as XhrOpen as XMLHttpRequest['open'];
       xhr.addEventListener('load', onLoad);
-      xhr.addEventListener('error', cleanup);
-      xhr.addEventListener('abort', cleanup);
-      xhr.addEventListener('timeout', cleanup);
-      xhrCleanups.set(xhr, cleanup);
+      xhr.addEventListener('error', onFailure);
+      xhr.addEventListener('abort', onFailure);
+      xhr.addEventListener('timeout', onFailure);
     } catch {
       cleanup();
     }
   }
 
-  // Kept unbound so the wrapper can pass the page's original receiver through.
-  // eslint-disable-next-line typescript/unbound-method -- called with call(this)
-  const originalFetch = scope.fetch;
-  const wrappedFetch = function (
-    this: unknown,
-    input: RequestInfo | URL,
-    init?: RequestInit,
-  ): Promise<Response> {
-    const result = (originalFetch as FetchLike).call(this, input, init);
+  const fetchOwner = findPropertyOwner(scope, 'fetch');
+  let originalFetch: typeof scope.fetch | undefined;
+  try {
+    originalFetch = scope.fetch;
+  } catch {
+    originalFetch = undefined;
+  }
+  let restoreFetch: (() => void) | undefined;
+  if (fetchOwner !== undefined && typeof originalFetch === 'function') {
     try {
-      const url = toAbsoluteUrl(input, baseUrl(scope));
-      if (url !== undefined && allowed(url)) {
-        void result.then(
-          (response) => {
-            void inspectFetchResponse(url, response);
-          },
-          () => undefined,
-        );
-      }
+      const proxy = new Proxy(originalFetch, {
+        apply(target, thisArg, args) {
+          // Reflect.apply keeps the page's receiver and lets a synchronous
+          // throw from the original propagate untouched.
+          const result = Reflect.apply(target, thisArg, args) as unknown;
+          try {
+            const url = toAbsoluteUrl(args[0], baseUrl(scope));
+            if (url !== undefined && allowed(url) && isThenable(result)) {
+              void (result as Promise<Response>).then(
+                (response) => {
+                  void inspectFetchResponse(url, response).catch(() => undefined);
+                },
+                () => undefined,
+              );
+            }
+          } catch {
+            // Observation setup must never change the returned promise or throw.
+          }
+          return result;
+        },
+      });
+      restoreFetch = replaceDataProperty(fetchOwner, 'fetch', proxy);
     } catch {
-      // Observation setup must never change the returned promise or throw.
-    }
-    return result;
-  };
-
-  let fetchInstalled = false;
-  if (typeof originalFetch === 'function') {
-    try {
-      scope.fetch = wrappedFetch as typeof scope.fetch;
-      fetchInstalled = scope.fetch === wrappedFetch;
-    } catch {
-      fetchInstalled = false;
+      restoreFetch = undefined;
     }
   }
 
-  const OriginalXhr = scope.XMLHttpRequest;
-  let wrappedXhr: typeof XMLHttpRequest | undefined;
-  let xhrInstalled = false;
-  if (typeof OriginalXhr === 'function') {
+  const xhrOwner = findPropertyOwner(scope, 'XMLHttpRequest');
+  let OriginalXhr: typeof scope.XMLHttpRequest | undefined;
+  try {
+    OriginalXhr = scope.XMLHttpRequest;
+  } catch {
+    OriginalXhr = undefined;
+  }
+  const xhrPrototype = typeof OriginalXhr === 'function' ? OriginalXhr.prototype : undefined;
+  // Kept unbound so the Proxy can apply the page's receiver to the original.
+  // eslint-disable-next-line typescript/unbound-method -- called with apply(this)
+  const originalOpen = xhrPrototype?.open;
+  // eslint-disable-next-line typescript/unbound-method -- called with apply(this)
+  const originalSend = xhrPrototype?.send;
+  let restoreXhr: (() => void) | undefined;
+  let restoreOpen: (() => void) | undefined;
+  let restoreSend: (() => void) | undefined;
+  let restoreConstructor: (() => void) | undefined;
+
+  if (
+    xhrOwner !== undefined &&
+    OriginalXhr !== undefined &&
+    typeof OriginalXhr === 'function' &&
+    xhrPrototype !== undefined &&
+    typeof originalOpen === 'function' &&
+    typeof originalSend === 'function'
+  ) {
     try {
-      wrappedXhr = new Proxy(OriginalXhr, {
-        construct(target, args, newTarget) {
-          const instance = Reflect.construct(target, args, newTarget) as XMLHttpRequest;
+      const patchedOpen = new Proxy(originalOpen, {
+        apply(target, thisArg, args) {
           try {
-            instrumentXhr(instance);
+            if (typeof thisArg === 'object' && thisArg !== null) {
+              xhrUrls.set(thisArg, toAbsoluteUrl(args[1], baseUrl(scope)));
+            }
+          } catch {
+            // URL capture is optional; the original open call still runs.
+          }
+          return Reflect.apply(target, thisArg, args);
+        },
+      });
+      const patchedSend = new Proxy(originalSend, {
+        apply(target, thisArg, args) {
+          const result = Reflect.apply(target, thisArg, args);
+          try {
+            if (typeof thisArg === 'object' && thisArg !== null) {
+              installXhrWatch(thisArg as XMLHttpRequest);
+            }
           } catch {
             // A failed instrument still returns a working XHR.
           }
-          return instance;
+          return result;
         },
       });
-      scope.XMLHttpRequest = wrappedXhr;
-      xhrInstalled = scope.XMLHttpRequest === wrappedXhr;
+
+      const proxy = new Proxy(OriginalXhr, {
+        construct(target, args, newTarget) {
+          return Reflect.construct(target, args, newTarget) as XMLHttpRequest;
+        },
+      });
+      restoreOpen = replaceDataProperty(xhrPrototype, 'open', patchedOpen);
+      restoreSend = replaceDataProperty(xhrPrototype, 'send', patchedSend);
+      // Instances inherit `constructor` from the prototype; leaving it native
+      // would expose the wrapper through `xhr.constructor`.
+      restoreConstructor = replaceDataProperty(xhrPrototype, 'constructor', proxy);
+      if (
+        restoreOpen !== undefined &&
+        restoreSend !== undefined &&
+        restoreConstructor !== undefined
+      ) {
+        restoreXhr = replaceDataProperty(xhrOwner, 'XMLHttpRequest', proxy);
+      }
+      if (
+        restoreOpen === undefined ||
+        restoreSend === undefined ||
+        restoreConstructor === undefined ||
+        restoreXhr === undefined
+      ) {
+        restoreOpen?.();
+        restoreSend?.();
+        restoreConstructor?.();
+        restoreXhr?.();
+        restoreOpen = undefined;
+        restoreSend = undefined;
+        restoreConstructor = undefined;
+        restoreXhr = undefined;
+      }
     } catch {
-      xhrInstalled = false;
+      restoreOpen?.();
+      restoreSend?.();
+      restoreConstructor?.();
+      restoreXhr?.();
+      restoreOpen = undefined;
+      restoreSend = undefined;
+      restoreConstructor = undefined;
+      restoreXhr = undefined;
     }
   }
 
@@ -506,29 +627,20 @@ export function createSocialHook(options: SocialHookOptions): SocialHook {
         return;
       }
       disposed = true;
-      for (const cleanup of xhrCleanups.values()) {
+      for (const cleanup of xhrWatches.values()) {
         try {
           cleanup();
         } catch {
           // Continue restoring the rest of the page hooks.
         }
       }
-      xhrCleanups.clear();
+      xhrWatches.clear();
 
-      try {
-        if (fetchInstalled && scope.fetch === wrappedFetch) {
-          scope.fetch = originalFetch;
-        }
-      } catch {
-        // The page may have frozen its window object after load.
-      }
-      try {
-        if (xhrInstalled && wrappedXhr !== undefined && scope.XMLHttpRequest === wrappedXhr) {
-          scope.XMLHttpRequest = OriginalXhr;
-        }
-      } catch {
-        // Same as fetch: never throw from dispose.
-      }
+      restoreFetch?.();
+      restoreOpen?.();
+      restoreSend?.();
+      restoreConstructor?.();
+      restoreXhr?.();
     },
     observedCount(): number {
       return inspected;

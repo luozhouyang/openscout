@@ -139,6 +139,12 @@ function message(overrides: Partial<SocialHookObservation> = {}): SocialHookObse
   };
 }
 
+function withoutStatus(observation: SocialHookObservation): SocialHookObservation {
+  const value: Partial<SocialHookObservation> = observation;
+  delete value.status;
+  return value as SocialHookObservation;
+}
+
 describe('createPageNormalizer acceptance', () => {
   it('enqueues valid posts and comments and surfaces adapter warnings', async () => {
     const normalize = normalizeReturning({
@@ -292,6 +298,85 @@ describe('createPageNormalizer dedupe', () => {
     expect(result).toMatchObject({ posts: 1, comments: 1 });
     expect(queue.posts).toHaveLength(1);
     expect(queue.comments).toHaveLength(1);
+  });
+});
+
+describe('createPageNormalizer status guard', () => {
+  it.each([403, 429, 500])('skips a %i response without consulting the adapter', async (status) => {
+    const normalize = emptyNormalize();
+    const matchesResponse = vi.fn(() => true);
+    const queue = new RecordingQueue();
+    const { normalizer } = setup({
+      adapter: adapterWith(normalize, { matchesResponse }),
+      queue,
+    });
+
+    const result = await normalizer.accept(message({ status }));
+
+    expect(result).toEqual({
+      posts: 0,
+      comments: 0,
+      warnings: [`HTTP ${status} response skipped for www.reddit.com/api/comments.`],
+    });
+    expect(matchesResponse).not.toHaveBeenCalled();
+    expect(normalize).not.toHaveBeenCalled();
+    expect(queue.posts).toHaveLength(0);
+    expect(queue.comments).toHaveLength(0);
+  });
+
+  it('normalizes a 2xx response and forwards its status to the adapter', async () => {
+    const normalize = emptyNormalize();
+    const { normalizer } = setup({ adapter: adapterWith(normalize) });
+
+    const result = await normalizer.accept(message({ status: 200 }));
+
+    expect(result).toEqual({ posts: 0, comments: 0, warnings: [] });
+    expect(normalize).toHaveBeenCalledTimes(1);
+    expect(normalize.mock.calls[0]?.[0]?.status).toBe(200);
+  });
+
+  it('keeps normalizing when the status is missing', async () => {
+    const normalize = emptyNormalize();
+    const { normalizer } = setup({ adapter: adapterWith(normalize) });
+
+    const result = await normalizer.accept(withoutStatus(message()));
+
+    expect(result).toEqual({ posts: 0, comments: 0, warnings: [] });
+    expect(normalize).toHaveBeenCalledTimes(1);
+    expect(normalize.mock.calls[0]?.[0]).not.toHaveProperty('status');
+  });
+
+  it.each([600, 403.5, Number.NaN])(
+    'neither fails on nor forwards the invalid status %s',
+    async (status) => {
+      const normalize = emptyNormalize();
+      const { normalizer } = setup({ adapter: adapterWith(normalize) });
+
+      const result = await normalizer.accept(message({ status }));
+
+      expect(result).toEqual({ posts: 0, comments: 0, warnings: [] });
+      expect(normalize).toHaveBeenCalledTimes(1);
+      expect(normalize.mock.calls[0]?.[0]).not.toHaveProperty('status');
+    },
+  );
+
+  it('never includes the query string in the status warning', async () => {
+    const normalize = emptyNormalize();
+    const { normalizer } = setup({ adapter: adapterWith(normalize) });
+
+    const result = await normalizer.accept(
+      message({
+        status: 403,
+        url: new URL('https://www.reddit.com/api/comments?post=post-1&query=mug#thread'),
+      }),
+    );
+
+    expect(result.warnings).toHaveLength(1);
+    const warning = result.warnings[0] ?? '';
+    expect(warning).toBe('HTTP 403 response skipped for www.reddit.com/api/comments.');
+    expect(warning).not.toContain('post=post-1');
+    expect(warning).not.toContain('?');
+    expect(warning).not.toContain('#');
   });
 });
 

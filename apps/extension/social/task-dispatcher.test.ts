@@ -89,6 +89,8 @@ interface Harness {
   dispatcher: SocialTaskDispatcher;
   manager: TabManager;
   created: string[];
+  /** Options each fake tab creation received, in creation order. */
+  opened: { url: string; active: boolean }[];
   closed: number[];
   arms: { tabId: number; message: Record<string, unknown> }[];
   sent: MessageEnvelope[];
@@ -115,6 +117,7 @@ interface HarnessOptions {
 
 function harness(options: HarnessOptions = {}): Harness {
   const created: string[] = [];
+  const opened: { url: string; active: boolean }[] = [];
   const closed: number[] = [];
   const arms: { tabId: number; message: Record<string, unknown> }[] = [];
   const sent: MessageEnvelope[] = [];
@@ -125,8 +128,9 @@ function harness(options: HarnessOptions = {}): Harness {
   const manager = new TabManager({
     readyTimeoutMs: 1_000,
     pollIntervalMs: 1,
-    createTab: async (url) => {
+    createTab: async (url, active) => {
       created.push(url);
+      opened.push({ url, active });
       return nextTabId++;
     },
     closeTab: async (tabId) => {
@@ -168,7 +172,7 @@ function harness(options: HarnessOptions = {}): Harness {
     ...(options.sendToTab === undefined ? {} : { sendToTab: options.sendToTab }),
   });
 
-  return { dispatcher, manager, created, closed, arms, sent, sleeps };
+  return { dispatcher, manager, created, opened, closed, arms, sent, sleeps };
 }
 
 function statuses(sent: MessageEnvelope[]): SocialCaptureStatus[] {
@@ -436,6 +440,52 @@ describe('createSocialTaskDispatcher detail navigation', () => {
     await vi.waitFor(() => {
       expect(fake.closed).toEqual([2, 3, 1]);
     });
+  });
+
+  it('opens every detail tab in the foreground, one at a time', async () => {
+    let dispatcher: SocialTaskDispatcher;
+    const fake = harness({
+      onArm: (tabId) => {
+        if (tabId === 1) {
+          return;
+        }
+        queueMicrotask(() => {
+          void dispatcher.handleContentMessage('task-1', {
+            type: SOCIAL_CAPTURE_DETAIL_COMPLETE_MESSAGE,
+            taskId: 'task-1',
+          });
+        });
+      },
+    });
+    dispatcher = fake.dispatcher;
+
+    await fake.dispatcher.accept(task({ depth: 'posts_metrics_comments', maxDetailPosts: 2 }));
+    const searchBatch = batch({ records: [record(0), record(1)], done: false });
+    await fake.dispatcher.handleContentMessage(
+      'task-1',
+      contentMessage(SOCIAL_CAPTURE_BATCH_ENVELOPE_TYPE, searchBatch),
+    );
+    fake.dispatcher.handleAck({
+      batchId: searchBatch.batchId,
+      status: 'accepted',
+      retryable: false,
+    });
+
+    await fake.dispatcher.handleContentMessage('task-1', {
+      type: SOCIAL_CAPTURE_SEARCH_COMPLETE_MESSAGE,
+      taskId: 'task-1',
+    });
+
+    // The search tab is active, and so is every detail tab: a hidden detail
+    // page is a fingerprinting/throttling signal.
+    expect(fake.opened).toEqual([
+      { url: SEARCH_URL, active: true },
+      { url: 'https://www.reddit.com/r/mugs/comments/0', active: true },
+      { url: 'https://www.reddit.com/r/mugs/comments/1', active: true },
+    ]);
+    // Still one detail tab at a time: each closes before the next opens.
+    expect(fake.closed).toEqual([2, 3]);
+    expect(fake.sleeps).toEqual([2000, 2000]);
   });
 
   it('finalizes partial when the search phase never completes', async () => {
@@ -1144,6 +1194,111 @@ describe('createSocialTaskDispatcher fatal stops', () => {
 
     await fake.dispatcher.cancel('task-1');
     expect(fake.dispatcher.status('task-1')?.status).toBe('failed');
+  });
+
+  it.each([
+    ['RATE_LIMITED', 'RATE_LIMITED'],
+    ['FORBIDDEN', 'FORBIDDEN'],
+  ])(
+    'finalizes once when content reports %s during the search phase and opens no detail tab',
+    async (rawCode, expectedCode) => {
+      const fake = harness();
+      await fake.dispatcher.accept(task({ depth: 'posts_metrics_comments', maxDetailPosts: 2 }));
+      const searchBatch = batch({ records: [record(0), record(1)], done: false });
+      await fake.dispatcher.handleContentMessage(
+        'task-1',
+        contentMessage(SOCIAL_CAPTURE_BATCH_ENVELOPE_TYPE, searchBatch),
+      );
+      fake.dispatcher.handleAck({
+        batchId: searchBatch.batchId,
+        status: 'accepted',
+        retryable: false,
+      });
+
+      const failure = contentMessage(SOCIAL_CAPTURE_STATUS_ENVELOPE_TYPE, {
+        taskId: 'task-1',
+        status: 'failed',
+        errorCode: rawCode,
+        message: `the platform returned ${rawCode}`,
+      });
+      await fake.dispatcher.handleContentMessage('task-1', failure);
+      // A duplicate failure report must not finalize or emit a status twice.
+      await fake.dispatcher.handleContentMessage('task-1', failure);
+
+      expect(fake.dispatcher.status('task-1')).toMatchObject({
+        status: 'failed',
+        errorCode: expectedCode,
+        progress: { posts: 2 },
+      });
+      const terminal = statuses(fake.sent).filter((status) => status.status === 'failed');
+      expect(terminal).toHaveLength(1);
+      expect(terminal[0]).toMatchObject({
+        taskId: 'task-1',
+        status: 'failed',
+        errorCode: expectedCode,
+      });
+      expect(fake.closed).toEqual([1]);
+      // No retry and no detail navigation.
+      expect(fake.arms).toHaveLength(1);
+      expect(fake.opened).toEqual([{ url: SEARCH_URL, active: true }]);
+
+      // A search-complete racing the fatal status must not open a detail tab.
+      await fake.dispatcher.handleContentMessage('task-1', {
+        type: SOCIAL_CAPTURE_SEARCH_COMPLETE_MESSAGE,
+        taskId: 'task-1',
+      });
+      expect(fake.opened).toEqual([{ url: SEARCH_URL, active: true }]);
+      expect(fake.arms).toHaveLength(1);
+      expect(fake.closed).toEqual([1]);
+    },
+  );
+
+  it('stops an in-flight detail capture on a failed status and opens no further detail tab', async () => {
+    const fake = harness();
+
+    await fake.dispatcher.accept(task({ depth: 'posts_metrics_comments', maxDetailPosts: 2 }));
+    const searchBatch = batch({ records: [record(0), record(1)], done: false });
+    await fake.dispatcher.handleContentMessage(
+      'task-1',
+      contentMessage(SOCIAL_CAPTURE_BATCH_ENVELOPE_TYPE, searchBatch),
+    );
+    fake.dispatcher.handleAck({
+      batchId: searchBatch.batchId,
+      status: 'accepted',
+      retryable: false,
+    });
+
+    const pending = fake.dispatcher.handleContentMessage('task-1', {
+      type: SOCIAL_CAPTURE_SEARCH_COMPLETE_MESSAGE,
+      taskId: 'task-1',
+    });
+    await vi.waitFor(() => {
+      expect(fake.arms).toHaveLength(2);
+    });
+    expect(fake.opened).toHaveLength(2);
+
+    await fake.dispatcher.handleContentMessage(
+      'task-1',
+      contentMessage(SOCIAL_CAPTURE_STATUS_ENVELOPE_TYPE, {
+        taskId: 'task-1',
+        status: 'failed',
+        errorCode: 'RATE_LIMITED',
+        message: 'the platform rate limited the detail page',
+      }),
+    );
+    await pending;
+
+    expect(fake.dispatcher.status('task-1')).toMatchObject({
+      status: 'failed',
+      errorCode: 'RATE_LIMITED',
+    });
+    // The detail loop stopped instead of arming the next planned detail tab.
+    expect(fake.opened).toHaveLength(2);
+    expect(fake.arms).toHaveLength(2);
+    expect(fake.closed).toEqual(expect.arrayContaining([1, 2]));
+    expect(fake.closed).toHaveLength(2);
+    const terminal = statuses(fake.sent).filter((status) => status.status === 'failed');
+    expect(terminal).toHaveLength(1);
   });
 
   it('reports a capture with no rows as failed after the done marker is acknowledged', async () => {

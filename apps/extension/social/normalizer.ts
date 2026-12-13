@@ -70,6 +70,20 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** Host and path only: a warning must never carry query strings or fragments. */
+function endpointLabel(url: URL): string {
+  return `${url.host}${url.pathname}`;
+}
+
+/**
+ * The only statuses the bridge accepts from the page hook. One validator guards
+ * both decisions: a valid >= 400 status stops normalization, and only a valid
+ * status ever reaches the adapter.
+ */
+function isHttpStatus(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 100 && value <= 599;
+}
+
 function addWarning(result: PageNormalizerResult, warning: string): void {
   if (result.warnings.length >= SOCIAL_CAPTURE_BATCH_MAX_WARNINGS) {
     return;
@@ -222,6 +236,19 @@ export function createPageNormalizer(options: PageNormalizerOptions): PageNormal
     message: SocialHookObservation,
     result: PageNormalizerResult,
   ): Promise<void> {
+    // Defense in depth: a rejection or throttle page is not data. The content
+    // script owns the real stop path, but the adapter must never turn a 4xx/5xx
+    // body into an empty-but-valid shape (or a burst of shape warnings).
+    // A malformed direct-call status (NaN, a fraction, out of range) is not an
+    // HTTP failure and is simply not forwarded; keep the pre-guard behavior.
+    const status = message.status;
+    if (isHttpStatus(status) && status >= 400) {
+      const label =
+        message.url instanceof URL ? endpointLabel(message.url) : 'the observed endpoint';
+      addWarning(result, `HTTP ${status} response skipped for ${label}.`);
+      return;
+    }
+
     const adapter = registry.forUrl(pageUrl);
     if (adapter === undefined) {
       addWarning(
@@ -271,6 +298,7 @@ export function createPageNormalizer(options: PageNormalizerOptions): PageNormal
     try {
       output = adapter.normalize({
         url: message.url,
+        ...(isHttpStatus(message.status) ? { status: message.status } : {}),
         body: message.body,
         pageUrl,
         capturedAt: captured.capturedAt,

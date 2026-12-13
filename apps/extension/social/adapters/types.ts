@@ -27,6 +27,11 @@ export interface SocialAdapterCapabilities {
 export interface SocialNormalizeInput {
   /** Response URL the MAIN-world hook observed. */
   url: URL;
+  /**
+   * HTTP status the hook reported. Adapters see only a valid 100..399 status or
+   * an absent status: the normalizer skips 4xx/5xx and invalid values.
+   */
+  status?: number;
   /** Parsed JSON body or HTML partial text, untrusted until validated. */
   body: unknown;
   /** Page that produced the response. */

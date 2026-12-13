@@ -1069,7 +1069,9 @@ export function createSocialTaskDispatcher(
 
         let tabId: number | undefined;
         try {
-          tabId = await tabs.openTaskTab(url, { active: false });
+          // Detail pages are opened in the foreground: hidden tabs are a
+          // fingerprinting/throttling signal and may capture nothing.
+          tabId = await tabs.openTaskTab(url, { active: true });
           addOwnedTab(taskId, tabId);
           activeDetailTabs.set(taskId, tabId);
           if (store.get(taskId) === undefined || isSocialTaskTerminal(store.get(taskId)!.status)) {

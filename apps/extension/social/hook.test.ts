@@ -1,3 +1,4 @@
+/* eslint-disable typescript/unbound-method -- tests compare and stringify method identity */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createSocialHook, SOCIAL_HOOK_CHANNEL, type SocialHookMessage } from './hook.ts';
@@ -197,6 +198,18 @@ function newXhr(target: HookWindow): FakeXhr {
   return new (target.XMLHttpRequest as unknown as typeof FakeXhr)();
 }
 
+function fakeInheritedTarget(fetchImpl: FetchLike): {
+  target: HookWindow;
+  prototype: { fetch: FetchLike; XMLHttpRequest: typeof FakeXhr };
+} {
+  const prototype = { fetch: fetchImpl, XMLHttpRequest: FakeXhr };
+  const target = Object.assign(Object.create(prototype), {
+    location: { href: PAGE_URL, origin: PAGE_ORIGIN },
+    postMessage: vi.fn(),
+  }) as unknown as HookWindow;
+  return { target, prototype };
+}
+
 function requestPath(input: RequestInfo | URL): string {
   if (typeof input === 'string') {
     return input;
@@ -219,6 +232,228 @@ function messages(posted: unknown[]): SocialHookMessage[] {
 
 afterEach(() => {
   vi.restoreAllMocks();
+});
+
+describe('native-looking instrumentation', () => {
+  it('patches fetch as a proxy on its descriptor owner', async () => {
+    const originalFetch = vi.fn(() =>
+      Promise.resolve(makeResponse({ body: { ok: true } }) as unknown as Response),
+    );
+    const target = fakeTarget(originalFetch);
+    const posted: unknown[] = [];
+    const hook = createSocialHook({
+      target,
+      isAllowed: () => true,
+      post: (message) => posted.push(message),
+    });
+
+    try {
+      expect(Object.hasOwn(target, 'fetch')).toBe(true);
+      const installed = target.fetch as unknown as { name: string; length: number };
+      expect(Function.prototype.toString.call(target.fetch)).toContain('[native code]');
+      expect(installed.name).toBe(originalFetch.name);
+      expect(installed.length).toBe(originalFetch.length);
+      // The descriptor flags survive the in-place replacement.
+      const descriptor = Object.getOwnPropertyDescriptor(target, 'fetch');
+      expect(descriptor).toMatchObject({ enumerable: true, writable: true, configurable: true });
+
+      await target.fetch('/api/posts');
+      await flush();
+      expect(posted).toHaveLength(1);
+    } finally {
+      hook.dispose();
+    }
+
+    expect(target.fetch).toBe(originalFetch);
+  });
+
+  it('patches an inherited fetch without adding an own property', async () => {
+    const originalFetch = vi.fn(() =>
+      Promise.resolve(makeResponse({ body: { ok: true } }) as unknown as Response),
+    );
+    const { target, prototype } = fakeInheritedTarget(originalFetch);
+    const posted: unknown[] = [];
+    const hook = createSocialHook({
+      target,
+      isAllowed: () => true,
+      post: (message) => posted.push(message),
+    });
+
+    try {
+      expect(Object.hasOwn(target, 'fetch')).toBe(false);
+      expect(prototype.fetch).not.toBe(originalFetch);
+      await target.fetch('/api/posts');
+      await flush();
+      expect(posted).toHaveLength(1);
+      expect(Object.hasOwn(target, 'fetch')).toBe(false);
+    } finally {
+      hook.dispose();
+    }
+
+    expect(prototype.fetch).toBe(originalFetch);
+    expect(Object.hasOwn(target, 'fetch')).toBe(false);
+  });
+
+  it('preserves a non-enumerable fetch descriptor', async () => {
+    const originalFetch = vi.fn(() =>
+      Promise.resolve(makeResponse({ body: { ok: true } }) as unknown as Response),
+    );
+    const target = fakeTarget(vi.fn());
+    Object.defineProperty(target, 'fetch', {
+      value: originalFetch,
+      writable: true,
+      enumerable: false,
+      configurable: true,
+    });
+    const posted: unknown[] = [];
+    const hook = createSocialHook({
+      target,
+      isAllowed: () => true,
+      post: (message) => posted.push(message),
+    });
+
+    try {
+      expect(Object.getOwnPropertyDescriptor(target, 'fetch')).toMatchObject({
+        enumerable: false,
+        writable: true,
+        configurable: true,
+      });
+      expect(Function.prototype.toString.call(target.fetch)).toContain('[native code]');
+      await target.fetch('/api/posts');
+      await flush();
+      expect(posted).toHaveLength(1);
+    } finally {
+      hook.dispose();
+    }
+
+    expect(Object.getOwnPropertyDescriptor(target, 'fetch')).toMatchObject({
+      value: originalFetch,
+      enumerable: false,
+      writable: true,
+      configurable: true,
+    });
+  });
+
+  it('propagates a synchronous fetch throw without observing', () => {
+    const target = fakeTarget(
+      vi.fn(() => {
+        throw new Error('sync boom');
+      }),
+    );
+    const posted: unknown[] = [];
+    const hook = createSocialHook({
+      target,
+      isAllowed: () => true,
+      post: (message) => posted.push(message),
+    });
+
+    try {
+      expect(() => target.fetch('/api/posts')).toThrow('sync boom');
+      expect(posted).toHaveLength(0);
+    } finally {
+      hook.dispose();
+    }
+  });
+
+  it('skips a hostile fetch getter and still hooks XHR', async () => {
+    const target = {
+      get fetch(): never {
+        throw new Error('fetch getter must not escape');
+      },
+      XMLHttpRequest: FakeXhr,
+      location: { href: PAGE_URL, origin: PAGE_ORIGIN },
+      postMessage: vi.fn(),
+    } as unknown as HookWindow;
+    const posted: unknown[] = [];
+    const hook = createSocialHook({
+      target,
+      isAllowed: () => true,
+      post: (message) => posted.push(message),
+    });
+
+    try {
+      const xhr = newXhr(target);
+      xhr.open('GET', '/api/comments');
+      xhr.send();
+      xhr.respond({ json: { comments: [] } });
+      await flush();
+      expect(posted).toHaveLength(1);
+    } finally {
+      hook.dispose();
+    }
+  });
+
+  it('skips a hostile XMLHttpRequest getter and still hooks fetch', async () => {
+    const target = {
+      fetch: vi.fn(() =>
+        Promise.resolve(makeResponse({ body: { ok: true } }) as unknown as Response),
+      ),
+      get XMLHttpRequest(): never {
+        throw new Error('XHR getter must not escape');
+      },
+      location: { href: PAGE_URL, origin: PAGE_ORIGIN },
+      postMessage: vi.fn(),
+    } as unknown as HookWindow;
+    const posted: unknown[] = [];
+    const hook = createSocialHook({
+      target,
+      isAllowed: () => true,
+      post: (message) => posted.push(message),
+    });
+
+    try {
+      await target.fetch('/api/posts');
+      await flush();
+      expect(posted).toHaveLength(1);
+    } finally {
+      hook.dispose();
+    }
+  });
+
+  it('proxies XHR methods on the prototype and restores them on dispose', async () => {
+    const target = fakeTarget(vi.fn());
+    const originalOpen = FakeXhr.prototype.open;
+    const originalSend = FakeXhr.prototype.send;
+    const posted: unknown[] = [];
+    const hook = createSocialHook({
+      target,
+      isAllowed: () => true,
+      post: (message) => posted.push(message),
+    });
+
+    try {
+      expect(Object.hasOwn(target, 'XMLHttpRequest')).toBe(true);
+      expect(target.XMLHttpRequest).not.toBe(FakeXhr as unknown as typeof XMLHttpRequest);
+      expect(FakeXhr.prototype.open).not.toBe(originalOpen);
+      expect(FakeXhr.prototype.send).not.toBe(originalSend);
+      expect(newXhr(target).constructor).toBe(target.XMLHttpRequest);
+
+      const xhr = newXhr(target);
+      expect(Object.hasOwn(xhr, 'open')).toBe(false);
+      expect(Object.hasOwn(xhr, 'send')).toBe(false);
+      expect(Function.prototype.toString.call(xhr.open)).toContain('[native code]');
+      expect(Function.prototype.toString.call(xhr.send)).toContain('[native code]');
+      const open = xhr.open as unknown as { name: string; length: number };
+      const send = xhr.send as unknown as { name: string; length: number };
+      expect(open.name).toBe(originalOpen.name);
+      expect(open.length).toBe(originalOpen.length);
+      expect(send.name).toBe(originalSend.name);
+      expect(send.length).toBe(originalSend.length);
+
+      xhr.open('GET', '/api/comments');
+      xhr.send();
+      xhr.respond({ json: { comments: [] } });
+      await flush();
+      expect(posted).toHaveLength(1);
+    } finally {
+      hook.dispose();
+    }
+
+    expect(FakeXhr.prototype.open).toBe(originalOpen);
+    expect(FakeXhr.prototype.send).toBe(originalSend);
+    expect(newXhr(target).constructor).toBe(FakeXhr);
+    expect(target.XMLHttpRequest).toBe(FakeXhr as unknown as typeof XMLHttpRequest);
+  });
 });
 
 describe('createSocialHook fetch observation', () => {
@@ -694,6 +929,7 @@ describe('createSocialHook XMLHttpRequest observation', () => {
     for (const responseType of ['', 'text'] as const) {
       const xhr = newXhr(target);
       xhr.open('GET', '/svc/shreddit/search/?q=ceramic+mug&type=posts');
+      xhr.send();
       xhr.respond({ text: PARTIAL_HTML, contentType: PARTIAL_CONTENT_TYPE, responseType });
     }
     await flush();
@@ -719,6 +955,7 @@ describe('createSocialHook XMLHttpRequest observation', () => {
 
     const jsonTyped = newXhr(target);
     jsonTyped.open('GET', '/svc/shreddit/search/json');
+    jsonTyped.send();
     jsonTyped.respond({
       responseType: 'json',
       json: { not: 'the raw fragment' },
@@ -727,10 +964,12 @@ describe('createSocialHook XMLHttpRequest observation', () => {
 
     const htmlTyped = newXhr(target);
     htmlTyped.open('GET', '/svc/shreddit/search/html');
+    htmlTyped.send();
     htmlTyped.respond({ text: PARTIAL_HTML, contentType: 'text/html' });
 
     const blocked = newXhr(target);
     blocked.open('GET', '/svc/shreddit/search/blocked');
+    blocked.send();
     blocked.respond({ text: PARTIAL_HTML, contentType: PARTIAL_CONTENT_TYPE });
 
     await flush();
@@ -754,6 +993,7 @@ describe('createSocialHook XMLHttpRequest observation', () => {
 
     const xhr = newXhr(target);
     xhr.open('GET', '/api/comments');
+    xhr.send();
     xhr.respond({ responseType: 'json', json: { comments: [{ id: 'c-1' }] } });
     await flush();
 
@@ -773,22 +1013,27 @@ describe('createSocialHook XMLHttpRequest observation', () => {
 
     const image = newXhr(target);
     image.open('GET', '/image');
+    image.send();
     image.respond({ json: {}, contentType: 'image/png' });
 
     const blob = newXhr(target);
     blob.open('GET', '/blob');
+    blob.send();
     blob.respond({ json: {}, responseType: 'blob' });
 
     const oversized = newXhr(target);
     oversized.open('GET', '/oversized');
+    oversized.send();
     oversized.respond({ json: { value: 'too large' }, contentLength: '99' });
 
     const blocked = newXhr(target);
     blocked.open('GET', '/blocked');
+    blocked.send();
     blocked.respond({ json: { ok: true } });
 
     const malformed = newXhr(target);
     malformed.open('GET', '/malformed');
+    malformed.send();
     malformed.respond({ text: '{' });
 
     await flush();
@@ -809,6 +1054,7 @@ describe('createSocialHook XMLHttpRequest observation', () => {
 
     const xhr = newXhr(target);
     xhr.open('GET', '/api/comments');
+    xhr.send();
     hook.dispose();
 
     expect(target.XMLHttpRequest).toBe(originalXhr);
@@ -818,6 +1064,7 @@ describe('createSocialHook XMLHttpRequest observation', () => {
 
     const afterDispose = newXhr(target);
     afterDispose.open('GET', '/api/after');
+    afterDispose.send();
     afterDispose.respond({ json: { after: true } });
     await flush();
     expect(posted).toHaveLength(0);
@@ -841,6 +1088,7 @@ describe('createSocialHook XMLHttpRequest observation', () => {
 
     const xhr = newXhr(target);
     xhr.open('GET', '/api/comments');
+    xhr.send();
     xhr.respond({ json: { comments: [] } });
 
     expect(posted).toHaveLength(1);
@@ -861,6 +1109,7 @@ describe('createSocialHook XMLHttpRequest observation', () => {
 
     const xhr = newXhr(target);
     xhr.open('GET', '/blocked');
+    xhr.send();
     xhr.respond({ text: jsonOfSize(2_048), contentLength: null });
     await flush();
 
@@ -881,6 +1130,7 @@ describe('createSocialHook XMLHttpRequest observation', () => {
 
     const xhr = newXhr(target);
     xhr.open('GET', 'https://www.reddit.com/comments');
+    xhr.send();
     xhr.respond({ responseUrl: 'https://evil.test/comments', json: { secret: true } });
     await flush();
 
@@ -905,6 +1155,7 @@ describe('createSocialHook XMLHttpRequest observation', () => {
     expect(xhr).toBeInstanceOf(FakeXhr);
 
     xhr.open('GET', '/api/comments');
+    xhr.send();
     xhr.respond({ json: { comments: [] } });
     await flush();
 
@@ -924,16 +1175,20 @@ describe('createSocialHook XMLHttpRequest observation', () => {
     const completed = Array.from({ length: 25 }, () => newXhr(target));
     for (const xhr of completed) {
       xhr.open('GET', '/api/comments');
+      xhr.send();
       xhr.respond({ json: { ok: true } });
     }
     const failed = newXhr(target);
     failed.open('GET', '/api/failed');
+    failed.send();
     failed.fail('error');
     const aborted = newXhr(target);
     aborted.open('GET', '/api/aborted');
+    aborted.send();
     aborted.fail('abort');
     const timedOut = newXhr(target);
     timedOut.open('GET', '/api/timeout');
+    timedOut.send();
     timedOut.fail('timeout');
     await flush();
 

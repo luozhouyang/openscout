@@ -9,8 +9,14 @@ import {
   isPlatformStatusCheckMessage,
   type PlatformStatusReportMessage,
 } from '../platforms/reporting';
+import {
+  isPlatformEnabled,
+  PLATFORM_STATUS_STORAGE_KEY,
+  PlatformStatusStore,
+} from '../platforms/status';
 import { socialAdapterRegistry } from '../social/adapters/registry';
 import { SOCIAL_CAPTURE_MATCHES } from '../social/allowlists';
+import { detectSocialAntiBot } from '../social/anti-bot';
 import {
   buildSocialDebugExport,
   isSocialDebugCaptureEnabled,
@@ -24,13 +30,16 @@ import {
   parseHookMessage,
   SOCIAL_CAPTURE_READY_MESSAGE,
 } from '../social/bridge';
+import { parseSocialHookControlEvent, postSocialHookControl } from '../social/hook-control';
 import { createPageNormalizer } from '../social/normalizer';
+import { classifySocialResponseStatus } from '../social/response-status';
 import { createJitteredScroller } from '../social/scroll';
 import {
   createSocialSessionController,
   type SocialSessionExpansionResult,
   type SocialSessionScroll,
   type SocialSessionStepResult,
+  type SocialSessionStopReason,
 } from '../social/session-controller';
 import {
   buildPhaseCompleteMessage,
@@ -54,6 +63,7 @@ import {
   SOCIAL_CAPTURE_DETAIL_COMPLETE_MESSAGE,
   SOCIAL_CAPTURE_SEARCH_COMPLETE_MESSAGE,
 } from '../social/task-dispatcher';
+import { isPageVisible, waitForPageVisible } from '../social/visibility';
 
 /**
  * Isolated-world entrypoint for social capture (design §5.3).
@@ -92,6 +102,14 @@ function errorMessageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** Stable block signal shared by HTTP stops and anti-bot page detection. */
+interface CaptureBlockSignal {
+  code: string;
+  message: string;
+  stop?: boolean;
+  fatal?: boolean;
+}
+
 export default defineContentScript({
   matches: [...SOCIAL_CAPTURE_MATCHES],
   runAt: 'document_start',
@@ -99,6 +117,59 @@ export default defineContentScript({
     const pageUrl = new URL(window.location.href);
     const adapter = socialAdapterRegistry.forUrl(pageUrl);
     const queue = new SocialCaptureQueue();
+
+    // Hook lifecycle: the MAIN-world response hook is installed only while the
+    // current page has a supported adapter and its platform is enabled. The
+    // status store is the same table the popup and background write, so a
+    // toggle disposes or installs the hook without a page reload.
+    const platformStatusStore = new PlatformStatusStore();
+    let hookSyncGeneration = 0;
+    let hookSyncChain: Promise<void> = Promise.resolve();
+    let hookSynced = false;
+    let invalidated = false;
+
+    function adapterSupportsCapture(candidate: NonNullable<typeof adapter>): boolean {
+      const capabilities = candidate.capabilities;
+      return capabilities.search || capabilities.detail || capabilities.comments;
+    }
+
+    /**
+     * Installs or disposes the hook for the current page.
+     *
+     * Loads are generation-checked so a slow status read cannot override the
+     * result of a newer toggle or handshake retry. The returned promise always
+     * resolves; callers wait for a decision, not for a storage failure.
+     */
+    function syncSocialHook(): Promise<void> {
+      const run = hookSyncGeneration + 1;
+      hookSyncGeneration = run;
+      const pending = (async (): Promise<void> => {
+        if (invalidated) {
+          return;
+        }
+        if (adapter === undefined || !adapterSupportsCapture(adapter)) {
+          postSocialHookControl(window, 'dispose');
+          if (run === hookSyncGeneration) {
+            hookSynced = true;
+          }
+          return;
+        }
+
+        const table = await platformStatusStore.load();
+        if (run !== hookSyncGeneration || invalidated) {
+          return;
+        }
+        postSocialHookControl(
+          window,
+          isPlatformEnabled(table, adapter.platform) ? 'install' : 'dispose',
+        );
+        if (run === hookSyncGeneration) {
+          hookSynced = true;
+        }
+      })();
+      hookSyncChain = pending.catch(() => undefined);
+      return hookSyncChain;
+    }
 
     // Dev-only recording. Off unless the popup toggle wrote the storage flag;
     // the buffer stores only parsed hook fields and is cleared whenever the
@@ -156,6 +227,35 @@ export default defineContentScript({
       // Storage events are a convenience; recording still follows the flag
       // read at load when the listener cannot be registered.
     }
+
+    const onPlatformStatusStorageChanged = (
+      changes: Record<string, { newValue?: unknown }>,
+      areaName: string,
+    ): void => {
+      if (areaName !== 'local' || !(PLATFORM_STATUS_STORAGE_KEY in changes)) {
+        return;
+      }
+      void syncSocialHook();
+    };
+
+    let removePlatformStatusStorageListener = (): void => undefined;
+    try {
+      browser.storage.onChanged.addListener(onPlatformStatusStorageChanged);
+      removePlatformStatusStorageListener = () => {
+        browser.storage.onChanged.removeListener(onPlatformStatusStorageChanged);
+      };
+    } catch {
+      // Without storage events the startup sync still reflects the current table.
+    }
+
+    // The MAIN world posts the ready action once its listener exists. Re-syncing
+    // here is what recovers an install posted before that listener attached.
+    const onHookControlMessage = (event: MessageEvent): void => {
+      if (parseSocialHookControlEvent(event, window) === 'ready') {
+        void syncSocialHook();
+      }
+    };
+    window.addEventListener('message', onHookControlMessage);
 
     // Bounded page-local bookkeeping. Nothing here survives a navigation.
     const bookkeeping = createPageBookkeeping(MAX_TRACKED_POST_URLS);
@@ -239,6 +339,9 @@ export default defineContentScript({
     let acceptChain: Promise<void> = Promise.resolve();
     let postResetChain: Promise<void> = Promise.resolve();
     let activeController: ReturnType<typeof createSocialSessionController> | undefined;
+    let captureAbort: AbortController | undefined;
+    /** Single-shot guard: a blocked capture reports at most one status. */
+    let captureBlockReported = false;
 
     function readPageKind(): 'search' | 'detail' | 'unknown' {
       if (adapter === undefined) {
@@ -359,11 +462,24 @@ export default defineContentScript({
           capturedAt: message.capturedAt,
         });
       }
+      // A server/auth/rate-limit failure is a stop signal, not an empty page.
+      // Reporting and stopping happen once per capture; the failed response is
+      // never normalized.
+      const blocked = classifySocialResponseStatus(message.status);
+      if (blocked !== undefined) {
+        handleCaptureBlock(blocked);
+        return;
+      }
       // The normalizer validates and dedupes, and never rejects.
       queueObservation(message);
     }
 
     function scrollPageOnce(): 'items' | 'empty' {
+      // Last-moment guard: the page may have been hidden during the jittered
+      // wait, and a hidden tab must not scroll.
+      if (!isPageVisible(document)) {
+        return 'empty';
+      }
       try {
         const root = document.documentElement;
         const before = root?.scrollHeight ?? 0;
@@ -377,6 +493,11 @@ export default defineContentScript({
 
     /** Clicks at most `maxClicks` bounded comment/reply expanders. */
     function expandCommentButtons(maxClicks: number): number {
+      // A hidden tab must never click: the DOM may be throttled and the user
+      // cannot see the result.
+      if (!isPageVisible(document)) {
+        return 0;
+      }
       try {
         const nodes = document.querySelectorAll('button,[role="button"]');
         const limit = Math.min(nodes.length, MAX_SCANNED_BUTTONS);
@@ -412,6 +533,74 @@ export default defineContentScript({
       } catch {
         return undefined;
       }
+    }
+
+    function detectCaptureBlock(): CaptureBlockSignal | undefined {
+      const body = document.body;
+      // Visible text excludes scripts and hydration JSON that can legitimately
+      // contain block-page words. jsdom has no innerText, so tests and a realm
+      // without layout fall back to textContent.
+      const bodyText =
+        typeof body?.innerText === 'string' ? body.innerText : (body?.textContent ?? '');
+      const detection = detectSocialAntiBot({
+        title: document.title,
+        bodyText,
+      });
+      return detection === undefined
+        ? undefined
+        : { code: detection.code, message: detection.message, stop: true, fatal: true };
+    }
+
+    /**
+     * Single-shot stop for a blocked response or page.
+     *
+     * A task reports one failed status and ends its loop; a session asks its
+     * controller to stop but keeps the generation so the already-captured done
+     * batch is still emitted once.
+     */
+    function handleCaptureBlock(signal: CaptureBlockSignal): void {
+      const config = armed;
+      // A response can arrive after the run finished; only a live capture may
+      // report a block.
+      if (config === undefined || !running || captureBlockReported) {
+        return;
+      }
+      captureBlockReported = true;
+      const errorCode = signal.code;
+      const message = signal.message.slice(0, 500);
+      if (config.taskId !== undefined) {
+        void sendRuntime({
+          type: SOCIAL_CAPTURE_CONTENT_STATUS_MESSAGE,
+          payload: {
+            taskId: config.taskId,
+            status: 'failed',
+            errorCode,
+            message,
+          },
+        });
+        // No data batch may follow a blocked response. The task loop's finally
+        // is stale after stopping, so this is the only cleanup: disarm the
+        // page, reject late hook traffic and stop the sender from flushing.
+        const blockedSender = sender;
+        sender = undefined;
+        discardHooks = true;
+        armed = undefined;
+        const abort = captureAbort;
+        captureAbort = undefined;
+        abort?.abort();
+        stopActiveCapture('anti-bot');
+        void blockedSender?.dispose().catch(() => undefined);
+        return;
+      }
+      // Keep the generation: the controller still emits the done batch for
+      // records captured before the block. Releasing the visibility wait lets
+      // a session that was paused on a hidden tab finish that batch now.
+      activeController?.stop('anti-bot');
+      armed = undefined;
+      discardHooks = true;
+      const abort = captureAbort;
+      captureAbort = undefined;
+      abort?.abort();
     }
 
     async function reportTaskFailure(taskId: string, error: unknown): Promise<void> {
@@ -487,6 +676,7 @@ export default defineContentScript({
       config: SocialArmConfig,
       currentSender: SocialBatchSender,
       token: number,
+      signal: AbortSignal,
     ): Promise<void> {
       const taskId = config.taskId;
       if (taskId === undefined || token !== generation) {
@@ -512,17 +702,39 @@ export default defineContentScript({
       let lastComments = initialTotals.comments;
 
       for (let step = 0; step < maxSteps; step += 1) {
-        if (token !== generation) {
+        // A background tab waits here; it never scrolls until the user brings
+        // the page foreground again. Aborting (stop/invalidation) exits without
+        // scrolling, clicking or sending a completion.
+        const visible = await waitForPageVisible(document, signal);
+        if (!visible || token !== generation) {
+          return;
+        }
+        const pageBlock = detectCaptureBlock();
+        if (pageBlock !== undefined) {
+          handleCaptureBlock(pageBlock);
           return;
         }
 
         const outcome = await scroller.step();
         await settle(SEARCH_STEP_SETTLE_MS);
-        if (detailPhase && wantsComments) {
+        // A stop or block can arrive while the step settles; never click or
+        // flush a batch for a capture that is no longer current.
+        if (token !== generation) {
+          return;
+        }
+        if (detailPhase && wantsComments && isPageVisible(document)) {
+          const commentBlock = detectCaptureBlock();
+          if (commentBlock !== undefined) {
+            handleCaptureBlock(commentBlock);
+            return;
+          }
           const clicks = expandCommentButtons(4);
           if (clicks > 0) {
             await settle(COMMENT_EXPAND_SETTLE_MS);
           }
+        }
+        if (token !== generation) {
+          return;
         }
         await currentSender.flush();
 
@@ -545,6 +757,11 @@ export default defineContentScript({
         return;
       }
       await settle(FINAL_SETTLE_MS);
+      // A stop or block can arrive during the final settle; without this check
+      // the run could still flush and send an ok completion after a failure.
+      if (token !== generation || captureBlockReported) {
+        return;
+      }
       // Task mode never emits a done batch: the dispatcher owns the single
       // task-level marker. Finish only waits for the page queue to drain so
       // every data batch is forwarded before the phase-complete message.
@@ -556,6 +773,7 @@ export default defineContentScript({
       config: SocialArmConfig,
       currentSender: SocialBatchSender,
       token: number,
+      signal: AbortSignal,
     ): Promise<void> {
       const sessionId = config.sessionId;
       const subject = config.subject;
@@ -571,11 +789,28 @@ export default defineContentScript({
       await currentSender.flush();
       const paced = createJitteredScroller({ step: () => scrollPageOnce() });
 
+      const idleStep = (): SocialSessionStepResult => ({
+        outcome: 'empty',
+        posts: [],
+        comments: [],
+        pageUrl: window.location.href,
+        pageKind: readPageKind(),
+      });
+
       // A wrapper keeps jitter/pause behavior from `scroll.ts` while returning
       // the records normalized since the previous step to the controller.
       let lastStep: SocialSessionStepResult | undefined;
       const scroll: SocialSessionScroll = {
         async step(): Promise<SocialSessionStepResult> {
+          const visible = await waitForPageVisible(document, signal);
+          if (!visible || token !== generation) {
+            return idleStep();
+          }
+          const pageBlock = detectCaptureBlock();
+          if (pageBlock !== undefined) {
+            handleCaptureBlock(pageBlock);
+            return idleStep();
+          }
           const before = bookkeeping.totals();
           const outcome = await paced.step();
           await settle(SEARCH_STEP_SETTLE_MS);
@@ -604,6 +839,17 @@ export default defineContentScript({
       };
 
       const expandComments = async (): Promise<SocialSessionExpansionResult> => {
+        // Comment expansion is a click path: wait for a foreground tab and
+        // skip the step entirely while hidden so no commentStep is consumed.
+        const visible = await waitForPageVisible(document, signal);
+        if (!visible || token !== generation) {
+          return { comments: [], pageUrl: window.location.href, pageKind: readPageKind() };
+        }
+        const pageBlock = detectCaptureBlock();
+        if (pageBlock !== undefined) {
+          handleCaptureBlock(pageBlock);
+          return { comments: [], pageUrl: window.location.href, pageKind: readPageKind() };
+        }
         const clicks = expandCommentButtons(4);
         if (clicks > 0) {
           await settle(COMMENT_EXPAND_SETTLE_MS);
@@ -651,6 +897,11 @@ export default defineContentScript({
       activeController = controller;
 
       try {
+        // A blocked response may have arrived while the reset ran, before this
+        // controller could start. It must not scroll a blocked page.
+        if (captureBlockReported) {
+          return;
+        }
         await controller.start(subject);
         if (token === generation) {
           await currentSender.finish();
@@ -671,12 +922,17 @@ export default defineContentScript({
       }
     }
 
-    function stopActiveCapture(): void {
+    function stopActiveCapture(reason: SocialSessionStopReason = 'user-stop'): void {
+      // Aborting first releases any visibility wait so a stop never leaves a
+      // pending loop sleeping until the page is foregrounded.
+      const abort = captureAbort;
+      captureAbort = undefined;
+      abort?.abort();
       generation += 1;
       running = false;
       const controller = activeController;
       activeController = undefined;
-      controller?.stop('user-stop');
+      controller?.stop(reason);
     }
 
     function beginCapture(config: SocialArmConfig): {
@@ -686,6 +942,11 @@ export default defineContentScript({
     } {
       if (adapter === undefined) {
         return { ok: false, armed: false, pageKind: 'unknown' };
+      }
+      // An arm may arrive before the first status load finished (or after a
+      // lost handshake). Request a fresh sync, but never block the arm reply.
+      if (!hookSynced) {
+        void syncSocialHook();
       }
       if (config.mode === 'session' && config.subject === undefined) {
         // The overlay must send the subject chosen by the user; without it the
@@ -703,10 +964,13 @@ export default defineContentScript({
       // it before the queue reset so it cannot resend old records.
       const previousSender = sender;
       stopActiveCapture();
+      captureAbort = new AbortController();
+      const signal = captureAbort.signal;
       generation += 1;
       const token = generation;
       running = true;
       discardHooks = false;
+      captureBlockReported = false;
       armed = config;
       bufferedPosts.length = 0;
       bufferedComments.length = 0;
@@ -804,9 +1068,9 @@ export default defineContentScript({
           // arrived during the reset are appended and sent, never discarded.
           resetGate.open();
           if (config.mode === 'session') {
-            await runSessionCapture(config, currentSender, token);
+            await runSessionCapture(config, currentSender, token, signal);
           } else {
-            await runTaskCapture(config, currentSender, token);
+            await runTaskCapture(config, currentSender, token, signal);
           }
         } catch (error) {
           if (token === generation) {
@@ -820,6 +1084,9 @@ export default defineContentScript({
           if (token === generation) {
             consumeBudget(budgetKey, currentSender.streamedCounts());
             running = false;
+            // The run is over for this page; a later 401/403/429/5xx must not
+            // fail a task that already completed.
+            armed = undefined;
             await currentSender.finish().catch(() => undefined);
           }
         }
@@ -873,11 +1140,11 @@ export default defineContentScript({
         return { ok: true };
       }
 
-      // TabManager's ready poll; answering before any capture state exists is
-      // what lets a social task tab be armed.
+      // TabManager's ready poll. It must stay not-ready until the hook has an
+      // install/dispose decision; the dispatcher arms immediately on ready.
       const ping = respondToContentPing(message, window.location.href);
       if (ping !== undefined) {
-        return ping;
+        return hookSynced ? ping : { ready: false, url: ping.url };
       }
 
       if (isSocialCaptureStop(message)) {
@@ -907,22 +1174,42 @@ export default defineContentScript({
     window.addEventListener('message', onWindowMessage);
     browser.runtime.onMessage.addListener(onRuntimeMessage);
 
-    // Ready ping: the background task runner waits for it before arming.
-    try {
-      void browser.runtime
-        .sendMessage({
-          type: SOCIAL_CAPTURE_READY_MESSAGE,
-          pageUrl: pageUrl.href,
-          ...(adapter === undefined
-            ? {}
-            : { platform: adapter.platform, adapterVersion: adapter.version }),
-        })
-        .catch(() => undefined);
-    } catch {
-      // No background listener is a normal transient state during startup.
-    }
+    const announceReady = (): void => {
+      if (invalidated) {
+        return;
+      }
+      // Ready ping: the background task runner waits for it before arming.
+      try {
+        void browser.runtime
+          .sendMessage({
+            type: SOCIAL_CAPTURE_READY_MESSAGE,
+            pageUrl: pageUrl.href,
+            ...(adapter === undefined
+              ? {}
+              : { platform: adapter.platform, adapterVersion: adapter.version }),
+          })
+          .catch(() => undefined);
+      } catch {
+        // No background listener is a normal transient state during startup.
+      }
+    };
+
+    // The dispatcher arms as soon as it receives this ping. Finish the initial
+    // hook sync first so the first search response cannot race a late install.
+    // A ready handshake may supersede that load; in that case wait for the
+    // newest sync so this ping never overtakes its install decision.
+    void (async () => {
+      await syncSocialHook();
+      await hookSyncChain;
+      announceReady();
+    })();
 
     ctx.onInvalidated(() => {
+      invalidated = true;
+      hookSyncGeneration += 1;
+      postSocialHookControl(window, 'dispose');
+      removePlatformStatusStorageListener();
+      window.removeEventListener('message', onHookControlMessage);
       disposePlatformStatus();
       removeDebugStorageListener();
       debugBuffer.clear();
