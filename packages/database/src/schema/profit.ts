@@ -96,9 +96,13 @@ export const profitScenarios = sqliteTable(
   {
     id: text('id').primaryKey(),
     name: text('name').notNull(),
+    productId: text('product_id'),
     inputJson: text('input_json').notNull(),
     resultJson: text('result_json').notNull(),
     createdAt: text('created_at').notNull(),
   },
-  (table) => [index('idx_profit_scenarios_created_at').on(table.createdAt)],
+  (table) => [
+    index('idx_profit_scenarios_created_at').on(table.createdAt),
+    index('idx_profit_scenarios_product').on(table.productId),
+  ],
 );
