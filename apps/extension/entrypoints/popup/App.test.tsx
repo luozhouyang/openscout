@@ -1,3 +1,4 @@
+import { DESKTOP_LAUNCH_URL } from '@product-scout/contracts';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -336,6 +337,100 @@ describe('popup App', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('社交页面尚未就绪');
     expect(screen.getByTestId('popup-session-request')).toBeInTheDocument();
+  });
+});
+
+describe('popup re-authorization', () => {
+  function connectionState(
+    connection: 'connected' | 'unauthorized' | 'desktop-offline' | 'disconnected' | 'pairing',
+  ) {
+    return { ...state(null), connection };
+  }
+
+  it('shows the re-authorize button for an unauthorized channel and starts a repair handshake', async () => {
+    mocks.sendInternalRequest.mockImplementation((message: { action: string }) => {
+      if (message.action === 'channel.repair') {
+        return Promise.resolve({ ok: true, state: connectionState('pairing') });
+      }
+      return Promise.resolve({ ok: true, state: connectionState('unauthorized') });
+    });
+
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.click(await screen.findByRole('button', { name: '重新授权' }));
+
+    expect(mocks.sendInternalRequest).toHaveBeenCalledWith({
+      type: 'pi.internal',
+      action: 'channel.repair',
+    });
+    expect(
+      mocks.sendInternalRequest.mock.calls.some(
+        ([message]) => (message as { action?: string }).action === 'channel.reconnect',
+      ),
+    ).toBe(false);
+    expect(
+      await screen.findByText('已请求重新授权，请在桌面应用中点击“允许”。'),
+    ).toBeInTheDocument();
+  });
+
+  it('shows a reconnected notice when the repair already restored the channel', async () => {
+    mocks.sendInternalRequest.mockImplementation((message: { action: string }) => {
+      if (message.action === 'channel.repair') {
+        return Promise.resolve({ ok: true, state: connectionState('connected') });
+      }
+      return Promise.resolve({ ok: true, state: connectionState('unauthorized') });
+    });
+
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.click(await screen.findByRole('button', { name: '重新授权' }));
+
+    expect(await screen.findByText('已重新连接桌面应用。')).toBeInTheDocument();
+  });
+
+  it('keeps the unauthorized guidance when the repair is still rejected', async () => {
+    mocks.sendInternalRequest.mockResolvedValue({
+      ok: true,
+      state: connectionState('unauthorized'),
+    });
+
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.click(await screen.findByRole('button', { name: '重新授权' }));
+
+    expect(
+      await screen.findByText('授权已失效，请点击“重新授权”并在桌面应用中点击“允许”。'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '重新授权' })).toBeInTheDocument();
+  });
+
+  it('launches the desktop when the repair handshake finds it offline', async () => {
+    mocks.sendInternalRequest.mockImplementation((message: { action: string }) => {
+      if (message.action === 'channel.repair') {
+        return Promise.resolve({ ok: true, state: connectionState('desktop-offline') });
+      }
+      if (message.action === 'desktop.launch') {
+        return Promise.resolve({ ok: true, state: connectionState('pairing') });
+      }
+      return Promise.resolve({ ok: true, state: connectionState('unauthorized') });
+    });
+
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.click(await screen.findByRole('button', { name: '重新授权' }));
+
+    expect(browser.tabs.create).toHaveBeenCalledWith({ url: DESKTOP_LAUNCH_URL });
+    expect(mocks.sendInternalRequest).toHaveBeenCalledWith({
+      type: 'pi.internal',
+      action: 'desktop.launch',
+    });
+    expect(
+      await screen.findByText('已请求重新授权，请在桌面应用中点击“允许”。'),
+    ).toBeInTheDocument();
   });
 });
 

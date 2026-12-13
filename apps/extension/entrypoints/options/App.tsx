@@ -1,4 +1,4 @@
-import { buildSearchUrl } from '@product-scout/contracts';
+import { buildSearchUrl, DESKTOP_LAUNCH_URL } from '@product-scout/contracts';
 import { useEffect, useState, type ReactNode } from 'react';
 import { browser } from 'wxt/browser';
 
@@ -16,7 +16,7 @@ import { Input } from '@product-scout/ui/components/input';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@product-scout/ui/components/tabs';
 
 import { adapterRegistry } from '../../adapters/base/registry';
-import { describeConnectionError, describeUiError } from '../../src/errors';
+import { describeConnectionError, describeResponseError, describeUiError } from '../../src/errors';
 import { hasMessage, useExtensionI18n, type Translate } from '../../src/i18n';
 import { useThemePreference } from '../../src/theme';
 import { SCHEDULE_PLATFORM_OPTIONS } from './platform-options';
@@ -214,6 +214,63 @@ export function App() {
     }
   }
 
+  /** Starts the app when the repair handshake finds nothing listening. */
+  async function launchDesktop(): Promise<void> {
+    setError(null);
+    setNotice(t('guidance.starting'));
+    try {
+      await browser.tabs.create({ url: DESKTOP_LAUNCH_URL });
+    } catch {
+      // Handing the scheme to the OS may fail here; the background retries.
+    }
+    const response = await sendInternalRequest({
+      type: INTERNAL_MESSAGE_TYPE,
+      action: 'desktop.launch',
+    });
+    if (!response.ok) {
+      setError(describeResponseError(response));
+      setNotice(null);
+      return;
+    }
+    setState(response.state);
+    setNotice(
+      response.state.connection === 'pairing'
+        ? t('guidance.reauthorize.pairing')
+        : t('guidance.launched'),
+    );
+  }
+
+  /**
+   * One click runs one repair handshake. The desktop still asks the user to
+   * approve; nothing here retries on its own.
+   */
+  async function reauthorize(): Promise<void> {
+    const response = await sendInternalRequest({
+      type: INTERNAL_MESSAGE_TYPE,
+      action: 'channel.repair',
+    });
+    if (!response.ok) {
+      setError(describeUiError(response.error));
+      setNotice(null);
+      return;
+    }
+
+    setState(response.state);
+    setError(null);
+    const connection = response.state.connection;
+    if (connection === 'desktop-offline' || connection === 'disconnected') {
+      await launchDesktop();
+      return;
+    }
+    setNotice(
+      connection === 'pairing'
+        ? t('guidance.reauthorize.pairing')
+        : connection === 'unauthorized'
+          ? t('options.hintUnauthorized')
+          : t('options.reauthorizeRequested'),
+    );
+  }
+
   async function scheduleAction(
     action: 'schedule.remove' | 'schedule.run',
     scheduleId: string,
@@ -385,8 +442,18 @@ export function App() {
                 <p className="text-xs text-muted-foreground">{t(hintKey)}</p>
               )}
               <div className="flex flex-wrap gap-2">
-                <Button size="sm" variant="outline" onClick={() => void reconnect()}>
-                  {t('options.reconnect')}
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() =>
+                    void (state?.connection === 'unauthorized' ? reauthorize() : reconnect())
+                  }
+                >
+                  {t(
+                    state?.connection === 'unauthorized'
+                      ? 'options.reauthorize'
+                      : 'options.reconnect',
+                  )}
                 </Button>
               </div>
               {connectionError === null ? null : (

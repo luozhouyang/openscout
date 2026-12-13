@@ -17,13 +17,22 @@ let root: string;
 let server: ChannelServer | undefined;
 let pairing: PairingManager;
 const received: MessageEnvelope[] = [];
+// Sequential tokens so a re-pairing issues a token distinct from the old one.
+const TOKENS = ['a'.repeat(64), 'b'.repeat(64), 'c'.repeat(64), 'd'.repeat(64)] as const;
+let issuedTokens = 0;
 
 beforeEach(async () => {
   root = await mkdtemp(path.join(tmpdir(), 'pi-channel-server-'));
   received.length = 0;
+  issuedTokens = 0;
   pairing = new PairingManager({
     store: new ChannelStateStore(path.join(root, 'channel', 'state.json')),
-    createToken: () => 'a'.repeat(64),
+    createToken: () => {
+      const token = TOKENS[issuedTokens];
+      issuedTokens += 1;
+      if (token === undefined) throw new Error('test ran out of tokens');
+      return token;
+    },
     pendingTimeoutMs: 5_000,
   });
   await pairing.load();
@@ -271,6 +280,135 @@ describe('ChannelServer', () => {
       type: 'channel.error',
       code: 'AUTH_FAILED',
     });
+  });
+
+  it('re-pairs the same extension on a repair request with a wrong token', async () => {
+    const first = await openSocket();
+    first.send(
+      JSON.stringify({ type: 'channel.hello', protocolVersion: 1, extensionVersion: '0.1.0' }),
+    );
+    await nextMessage(first); // pairing
+    const initial = pairing.pendingRequest;
+    expect(initial).toBeDefined();
+    await pairing.respondToPairing(initial!.requestId, true);
+    await expect(nextMessage(first)).resolves.toMatchObject({
+      type: 'channel.paired',
+      token: 'a'.repeat(64),
+    });
+
+    const repair = await openSocket();
+    repair.send(
+      JSON.stringify({
+        type: 'channel.hello',
+        protocolVersion: 1,
+        extensionVersion: '0.1.0',
+        token: 'f'.repeat(64),
+        repair: true,
+      }),
+    );
+    await expect(nextMessage(repair)).resolves.toMatchObject({ type: 'channel.pairing' });
+    const pending = pairing.pendingRequest;
+    expect(pending?.extensionId).toBe(EXTENSION_ID);
+    await pairing.respondToPairing(pending!.requestId, true);
+    await expect(nextMessage(repair)).resolves.toMatchObject({
+      type: 'channel.paired',
+      token: 'b'.repeat(64),
+    });
+
+    const reconnect = await openSocket();
+    reconnect.send(
+      JSON.stringify({
+        type: 'channel.hello',
+        protocolVersion: 1,
+        extensionVersion: '0.1.0',
+        token: 'b'.repeat(64),
+      }),
+    );
+    await expect(nextMessage(reconnect)).resolves.toMatchObject({ type: 'channel.ready' });
+    reconnect.close();
+  });
+
+  it('re-pairs the same extension on a repair request without a token', async () => {
+    const first = await openSocket();
+    first.send(
+      JSON.stringify({ type: 'channel.hello', protocolVersion: 1, extensionVersion: '0.1.0' }),
+    );
+    await nextMessage(first); // pairing
+    const initial = pairing.pendingRequest;
+    expect(initial).toBeDefined();
+    await pairing.respondToPairing(initial!.requestId, true);
+    await expect(nextMessage(first)).resolves.toMatchObject({
+      type: 'channel.paired',
+      token: 'a'.repeat(64),
+    });
+
+    const repair = await openSocket();
+    repair.send(
+      JSON.stringify({
+        type: 'channel.hello',
+        protocolVersion: 1,
+        extensionVersion: '0.1.0',
+        repair: true,
+      }),
+    );
+    await expect(nextMessage(repair)).resolves.toMatchObject({ type: 'channel.pairing' });
+    const pending = pairing.pendingRequest;
+    await pairing.respondToPairing(pending!.requestId, true);
+    await expect(nextMessage(repair)).resolves.toMatchObject({
+      type: 'channel.paired',
+      token: 'b'.repeat(64),
+    });
+    repair.close();
+  });
+
+  it('keeps the old pairing when a repair request is denied', async () => {
+    const first = await openSocket();
+    first.send(
+      JSON.stringify({ type: 'channel.hello', protocolVersion: 1, extensionVersion: '0.1.0' }),
+    );
+    await nextMessage(first); // pairing
+    const initial = pairing.pendingRequest;
+    expect(initial).toBeDefined();
+    await pairing.respondToPairing(initial!.requestId, true);
+    await expect(nextMessage(first)).resolves.toMatchObject({
+      type: 'channel.paired',
+      token: 'a'.repeat(64),
+    });
+    first.close();
+
+    const repair = await openSocket();
+    const closed = new Promise<number>((resolve) => {
+      repair.once('close', (code) => resolve(code));
+    });
+    repair.send(
+      JSON.stringify({
+        type: 'channel.hello',
+        protocolVersion: 1,
+        extensionVersion: '0.1.0',
+        token: 'f'.repeat(64),
+        repair: true,
+      }),
+    );
+    await expect(nextMessage(repair)).resolves.toMatchObject({ type: 'channel.pairing' });
+    const pending = pairing.pendingRequest;
+    await pairing.respondToPairing(pending!.requestId, false);
+    await expect(nextMessage(repair)).resolves.toMatchObject({
+      type: 'channel.error',
+      code: 'PAIRING_DENIED',
+    });
+    await expect(closed).resolves.toBe(4003);
+
+    const reconnect = await openSocket();
+    reconnect.send(
+      JSON.stringify({
+        type: 'channel.hello',
+        protocolVersion: 1,
+        extensionVersion: '0.1.0',
+        token: 'a'.repeat(64),
+      }),
+    );
+    await expect(nextMessage(reconnect)).resolves.toMatchObject({ type: 'channel.ready' });
+    reconnect.close();
   });
 
   it('sends envelopes only to the authenticated socket', async () => {

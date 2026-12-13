@@ -41,6 +41,7 @@ export function createDesktopChannelService(options: ChannelServiceOptions): Cha
     async getStatus() {
       const status = options.status();
       const pairing = options.pairing.status();
+      const pendingRequest = options.pairing.pendingRequest;
       const comparison =
         pairing.extensionVersion === undefined
           ? undefined
@@ -51,6 +52,7 @@ export function createDesktopChannelService(options: ChannelServiceOptions): Cha
         connected: status.connected,
         port: status.port,
         auth: status.pending ? 'pending' : pairing.auth,
+        ...(pendingRequest === undefined ? {} : { pendingRequest }),
         recommendedVersion: RECOMMENDED_EXTENSION_VERSION,
         storeUrl: EXTENSION_STORE_URL,
         updateRecommended: comparison === -1,

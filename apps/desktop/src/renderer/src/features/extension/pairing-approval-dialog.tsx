@@ -18,33 +18,39 @@ export function PairingApprovalDialog() {
   const [request, setRequest] = useState<PairingRequest | undefined>();
   const [pending, setPending] = useState(false);
 
-  useEffect(
-    () =>
-      window.productIntelligence.on('extension.pairingRequest', (next) => {
-        setRequest(next);
-      }),
-    [],
-  );
+  useEffect(() => {
+    const unsubscribePairing = window.productIntelligence.on('extension.pairingRequest', (next) => {
+      setRequest(next);
+    });
 
-  // The pending request is cancelled after the 60s pairing timeout (or by a
-  // revoke/deny happening elsewhere). A status event is the signal to re-read
-  // the status and dismiss a dialog whose request is no longer pending.
-  useEffect(
-    () =>
-      window.productIntelligence.on('extension.statusChanged', () => {
-        void invokeIpc('extension.getStatus', undefined)
-          .then((status) => {
-            if (status.auth !== 'pending') {
-              setRequest(undefined);
-            }
-          })
-          .catch(() => {
-            // A failed status read leaves the dialog as-is; the user can still
-            // respond and the next event retries.
-          });
-      }),
-    [],
-  );
+    // The event can be emitted while this renderer is not mounted (for example
+    // after the window was closed to the tray and then recreated). Pull the
+    // pending request on mount and on every status change so the Allow dialog
+    // is recoverable instead of silently timing out after 60 seconds.
+    const sync = (): void => {
+      void invokeIpc('extension.getStatus', undefined)
+        .then((status) => {
+          if (status.pendingRequest !== undefined) {
+            setRequest(status.pendingRequest);
+            return;
+          }
+          if (status.auth === 'unpaired' || status.auth === 'paired') {
+            setRequest(undefined);
+          }
+        })
+        .catch(() => {
+          // A failed status read leaves the dialog as-is; the user can still
+          // respond and the next event retries.
+        });
+    };
+
+    sync();
+    const unsubscribeStatus = window.productIntelligence.on('extension.statusChanged', sync);
+    return () => {
+      unsubscribePairing();
+      unsubscribeStatus();
+    };
+  }, []);
 
   const respond = async (approve: boolean): Promise<void> => {
     if (request === undefined) {

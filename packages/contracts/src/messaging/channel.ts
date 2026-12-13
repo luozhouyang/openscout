@@ -16,6 +16,12 @@ export const ChannelHelloSchema = z.object({
   protocolVersion: z.number().int().positive(),
   extensionVersion: z.string().min(1),
   token: ChannelTokenSchema.optional(),
+  /**
+   * Set only when the user explicitly asks the extension to re-authorize. The
+   * desktop may then replace a stale pairing for the same extension id instead
+   * of rejecting the handshake with AUTH_FAILED.
+   */
+  repair: z.boolean().optional(),
 });
 
 export const ChannelPairingSchema = z.object({

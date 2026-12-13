@@ -4,6 +4,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { defaultPlatformStatusTable } from './platforms/status';
 import type { TaskRecord } from './storage/db';
+import type { ChannelClient, ChannelClientStatus } from './messaging/channel-client';
+import { INTERNAL_MESSAGE_TYPE, type ExtensionState } from './messaging/internal';
 import { toPageResult } from './task-engine/page-runtime';
 import type { ExtractPageInput } from './task-engine/dispatcher';
 import {
@@ -11,6 +13,7 @@ import {
   collectionTabPolicy,
   decideCollectTaskGate,
   deliverSessionPayload,
+  ExtensionRuntime,
   pacingFailureCode,
   shouldRejectCollectionTask,
   shouldReplayResults,
@@ -246,5 +249,194 @@ describe('collectionTabPolicy', () => {
       active: false,
       focus: false,
     });
+  });
+});
+
+class FakeChannelClient {
+  readonly connectCalls: Array<{ repair?: boolean } | undefined> = [];
+  readonly send = vi.fn();
+  readonly disconnect = vi.fn();
+  isReady = false;
+  connected = false;
+  status: ChannelClientStatus = { status: 'disconnected' };
+
+  async connect(options?: { repair?: boolean }): Promise<void> {
+    this.connectCalls.push(options);
+  }
+
+  onStatus(): () => void {
+    return () => undefined;
+  }
+
+  onEnvelope(): () => void {
+    return () => undefined;
+  }
+}
+
+/** Private fields overridden so these tests exercise only request routing. */
+interface RuntimeSeams {
+  started: Promise<void> | null;
+  channelClient: ChannelClient | null;
+  connection: ChannelClientStatus;
+  store: { list(): Promise<TaskRecord[]> };
+  quickAdd: { prune(): Promise<void>; replay(limit: number): Promise<void> };
+  scheduler: { kick(): Promise<void> };
+  snapshot(): Promise<ExtensionState>;
+}
+
+function emptyState(connection: ChannelClientStatus['status']): ExtensionState {
+  return {
+    connection,
+    connectionError: null,
+    extensionId: 'test-extension',
+    tasks: [],
+    activeTask: null,
+    resultCount: 0,
+    unsyncedQuickCount: 0,
+    quickAddLastError: null,
+    lastErrorCode: null,
+    schedules: [],
+    dueReminderCount: 0,
+    pacing: [],
+    activeSession: null,
+    platformStatuses: defaultPlatformStatusTable(),
+  };
+}
+
+function createRuntime(channel: FakeChannelClient): {
+  runtime: ExtensionRuntime;
+  seams: RuntimeSeams;
+} {
+  const runtime = new ExtensionRuntime({
+    createChannel: () => channel as unknown as ChannelClient,
+  });
+  const seams = runtime as unknown as RuntimeSeams;
+  seams.started = Promise.resolve();
+  seams.channelClient = channel as unknown as ChannelClient;
+  seams.store = { list: async () => [] };
+  seams.quickAdd = { prune: async () => undefined, replay: async () => undefined };
+  seams.scheduler = { kick: async () => undefined };
+  seams.snapshot = async () => emptyState(seams.connection.status);
+  return { runtime, seams };
+}
+
+describe('channel.repair request', () => {
+  it('reconnects with the repair flag', async () => {
+    const channel = new FakeChannelClient();
+    const { runtime } = createRuntime(channel);
+
+    const response = await runtime.handleRequest({
+      type: INTERNAL_MESSAGE_TYPE,
+      action: 'channel.repair',
+    });
+
+    expect(response.ok).toBe(true);
+    expect(channel.connectCalls).toEqual([{ repair: true }]);
+  });
+
+  it('keeps channel.reconnect as a normal connect', async () => {
+    const channel = new FakeChannelClient();
+    const { runtime } = createRuntime(channel);
+
+    const response = await runtime.handleRequest({
+      type: INTERNAL_MESSAGE_TYPE,
+      action: 'channel.reconnect',
+    });
+
+    expect(response.ok).toBe(true);
+    expect(channel.connectCalls).toEqual([undefined]);
+  });
+
+  it('does not tear down a pairing that is already waiting for approval', async () => {
+    const channel = new FakeChannelClient();
+    const { runtime, seams } = createRuntime(channel);
+    seams.connection = { status: 'pairing' };
+
+    const response = await runtime.handleRequest({
+      type: INTERNAL_MESSAGE_TYPE,
+      action: 'channel.repair',
+    });
+
+    expect(response.ok).toBe(true);
+    expect(channel.connectCalls).toEqual([]);
+    expect(channel.disconnect).not.toHaveBeenCalled();
+  });
+
+  it('shares one connection across concurrent repair requests', async () => {
+    const channel = new FakeChannelClient();
+    const { runtime } = createRuntime(channel);
+    let release: (() => void) | undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    channel.connect = async (options?: { repair?: boolean }): Promise<void> => {
+      channel.connectCalls.push(options);
+      await gate;
+    };
+
+    const first = runtime.handleRequest({
+      type: INTERNAL_MESSAGE_TYPE,
+      action: 'channel.repair',
+    });
+    const second = runtime.handleRequest({
+      type: INTERNAL_MESSAGE_TYPE,
+      action: 'channel.repair',
+    });
+    release?.();
+    const [firstResponse, secondResponse] = await Promise.all([first, second]);
+
+    expect(firstResponse.ok).toBe(true);
+    expect(secondResponse.ok).toBe(true);
+    expect(channel.connectCalls).toEqual([{ repair: true }]);
+  });
+});
+
+describe('desktop.launch', () => {
+  it('returns ok immediately while the desktop waits for approval', async () => {
+    const channel = new FakeChannelClient();
+    const { runtime, seams } = createRuntime(channel);
+    seams.connection = { status: 'pairing' };
+
+    const response = await runtime.handleRequest({
+      type: INTERNAL_MESSAGE_TYPE,
+      action: 'desktop.launch',
+    });
+
+    expect(response).toMatchObject({
+      ok: true,
+      state: { connection: 'pairing' },
+    });
+  });
+
+  it('returns the stable unauthorized code instead of waiting', async () => {
+    const channel = new FakeChannelClient();
+    const { runtime, seams } = createRuntime(channel);
+    seams.connection = { status: 'unauthorized' };
+
+    const response = await runtime.handleRequest({
+      type: INTERNAL_MESSAGE_TYPE,
+      action: 'desktop.launch',
+    });
+
+    expect(response).toMatchObject({
+      ok: false,
+      code: 'DESKTOP_UNAUTHORIZED',
+      error: expect.stringContaining('重新授权') as string,
+    });
+  });
+
+  it('focuses an already ready desktop', async () => {
+    const channel = new FakeChannelClient();
+    channel.isReady = true;
+    const { runtime, seams } = createRuntime(channel);
+    seams.connection = { status: 'connected' };
+
+    const response = await runtime.handleRequest({
+      type: INTERNAL_MESSAGE_TYPE,
+      action: 'desktop.launch',
+    });
+
+    expect(response.ok).toBe(true);
+    expect(channel.send).toHaveBeenCalledTimes(1);
   });
 });

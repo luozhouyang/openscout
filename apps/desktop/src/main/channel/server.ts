@@ -242,6 +242,7 @@ export async function startChannelServer(options: ChannelServerOptions): Promise
           extensionId,
           hello.data.extensionVersion,
           hello.data.token,
+          hello.data.repair === true,
         ).then((ok) => {
           if (ok) {
             markAuthenticated();
@@ -272,6 +273,7 @@ export async function startChannelServer(options: ChannelServerOptions): Promise
       extensionId: string,
       extensionVersion: string,
       token: string | undefined,
+      repair: boolean,
     ): Promise<boolean> {
       const result = await options.pairing.authenticate(extensionId, token);
       if (result.kind === 'ok') {
@@ -283,10 +285,14 @@ export async function startChannelServer(options: ChannelServerOptions): Promise
         });
         return true;
       }
-      if (result.kind === 'unauthorized') {
+      if (result.kind === 'unauthorized' && !repair) {
         closeWithError(websocket, 'AUTH_FAILED', 'Token rejected', 4001);
         return false;
       }
+      // An `unauthorized` result with `repair: true` falls through to pairing:
+      // the user explicitly asked to re-authorize this extension, so raise the
+      // normal approval dialog and let approval overwrite the stale pairing
+      // instead of dead-ending with AUTH_FAILED.
       // `occupied` means a different extension ID is asking to connect (for
       // example after loading a fresh unpacked build). Raise the normal pairing
       // dialog instead of dead-ending: the user must approve the replacement,

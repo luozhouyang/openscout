@@ -850,7 +850,9 @@ export default defineContentScript({
       });
       setOverlay({
         message: launched.ok
-          ? t('guidance.launched')
+          ? launched.state.connection === 'pairing'
+            ? t('guidance.reconnect.pairing')
+            : t('guidance.launched')
           : (describeResponseError(launched) ?? launched.error),
       });
     }

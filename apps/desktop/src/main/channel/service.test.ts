@@ -68,6 +68,15 @@ describe('createDesktopChannelService', () => {
       revoke: () => pairing.revoke(),
     });
 
+    await expect(service.getStatus()).resolves.toMatchObject({
+      auth: 'pending',
+      pendingRequest: {
+        requestId: begin.request.requestId,
+        extensionId: 'a'.repeat(32),
+        extensionVersion: '0.1.0',
+      },
+    });
+
     await expect(
       service.respondToPairing({ requestId: 'request-1', approve: false }),
     ).resolves.toEqual({ ok: true });

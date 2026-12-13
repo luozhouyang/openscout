@@ -35,6 +35,26 @@ describe('channel protocol', () => {
     ).toMatchObject({ token: 'a'.repeat(64) });
   });
 
+  it('accepts an explicit repair request only as a boolean', () => {
+    expect(
+      ChannelHelloSchema.parse({
+        type: 'channel.hello',
+        protocolVersion: 1,
+        extensionVersion: '0.1.0',
+        repair: true,
+      }),
+    ).toMatchObject({ repair: true });
+
+    expect(() =>
+      ChannelHelloSchema.parse({
+        type: 'channel.hello',
+        protocolVersion: 1,
+        extensionVersion: '0.1.0',
+        repair: 'yes',
+      }),
+    ).toThrow();
+  });
+
   it('rejects tokens that are not 64 lowercase hex characters', () => {
     expect(() =>
       ChannelHelloSchema.parse({

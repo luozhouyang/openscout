@@ -153,6 +153,15 @@ export const ToolsetSettingSchema = z.object({ toolset: ToolsetSchema });
 
 export type ToolsetSetting = z.infer<typeof ToolsetSettingSchema>;
 
+export const PendingPairingRequestSchema = z.object({
+  requestId: z.string().min(1),
+  extensionId: z.string().min(1),
+  extensionVersion: z.string().min(1),
+  requestedAt: IsoDateSchema,
+});
+
+export type PendingPairingRequest = z.infer<typeof PendingPairingRequestSchema>;
+
 export const ExtensionStatusSchema = z.object({
   installed: z.boolean(),
   connected: z.boolean(),
@@ -163,6 +172,11 @@ export const ExtensionStatusSchema = z.object({
   port: z.number().int().positive().optional(),
   /** Pairing/authorization state of the browser channel. */
   auth: z.enum(['unpaired', 'paired', 'pending']).optional(),
+  /**
+   * Pending approval details. A recreated desktop window fetches this so a
+   * pairing event emitted before the renderer subscribed is not lost.
+   */
+  pendingRequest: PendingPairingRequestSchema.optional(),
   recommendedVersion: z.string().optional(),
   storeUrl: UrlSchema.optional(),
   updateRecommended: z.boolean().optional(),

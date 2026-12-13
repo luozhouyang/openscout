@@ -37,6 +37,7 @@ const zh: Record<string, string> = {
   'popup.results': '已采集结果',
   'popup.ctaFocus': '切换到桌面应用',
   'popup.ctaConnect': '连接桌面应用',
+  'popup.ctaReauthorize': '重新授权',
   'popup.historyEmpty': '还没有任务记录。',
   'popup.unsyncedQuick': '待同步 {count} 条',
   'popup.quickAddLastError': '最近添加失败：{message}',
@@ -136,9 +137,10 @@ const zh: Record<string, string> = {
   'guidance.reconnect.connected': '已重新连接桌面应用。',
   'guidance.reconnect.pairing': '已向桌面应用发起配对，请切换到桌面应用并点击“允许”。',
   'guidance.reconnect.connecting': '正在连接桌面应用，请稍候…',
-  'guidance.reconnect.unauthorized': '授权已失效，请在桌面应用中重新允许此扩展。',
+  'guidance.reconnect.unauthorized': '授权已失效，请点击“重新授权”并在桌面应用中点击“允许”。',
   'guidance.reconnect.offline': '桌面应用未运行，请先启动产品情报桌面应用。',
   'guidance.reconnect.disconnected': '连接已断开，请稍后重试。',
+  'guidance.reauthorize.pairing': '已请求重新授权，请在桌面应用中点击“允许”。',
 
   'options.title': '产品情报',
   'options.subtitle': '扩展设置',
@@ -151,10 +153,12 @@ const zh: Record<string, string> = {
   'options.hintConnecting': '正在连接桌面应用…',
   'options.hintPairing': '请在桌面应用中确认此扩展的配对请求。',
   'options.hintOffline': '未检测到桌面应用。请先在电脑上启动产品情报桌面应用。',
-  'options.hintUnauthorized': '桌面应用拒绝了此扩展，请在桌面端重新授权。',
+  'options.hintUnauthorized': '桌面应用拒绝了此扩展。请点击“重新授权”，并在桌面应用中点击“允许”。',
   'options.hintDisconnected': '与桌面应用的连接已断开，可尝试重新连接。',
   'options.reconnect': '重新连接',
   'options.reconnectRequested': '已请求重新连接。',
+  'options.reauthorize': '重新授权',
+  'options.reauthorizeRequested': '已请求重新授权。',
   'options.platformsTitle': '支持的平台',
   'options.platformsDescription': '采集每次只运行一个浏览器任务，其余任务会在扩展数据库中排队。',
   'options.platformSupported': '支持采集',
@@ -315,7 +319,7 @@ const zh: Record<string, string> = {
   'errors.launchTimeout': '已尝试启动桌面应用，但连接超时。请手动打开后再试。',
 
   'code.DESKTOP_PAIRING': '桌面应用正在等待配对确认，请切换到桌面应用并点击“允许”。',
-  'code.DESKTOP_UNAUTHORIZED': '授权已失效，请重新连接并在桌面应用中重新允许此扩展。',
+  'code.DESKTOP_UNAUTHORIZED': '授权已失效，请点击“重新授权”并在桌面应用中点击“允许”。',
   'code.DESKTOP_CONNECTING': '正在连接桌面应用，请稍候重试。',
   'code.DESKTOP_OFFLINE': '桌面应用未运行，请先启动产品情报桌面应用。',
   'code.DESKTOP_DISCONNECTED': '与桌面应用的连接已断开，请重新连接。',
@@ -362,6 +366,7 @@ const en: Record<string, string> = {
   'popup.results': 'Collected results',
   'popup.ctaFocus': 'Switch to desktop app',
   'popup.ctaConnect': 'Connect desktop app',
+  'popup.ctaReauthorize': 'Re-authorize',
   'popup.historyEmpty': 'No tasks yet.',
   'popup.unsyncedQuick': '{count} quick adds pending',
   'popup.quickAddLastError': 'Last quick add failed: {message}',
@@ -472,9 +477,11 @@ const en: Record<string, string> = {
   'guidance.reconnect.pairing': 'Pairing requested. Switch to the desktop app and click Allow.',
   'guidance.reconnect.connecting': 'Connecting to the desktop app…',
   'guidance.reconnect.unauthorized':
-    'Authorization expired. Approve the extension again in the desktop app.',
+    'Authorization expired. Click Re-authorize and approve the extension in the desktop app.',
   'guidance.reconnect.offline': 'The desktop app is not running. Start it first.',
   'guidance.reconnect.disconnected': 'The connection was lost. Try again in a moment.',
+  'guidance.reauthorize.pairing':
+    'Re-authorization requested. Switch to the desktop app and click Allow.',
 
   'options.title': 'Product Intelligence',
   'options.subtitle': 'Extension settings',
@@ -489,10 +496,13 @@ const en: Record<string, string> = {
   'options.hintConnecting': 'Connecting to the desktop app…',
   'options.hintPairing': 'Approve the pairing request in the desktop app.',
   'options.hintOffline': 'No desktop app detected. Start Product Intelligence on this computer.',
-  'options.hintUnauthorized': 'The desktop app rejected this extension. Authorize it again.',
+  'options.hintUnauthorized':
+    'The desktop app rejected this extension. Click Re-authorize and approve the extension in the desktop app.',
   'options.hintDisconnected': 'The connection was lost. Try reconnecting.',
   'options.reconnect': 'Reconnect',
   'options.reconnectRequested': 'Reconnect requested.',
+  'options.reauthorize': 'Re-authorize',
+  'options.reauthorizeRequested': 'Re-authorization requested.',
   'options.platformsTitle': 'Supported platforms',
   'options.platformsDescription':
     'Collection runs one browser task at a time. Additional tasks queue in the extension database.',
@@ -666,7 +676,7 @@ const en: Record<string, string> = {
   'code.DESKTOP_PAIRING':
     'The desktop app is waiting for pairing approval. Switch to it and click Allow.',
   'code.DESKTOP_UNAUTHORIZED':
-    'Authorization expired. Reconnect and approve the extension again in the desktop app.',
+    'Authorization expired. Re-authorize and approve the extension in the desktop app.',
   'code.DESKTOP_CONNECTING': 'Connecting to the desktop app. Try again in a moment.',
   'code.DESKTOP_OFFLINE': 'The desktop app is not running. Start it first.',
   'code.DESKTOP_DISCONNECTED': 'The connection to the desktop app was lost. Reconnect.',

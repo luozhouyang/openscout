@@ -29,6 +29,15 @@ export interface ChannelClientStatus {
   featuresSeen?: boolean;
 }
 
+export interface ChannelConnectOptions {
+  /**
+   * Asks the desktop to replace the stored pairing instead of rejecting a
+   * stale token. One-shot: it is attached to the next `channel.hello` and
+   * cleared by the next final decision.
+   */
+  repair?: boolean;
+}
+
 export interface ChannelSocketLike {
   readyState: number;
   send(data: string): void;
@@ -62,8 +71,11 @@ export type StatusListener = (status: ChannelClientStatus) => void;
 const DEFAULT_BASE_RECONNECT_DELAY_MS = 1_000;
 const DEFAULT_MAX_RECONNECT_DELAY_MS = 30_000;
 const MAX_OUTBOX_SIZE = 200;
-/** Desktop close code for a revoked pairing (see the server's close-code table). */
+/** Desktop close codes (see the server's close-code table). */
+const AUTH_FAILED_CLOSE_CODE = 4001;
+const PAIRING_DENIED_CLOSE_CODE = 4003;
 const REVOKED_CLOSE_CODE = 4004;
+const RATE_LIMITED_CLOSE_CODE = 4009;
 
 function defaultTokenStore(): ChannelTokenStore {
   return {
@@ -131,6 +143,10 @@ function errorCodeOf(payload: unknown): string | undefined {
  *   queued envelopes are never flushed over an unauthenticated socket.
  * - Messages sent before the channel is ready are queued and replayed once the
  *   desktop acknowledges readiness.
+ * - `connect({ repair: true })` remembers a one-shot re-authorization intent
+ *   and attaches it to the next `channel.hello`. The intent survives an
+ *   offline desktop so a scheduled reconnect still asks the desktop to show
+ *   its Allow dialog.
  * - Reconnect delay grows exponentially and is reset on readiness, so a
  *   desktop that accepts and immediately closes cannot spin at 1s forever.
  * - `disconnect()` is a clean shutdown: it stops reconnection timers and
@@ -153,6 +169,10 @@ export class ChannelClient {
   private pendingTokenWrites = 0;
   private token: string | undefined;
   private ready = false;
+  /** A one-shot re-authorization request survives failed attempts. */
+  private repairRequested = false;
+  /** Whether the last hello actually carried `repair`; per-socket state. */
+  private sentRepair = false;
   private stopped = true;
   private currentStatus: ChannelClientStatus = { status: 'disconnected' };
 
@@ -178,8 +198,13 @@ export class ChannelClient {
     return this.ready;
   }
 
-  async connect(): Promise<void> {
+  async connect(options: ChannelConnectOptions = {}): Promise<void> {
     this.stopped = false;
+    if (options.repair === true) {
+      // One-shot intent: keep it across a failed health check/socket attempt
+      // so the scheduled reconnect still sends `repair` to the desktop.
+      this.repairRequested = true;
+    }
     if (this.socket !== null) {
       return;
     }
@@ -301,6 +326,7 @@ export class ChannelClient {
   disconnect(): void {
     this.stopped = true;
     this.ready = false;
+    this.clearRepair();
     this.clearReconnectTimer();
     this.dropSocket();
     this.envelopeListeners.clear();
@@ -314,11 +340,14 @@ export class ChannelClient {
       return;
     }
     const token = this.token;
+    const repair = this.repairRequested;
+    this.sentRepair = repair;
     this.socket.send(
       JSON.stringify({
         type: 'channel.hello',
         protocolVersion: CHANNEL_PROTOCOL_VERSION,
         extensionVersion: this.extensionVersion,
+        ...(repair ? { repair: true } : {}),
         ...(token === undefined ? {} : { token }),
       }),
     );
@@ -344,13 +373,27 @@ export class ChannelClient {
           this.markReady(control.data.features);
           return;
         case 'channel.pairing':
+          // Keep a pending repair request: if the socket drops while the user
+          // is deciding, the retry should ask the desktop to show the Allow
+          // dialog again rather than silently dead-ending.
           this.setStatus({ status: 'pairing' });
           return;
         case 'channel.error':
           if (control.data.code === 'AUTH_FAILED') {
+            if (this.repairRequested && !this.sentRepair) {
+              // The hello was already on the wire when the repair request
+              // arrived, so the desktop saw a normal handshake. Retry once
+              // immediately with the intent still active.
+              this.dropSocket();
+              await this.connect();
+              return;
+            }
             // A rejected token is terminal until the user re-pairs: clear it,
             // report `unauthorized`, and stop reconnecting so we do not retry a
-            // known-bad token. The caller reconnects once the token is cleared.
+            // known-bad token. A repair that the desktop still answered with
+            // AUTH_FAILED means it predates the repair handshake; forget the
+            // token and let the user trigger another repair explicitly.
+            this.clearRepair();
             await this.forgetToken();
             this.setStatus({ status: 'unauthorized', lastError: control.data.message });
             this.dropSocket();
@@ -360,7 +403,17 @@ export class ChannelClient {
             // A revoked authorization is terminal: forget the token, report
             // `unauthorized`, and do not reconnect (which would otherwise
             // re-pair ~1s later and re-open the desktop's pairing dialog).
+            this.clearRepair();
             await this.forgetToken();
+            this.setStatus({ status: 'unauthorized', lastError: control.data.message });
+            this.dropSocket();
+            return;
+          }
+          if (control.data.code === 'PAIRING_DENIED' || control.data.code === 'RATE_LIMITED') {
+            // The desktop made a final decision (refused this approval, or is
+            // rate limiting pairing). Retrying would loop the Allow dialog:
+            // clear the repair intent, stop reconnecting, and surface it.
+            this.clearRepair();
             this.setStatus({ status: 'unauthorized', lastError: control.data.message });
             this.dropSocket();
             return;
@@ -426,6 +479,12 @@ export class ChannelClient {
     }
   }
 
+  /** Drops a pending repair request so the next hello is a normal one. */
+  private clearRepair(): void {
+    this.repairRequested = false;
+    this.sentRepair = false;
+  }
+
   private async forgetToken(): Promise<void> {
     this.token = undefined;
     this.pendingTokenWrites += 1;
@@ -442,6 +501,9 @@ export class ChannelClient {
   }
 
   private markReady(features?: string[]): void {
+    // Pairing/ready is the successful end of an authorization handshake, so a
+    // pending repair request must not leak into a future connection.
+    this.clearRepair();
     if (this.stopped || this.socket === null) {
       return;
     }
@@ -494,11 +556,46 @@ export class ChannelClient {
       return;
     }
 
+    if (code === AUTH_FAILED_CLOSE_CODE) {
+      // Defensive: a 4001 without an error frame is the same terminal auth
+      // rejection. Forget the bad token, stop reconnecting, and clear repair
+      // so a later explicit retry starts from a normal hello.
+      this.clearRepair();
+      void this.forgetToken();
+      this.setStatus({
+        status: 'unauthorized',
+        lastError: 'Desktop rejected the channel authorization (4001)',
+      });
+      return;
+    }
+
+    if (code === PAIRING_DENIED_CLOSE_CODE) {
+      // The desktop refused the approval; retrying would re-open its dialog.
+      this.clearRepair();
+      this.setStatus({
+        status: 'unauthorized',
+        lastError: 'Desktop denied the pairing request (4003)',
+      });
+      return;
+    }
+
+    if (code === RATE_LIMITED_CLOSE_CODE) {
+      // A rate-limited pairing is terminal for this attempt; do not hammer the
+      // desktop with reconnects (each would request another approval).
+      this.clearRepair();
+      this.setStatus({
+        status: 'unauthorized',
+        lastError: 'Desktop rate limited pairing (4009)',
+      });
+      return;
+    }
+
     if (code === REVOKED_CLOSE_CODE) {
       // The desktop revoked the pairing and closed the socket with 4004. Treat
       // it like a REVOKED error frame: forget the token, report `unauthorized`,
       // and do not reconnect, so the desktop does not re-open its pairing
       // dialog a second later.
+      this.clearRepair();
       void this.forgetToken();
       this.setStatus({
         status: 'unauthorized',
@@ -516,6 +613,7 @@ export class ChannelClient {
 
   private dropSocket(): void {
     this.ready = false;
+    this.sentRepair = false;
 
     const socket = this.socket;
     this.socket = null;

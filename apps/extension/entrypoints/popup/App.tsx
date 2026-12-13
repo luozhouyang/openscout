@@ -563,7 +563,35 @@ export function App() {
     }
   }
 
-  async function launchDesktop(): Promise<void> {
+  /**
+   * One click runs one repair handshake. The desktop still asks the user to
+   * approve; nothing here retries on its own.
+   */
+  async function reauthorize(): Promise<void> {
+    const response = await sendInternalRequest({
+      type: INTERNAL_MESSAGE_TYPE,
+      action: 'channel.repair',
+    });
+    if (!response.ok) {
+      setError(describeUiError(response.error));
+      setNotice(null);
+      return;
+    }
+
+    setState(response.state);
+    const connection = response.state.connection;
+    if (connection === 'desktop-offline' || connection === 'disconnected') {
+      await launchDesktop('reauthorize');
+      return;
+    }
+
+    setError(null);
+    setNotice(
+      connection === 'pairing' ? t('guidance.reauthorize.pairing') : reconnectHint(connection, t),
+    );
+  }
+
+  async function launchDesktop(reason: 'connect' | 'reauthorize' = 'connect'): Promise<void> {
     setLaunching(true);
     setError(null);
     setNotice(t('guidance.starting'));
@@ -580,7 +608,15 @@ export function App() {
     setLaunching(false);
     if (response.ok) {
       setState(response.state);
-      setNotice(t('guidance.launched'));
+      setNotice(
+        response.state.connection === 'pairing'
+          ? t(
+              reason === 'reauthorize'
+                ? 'guidance.reauthorize.pairing'
+                : 'guidance.reconnect.pairing',
+            )
+          : t('guidance.launched'),
+      );
     } else {
       setError(describeResponseError(response));
       setNotice(null);
@@ -611,7 +647,12 @@ export function App() {
       return;
     }
 
-    if (connection === 'unauthorized' || connection === 'disconnected') {
+    if (connection === 'unauthorized') {
+      await reauthorize();
+      return;
+    }
+
+    if (connection === 'disconnected') {
       await reconnect();
       return;
     }
@@ -825,9 +866,17 @@ export function App() {
               className="w-full"
               variant="outline"
               disabled={launching}
-              onClick={() => void openDesktop()}
+              onClick={() =>
+                void (state_.connection === 'unauthorized' ? reauthorize() : openDesktop())
+              }
             >
-              {t(state_.connection === 'connected' ? 'popup.ctaFocus' : 'popup.ctaConnect')}
+              {t(
+                state_.connection === 'unauthorized'
+                  ? 'popup.ctaReauthorize'
+                  : state_.connection === 'connected'
+                    ? 'popup.ctaFocus'
+                    : 'popup.ctaConnect',
+              )}
             </Button>
           </TabsContent>
 

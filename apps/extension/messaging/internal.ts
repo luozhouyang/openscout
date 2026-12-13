@@ -34,6 +34,7 @@ export type InternalAction =
   | 'task.resume'
   | 'task.cancel'
   | 'channel.reconnect'
+  | 'channel.repair'
   | 'desktop.open'
   | 'desktop.launch'
   | 'schedule.save'
@@ -64,6 +65,7 @@ export interface SimpleRequest {
   action:
     | 'state.request'
     | 'channel.reconnect'
+    | 'channel.repair'
     | 'desktop.open'
     | 'desktop.launch'
     | 'social.session.pending'
@@ -254,6 +256,7 @@ const TASK_ACTIONS = new Set(['task.pause', 'task.resume', 'task.cancel']);
 const SIMPLE_ACTIONS = new Set([
   'state.request',
   'channel.reconnect',
+  'channel.repair',
   'desktop.open',
   'desktop.launch',
   'social.session.pending',

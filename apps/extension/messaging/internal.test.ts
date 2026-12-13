@@ -20,6 +20,10 @@ describe('channel reconnect request', () => {
   it('accepts the desktop.launch action', () => {
     expect(isInternalRequest({ type: INTERNAL_MESSAGE_TYPE, action: 'desktop.launch' })).toBe(true);
   });
+
+  it('accepts the explicit channel.repair action', () => {
+    expect(isInternalRequest({ type: INTERNAL_MESSAGE_TYPE, action: 'channel.repair' })).toBe(true);
+  });
 });
 
 describe('schedule requests', () => {

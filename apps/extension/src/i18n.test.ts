@@ -82,6 +82,20 @@ describe('extension i18n', () => {
     }
   });
 
+  it('has re-authorization copy in both locales', () => {
+    for (const key of [
+      'popup.ctaReauthorize',
+      'options.reauthorize',
+      'options.reauthorizeRequested',
+      'guidance.reauthorize.pairing',
+    ]) {
+      expect(hasMessage(key)).toBe(true);
+      expect(translate('en', key)).not.toBe(key);
+    }
+    expect(translate('zh-CN', 'popup.ctaReauthorize')).toBe('重新授权');
+    expect(translate('en', 'popup.ctaReauthorize')).toBe('Re-authorize');
+  });
+
   it('falls back to Chinese and reports known keys', () => {
     expect(translate('en', 'missing.key')).toBe('missing.key');
     expect(hasMessage('popup.title')).toBe(true);

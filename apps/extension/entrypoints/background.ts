@@ -27,6 +27,7 @@ import {
 import {
   ChannelClient,
   type ChannelClientStatus,
+  type ChannelConnectOptions,
   type ConnectionStatus,
 } from '../messaging/channel-client';
 import { OutboundMessenger } from '../messaging/outbound';
@@ -100,13 +101,18 @@ const TAB_NAVIGATION_SETTLE_MS = 150;
 /** How long a launched desktop app may take to open its channel. */
 const DESKTOP_LAUNCH_TIMEOUT_MS = 8_000;
 
+export interface ExtensionRuntimeOptions {
+  /** Test seam for the desktop websocket; production builds a real client. */
+  createChannel?: () => ChannelClient;
+}
+
 /**
  * Background service worker.
  *
  * MV3 can stop this context at any time, so the runtime is rebuilt on every
  * start from IndexedDB; nothing is cached in module memory across wakeups.
  */
-class ExtensionRuntime {
+export class ExtensionRuntime {
   private store!: TaskStore;
   private results!: ResultStore;
   private checkpoints!: CheckpointStore;
@@ -140,6 +146,15 @@ class ExtensionRuntime {
   private connection: ChannelClientStatus = { status: 'disconnected' };
   private started: Promise<void> | null = null;
   private initialized = false;
+  /** Serializes explicit re-authorization clicks into one handshake. */
+  private repairInFlight: Promise<void> | null = null;
+  /** Survives a rebind so a later automatic reconnect still requests repair. */
+  private repairPending = false;
+  private readonly createChannel: () => ChannelClient;
+
+  constructor(options: ExtensionRuntimeOptions = {}) {
+    this.createChannel = options.createChannel ?? (() => new ChannelClient({}));
+  }
 
   /** Idempotent bootstrap shared by messages, alarms and startup. */
   start(): Promise<void> {
@@ -184,6 +199,25 @@ class ExtensionRuntime {
           await this.reconnect();
           await this.scheduler.kick();
           return { ok: true, state: await this.snapshot() };
+        case 'channel.repair': {
+          // A pending pairing owns the desktop dialog. Reconnecting again
+          // would drop that socket and leave the approval orphaned.
+          if (this.connection.status === 'pairing' || this.connection.status === 'connected') {
+            return { ok: true, state: await this.snapshot() };
+          }
+          // Explicit re-authorization: the next hello carries `repair` so the
+          // desktop can replace a stale pairing and open its Allow dialog. The
+          // channel client keeps that intent across an offline desktop.
+          // Concurrent clicks share one handshake instead of racing sockets.
+          this.repairPending = true;
+          if (this.repairInFlight === null) {
+            this.repairInFlight = this.reconnect({ repair: true }).finally(() => {
+              this.repairInFlight = null;
+            });
+          }
+          await this.repairInFlight;
+          return { ok: true, state: await this.snapshot() };
+        }
         case 'desktop.open': {
           if (this.channelClient === null || !this.channelClient.isReady) {
             return {
@@ -196,18 +230,6 @@ class ExtensionRuntime {
           return { ok: true, state: await this.snapshot() };
         }
         case 'desktop.launch': {
-          if (this.channelClient !== null && this.channelClient.isReady) {
-            this.sendDesktopFocus();
-            return { ok: true, state: await this.snapshot() };
-          }
-          if (this.connection.status === 'pairing') {
-            return {
-              ok: false,
-              code: 'DESKTOP_PAIRING',
-              error: openDesktopHint('pairing'),
-            };
-          }
-
           // The caller opens the custom scheme (it owns the user gesture);
           // this handler only waits for the desktop to come up and focuses it.
           const deadline = Date.now() + DESKTOP_LAUNCH_TIMEOUT_MS;
@@ -215,6 +237,22 @@ class ExtensionRuntime {
             if (this.channelClient !== null && this.channelClient.isReady) {
               this.sendDesktopFocus();
               return { ok: true, state: await this.snapshot() };
+            }
+            if (this.connection.status === 'pairing') {
+              // The desktop is up and waiting for the user to allow this
+              // extension. Return immediately: waiting for `ready` would time
+              // out while the Allow dialog is still open, and the popup only
+              // needs the pairing state to render its guidance.
+              return { ok: true, state: await this.snapshot() };
+            }
+            if (this.connection.status === 'unauthorized') {
+              // A stale authorization never becomes ready by waiting; the user
+              // must click "重新授权" first. Fail now instead of after 8s.
+              return {
+                ok: false,
+                code: 'DESKTOP_UNAUTHORIZED',
+                error: openDesktopHint('unauthorized'),
+              };
             }
             await this.sleep(400);
           }
@@ -552,7 +590,9 @@ class ExtensionRuntime {
           this.channelClient === null ||
           (!this.channelClient.connected && shouldAutoReconnect(this.connection.status))
         ) {
-          await this.reconnect();
+          // Carry an explicit repair request across the alarm's rebind, so a
+          // slow desktop launch still opens the Allow dialog.
+          await this.reconnect({ repair: this.repairPending });
         }
       },
     });
@@ -610,12 +650,17 @@ class ExtensionRuntime {
 
   private bindChannel(): void {
     this.channelClient?.disconnect();
-    const client = new ChannelClient({});
+    const client = this.createChannel();
     this.channelClient = client;
     this.messenger = new OutboundMessenger(client);
 
     client.onStatus((status) => {
       this.connection = status;
+      // A repair ends only when the desktop accepts the new token or gives a
+      // final rejection; transient offline/connecting states keep waiting.
+      if (status.status === 'connected' || status.status === 'unauthorized') {
+        this.repairPending = false;
+      }
       if (status.featuresSeen === true) {
         void browser.storage.local.set({
           desktopFeatures: {
@@ -641,9 +686,18 @@ class ExtensionRuntime {
     });
   }
 
-  private async reconnect(): Promise<void> {
-    this.bindChannel();
-    await this.channelClient?.connect();
+  private async reconnect(options: ChannelConnectOptions = {}): Promise<void> {
+    if (options.repair === true) {
+      // Reuse the live client: rebinding would close a socket that is already
+      // showing the desktop's Allow dialog.
+      if (this.channelClient === null) {
+        this.bindChannel();
+      }
+      await this.channelClient?.connect({ repair: true });
+    } else {
+      this.bindChannel();
+      await this.channelClient?.connect();
+    }
     await this.publish();
     await this.replayPersistedResults();
     await this.replayTerminalEnvelopes();
@@ -1639,7 +1693,7 @@ function openDesktopHint(status: ConnectionStatus): string {
     case 'pairing':
       return '桌面应用正在等待配对确认，请切换到桌面应用并点击“允许”。';
     case 'unauthorized':
-      return '授权已失效，请改用“重新连接”并在桌面应用中重新允许此扩展。';
+      return '授权已失效，请点击“重新授权”并在桌面应用中允许此扩展。';
     case 'connecting':
       return '正在连接桌面应用，请稍候重试。';
     case 'desktop-offline':

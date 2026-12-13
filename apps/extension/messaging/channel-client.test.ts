@@ -355,4 +355,196 @@ describe('ChannelClient', () => {
     expect(JSON.parse(sockets[1]?.sent[0] ?? '{}').token).toBeUndefined();
     client.disconnect();
   });
+
+  it('sends repair in hello only when requested', async () => {
+    const client = createClient();
+    await client.connect({ repair: true });
+    sockets[0]?.open();
+    expect(JSON.parse(sockets[0]?.sent[0] ?? '{}')).toMatchObject({
+      type: 'channel.hello',
+      repair: true,
+    });
+    client.disconnect();
+
+    const plain = createClient();
+    await plain.connect();
+    sockets[1]?.open();
+    expect(JSON.parse(sockets[1]?.sent[0] ?? '{}').repair).toBeUndefined();
+    plain.disconnect();
+  });
+
+  it('keeps the repair intent while the desktop is offline and sends it on reconnect', async () => {
+    let healthCalls = 0;
+    const client = new ChannelClient({
+      baseReconnectDelayMs: 10,
+      maxReconnectDelayMs: 1_000,
+      tokenStore: store,
+      fetchHealth: async () => {
+        healthCalls += 1;
+        if (healthCalls === 1) {
+          throw new Error('ECONNREFUSED');
+        }
+        return {
+          service: 'product-intelligence',
+          protocolVersion: 1,
+          appVersion: '0.1.0',
+          auth: 'unpaired',
+        };
+      },
+      createSocket: () => {
+        const socket = new FakeSocket();
+        sockets.push(socket);
+        return socket;
+      },
+    });
+
+    await client.connect({ repair: true });
+    expect(client.status.status).toBe('desktop-offline');
+    expect(sockets).toHaveLength(0);
+
+    await vi.advanceTimersByTimeAsync(10);
+    expect(sockets).toHaveLength(1);
+    sockets[0]?.open();
+    expect(JSON.parse(sockets[0]?.sent[0] ?? '{}')).toMatchObject({
+      type: 'channel.hello',
+      repair: true,
+    });
+    client.disconnect();
+  });
+
+  it.each([
+    ['channel.paired', { type: 'channel.paired', protocolVersion: 1, token: 'c'.repeat(64) }],
+    ['channel.ready', { type: 'channel.ready', protocolVersion: 1 }],
+  ])('clears the repair intent after %s', async (_label, frame) => {
+    const client = createClient();
+    await client.connect({ repair: true });
+    sockets[0]?.open();
+    expect(JSON.parse(sockets[0]?.sent[0] ?? '{}').repair).toBe(true);
+
+    sockets[0]?.receive(frame);
+    await vi.waitFor(() => {
+      expect(client.isReady).toBe(true);
+    });
+
+    sockets[0]?.serverClose(1006);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(sockets).toHaveLength(2);
+    sockets[1]?.open();
+    expect(JSON.parse(sockets[1]?.sent[0] ?? '{}').repair).toBeUndefined();
+    client.disconnect();
+  });
+
+  it.each(['PAIRING_DENIED', 'RATE_LIMITED'])(
+    'stops reconnecting and reports unauthorized on %s',
+    async (code) => {
+      const client = createClient();
+      await client.connect({ repair: true });
+      sockets[0]?.open();
+      sockets[0]?.receive({ type: 'channel.error', code, message: 'Pairing refused' });
+
+      await vi.waitFor(() => {
+        expect(client.status.status).toBe('unauthorized');
+        expect(client.status.lastError).toBe('Pairing refused');
+      });
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(sockets).toHaveLength(1);
+
+      // The intent is gone: a later manual connect is a normal hello again.
+      await client.connect();
+      expect(sockets).toHaveLength(2);
+      sockets[1]?.open();
+      expect(JSON.parse(sockets[1]?.sent[0] ?? '{}').repair).toBeUndefined();
+      client.disconnect();
+    },
+  );
+
+  it('reconnects once with repair when AUTH_FAILED races the repair request', async () => {
+    store.token = 'b'.repeat(64);
+    const client = createClient();
+    await client.connect();
+    sockets[0]?.open();
+    expect(JSON.parse(sockets[0]?.sent[0] ?? '{}').repair).toBeUndefined();
+
+    // The hello is already on the wire when the user clicks "重新授权".
+    await client.connect({ repair: true });
+    expect(sockets).toHaveLength(1);
+
+    sockets[0]?.receive({
+      type: 'channel.error',
+      code: 'AUTH_FAILED',
+      message: 'Token rejected',
+    });
+
+    await vi.waitFor(() => {
+      expect(sockets).toHaveLength(2);
+    });
+    sockets[1]?.open();
+    expect(JSON.parse(sockets[1]?.sent[0] ?? '{}')).toMatchObject({
+      type: 'channel.hello',
+      repair: true,
+      token: 'b'.repeat(64),
+    });
+
+    // An old desktop still rejects: terminal, and the token is forgotten.
+    sockets[1]?.receive({
+      type: 'channel.error',
+      code: 'AUTH_FAILED',
+      message: 'Token rejected',
+    });
+    await vi.waitFor(() => {
+      expect(client.status.status).toBe('unauthorized');
+      expect(store.token).toBeUndefined();
+    });
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(sockets).toHaveLength(2);
+    client.disconnect();
+  });
+
+  it('does not reconnect when a repair hello still gets AUTH_FAILED', async () => {
+    store.token = 'b'.repeat(64);
+    const client = createClient();
+    await client.connect({ repair: true });
+    sockets[0]?.open();
+    expect(JSON.parse(sockets[0]?.sent[0] ?? '{}').repair).toBe(true);
+
+    sockets[0]?.receive({
+      type: 'channel.error',
+      code: 'AUTH_FAILED',
+      message: 'Old desktop',
+    });
+
+    await vi.waitFor(() => {
+      expect(client.status.status).toBe('unauthorized');
+      expect(store.token).toBeUndefined();
+    });
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(sockets).toHaveLength(1);
+    client.disconnect();
+  });
+
+  it.each([
+    [4001, true],
+    [4003, false],
+    [4009, false],
+  ])('treats a %i close as a terminal authorization failure', async (code, forgetsToken) => {
+    store.token = 'b'.repeat(64);
+    const client = createClient();
+    await client.connect({ repair: true });
+    sockets[0]?.open();
+    sockets[0]?.serverClose(code);
+
+    await vi.waitFor(() => {
+      expect(client.status.status).toBe('unauthorized');
+    });
+    if (forgetsToken) {
+      await vi.waitFor(() => {
+        expect(store.token).toBeUndefined();
+      });
+    } else {
+      expect(store.token).toBe('b'.repeat(64));
+    }
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(sockets).toHaveLength(1);
+    client.disconnect();
+  });
 });

@@ -42,6 +42,21 @@ function emit(event: string, payload: unknown): void {
 }
 
 describe('PairingApprovalDialog', () => {
+  it('recovers a pending request when the window reopens', async () => {
+    invokeMock.mockResolvedValue({
+      installed: false,
+      connected: false,
+      auth: 'pending',
+      pendingRequest: REQUEST,
+    });
+
+    render(<PairingApprovalDialog />);
+
+    // No pairingRequest event is emitted: the mount-time status read must be
+    // enough to show the dialog after the renderer lost the original event.
+    expect(await screen.findByText(EXTENSION_ID)).toBeInTheDocument();
+  });
+
   it('approves the pairing request with its id', async () => {
     render(<PairingApprovalDialog />);
     emit('extension.pairingRequest', REQUEST);
