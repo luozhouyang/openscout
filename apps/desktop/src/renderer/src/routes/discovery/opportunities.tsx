@@ -17,6 +17,7 @@ import {
 } from '../../features/discovery/opportunity-filters';
 import { OpportunityTable } from '../../features/discovery/opportunity-table';
 import { OpportunityTabs } from '../../features/discovery/opportunity-tabs';
+import { PromoteOpportunityButton } from '../../features/discovery/promote-opportunity';
 import { EvidenceDrawer } from '../../features/evidence/evidence-drawer';
 import { useIpcQuery } from '../../hooks/use-ipc-query';
 import { useT } from '../../i18n';
@@ -44,25 +45,41 @@ function errorMessage(error: unknown, fallback: string): string {
   return redactFailureReason(raw) ?? fallback;
 }
 
+/** Guard the detail payload so a malformed stub never reaches the tab renderer. */
+function isOpportunityDetail(value: unknown): value is OpportunityDetail {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    !Array.isArray(value) &&
+    typeof (value as { opportunity?: unknown }).opportunity === 'object' &&
+    (value as { opportunity?: unknown }).opportunity !== null
+  );
+}
+
 function OpportunityDetailPanel({
   opportunityId,
+  productId,
   onClose,
   onEvidence,
   onDetailLoaded,
+  onPromoted,
 }: {
   opportunityId: string;
+  productId: string | undefined;
   onClose: () => void;
   onEvidence: (evidenceId: string) => void;
   onDetailLoaded: (detail: OpportunityDetail) => void;
+  onPromoted: (productId: string) => void;
 }) {
   const t = useT();
   const { data, error, isLoading } = useIpcQuery('opportunities.get', { id: opportunityId });
+  const detail = isOpportunityDetail(data) ? data : undefined;
 
   useEffect(() => {
-    if (data !== undefined) {
-      onDetailLoaded(data);
+    if (detail !== undefined) {
+      onDetailLoaded(detail);
     }
-  }, [data, onDetailLoaded]);
+  }, [detail, onDetailLoaded]);
 
   const code = errorCode(error);
 
@@ -74,21 +91,28 @@ function OpportunityDetailPanel({
       <header className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h2 className="text-lg font-semibold tracking-tight text-foreground">
-            {data?.opportunity.name ?? t('discovery.opportunities.detail.title')}
+            {detail?.opportunity.name ?? t('discovery.opportunities.detail.title')}
           </h2>
           <p className="font-mono text-xs text-muted-foreground">{opportunityId}</p>
         </div>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label={t('discovery.opportunities.detail.close')}
-          onClick={onClose}
-        >
-          <X />
-        </Button>
+        <div className="flex shrink-0 items-center gap-2">
+          <PromoteOpportunityButton
+            opportunityId={opportunityId}
+            productId={productId}
+            onPromoted={onPromoted}
+          />
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={t('discovery.opportunities.detail.close')}
+            onClick={onClose}
+          >
+            <X />
+          </Button>
+        </div>
       </header>
 
-      {isLoading && data === undefined ? (
+      {isLoading && detail === undefined ? (
         <EmptyState title={t('discovery.opportunities.loadingDetail')} />
       ) : null}
 
@@ -109,26 +133,33 @@ function OpportunityDetailPanel({
         </div>
       ) : null}
 
-      {data === undefined ? null : <OpportunityTabs detail={data} onEvidence={onEvidence} />}
+      {detail === undefined ? null : <OpportunityTabs detail={detail} onEvidence={onEvidence} />}
     </section>
   );
 }
 
 /**
- * Opportunity Explorer (§15.4–15.5).
+ * Opportunity explorer body (§15.4–15.5).
  *
  * The list comes from `opportunities.list`; selecting a row mounts an inline
  * detail panel backed by `opportunities.get` without changing routes. Details
  * only ever render persisted fields, and every score/evidence link opens the
  * evidence drawer backed by `evidence.get`. Missing/error states stay explicit.
+ *
+ * The body also owns the promotion action: a candidate can be turned into a
+ * tracked product through `products.promoteOpportunity`, and once promoted the
+ * action becomes a link to the new product. It is exported without its page
+ * shell so the discovery candidate pool can embed it directly.
  */
-export function OpportunityExplorerPage() {
+export function OpportunityExplorerBody() {
   const t = useT();
   const listQuery = useIpcQuery('opportunities.list', { limit: 50 });
   const [filters, setFilters] = useState<OpportunityFilterValues>(INITIAL_FILTERS);
   const [selectedId, setSelectedId] = useState<string | undefined>(undefined);
   const [evidenceId, setEvidenceId] = useState<string | undefined>(undefined);
   const [scores, setScores] = useState<Readonly<Record<string, OpportunityScore | undefined>>>({});
+  const [promotedProducts, setPromotedProducts] = useState<Readonly<Record<string, string>>>({});
+  const [detailDismissed, setDetailDismissed] = useState(false);
 
   const opportunities = listQuery.data ?? EMPTY_OPPORTUNITIES;
   const visible = useMemo(
@@ -137,6 +168,10 @@ export function OpportunityExplorerPage() {
   );
   const filtered = isFilterActive(filters);
   const code = errorCode(listQuery.error);
+
+  // Master-detail: the first visible candidate is inspected by default, but
+  // closing the panel keeps it closed until another candidate is chosen.
+  const activeId = selectedId ?? (detailDismissed ? undefined : visible[0]?.id);
 
   const handleDetailLoaded = useCallback((detail: OpportunityDetail) => {
     const score = detail.score;
@@ -150,36 +185,41 @@ export function OpportunityExplorerPage() {
     );
   }, []);
 
-  return (
-    <PageShell>
-      <PageHeader
-        title={t('discovery.opportunities.title')}
-        description={t('discovery.opportunities.description')}
-        actions={code === undefined ? null : <Badge variant="destructive">{code}</Badge>}
-      />
+  const handlePromoted = useCallback((opportunityId: string, productId: string) => {
+    setPromotedProducts((current) => ({ ...current, [opportunityId]: productId }));
+  }, []);
 
+  return (
+    <>
       {listQuery.error !== null && listQuery.error !== undefined ? (
-        <Alert variant="destructive">
-          <CircleAlert />
-          <AlertTitle>
-            {code === 'NOT_IMPLEMENTED'
-              ? t('discovery.opportunities.error.listNotImplemented')
-              : t('discovery.opportunities.error.listTitle')}
-          </AlertTitle>
-          <AlertDescription>
-            <p>{errorMessage(listQuery.error, t('discovery.opportunities.error.generic'))}</p>
-            <Button
-              variant="outline"
-              size="sm"
-              className="mt-3"
-              onClick={() => {
-                void listQuery.refetch();
-              }}
-            >
-              {t('discovery.opportunities.retry')}
-            </Button>
-          </AlertDescription>
-        </Alert>
+        <div className="flex flex-col gap-2">
+          {code === undefined ? null : (
+            <Badge variant="destructive" className="w-fit">
+              {code}
+            </Badge>
+          )}
+          <Alert variant="destructive">
+            <CircleAlert />
+            <AlertTitle>
+              {code === 'NOT_IMPLEMENTED'
+                ? t('discovery.opportunities.error.listNotImplemented')
+                : t('discovery.opportunities.error.listTitle')}
+            </AlertTitle>
+            <AlertDescription>
+              <p>{errorMessage(listQuery.error, t('discovery.opportunities.error.generic'))}</p>
+              <Button
+                variant="outline"
+                size="sm"
+                className="mt-3"
+                onClick={() => {
+                  void listQuery.refetch();
+                }}
+              >
+                {t('discovery.opportunities.retry')}
+              </Button>
+            </AlertDescription>
+          </Alert>
+        </div>
       ) : listQuery.isLoading && listQuery.data === undefined ? (
         <EmptyState title={t('discovery.opportunities.loading')} />
       ) : (
@@ -198,6 +238,7 @@ export function OpportunityExplorerPage() {
             selectedId={selectedId}
             onSelect={(opportunity) => {
               setSelectedId(opportunity.id);
+              setDetailDismissed(false);
             }}
             {...(filtered
               ? {
@@ -211,14 +252,19 @@ export function OpportunityExplorerPage() {
         </>
       )}
 
-      {selectedId === undefined ? null : (
+      {activeId === undefined ? null : (
         <OpportunityDetailPanel
-          opportunityId={selectedId}
+          opportunityId={activeId}
+          productId={promotedProducts[activeId]}
           onClose={() => {
             setSelectedId(undefined);
+            setDetailDismissed(true);
           }}
           onEvidence={setEvidenceId}
           onDetailLoaded={handleDetailLoaded}
+          onPromoted={(productId) => {
+            handlePromoted(activeId, productId);
+          }}
         />
       )}
 
@@ -231,6 +277,20 @@ export function OpportunityExplorerPage() {
           }
         }}
       />
+    </>
+  );
+}
+
+/** Standalone route kept for direct imports; discovery embeds the body. */
+export function OpportunityExplorerPage() {
+  const t = useT();
+  return (
+    <PageShell>
+      <PageHeader
+        title={t('discovery.opportunities.title')}
+        description={t('discovery.opportunities.description')}
+      />
+      <OpportunityExplorerBody />
     </PageShell>
   );
 }
