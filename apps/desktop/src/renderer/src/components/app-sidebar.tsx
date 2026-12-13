@@ -4,7 +4,6 @@ import {
   SidebarFooter,
   SidebarGroup,
   SidebarGroupContent,
-  SidebarGroupLabel,
   SidebarHeader,
   SidebarMenu,
   SidebarMenuButton,
@@ -14,24 +13,12 @@ import {
 } from '@product-scout/ui/components/sidebar';
 import {
   Boxes,
-  Brain,
-  Calculator,
   Compass,
-  Database,
   FileBarChart,
   FlaskConical,
-  Info,
   LayoutDashboard,
-  LineChart,
-  MessageSquare,
   PackageSearch,
-  Plug,
   Settings2,
-  Sparkles,
-  Swords,
-  TrendingUp,
-  Users,
-  Wrench,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 
@@ -42,80 +29,45 @@ export interface NavItem {
   title: string;
   to: string;
   icon: LucideIcon;
+  /** Optional prefix for active/find matching; defaults to `to`. */
+  activePrefix?: string;
 }
 
-export interface NavSection {
-  label: string;
-  items: readonly NavItem[];
-}
+/** Six primary entries; settings lives in the footer. */
+export const NAV_ITEMS: readonly NavItem[] = [
+  { title: 'common.nav.dashboard', to: '/dashboard', icon: LayoutDashboard },
+  {
+    title: 'common.nav.discovery',
+    to: '/discovery/trending',
+    icon: Compass,
+    activePrefix: '/discovery',
+  },
+  { title: 'common.nav.products', to: '/products', icon: Boxes, activePrefix: '/products' },
+  { title: 'common.nav.suppliers', to: '/suppliers', icon: PackageSearch },
+  { title: 'common.nav.reports', to: '/reports', icon: FileBarChart },
+  { title: 'common.nav.research', to: '/research', icon: FlaskConical },
+];
 
-export const DASHBOARD_NAV_ITEM: NavItem = {
-  title: 'common.nav.dashboard',
-  to: '/dashboard',
-  icon: LayoutDashboard,
+export const SETTINGS_NAV_ITEM: NavItem = {
+  title: 'common.nav.settings',
+  to: '/settings/platforms',
+  icon: Settings2,
+  activePrefix: '/settings',
 };
 
-/** Primary navigation, matching spec §15.1 exactly. */
-export const NAV_SECTIONS: readonly NavSection[] = [
-  {
-    label: 'common.nav.sections.discovery',
-    items: [
-      { title: 'common.nav.trending', to: '/discovery/trending', icon: TrendingUp },
-      { title: 'common.nav.niches', to: '/discovery/niches', icon: Compass },
-      { title: 'common.nav.opportunities', to: '/discovery/opportunities', icon: PackageSearch },
-    ],
-  },
-  {
-    label: 'common.nav.sections.research',
-    items: [{ title: 'research.nav.title', to: '/research', icon: FlaskConical }],
-  },
-  {
-    label: 'common.nav.sections.market',
-    items: [
-      { title: 'common.nav.marketOverview', to: '/market/overview', icon: Compass },
-      { title: 'common.nav.marketCustomer', to: '/market/customer', icon: Users },
-      { title: 'common.nav.marketCompetition', to: '/market/competition', icon: Swords },
-      { title: 'common.nav.marketTrend', to: '/market/trend', icon: LineChart },
-    ],
-  },
-  {
-    label: 'common.nav.sections.workspace',
-    items: [
-      { title: 'common.nav.listings', to: '/listings', icon: Boxes },
-      { title: 'common.nav.profit', to: '/profit', icon: Calculator },
-      { title: 'common.nav.sourcing', to: '/sourcing', icon: PackageSearch },
-      { title: 'social.nav.title', to: '/social', icon: MessageSquare },
-      { title: 'common.nav.reports', to: '/reports', icon: FileBarChart },
-    ],
-  },
-  {
-    label: 'common.nav.sections.settings',
-    items: [
-      { title: 'common.nav.platforms', to: '/settings/platforms', icon: Settings2 },
-      { title: 'common.nav.dataSources', to: '/settings/data-sources', icon: Database },
-      { title: 'common.nav.extension', to: '/settings/extension', icon: Plug },
-      { title: 'common.nav.aiProviders', to: '/settings/ai-providers', icon: Brain },
-      { title: 'common.nav.agent', to: '/settings/agent', icon: Wrench },
-      { title: 'common.nav.mcpServers', to: '/settings/mcp-servers', icon: Plug },
-      { title: 'common.nav.skills', to: '/settings/skills', icon: Sparkles },
-      { title: 'common.nav.database', to: '/settings/database', icon: Database },
-      { title: 'common.nav.about', to: '/settings/about', icon: Info },
-    ],
-  },
-];
-
-const ALL_NAV_ITEMS: readonly NavItem[] = [
-  DASHBOARD_NAV_ITEM,
-  ...NAV_SECTIONS.flatMap((section) => section.items),
-];
-
 export function findNavItem(path: string): NavItem | undefined {
-  return ALL_NAV_ITEMS.find((item) => item.to === path);
+  return [...NAV_ITEMS, SETTINGS_NAV_ITEM].find((item) => {
+    const prefix = item.activePrefix ?? item.to;
+    return path === prefix || path.startsWith(`${prefix}/`);
+  });
 }
 
-/** Whether a nav target is the active leaf for the current hash path. */
 export function isNavItemActive(item: NavItem, path: string): boolean {
-  return path === item.to;
+  const prefix = item.activePrefix ?? item.to;
+  if (item.to === '/dashboard') {
+    return path === '/dashboard';
+  }
+  return path === prefix || path.startsWith(`${prefix}/`);
 }
 
 interface NavMenuProps {
@@ -181,22 +133,15 @@ export function AppSidebar({ path }: AppSidebarProps) {
       <SidebarContent role="navigation" aria-label={t('common.sidebar.primary')}>
         <SidebarGroup>
           <SidebarGroupContent>
-            <NavMenu items={[DASHBOARD_NAV_ITEM]} path={path} />
+            <NavMenu items={NAV_ITEMS} path={path} />
           </SidebarGroupContent>
         </SidebarGroup>
-        {NAV_SECTIONS.map((section) => (
-          <SidebarGroup key={section.label}>
-            <SidebarGroupLabel>{t(section.label)}</SidebarGroupLabel>
-            <SidebarGroupContent>
-              <NavMenu items={section.items} path={path} />
-            </SidebarGroupContent>
-          </SidebarGroup>
-        ))}
       </SidebarContent>
       <SidebarFooter>
         <p className="px-2 py-1 text-xs text-muted-foreground group-data-[collapsible=icon]:hidden">
           {t('common.app.localFirst')}
         </p>
+        <NavMenu items={[SETTINGS_NAV_ITEM]} path={path} />
       </SidebarFooter>
       <SidebarRail />
     </Sidebar>

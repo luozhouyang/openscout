@@ -5,6 +5,11 @@ export const zh: Record<string, string> = {
   'app.localFirst': '本地优先工作区',
 
   'nav.dashboard': '仪表盘',
+  'nav.discovery': '产品发现',
+  'nav.products': '产品',
+  'nav.suppliers': '供应商',
+  'nav.research': '研究',
+  'nav.settings': '设置',
   'nav.sections.discovery': '产品发现',
   'nav.sections.research': '研究工作台',
   'nav.sections.market': '市场情报',
@@ -135,6 +140,11 @@ export const en: Record<string, string> = {
   'app.localFirst': 'Local-first workspace',
 
   'nav.dashboard': 'Dashboard',
+  'nav.discovery': 'Discovery',
+  'nav.products': 'Products',
+  'nav.suppliers': 'Suppliers',
+  'nav.research': 'Research',
+  'nav.settings': 'Settings',
   'nav.sections.discovery': 'Product Discovery',
   'nav.sections.research': 'Research Workspace',
   'nav.sections.market': 'Market Intelligence',
