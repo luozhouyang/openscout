@@ -75,6 +75,7 @@ export interface DiscoveryResult {
   nicheName: string;
   keywords: string[];
   relatedProducts: string[];
+  listingIds: string[];
   trendDirection: TrendDirection;
   demandSignals: EvidenceReference[];
   opportunityHypothesis: string;
@@ -518,6 +519,7 @@ export function discoverProductOpportunities(input: DiscoveryInput): DiscoveryRe
       nicheName,
       keywords,
       relatedProducts,
+      listingIds: clusterListings.map((listing) => listing.id),
       trendDirection,
       demandSignals: demandSignals.toArray(),
       opportunityHypothesis: hypothesisFor(nicheName, trendDirection),
