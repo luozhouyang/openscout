@@ -225,4 +225,27 @@ describe('scopeRuns', () => {
     expect(run.sessionId).toBe('s1');
     expect(runs.created).toEqual([{ objective: 'wall art', platforms: ['etsy'], sessionId: 's1' }]);
   });
+
+  it('forwards niche drafts, including undefined for three-argument callers', () => {
+    const runs = createFakeRuns();
+    const delegated: unknown[] = [];
+    runs.persistOpportunities = (_researchId, _opportunities, _evidenceIds, niches) => {
+      delegated.push(niches);
+    };
+    const scoped = scopeRuns(runs, 's1');
+    const niches = [
+      {
+        id: 'n1',
+        name: 'Botanical wall art',
+        marketIds: ['US'],
+        keywords: ['botanical wall art'],
+        listingIds: ['l1', 'l2'],
+      },
+    ];
+
+    scoped.persistOpportunities('r1', [], [], niches);
+    scoped.persistOpportunities('r1', [], []);
+
+    expect(delegated).toEqual([niches, undefined]);
+  });
 });

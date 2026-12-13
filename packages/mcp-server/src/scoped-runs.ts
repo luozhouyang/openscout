@@ -21,6 +21,12 @@ export interface ScopedResearchRuns extends ResearchRunServicePort {
 }
 
 /**
+ * Optional niche drafts carried alongside discovery opportunities. Taken from
+ * the run port so the facade never widens or narrows what the service accepts.
+ */
+export type PersistNicheDrafts = Parameters<ResearchRunServicePort['persistOpportunities']>[3];
+
+/**
  * Resolves a run through the underlying service and enforces its owner.
  *
  * The core service signals a missing run as `INVALID_INPUT`; the scoped
@@ -93,9 +99,16 @@ export function scopeRuns(runs: ResearchRunServicePort, sessionId: string): Scop
       assertOwned(runs, sessionId, researchId);
       return runs.finalize(researchId, options);
     },
-    persistOpportunities: (researchId, opportunities, evidenceIds) => {
+    persistOpportunities: (
+      researchId: string,
+      opportunities: readonly unknown[],
+      evidenceIds: readonly string[],
+      niches?: PersistNicheDrafts,
+    ) => {
       assertOwned(runs, sessionId, researchId);
-      return runs.persistOpportunities(researchId, opportunities, evidenceIds);
+      // Forward verbatim: a niche draft the tool built must reach persistence
+      // instead of being dropped by this facade.
+      return runs.persistOpportunities(researchId, opportunities, evidenceIds, niches);
     },
     linkTask: (researchId, taskId) => {
       assertOwned(runs, sessionId, researchId);
