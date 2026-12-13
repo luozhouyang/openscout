@@ -60,11 +60,11 @@ function createService(overrides: Partial<ProductsServicePort> = {}): ProductsSe
 }
 
 describe('products IPC handlers', () => {
-  it('registers exactly the fifteen product channels', () => {
+  it('registers exactly the eighteen product channels', () => {
     const handlers = createProductsIpcHandlers({ products: createService() });
 
     expect(Object.keys(handlers).sort()).toEqual([...PRODUCT_IPC_CHANNELS].sort());
-    expect(Object.keys(handlers)).toHaveLength(15);
+    expect(Object.keys(handlers)).toHaveLength(18);
   });
 
   it('delegates list filters without inventing defaults', async () => {
@@ -198,5 +198,111 @@ describe('products IPC handlers', () => {
 
     expect(getEvidence).toHaveBeenNthCalledWith(1, 'p1', 10);
     expect(getEvidence).toHaveBeenNthCalledWith(2, 'p2');
+  });
+
+  it('resolves the market before delegating demand analysis', async () => {
+    const period = { start: '2026-09-01T00:00:00.000Z', end: '2026-12-01T00:00:00.000Z' };
+    const getDemandAnalysis = vi.fn(async () => ({
+      status: 'insufficient_data' as const,
+      marketId: 'GB',
+      period,
+      trendPoints: [],
+      warnings: [],
+      evidenceIds: [],
+    }));
+    const handlers = createProductsIpcHandlers({
+      products: createService(),
+      analysis: {
+        getDemandAnalysis,
+        getCompetitionAnalysis: vi.fn(),
+        getCustomerAnalysis: vi.fn(),
+      },
+    });
+
+    await handlers['products.getDemandAnalysis']({
+      productId: 'p1',
+      marketId: 'gb',
+      period,
+    });
+
+    expect(getDemandAnalysis).toHaveBeenCalledWith({
+      productId: 'p1',
+      market: expect.objectContaining({ id: 'GB', countryCode: 'GB', currency: 'GBP' }),
+      period,
+    });
+  });
+
+  it('rejects an unsupported market before reaching the analysis service', async () => {
+    const getDemandAnalysis = vi.fn();
+    const handlers = createProductsIpcHandlers({
+      products: createService(),
+      analysis: {
+        getDemandAnalysis,
+        getCompetitionAnalysis: vi.fn(),
+        getCustomerAnalysis: vi.fn(),
+      },
+    });
+
+    await expect(
+      handlers['products.getDemandAnalysis']({
+        productId: 'p1',
+        marketId: 'JP',
+        period: { start: '2026-09-01T00:00:00.000Z', end: '2026-12-01T00:00:00.000Z' },
+      }),
+    ).rejects.toMatchObject({ code: 'INVALID_INPUT', context: { reason: 'unsupported_market' } });
+    expect(getDemandAnalysis).not.toHaveBeenCalled();
+  });
+
+  it('resolves the market for competition and customer analysis', async () => {
+    const getCompetitionAnalysis = vi.fn(async () => ({
+      status: 'insufficient_data' as const,
+      marketId: 'DE',
+      competitorSource: 'none' as const,
+      competitorCount: 0,
+      topProducts: [],
+      topSellers: [],
+      differentiationOpportunities: [],
+      confidence: 0,
+      warnings: [],
+      evidenceIds: [],
+    }));
+    const getCustomerAnalysis = vi.fn(async () => ({
+      status: 'insufficient_data' as const,
+      marketId: 'UK',
+      segments: [],
+      painPoints: [],
+      motivations: [],
+      confidence: 0,
+      warnings: [],
+      evidenceIds: [],
+    }));
+    const handlers = createProductsIpcHandlers({
+      products: createService(),
+      analysis: {
+        getDemandAnalysis: vi.fn(),
+        getCompetitionAnalysis,
+        getCustomerAnalysis,
+      },
+    });
+
+    await handlers['products.getCompetitionAnalysis']({ productId: 'p1', marketId: 'de' });
+    await handlers['products.getCustomerAnalysis']({ productId: 'p1', marketId: 'UK' });
+
+    expect(getCompetitionAnalysis).toHaveBeenCalledWith({
+      productId: 'p1',
+      market: expect.objectContaining({ id: 'DE', currency: 'EUR' }),
+    });
+    expect(getCustomerAnalysis).toHaveBeenCalledWith({
+      productId: 'p1',
+      market: expect.objectContaining({ id: 'UK', countryCode: 'GB' }),
+    });
+  });
+
+  it('fails analysis channels closed when no analysis service is wired', async () => {
+    const handlers = createProductsIpcHandlers({ products: createService() });
+
+    await expect(
+      handlers['products.getCustomerAnalysis']({ productId: 'p1', marketId: 'US' }),
+    ).rejects.toMatchObject({ code: 'NOT_IMPLEMENTED' });
   });
 });

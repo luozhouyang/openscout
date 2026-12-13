@@ -1,11 +1,20 @@
 import type { ProductDetail } from '@product-scout/contracts';
 import { Button } from '@product-scout/ui/components/button';
 import { Tabs, TabsList, TabsTrigger } from '@product-scout/ui/components/tabs';
-import { useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 
 import { EmptyState } from '../components/empty-state';
 import { PageShell } from '../components/page-shell';
 import { redactFailureReason } from '../components/task-diagnostics';
+import {
+  DEFAULT_ANALYSIS_PERIOD_DAYS,
+  normalizeAnalysisMarketId,
+  periodForDays,
+} from '../features/products/analysis/analysis-ui';
+import { AnalysisToolbar } from '../features/products/analysis/analysis-toolbar';
+import { CompetitionTab } from '../features/products/analysis/competition-tab';
+import { CustomerTab } from '../features/products/analysis/customer-tab';
+import { DemandTab } from '../features/products/analysis/demand-tab';
 import { ProductDetailHeader } from '../features/products/product-detail-header';
 import { ProductEvidencePanel } from '../features/products/product-evidence-panel';
 import { ProductOverview } from '../features/products/product-overview';
@@ -56,15 +65,17 @@ function currentProductId(): string | undefined {
   return readProductIdFromHash(window.location.hash);
 }
 
+/**
+ * The contract has no "not found" code, so the service's `PRODUCT_NOT_FOUND`
+ * message substring is the only signal. Matching it keeps the empty state
+ * tied to what the service actually throws.
+ */
 function isNotFound(error: Error | null | undefined): boolean {
-  if (error === null || error === undefined) {
-    return false;
-  }
-  const code = (error as { code?: unknown }).code;
-  return (
-    error.message.includes('PRODUCT_NOT_FOUND') ||
-    (typeof code === 'string' && code === 'PRODUCT_NOT_FOUND')
-  );
+  return error !== null && error !== undefined && error.message.includes('PRODUCT_NOT_FOUND');
+}
+
+function isAnalysisTab(tab: TabKey): boolean {
+  return tab === 'demand' || tab === 'competition' || tab === 'customer';
 }
 
 export interface ProductDetailPageProps {
@@ -88,19 +99,33 @@ export function ProductDetailPage({ productId }: ProductDetailPageProps = {}) {
     void query.refetch();
   };
 
+  const [selectedMarketId, setSelectedMarketId] = useState<string | undefined>(undefined);
+  const [analysisDays, setAnalysisDays] = useState<number>(DEFAULT_ANALYSIS_PERIOD_DAYS);
+  const period = useMemo(() => periodForDays(analysisDays), [analysisDays]);
+
+  // The default market is the first linked opportunity's target market when
+  // the opportunity carries one; otherwise it falls back to US. A user pick
+  // always wins over the derived default.
+  const firstOpportunityId = detail?.opportunities[0]?.opportunityId;
+  const opportunityQuery = useIpcQuery(
+    'opportunities.get',
+    { id: firstOpportunityId ?? '' },
+    { enabled: firstOpportunityId !== undefined },
+  );
+  const marketId =
+    selectedMarketId ??
+    normalizeAnalysisMarketId(opportunityQuery.data?.opportunity.targetMarkets[0]);
+
   const renderTab = (product: ProductDetail): ReactNode => {
     switch (tab) {
       case 'overview':
         return <ProductOverview detail={product} onChanged={refetch} />;
       case 'demand':
+        return <DemandTab productId={product.product.id} marketId={marketId} period={period} />;
       case 'competition':
+        return <CompetitionTab productId={product.product.id} marketId={marketId} />;
       case 'customer':
-        return (
-          <EmptyState
-            title={t('products.detail.analysis.title')}
-            description={t('products.detail.analysis.description')}
-          />
-        );
+        return <CustomerTab productId={product.product.id} marketId={marketId} />;
       case 'profit':
         return (
           <div className="flex flex-col gap-6">
@@ -179,6 +204,14 @@ export function ProductDetailPage({ productId }: ProductDetailPageProps = {}) {
               ))}
             </TabsList>
           </Tabs>
+          {isAnalysisTab(tab) ? (
+            <AnalysisToolbar
+              marketId={marketId}
+              onMarketChange={setSelectedMarketId}
+              days={analysisDays}
+              onDaysChange={setAnalysisDays}
+            />
+          ) : null}
           <div className="pt-2">{renderTab(detail)}</div>
         </>
       )}

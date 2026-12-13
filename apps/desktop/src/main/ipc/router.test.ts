@@ -783,6 +783,16 @@ describe('createIpcRouter', () => {
       ['products.list', {}],
       ['products.get', { id: 'p1' }],
       ['products.getEvidence', { productId: 'p1' }],
+      [
+        'products.getDemandAnalysis',
+        {
+          productId: 'p1',
+          marketId: 'US',
+          period: { start: '2026-09-01T00:00:00.000Z', end: '2026-12-01T00:00:00.000Z' },
+        },
+      ],
+      ['products.getCompetitionAnalysis', { productId: 'p1', marketId: 'US' }],
+      ['products.getCustomerAnalysis', { productId: 'p1', marketId: 'US' }],
       ['opportunities.list', {}],
       ['opportunities.get', { id: 'opp-1' }],
       ['market.getOverview', { marketId: 'US' }],

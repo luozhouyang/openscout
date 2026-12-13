@@ -125,7 +125,8 @@ function tryResolveMarket(marketId: string): Market | undefined {
   };
 }
 
-function resolveMarket(marketId: string): Market {
+/** Resolves a documented market id, or throws `INVALID_INPUT` when unknown. */
+export function resolveMarket(marketId: string): Market {
   const market = tryResolveMarket(marketId);
   if (market === undefined) {
     throw new AppError('INVALID_INPUT', `unsupported market: ${marketId}`, {

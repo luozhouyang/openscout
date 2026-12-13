@@ -2,7 +2,11 @@ import type {
   Evidence,
   IpcInput,
   IpcOutput,
+  Market,
+  ProductCompetitionAnalysis,
   ProductCompetitorLink,
+  ProductCustomerAnalysis,
+  ProductDemandAnalysis,
   ProductDetail,
   ProductKeywordLink,
   ProductListInput,
@@ -18,6 +22,8 @@ import type {
   ProductUpdateOpportunitiesInput,
 } from '@product-scout/contracts';
 import { AppError } from '@product-scout/shared';
+
+import { resolveMarket } from './market';
 
 /**
  * `products.*` IPC handlers for the product workspace.
@@ -49,6 +55,9 @@ export const PRODUCT_IPC_CHANNELS = [
   'products.suggestKeywords',
   'products.suggestCompetitors',
   'products.getEvidence',
+  'products.getDemandAnalysis',
+  'products.getCompetitionAnalysis',
+  'products.getCustomerAnalysis',
 ] as const;
 
 export type ProductIpcChannel = (typeof PRODUCT_IPC_CHANNELS)[number];
@@ -86,9 +95,42 @@ export interface ProductsServicePort {
   getEvidence(productId: string, limit?: number): Evidence[];
 }
 
+/**
+ * The product-analysis surface these handlers need.
+ *
+ * Analysis is kept separate from `ProductsServicePort` because it lives in
+ * `ProductAnalysisService` and needs the resolved `Market` object, not the
+ * renderer's market id. The router still validates both directions against
+ * the contract.
+ */
+export interface ProductsAnalysisPort {
+  getDemandAnalysis(input: {
+    productId: string;
+    market: Market;
+    period: { start: string; end: string };
+  }): Promise<ProductDemandAnalysis>;
+  getCompetitionAnalysis(input: {
+    productId: string;
+    market: Market;
+  }): Promise<ProductCompetitionAnalysis>;
+  getCustomerAnalysis(input: {
+    productId: string;
+    market: Market;
+  }): Promise<ProductCustomerAnalysis>;
+}
+
 export function createProductsIpcHandlers(deps: {
   products: ProductsServicePort;
+  /** Optional so callers without the analysis service fail closed, not silently. */
+  analysis?: ProductsAnalysisPort | undefined;
 }): ProductsIpcHandlers {
+  const requireAnalysis = (): ProductsAnalysisPort => {
+    if (deps.analysis === undefined) {
+      throw new AppError('NOT_IMPLEMENTED', 'Product analysis service is not wired');
+    }
+    return deps.analysis;
+  };
+
   const requireDetail = (id: string): ProductDetail => {
     const detail = deps.products.get(id);
     if (detail === undefined) {
@@ -123,5 +165,21 @@ export function createProductsIpcHandlers(deps: {
       input.limit === undefined
         ? deps.products.getEvidence(input.productId)
         : deps.products.getEvidence(input.productId, input.limit),
+    'products.getDemandAnalysis': async (input) =>
+      requireAnalysis().getDemandAnalysis({
+        productId: input.productId,
+        market: resolveMarket(input.marketId),
+        period: { start: input.period.start, end: input.period.end },
+      }),
+    'products.getCompetitionAnalysis': async (input) =>
+      requireAnalysis().getCompetitionAnalysis({
+        productId: input.productId,
+        market: resolveMarket(input.marketId),
+      }),
+    'products.getCustomerAnalysis': async (input) =>
+      requireAnalysis().getCustomerAnalysis({
+        productId: input.productId,
+        market: resolveMarket(input.marketId),
+      }),
   };
 }

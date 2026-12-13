@@ -612,6 +612,7 @@ async function bootstrap(): Promise<void> {
       }),
       products: createProductsIpcHandlers({
         products: container.core.products,
+        analysis: container.core.productAnalysis,
       }),
       social: createSocialIpcHandlers({
         posts: container.core.repositories.socialPosts,

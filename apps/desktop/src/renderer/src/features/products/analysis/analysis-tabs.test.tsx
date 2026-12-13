@@ -1,0 +1,99 @@
+import { render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { I18nProvider } from '../../../i18n';
+import { DemandTab } from './demand-tab';
+
+const { useIpcQueryMock } = vi.hoisted(() => ({ useIpcQueryMock: vi.fn() }));
+vi.mock('../../../hooks/use-ipc-query', () => ({
+  useIpcQuery: (...args: unknown[]) => useIpcQueryMock(...args),
+}));
+vi.mock('../../../lib/ipc', () => ({ invokeIpc: vi.fn() }));
+
+const PERIOD = { start: '2026-09-01T00:00:00.000Z', end: '2026-12-01T00:00:00.000Z' };
+
+function mockDemand(data: unknown) {
+  useIpcQueryMock.mockReturnValue({ data, isLoading: false, error: null });
+}
+
+afterEach(() => {
+  useIpcQueryMock.mockReset();
+});
+
+describe('DemandTab', () => {
+  it('renders insufficient data warnings instead of zero metrics', () => {
+    mockDemand({
+      status: 'insufficient_data',
+      marketId: 'US',
+      period: PERIOD,
+      trendPoints: [],
+      warnings: ['product.keywordsMissing'],
+      evidenceIds: [],
+    });
+    render(
+      <I18nProvider initialLocale="en">
+        <DemandTab productId="p1" marketId="US" period={PERIOD} />
+      </I18nProvider>,
+    );
+    expect(
+      screen.getByText('Confirm product keywords to enable demand analysis'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('0')).not.toBeInTheDocument();
+  });
+
+  it('omits warnings that belong to other tabs', () => {
+    mockDemand({
+      status: 'insufficient_data',
+      marketId: 'US',
+      period: PERIOD,
+      trendPoints: [],
+      warnings: ['product.keywordsMissing', 'product.competitorsMissing'],
+      evidenceIds: [],
+    });
+    render(
+      <I18nProvider initialLocale="en">
+        <DemandTab productId="p1" marketId="US" period={PERIOD} />
+      </I18nProvider>,
+    );
+    expect(
+      screen.getByText('Confirm product keywords to enable demand analysis'),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText('Confirm competitor listings to enable competition analysis'),
+    ).not.toBeInTheDocument();
+  });
+
+  it('falls back to the raw code for an unknown warning', () => {
+    mockDemand({
+      status: 'insufficient_data',
+      marketId: 'US',
+      period: PERIOD,
+      trendPoints: [],
+      warnings: ['product.futureWarning'],
+      evidenceIds: [],
+    });
+    render(
+      <I18nProvider initialLocale="en">
+        <DemandTab productId="p1" marketId="US" period={PERIOD} />
+      </I18nProvider>,
+    );
+    expect(screen.getByText('product.futureWarning')).toBeInTheDocument();
+  });
+
+  it('localizes known warnings inside the Chinese UI', () => {
+    mockDemand({
+      status: 'insufficient_data',
+      marketId: 'US',
+      period: PERIOD,
+      trendPoints: [],
+      warnings: ['product.keywordsMissing'],
+      evidenceIds: [],
+    });
+    render(
+      <I18nProvider initialLocale="zh-CN">
+        <DemandTab productId="p1" marketId="US" period={PERIOD} />
+      </I18nProvider>,
+    );
+    expect(screen.getByText('确认产品关键词后才能进行需求分析')).toBeInTheDocument();
+  });
+});

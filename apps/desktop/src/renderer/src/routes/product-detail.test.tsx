@@ -1,4 +1,5 @@
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { I18nProvider } from '../i18n';
@@ -68,6 +69,23 @@ describe('ProductDetailPage', () => {
     ]) {
       expect(screen.getByRole('tab', { name: tab })).toBeInTheDocument();
     }
+  });
+
+  it('replaces the M1 placeholder with the demand analysis tab', async () => {
+    const user = userEvent.setup();
+    render(
+      <I18nProvider initialLocale="en">
+        <ProductDetailPage productId="p1" />
+      </I18nProvider>,
+    );
+
+    await user.click(screen.getByRole('tab', { name: 'Demand & trends' }));
+
+    expect(
+      screen.getByText('Scope: locally persisted data, not platform-wide totals.'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Not enough data')).toBeInTheDocument();
+    expect(screen.queryByText('Analysis is not wired yet')).not.toBeInTheDocument();
   });
 
   it('shows an honest missing state when the product does not exist', () => {
