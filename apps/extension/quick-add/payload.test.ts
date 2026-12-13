@@ -46,6 +46,52 @@ describe('buildQuickCollectPayload', () => {
     expect(payload.pageUrl).toBe('https://www.etsy.com/listing/123');
   });
 
+  it('fits a real captured listing into the quick contract bounds', () => {
+    const images = Array.from(
+      { length: 23 },
+      (_, index) => `https://i.etsystatic.com/asset/il_794xN.${8100000000 + index}_aa.jpg`,
+    );
+    const record = {
+      platform: 'etsy',
+      externalId: '4365102303',
+      url: 'https://www.etsy.com/listing/4365102303',
+      title: 'x'.repeat(600),
+      description: 'x'.repeat(20_500),
+      category: 'y'.repeat(250),
+      price: 56.8,
+      currency: 'SGD',
+      images,
+      imageUrls: images,
+      attributes: {},
+    };
+
+    const payload = buildQuickCollectPayload({
+      quickId: 'quick:9f4c1a2b-3d4e-4f50-8a9b-0c1d2e3f4a5b',
+      target: {
+        platform: 'etsy',
+        url: 'https://www.etsy.com/listing/4365102303',
+        externalId: '4365102303',
+      },
+      action: 'listing_detail',
+      targetKind: 'listing',
+      pageUrl:
+        'https://www.etsy.com/sg-en/listing/4365102303/handmade-ceramic-sponge-holder-soap-dish',
+      records: [record],
+      extractedAt: '2026-12-09T00:00:00.000Z',
+      warnings: ['w'.repeat(600)],
+      completeness: 1,
+      title: 't'.repeat(600),
+    });
+
+    expect(payload.title).toHaveLength(500);
+    expect(payload.records[0].title).toHaveLength(500);
+    expect(payload.warnings[0]).toHaveLength(500);
+    expect(payload.records[0].images).toHaveLength(20);
+    expect(payload.records[0].imageUrls).toEqual(payload.records[0].images);
+    expect(payload.records[0].description).toHaveLength(20_000);
+    expect(payload.records[0].category).toHaveLength(200);
+  });
+
   it('rejects a card record for a different listing', () => {
     expect(() =>
       buildQuickCollectPayload({

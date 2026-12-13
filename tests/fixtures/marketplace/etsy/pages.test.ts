@@ -20,6 +20,10 @@ const SEARCH_URL = 'https://www.etsy.com/search?q=wall+art+print';
 const LISTING_URL = 'https://www.etsy.com/listing/8123456001/botanical-wall-art-print';
 const V2_SEARCH_URL = 'https://www.etsy.com/sg-en/search?q=ceramic+mug';
 const V2_LISTING_URL = 'https://www.etsy.com/sg-en/listing/9100000001/handmade-ceramic-mug';
+/** Captured from the live listing on 2026-12-13; scripts and account ids removed. */
+const CAPTURED_LISTING_URL =
+  'https://www.etsy.com/sg-en/listing/4365102303/handmade-ceramic-sponge-holder-soap-dish';
+const CAPTURED_LISTING_FILE = 'captured-listing-4365102303.html';
 
 function fixture(name: string, url: string): Document {
   return new JSDOM(readFileSync(join(HERE, name), 'utf8'), { url }).window.document;
@@ -429,6 +433,31 @@ describe('EtsyAdapter live detail markup', () => {
     });
     expect(listing?.description).toContain('speckled glaze');
     expect(listing?.images).toHaveLength(3);
+    expect(ListingDetailSchema.safeParse(listing).success).toBe(true);
+  });
+
+  it('reads a real captured page without turning gallery thumbnails into images', async () => {
+    const result = await adapter.extractListingDetail(
+      fixture(CAPTURED_LISTING_FILE, CAPTURED_LISTING_URL),
+    );
+
+    expect(result.data).toHaveLength(1);
+    const listing = result.data[0];
+    expect(listing).toMatchObject({
+      platform: 'etsy',
+      externalId: '4365102303',
+      title: 'Handmade Ceramic Sponge Holder, Soap Dish with Drain Holes',
+      price: 56.8,
+      currency: 'SGD',
+      rating: 4.9,
+      reviewCount: 13,
+      seller: { externalId: 'BZceramics', name: 'BZceramics' },
+      category: 'Kitchen Decor',
+    });
+    expect(listing?.images).toHaveLength(11);
+    expect(
+      listing?.images.some((url: string) => /il_75x75|^https:\/\/v\.etsystatic\.com/u.test(url)),
+    ).toBe(false);
     expect(ListingDetailSchema.safeParse(listing).success).toBe(true);
   });
 

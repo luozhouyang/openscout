@@ -79,8 +79,12 @@ export const etsySelectors: SelectorMap = {
     },
     description: { selector: '[data-product-details-description-text-content]' },
     images: {
+      // Live listing carousels keep main images in data-carousel-pane slides
+      // and the thumbnail strip in data-carousel-pagination-item slides.
+      // A bare "carousel img" selector captured 23 nodes (11 images + 11
+      // thumbnails + a video thumbnail) and overflowed the quick-add contract.
       selector:
-        '[data-component="listing-page-image-carousel"] img, ul[data-palette-data] img, .listing-page-image-carousel img',
+        '[data-component="listing-page-image-carousel"] li[data-carousel-pane] img, [data-component="listing-page-image-carousel"] > img, [data-component="listing-page-image-carousel"] img.carousel-image, ul[data-palette-data] img, .listing-page-image-carousel li[data-carousel-pane] img, .listing-page-image-carousel > img, .listing-page-image-carousel img.carousel-image',
     },
     seller: {
       selector: '[data-shop-name] a, a[data-seller-cred-anchor], a[href*="/shop/"]',

@@ -153,7 +153,10 @@ export class QuickAddService {
         completeness: outcome.result.completeness,
         ...(typeof first.title === 'string' ? { title: first.title } : {}),
       });
-    } catch {
+    } catch (error) {
+      // The toast stays human-readable; the worker console keeps the exact
+      // schema issue so a future contract drift is diagnosable.
+      console.warn('[quick-add] invalid payload', error);
       await this.ports.toast(input.tabId, '采集数据不完整，请重试', 'error');
       return;
     }
