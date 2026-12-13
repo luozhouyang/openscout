@@ -9,12 +9,43 @@ import {
 } from 'drizzle-orm/sqlite-core';
 
 /**
- * Social signals domain (v1). Seven tables only: ingest runs, posts, post
- * metrics, comments, trend points, post↔listing bridges and signals.
+ * Social signals domain (v1). Eight tables only: authors, ingest runs, posts,
+ * post metrics, comments, trend points, post↔listing bridges and signals.
  *
  * Conventions follow the rest of this package: text ids, ISO text timestamps,
  * integer booleans, JSON text columns and logical references (no `references`).
  */
+
+/**
+ * A social author/profile. Posts and comments keep their flat author columns
+ * for query compatibility; this table owns the canonical profile and history.
+ */
+export const socialAuthors = sqliteTable(
+  'social_authors',
+  {
+    id: text('id').primaryKey(),
+    platform: text('platform').notNull(),
+    externalId: text('external_id').notNull(),
+    handle: text('handle'),
+    displayName: text('display_name'),
+    avatarUrl: text('avatar_url'),
+    bio: text('bio'),
+    profileUrl: text('profile_url'),
+    followerCount: integer('follower_count'),
+    followingCount: integer('following_count'),
+    postCount: integer('post_count'),
+    isVerified: integer('is_verified', { mode: 'boolean' }),
+    joinedAt: text('joined_at'),
+    metadataJson: text('metadata_json').notNull().default('{}'),
+    firstSeenAt: text('first_seen_at').notNull(),
+    lastSeenAt: text('last_seen_at').notNull(),
+  },
+  (table) => [
+    uniqueIndex('ux_social_authors_platform_external').on(table.platform, table.externalId),
+    index('idx_social_authors_handle').on(table.platform, table.handle),
+    index('idx_social_authors_last_seen').on(table.lastSeenAt),
+  ],
+);
 
 export const socialIngestRuns = sqliteTable(
   'social_ingest_runs',

@@ -44,6 +44,25 @@ export interface SelectorMap {
     priceAmountMeta: Selector;
     priceCurrencyMeta: Selector;
   };
+  seller: {
+    /** Store header wrapper; scoping keeps product-card ratings out of the profile. */
+    root: Selector;
+    id: Selector;
+    name: Selector;
+    logo: Selector;
+    rating: Selector;
+    reviewCount: Selector;
+    salesCount: Selector;
+    followerCount: Selector;
+    description: Selector;
+    announcement: Selector;
+    joined: Selector;
+    listingCount: Selector;
+    country: Selector;
+    badge: Selector;
+    canonical: Selector;
+    ogImage: Selector;
+  };
   reviews: {
     cards: Selector;
     listingId: Selector;
@@ -168,6 +187,89 @@ export const TEMU_SELECTORS = {
       'meta[property="product:price:currency"]',
       'meta[itemprop="priceCurrency"]',
     ],
+  },
+  seller: {
+    // Temu hashes most CSS classes and ships no store test ids. The first
+    // candidates are the stable data hooks the store render exposes; the
+    // class fallbacks cover older renders and the JSON-LD path in the adapter
+    // covers a page whose header failed to hydrate.
+    root: [
+      '[data-store-header]',
+      '[data-store-id]',
+      '[data-store-name]',
+      '[data-mall-id]',
+      '[data-mall-name]',
+      '[class*="mall-header"]',
+      '[class*="store-header"]',
+      '[class*="shop-header"]',
+    ],
+    id: ['[data-store-id]', '[data-mall-id]'],
+    name: [
+      '[data-store-name]',
+      '[data-mall-name]',
+      'h1[data-store-name]',
+      '[class*="mall-name"]',
+      '[class*="store-name"]',
+      '[class*="shop-name"]',
+      'h1',
+    ],
+    logo: [
+      'img[data-store-logo]',
+      '[data-store-logo] img',
+      '[data-mall-logo] img',
+      '[class*="mall-logo"] img',
+      '[class*="store-logo"] img',
+      '[class*="shop-logo"] img',
+    ],
+    rating: [
+      '[data-store-rating]',
+      '[data-rating]',
+      '[role="img"][aria-label*="out of 5"]',
+      '[class*="mall-rating"]',
+      '[class*="store-rating"]',
+      '[class*="rating"]',
+    ],
+    reviewCount: [
+      '[data-store-review-count]',
+      '[data-review-count]',
+      '[class*="mall-review"]',
+      '[class*="review-count"]',
+    ],
+    salesCount: [
+      '[data-store-sales-count]',
+      '[data-store-sold-count]',
+      '[data-sales-count]',
+      '[class*="mall-sales"]',
+      '[class*="store-sales"]',
+      '[class*="sold-count"]',
+    ],
+    followerCount: [
+      '[data-store-follower-count]',
+      '[data-follower-count]',
+      '[data-store-followers]',
+      '[class*="mall-follow"]',
+      '[class*="store-follow"]',
+      '[class*="follower"]',
+    ],
+    description: [
+      '[data-store-description]',
+      '[class*="mall-desc"]',
+      '[class*="store-desc"]',
+      '[class*="shop-desc"]',
+      '[class*="description"]',
+    ],
+    announcement: ['[data-store-announcement]', '[class*="announcement"]'],
+    joined: ['[data-joined-year]', '[class*="joined"]', '[class*="open-date"]'],
+    listingCount: [
+      '[data-listing-count]',
+      '[data-product-count]',
+      '[class*="mall-product"]',
+      '[class*="product-count"]',
+    ],
+    country: ['[data-store-country]', '[class*="mall-country"]', '[class*="store-country"]'],
+    badge: ['[data-store-badge]', '[class*="mall-badge"]', '[class*="store-badge"]'],
+    canonical: ['link[rel="canonical"]'],
+    ogImage: ['meta[property="og:image"]'],
   },
   reviews: {
     cards: [

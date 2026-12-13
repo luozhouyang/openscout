@@ -82,9 +82,11 @@ export interface PipelineRawReview {
  * fake product. The pipeline upserts the seller through `PipelineSellerPort`
  * and treats the chunk as valid even when it has no listing items.
  *
- * `listingCount` and `rating` are folded into the seller row's `metadata`
- * because the `sellers` table has no dedicated columns and the append-only
- * observation table requires a review count seller pages do not expose.
+ * Profile fields are optional snapshots: a sparse shop page supplies only
+ * identity, while a full page adds logo, banner, description, counts and
+ * tenure. Counters are also mirrored into `metadata` so readers that only
+ * inspect JSON keep working; `sellers` has had dedicated columns since
+ * migration 0012.
  */
 export interface PipelineSellerDetail {
   /** Adapter-provided stable id; `platform` + `externalId` still dedupe. */
@@ -94,8 +96,20 @@ export interface PipelineSellerDetail {
   name?: string;
   country?: string;
   shopUrl?: string;
-  listingCount?: number;
+  logoUrl?: string;
+  bannerUrl?: string;
+  description?: string;
+  announcement?: string;
+  location?: string;
+  currency?: string;
+  salesCount?: number;
+  reviewCount?: number;
   rating?: number;
+  followerCount?: number;
+  listingCount?: number;
+  joinedYear?: number;
+  /** When the adapter observed the profile fields above. */
+  profileUpdatedAt?: string;
   metadata?: JsonObject;
 }
 
@@ -172,6 +186,19 @@ export interface PipelineSellerUpsert {
   name?: string;
   country?: string;
   shopUrl?: string;
+  logoUrl?: string;
+  bannerUrl?: string;
+  description?: string;
+  announcement?: string;
+  location?: string;
+  currency?: string;
+  salesCount?: number;
+  reviewCount?: number;
+  rating?: number;
+  followerCount?: number;
+  listingCount?: number;
+  joinedYear?: number;
+  profileUpdatedAt?: string;
   metadata?: JsonObject;
 }
 
@@ -429,11 +456,23 @@ function persistSellerDetails(
       );
       continue;
     }
+    const invalidCount = (
+      [
+        ['listingCount', detail.listingCount],
+        ['salesCount', detail.salesCount],
+        ['reviewCount', detail.reviewCount],
+        ['followerCount', detail.followerCount],
+      ] as const
+    ).find(([, value]) => value !== undefined && (!Number.isInteger(value) || value < 0));
+    if (invalidCount !== undefined) {
+      warnings.push(`seller detail skipped: invalid ${invalidCount[0]} (${label})`);
+      continue;
+    }
     if (
-      detail.listingCount !== undefined &&
-      (!Number.isInteger(detail.listingCount) || detail.listingCount < 0)
+      detail.joinedYear !== undefined &&
+      (!Number.isInteger(detail.joinedYear) || detail.joinedYear < 1990 || detail.joinedYear > 2100)
     ) {
-      warnings.push(`seller detail skipped: invalid listingCount (${label})`);
+      warnings.push(`seller detail skipped: invalid joinedYear (${label})`);
       continue;
     }
     if (
@@ -449,9 +488,9 @@ function persistSellerDetails(
       continue;
     }
 
-    // The sellers table has no listingCount/rating columns and seller
-    // observations require a totalReviewCount the shop page does not expose,
-    // so the detail counters are retained in the JSON metadata.
+    // Counters are written to their dedicated columns; the metadata mirror is
+    // kept because seller chunks historically carried them only in JSON and
+    // older readers still look there.
     const metadata: JsonObject = {
       ...detail.metadata,
       ...(detail.listingCount === undefined ? {} : { listingCount: detail.listingCount }),
@@ -465,6 +504,21 @@ function persistSellerDetails(
       ...(detail.name === undefined ? {} : { name: detail.name }),
       ...(detail.country === undefined ? {} : { country: detail.country }),
       ...(detail.shopUrl === undefined ? {} : { shopUrl: detail.shopUrl }),
+      ...(detail.logoUrl === undefined ? {} : { logoUrl: detail.logoUrl }),
+      ...(detail.bannerUrl === undefined ? {} : { bannerUrl: detail.bannerUrl }),
+      ...(detail.description === undefined ? {} : { description: detail.description }),
+      ...(detail.announcement === undefined ? {} : { announcement: detail.announcement }),
+      ...(detail.location === undefined ? {} : { location: detail.location }),
+      ...(detail.currency === undefined ? {} : { currency: detail.currency }),
+      ...(detail.salesCount === undefined ? {} : { salesCount: detail.salesCount }),
+      ...(detail.reviewCount === undefined ? {} : { reviewCount: detail.reviewCount }),
+      ...(detail.rating === undefined ? {} : { rating: detail.rating }),
+      ...(detail.followerCount === undefined ? {} : { followerCount: detail.followerCount }),
+      ...(detail.listingCount === undefined ? {} : { listingCount: detail.listingCount }),
+      ...(detail.joinedYear === undefined ? {} : { joinedYear: detail.joinedYear }),
+      ...(detail.profileUpdatedAt === undefined
+        ? {}
+        : { profileUpdatedAt: detail.profileUpdatedAt }),
       ...(Object.keys(metadata).length === 0 ? {} : { metadata }),
     });
     seen.add(key);

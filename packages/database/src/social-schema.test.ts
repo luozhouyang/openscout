@@ -69,13 +69,14 @@ function searchFts(table: 'social_post_fts' | 'social_comment_fts', query: strin
 }
 
 describe('social schema migrations', () => {
-  it('creates the seven v1 tables and both FTS indexes', () => {
+  it('creates the eight v1 tables and both FTS indexes', () => {
     const names = handle.sqlite
       .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
       .all()
       .map((row) => (row as { name: string }).name);
 
     for (const table of [
+      'social_authors',
       'social_ingest_runs',
       'social_posts',
       'social_post_metrics',
@@ -90,7 +91,6 @@ describe('social schema migrations', () => {
     expect(names).toContain('social_comment_fts');
     expect(names).not.toContain('social_fts');
     expect(names).not.toContain('social_sources');
-    expect(names).not.toContain('social_authors');
     expect(names).not.toContain('social_terms');
   });
 

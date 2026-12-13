@@ -607,6 +607,8 @@ async function bootstrap(): Promise<void> {
       }),
       listings: createListingsIpcHandlers({
         listings: container.core.repositories.listings,
+        // The persisted seller row carries the display name and shop link.
+        sellers: container.core.repositories.sellers,
       }),
       social: createSocialIpcHandlers({
         posts: container.core.repositories.socialPosts,

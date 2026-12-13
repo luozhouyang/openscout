@@ -502,7 +502,16 @@ describe('createXAdapter detail fixture replay', () => {
       externalId: user['rest_id'],
       handle: readPath(user, ['core', 'screen_name']),
       displayName: readPath(user, ['core', 'name']),
+      avatarUrl: readPath(user, ['avatar', 'image_url']),
+      ...(typeof readPath(user, ['profile_bio', 'description']) === 'string' &&
+      String(readPath(user, ['profile_bio', 'description'])).trim().length > 0
+        ? { bio: readPath(user, ['profile_bio', 'description']) }
+        : {}),
       followerCount: readPath(user, ['relationship_counts', 'followers']),
+      followingCount: readPath(user, ['relationship_counts', 'following']),
+      postCount: readPath(user, ['tweet_counts', 'tweets']),
+      isVerified: readPath(user, ['verification', 'verified']),
+      joinedAt: new Date(String(readPath(user, ['core', 'created_at']))).toISOString(),
     });
     expect(post.metrics).toEqual({
       likeCount: legacy['favorite_count'],
@@ -676,7 +685,16 @@ describe('createXAdapter comments fixture replay', () => {
         externalId: replyUser['rest_id'],
         handle: readPath(replyUser, ['core', 'screen_name']),
         displayName: readPath(replyUser, ['core', 'name']),
+        avatarUrl: readPath(replyUser, ['avatar', 'image_url']),
+        ...(typeof readPath(replyUser, ['profile_bio', 'description']) === 'string' &&
+        String(readPath(replyUser, ['profile_bio', 'description'])).trim().length > 0
+          ? { bio: readPath(replyUser, ['profile_bio', 'description']) }
+          : {}),
         followerCount: readPath(replyUser, ['relationship_counts', 'followers']),
+        followingCount: readPath(replyUser, ['relationship_counts', 'following']),
+        postCount: readPath(replyUser, ['tweet_counts', 'tweets']),
+        isVerified: readPath(replyUser, ['verification', 'verified']),
+        joinedAt: new Date(String(readPath(replyUser, ['core', 'created_at']))).toISOString(),
       });
       expect(comment.metrics).toEqual({
         likeCount: replyLegacy['favorite_count'],

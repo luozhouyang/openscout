@@ -210,10 +210,37 @@ function readAuthor(value: unknown): SocialCaptureRecord['author'] | undefined {
   const handle = readText(value['username'], 200);
   const displayName = readText(value['full_name'], 200);
 
+  const avatarUrl =
+    readHttpUrl(value['image_medium_url']) ??
+    readHttpUrl(value['image_large_url']) ??
+    readHttpUrl(value['image_small_url']);
+  const bio =
+    readText(value['about'], 2_000) ??
+    readText(value['bio'], 2_000) ??
+    readText(value['description'], 2_000);
+  const followerCount = readCount(value['follower_count']) ?? readCount(value['followers_count']);
+  const followingCount = readCount(value['following_count']);
+  const verifiedIdentity = isRecord(value['verified_identity'])
+    ? value['verified_identity']
+    : undefined;
+  let isVerified: boolean | undefined;
+  if (typeof value['is_verified'] === 'boolean') {
+    isVerified = value['is_verified'];
+  } else if (typeof value['verified'] === 'boolean') {
+    isVerified = value['verified'];
+  } else if (typeof verifiedIdentity?.['verified'] === 'boolean') {
+    isVerified = verifiedIdentity['verified'];
+  }
+
   return {
     externalId,
     ...(handle === undefined ? {} : { handle }),
     ...(displayName === undefined ? {} : { displayName }),
+    ...(avatarUrl === undefined ? {} : { avatarUrl }),
+    ...(bio === undefined ? {} : { bio }),
+    ...(followerCount === undefined ? {} : { followerCount }),
+    ...(followingCount === undefined ? {} : { followingCount }),
+    ...(isVerified === undefined ? {} : { isVerified }),
   };
 }
 

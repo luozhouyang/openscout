@@ -152,6 +152,42 @@ function readHttpUrl(value: unknown): string | undefined {
   }
 }
 
+/** Reads the first usable URL from a TikTok avatar string or url_list. */
+function readAvatarUrl(value: unknown): string | undefined {
+  if (typeof value === 'string') {
+    return readHttpUrl(value);
+  }
+  if (!isRecord(value)) {
+    return undefined;
+  }
+
+  const direct = readHttpUrl(value['url']);
+  if (direct !== undefined) {
+    return direct;
+  }
+
+  const urlList = value['url_list'];
+  if (!Array.isArray(urlList)) {
+    return undefined;
+  }
+  for (const entry of urlList) {
+    const url = readHttpUrl(entry);
+    if (url !== undefined) {
+      return url;
+    }
+  }
+  return undefined;
+}
+
+function readAuthorStats(item: JsonRecord): JsonRecord | undefined {
+  const stats = item['authorStats'];
+  if (isRecord(stats)) {
+    return stats;
+  }
+  const statsV2 = item['authorStatsV2'];
+  return isRecord(statsV2) ? statsV2 : undefined;
+}
+
 function readHandle(item: JsonRecord): string | undefined {
   const author = item['author'];
   return isRecord(author) ? readNonEmptyString(author['uniqueId'], MAX_HANDLE_LENGTH) : undefined;
@@ -191,12 +227,37 @@ function readAuthor(item: JsonRecord): SocialCaptureAuthor | undefined {
     result.displayName = displayName;
   }
 
-  const authorStats = item['authorStats'];
-  if (isRecord(authorStats)) {
+  const avatarUrl =
+    readAvatarUrl(author['avatarMedium']) ??
+    readAvatarUrl(author['avatarThumb']) ??
+    readAvatarUrl(author['avatarLarger']);
+  if (avatarUrl !== undefined) {
+    result.avatarUrl = avatarUrl;
+  }
+
+  const bio = readNonEmptyString(author['signature'], 2_000);
+  if (bio !== undefined) {
+    result.bio = bio;
+  }
+
+  const authorStats = readAuthorStats(item);
+  if (authorStats !== undefined) {
     const followerCount = readNonNegativeInteger(authorStats['followerCount']);
     if (followerCount !== undefined) {
       result.followerCount = followerCount;
     }
+    const followingCount = readNonNegativeInteger(authorStats['followingCount']);
+    if (followingCount !== undefined) {
+      result.followingCount = followingCount;
+    }
+    const postCount = readNonNegativeInteger(authorStats['videoCount']);
+    if (postCount !== undefined) {
+      result.postCount = postCount;
+    }
+  }
+
+  if (typeof author['verified'] === 'boolean') {
+    result.isVerified = author['verified'];
   }
 
   return result;
@@ -221,6 +282,18 @@ function readCommentAuthor(value: unknown): SocialCaptureAuthor | undefined {
   const displayName = readNonEmptyString(value['nickname'], MAX_DISPLAY_NAME_LENGTH);
   if (displayName !== undefined) {
     result.displayName = displayName;
+  }
+
+  const avatarUrl =
+    readAvatarUrl(value['avatar_medium']) ??
+    readAvatarUrl(value['avatar_thumb']) ??
+    readAvatarUrl(value['avatar_larger']);
+  if (avatarUrl !== undefined) {
+    result.avatarUrl = avatarUrl;
+  }
+
+  if (typeof value['verified'] === 'boolean') {
+    result.isVerified = value['verified'];
   }
 
   return result;

@@ -118,6 +118,62 @@ describe('SellerRepository', () => {
     expect(third.metadata).toEqual(expected);
   });
 
+  it('persists rich profile fields, stamps freshness and merges partial refreshes', () => {
+    const sellers = new SellerRepository(handle.db);
+
+    const first = sellers.upsert({
+      platform: 'etsy',
+      externalId: 'BZceramics',
+      name: 'BZceramics',
+      logoUrl: 'https://i.etsystatic.com/logo.jpg',
+      bannerUrl: 'https://i.etsystatic.com/banner.jpg',
+      description: 'Handmade ceramics',
+      location: 'Gold Coast, Australia',
+      country: 'Australia',
+      currency: 'aud',
+      salesCount: 6700,
+      reviewCount: 1649,
+      rating: 4.9,
+      followerCount: 4259,
+      listingCount: 9,
+      joinedYear: 2018,
+      updatedAt: '2026-12-13T10:00:00.000Z',
+    });
+
+    expect(first).toMatchObject({
+      logoUrl: 'https://i.etsystatic.com/logo.jpg',
+      bannerUrl: 'https://i.etsystatic.com/banner.jpg',
+      description: 'Handmade ceramics',
+      location: 'Gold Coast, Australia',
+      country: 'Australia',
+      currency: 'AUD',
+      salesCount: 6700,
+      reviewCount: 1649,
+      rating: 4.9,
+      followerCount: 4259,
+      joinedYear: 2018,
+      profileUpdatedAt: '2026-12-13T10:00:00.000Z',
+    });
+
+    const refreshed = sellers.upsert({
+      platform: 'etsy',
+      externalId: 'BZceramics',
+      salesCount: 7000,
+      updatedAt: '2026-12-20T10:00:00.000Z',
+    });
+
+    expect(refreshed).toMatchObject({
+      logoUrl: 'https://i.etsystatic.com/logo.jpg',
+      description: 'Handmade ceramics',
+      salesCount: 7000,
+      reviewCount: 1649,
+      profileUpdatedAt: '2026-12-20T10:00:00.000Z',
+    });
+    expect(sellers.findById(first.id)).toMatchObject({ salesCount: 7000 });
+    expect(sellers.findByIds([first.id, first.id, 'missing'])).toHaveLength(1);
+    expect(sellers.findByIds([])).toEqual([]);
+  });
+
   it('computes repository-wide seller stats from listings and reviews', () => {
     const sellers = new SellerRepository(handle.db);
     const listings = new ListingRepository(handle.db);

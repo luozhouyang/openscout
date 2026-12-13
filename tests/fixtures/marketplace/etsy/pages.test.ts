@@ -24,6 +24,9 @@ const V2_LISTING_URL = 'https://www.etsy.com/sg-en/listing/9100000001/handmade-c
 const CAPTURED_LISTING_URL =
   'https://www.etsy.com/sg-en/listing/4365102303/handmade-ceramic-sponge-holder-soap-dish';
 const CAPTURED_LISTING_FILE = 'captured-listing-4365102303.html';
+/** Captured from the live shop page on 2026-12-13; only JSON-LD scripts remain. */
+const CAPTURED_SHOP_URL = 'https://www.etsy.com/sg-en/shop/BZceramics';
+const CAPTURED_SHOP_FILE = 'captured-shop-BZceramics.html';
 
 function fixture(name: string, url: string): Document {
   return new JSDOM(readFileSync(join(HERE, name), 'utf8'), { url }).window.document;
@@ -621,7 +624,44 @@ describe('EtsyAdapter shop extraction', () => {
     });
   });
 
-  it('reports a warning when optional shop fields are absent without lowering completeness', async () => {
+  it('extracts the real shop profile from JSON-LD and live stats hooks', async () => {
+    const result = await adapter.extractSellerDetail?.(
+      fixture(CAPTURED_SHOP_FILE, CAPTURED_SHOP_URL),
+    );
+
+    expect(result).toBeDefined();
+    expect(result?.data).toHaveLength(1);
+    const seller = result?.data[0];
+
+    expect(seller).toMatchObject({
+      platform: 'etsy',
+      externalId: 'BZceramics',
+      name: 'BZceramics',
+      shopUrl: 'https://www.etsy.com/shop/BZceramics',
+      logoUrl:
+        'https://i.etsystatic.com/18265806/c/1167/1167/56/52/isla/6ed806/85283344/isla_500x500.85283344_fb1s3ri2.jpg',
+      bannerUrl:
+        'https://i.etsystatic.com/18265806/r/isbl/68a0ff/44465220/isbl_fullxfull.44465220_kcdkapuu.jpg',
+      country: 'Australia',
+      rating: 4.9,
+      reviewCount: 1649,
+      salesCount: 6700,
+      followerCount: 4259,
+      listingCount: 9,
+      joinedYear: 2018,
+    });
+    expect(seller?.location).toContain('Gold Coast, Australia');
+    expect(seller?.description).toContain('handmade ceramics');
+    expect(seller?.profileUpdatedAt).toBe(result?.extractedAt);
+    expect(seller?.metadata).toMatchObject({
+      joinedLabel: '8 years on Etsy',
+      ratingSource: 'json-ld',
+      slogan: 'All about handmade ceramics',
+    });
+    expect(SellerDetailSchema.safeParse(seller).success).toBe(true);
+  });
+
+  it('omits optional shop fields without warning or lowering completeness', async () => {
     const document = fixtureDocument('shop.html', 'https://www.etsy.com/shop/FernAndInkStudio');
     document.querySelector('[data-listing-count]')?.remove();
 
@@ -629,9 +669,9 @@ describe('EtsyAdapter shop extraction', () => {
     expect(result?.data).toHaveLength(1);
     expect(result?.data[0]?.listingCount).toBeUndefined();
     expect(result?.completeness).toBe(1);
-    expect(result?.warnings.some((warning: string) => warning.includes('listing count'))).toBe(
-      true,
-    );
+    // Only name/shopUrl/externalId are identity; optional profile fields never
+    // make a sparse shop page look broken.
+    expect(result?.warnings).toEqual([]);
   });
 
   it('reads data-* attributes when the visible text is empty', async () => {

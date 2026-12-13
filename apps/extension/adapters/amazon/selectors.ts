@@ -68,6 +68,29 @@ export const AMAZON_SELECTORS = {
     prime:
       'i.a-icon-prime:not(.aok-hidden), #prime-badge:not(.aok-hidden), [aria-label="Amazon Prime"]:not(.aok-hidden)',
   },
+  /**
+   * Seller storefront (/sp?seller=…, /seller/…, /stores/…).
+   *
+   * Calibrated on a 2026-12-13 real amazon.com capture of
+   * /sp?seller=A298HLTSQGKDEB (zh-CN UI). The header, about section,
+   * year-rating block and detailed-information rows are all stable ids, so the
+   * adapter reads localized label text only inside those containers.
+   */
+  seller: {
+    root: '#seller-name, #seller-profile-container, #page-section-seller-header',
+    name: '#seller-name, h1[data-hook="seller-name"]',
+    logo: '#seller-info-card img.seller-logo, #seller-info-card img[src*="SellerProfile"], #seller-logo img, img#seller-logo',
+    storefront: '#seller-info-storefront-link a[href]',
+    contact: '#seller-contact-button a[href]',
+    feedbackSummary: '#seller-info-feedback-summary',
+    /** The visible 12-month block; the 30/90/lifetime blocks may be hidden. */
+    rating: '#rating-year .ratings-reviews, #rating-lifetime .ratings-reviews',
+    reviewCount: '#rating-year .ratings-reviews-count, #rating-lifetime .ratings-reviews-count',
+    ratingPeriod: '#seller-rating-time-periods .a-dropdown-prompt, #rating-dropdown option:checked',
+    about:
+      '#spp-expander-about-seller .spp-expander-more-content, #spp-expander-about-seller, #page-section-about-seller .about-seller',
+    details: '#page-section-detail-seller-info',
+  },
   reviews: {
     container: '#cm_cr-review_list',
     item: '#cm_cr-review_list [data-hook="review"]',
@@ -119,5 +142,6 @@ export const AMAZON_SELECTORS = {
 export const AMAZON_READINESS = {
   search: ['[data-component-type="s-search-results"]'],
   listing: ['span#productTitle', 'input#ASIN'],
+  seller: ['#seller-name'],
   reviews: ['#cm_cr-review_list'],
 } as const;

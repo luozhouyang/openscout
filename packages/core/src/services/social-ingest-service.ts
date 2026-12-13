@@ -4,6 +4,7 @@ import {
   SocialCaptureCommentSchema,
   SocialCaptureRecordSchema,
   type JsonObject,
+  type SocialCaptureAuthor,
   type SocialCaptureComment,
   type SocialCaptureRecord,
   type SocialPlatform,
@@ -13,6 +14,7 @@ import {
 } from '@product-scout/contracts';
 import {
   EvidenceRepository,
+  SocialAuthorRepository,
   SocialCommentRepository,
   SocialMetricRepository,
   SocialPostListingRepository,
@@ -24,6 +26,7 @@ import {
   type InsertSocialMetricInput,
   type SocialPostRecord,
   type SocialSignalRecord,
+  type UpsertSocialAuthorInput,
   type UpsertSocialCommentInput,
   type UpsertSocialPostInput,
   type UpsertSocialPostListingInput,
@@ -166,6 +169,7 @@ export interface ComputeAndStoreSignalsInput {
 }
 
 export interface SocialIngestRepositories {
+  authors: SocialAuthorRepository;
   posts: SocialPostRepository;
   comments: SocialCommentRepository;
   metrics: SocialMetricRepository;
@@ -181,6 +185,13 @@ export interface SocialIngestServiceOptions {
   /** Optional product-link stage; defaults to a no-op. */
   productLinkResolver?: SocialProductLinkResolver;
   now?: () => Date;
+}
+
+interface MergedBatchAuthor {
+  platform: SocialPlatform;
+  author: SocialCaptureAuthor;
+  firstSeenAt: string;
+  lastSeenAt: string;
 }
 
 interface BatchPostPlan {
@@ -486,6 +497,111 @@ function uniqueBatchComments(comments: readonly SocialCaptureComment[]): SocialC
   return [...byKey.values()];
 }
 
+/**
+ * Merges two observations of one author profile. A later capture wins only for
+ * fields it actually carries; fields it omits keep the value from the earlier
+ * observation so a partial capture cannot erase a richer sibling.
+ */
+function mergeAuthorProfile(
+  previous: SocialCaptureAuthor,
+  next: SocialCaptureAuthor,
+): SocialCaptureAuthor {
+  const handle = next.handle ?? previous.handle;
+  const displayName = next.displayName ?? previous.displayName;
+  const avatarUrl = next.avatarUrl ?? previous.avatarUrl;
+  const bio = next.bio ?? previous.bio;
+  const profileUrl = next.profileUrl ?? previous.profileUrl;
+  const followerCount = next.followerCount ?? previous.followerCount;
+  const followingCount = next.followingCount ?? previous.followingCount;
+  const postCount = next.postCount ?? previous.postCount;
+  const isVerified = next.isVerified ?? previous.isVerified;
+  const joinedAt = next.joinedAt ?? previous.joinedAt;
+
+  return {
+    externalId: next.externalId,
+    ...(handle === undefined ? {} : { handle }),
+    ...(displayName === undefined ? {} : { displayName }),
+    ...(avatarUrl === undefined ? {} : { avatarUrl }),
+    ...(bio === undefined ? {} : { bio }),
+    ...(profileUrl === undefined ? {} : { profileUrl }),
+    ...(followerCount === undefined ? {} : { followerCount }),
+    ...(followingCount === undefined ? {} : { followingCount }),
+    ...(postCount === undefined ? {} : { postCount }),
+    ...(isVerified === undefined ? {} : { isVerified }),
+    ...(joinedAt === undefined ? {} : { joinedAt }),
+  };
+}
+
+/**
+ * Collects every post and comment author in the batch into one profile per
+ * platform and external id. Timestamps span all observations, so the stored
+ * profile's lastSeenAt advances while firstSeenAt stays at the first capture.
+ */
+function collectBatchAuthors(
+  records: readonly SocialCaptureRecord[],
+  comments: readonly SocialCaptureComment[],
+): MergedBatchAuthor[] {
+  const byKey = new Map<string, MergedBatchAuthor>();
+
+  const remember = (
+    platform: SocialPlatform,
+    author: SocialCaptureAuthor | undefined,
+    capturedAt: string,
+  ): void => {
+    if (author === undefined) {
+      return;
+    }
+
+    const key = recordKey(platform, author.externalId);
+    const existing = byKey.get(key);
+    if (existing === undefined) {
+      byKey.set(key, {
+        platform,
+        author,
+        firstSeenAt: capturedAt,
+        lastSeenAt: capturedAt,
+      });
+      return;
+    }
+
+    byKey.set(key, {
+      platform,
+      author: mergeAuthorProfile(existing.author, author),
+      firstSeenAt: earliestTimestamp(existing.firstSeenAt, capturedAt),
+      lastSeenAt: latestTimestamp(existing.lastSeenAt, capturedAt),
+    });
+  };
+
+  for (const record of records) {
+    remember(record.platform, record.author, record.provenance.capturedAt);
+  }
+  for (const comment of comments) {
+    remember(comment.platform, comment.author, comment.provenance.capturedAt);
+  }
+
+  return [...byKey.values()];
+}
+
+function authorUpsertInput(merged: MergedBatchAuthor): UpsertSocialAuthorInput {
+  const { author } = merged;
+  return {
+    platform: merged.platform,
+    externalId: author.externalId,
+    ...(author.handle === undefined ? {} : { handle: author.handle }),
+    ...(author.displayName === undefined ? {} : { displayName: author.displayName }),
+    ...(author.avatarUrl === undefined ? {} : { avatarUrl: author.avatarUrl }),
+    ...(author.bio === undefined ? {} : { bio: author.bio }),
+    ...(author.profileUrl === undefined ? {} : { profileUrl: author.profileUrl }),
+    ...(author.followerCount === undefined ? {} : { followerCount: author.followerCount }),
+    ...(author.followingCount === undefined ? {} : { followingCount: author.followingCount }),
+    ...(author.postCount === undefined ? {} : { postCount: author.postCount }),
+    ...(author.isVerified === undefined ? {} : { isVerified: author.isVerified }),
+    ...(author.joinedAt === undefined ? {} : { joinedAt: author.joinedAt }),
+    firstSeenAt: merged.firstSeenAt,
+    lastSeenAt: merged.lastSeenAt,
+  };
+}
+
 function requireStoredPost(
   storedByKey: ReadonlyMap<string, SocialPostRecord>,
   record: SocialCaptureRecord,
@@ -568,6 +684,7 @@ function emptyBatchOutcome(): BatchWriteOutcome {
 
 export class SocialIngestService {
   private readonly database: DatabaseHandle;
+  private readonly authors: SocialAuthorRepository;
   private readonly posts: SocialPostRepository;
   private readonly comments: SocialCommentRepository;
   private readonly metrics: SocialMetricRepository;
@@ -579,6 +696,7 @@ export class SocialIngestService {
 
   constructor(options: SocialIngestServiceOptions) {
     this.database = options.database;
+    this.authors = options.repositories?.authors ?? new SocialAuthorRepository(options.database.db);
     this.posts = options.repositories?.posts ?? new SocialPostRepository(options.database.db);
     this.comments =
       options.repositories?.comments ?? new SocialCommentRepository(options.database.db);
@@ -954,6 +1072,17 @@ export class SocialIngestService {
       if (!postIdByExternalId.has(post.externalId)) {
         postIdByExternalId.set(post.externalId, post.id);
       }
+    }
+
+    // Author profiles are collected from every written post and from the
+    // comments whose post resolves, so a rich author seen on any record
+    // enriches the one row and skipped orphan comments add no phantom profile.
+    const writtenComments = comments.filter((comment) =>
+      postIdByExternalId.has(comment.postExternalId),
+    );
+    const batchAuthors = collectBatchAuthors(records, writtenComments);
+    if (batchAuthors.length > 0) {
+      this.authors.upsertMany(batchAuthors.map(authorUpsertInput), tx);
     }
 
     const metricInputs: InsertSocialMetricInput[] = [];

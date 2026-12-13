@@ -229,6 +229,10 @@ export function resolveMarketplaceFixtureRoute(url: URL): FixtureRoute | undefin
     if (path.includes('/product-reviews') || path.includes('/customer-reviews')) {
       return { platform: 'amazon', name: 'reviews' };
     }
+    // Seller storefronts use /sp?seller=..., /seller/<id> and /stores/<name>.
+    if (/^\/(?:sp|stores|seller)(?:\/|$)/u.test(path)) {
+      return { platform: 'amazon', name: 'seller' };
+    }
   }
 
   if (host === 'www.temu.com' || host === 'temu.com') {
@@ -243,7 +247,13 @@ export function resolveMarketplaceFixtureRoute(url: URL): FixtureRoute | undefin
     ) {
       return { platform: 'temu', name: 'listing' };
     }
-    if (path.startsWith('/store/') || path.startsWith('/shop/') || path.startsWith('/mall/')) {
+    if (
+      path.startsWith('/store/') ||
+      path.startsWith('/shop/') ||
+      path.startsWith('/mall/') ||
+      (path === '/mall.html' && url.searchParams.has('mall_id')) ||
+      /-m-[^/]+\.html$/u.test(path)
+    ) {
       return { platform: 'temu', name: 'seller' };
     }
     if (

@@ -21,6 +21,8 @@ describe('adapter page detection', () => {
     );
     expect(detectTemuPageType('https://www.temu.com/goods/123.html')).toBe('listing');
     expect(detectTemuPageType('https://www.temu.com/store/123.html')).toBe('seller');
+    expect(detectTemuPageType('https://www.temu.com/mall.html?mall_id=123')).toBe('seller');
+    expect(detectTemuPageType('https://www.temu.com/sg/test-store-m-123.html')).toBe('seller');
     expect(detectTemuPageType('https://www.temu.com/reviews/123.html')).toBe('reviews');
     expect(detectTemuPageType('https://eviltemu.com/goods/1.html')).toBe('unknown');
     expect(detectTemuPageType('https://not-temu.com/search')).toBe('unknown');
@@ -45,7 +47,9 @@ describe('adapter page detection', () => {
     );
     expect(detectAmazonPageType('https://www.amazon.com/gp/customer-reviews/R123')).toBe('reviews');
     expect(detectAmazonPageType('https://www.amazon.com/customer-reviews')).toBe('reviews');
-    expect(detectAmazonPageType('https://www.amazon.com/sp?seller=A298HLTSQGKDEB')).toBe('unknown');
+    expect(detectAmazonPageType('https://www.amazon.com/sp?seller=A298HLTSQGKDEB')).toBe('seller');
+    expect(detectAmazonPageType('https://www.amazon.com/stores/NOVA/page/1')).toBe('seller');
+    expect(detectAmazonPageType('https://www.amazon.com/seller/A298HLTSQGKDEB')).toBe('seller');
     expect(detectAmazonPageType('https://www.amazon.co.jp/dp/B0DCGLKZCQ')).toBe('unknown');
     expect(detectAmazonPageType('https://www.amazon.com.example.net/dp/B0DCGLKZCQ')).toBe(
       'unknown',

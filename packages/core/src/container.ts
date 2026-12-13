@@ -21,6 +21,7 @@ import {
   ResearchRunRepository,
   ReviewRepository,
   SellerRepository,
+  SocialAuthorRepository,
   SocialCommentRepository,
   SocialIngestRunRepository,
   SocialMetricRepository,
@@ -174,6 +175,7 @@ export interface CoreRepositories {
   research: ResearchRepository;
   reviews: ReviewRepository;
   sellers: SellerRepository;
+  socialAuthors: SocialAuthorRepository;
   socialComments: SocialCommentRepository;
   socialIngestRuns: SocialIngestRunRepository;
   socialMetrics: SocialMetricRepository;
@@ -260,6 +262,7 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
       research: new ResearchRepository(database.db),
       reviews: new ReviewRepository(database.db),
       sellers: new SellerRepository(database.db),
+      socialAuthors: new SocialAuthorRepository(database.db),
       socialComments: new SocialCommentRepository(database.db),
       socialIngestRuns: new SocialIngestRunRepository(database.db),
       socialMetrics: new SocialMetricRepository(database.db),
@@ -305,6 +308,7 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
     const socialIngestService = new SocialIngestService({
       database,
       repositories: {
+        authors: repositories.socialAuthors,
         posts: repositories.socialPosts,
         comments: repositories.socialComments,
         metrics: repositories.socialMetrics,

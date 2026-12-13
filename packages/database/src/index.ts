@@ -18,6 +18,7 @@ export * from './repositories/research-repository.ts';
 export * from './repositories/research-run-repository.ts';
 export * from './repositories/review-repository.ts';
 export * from './repositories/seller-repository.ts';
+export * from './repositories/social-author-repository.ts';
 export * from './repositories/social-comment-repository.ts';
 export * from './repositories/social-ingest-run-repository.ts';
 export * from './repositories/social-metric-repository.ts';

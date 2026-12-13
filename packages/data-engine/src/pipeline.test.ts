@@ -317,6 +317,8 @@ describe('runDataPipeline', () => {
         name: 'Fern & Ink Studio',
         country: 'United States',
         shopUrl: 'https://www.etsy.com/shop/FernAndInkStudio',
+        listingCount: 128,
+        rating: 4.9,
         metadata: { joined: '2019', listingCount: 128, rating: 4.9 },
       },
     ]);

@@ -47,6 +47,14 @@ function renderPage() {
   );
 }
 
+function mockListings(overrides: Partial<PlatformListing> = {}): void {
+  useIpcQueryMock.mockImplementation((channel: string) =>
+    channel === 'platforms.list'
+      ? queryResult(PLATFORMS)
+      : queryResult<ListingsListResult>({ items: [listing(overrides)], total: 1 }),
+  );
+}
+
 beforeAll(() => {
   vi.stubGlobal(
     'ResizeObserver',
@@ -83,6 +91,43 @@ describe('ListingsPage', () => {
     expect(screen.getByText('Etsy')).toBeInTheDocument();
     expect(screen.getByText('USD 24.50')).toBeInTheDocument();
     expect(screen.getByText('1 listings')).toBeInTheDocument();
+  });
+
+  it('links the joined seller name to the shop', () => {
+    mockListings({
+      seller: {
+        id: 'seller-1',
+        name: 'Linen Studio',
+        shopUrl: 'https://www.etsy.com/shop/LinenStudio',
+      },
+    });
+
+    renderPage();
+
+    expect(screen.getByRole('link', { name: 'Linen Studio' })).toHaveAttribute(
+      'href',
+      'https://www.etsy.com/shop/LinenStudio',
+    );
+    // The internal seller row id is never the primary label.
+    expect(screen.queryByText('seller-1')).not.toBeInTheDocument();
+  });
+
+  it('renders the joined seller name as plain text when there is no shop url', () => {
+    mockListings({ seller: { id: 'seller-1', name: 'Linen Studio' } });
+
+    renderPage();
+
+    const name = screen.getByText('Linen Studio');
+    expect(name.closest('a')).toBeNull();
+    expect(screen.queryByText('seller-1')).not.toBeInTheDocument();
+  });
+
+  it('falls back to the stored seller id when no seller summary is joined', () => {
+    mockListings();
+
+    renderPage();
+
+    expect(screen.getByText('seller-1').closest('a')).toBeNull();
   });
 
   it('shows the honest empty state when nothing is persisted', () => {

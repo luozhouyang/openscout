@@ -235,6 +235,8 @@ describe('Pinterest search fixture replay', () => {
       externalId: String(pinner['id']),
       handle: String(pinner['username']),
       displayName: String(pinner['full_name']),
+      avatarUrl: pinner['image_medium_url'],
+      followerCount: pinner['follower_count'],
     });
 
     const orig = asRecord(asRecord(firstPin['images'])['orig']);
@@ -411,6 +413,9 @@ describe('Pinterest detail fixture replay', () => {
       externalId: String(pinner['id']),
       handle: String(pinner['username']),
       displayName: String(pinner['full_name']),
+      ...(typeof pinner['image_medium_url'] === 'string'
+        ? { avatarUrl: pinner['image_medium_url'] }
+        : {}),
     });
 
     const orig = asRecord(asRecord(pin['images'])['orig']);
@@ -729,6 +734,9 @@ describe('Pinterest comments fixture replay', () => {
         externalId: String(user['id']),
         handle: String(user['username']),
         displayName: String(user['full_name']),
+        ...(typeof user['image_medium_url'] === 'string'
+          ? { avatarUrl: user['image_medium_url'] }
+          : {}),
       });
 
       const reactionCounts = asRecord(raw['reaction_counts']);

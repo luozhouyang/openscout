@@ -386,6 +386,45 @@ describe('Reddit explicit-field rules', () => {
   });
 });
 
+describe('Reddit enriched author snapshots', () => {
+  it('captures avatar, follower count, verification and join date when present', () => {
+    const postId = 'reddit:post:author-rich';
+    const result = normalizeDetail(
+      {
+        post: {
+          id: postId,
+          title: 'A ceramic mug',
+          author: {
+            id: 't2_rich',
+            name: 'rich_user',
+            icon_img: 'https://styles.redditmedia.com/avatar.png',
+            follower_count: 123,
+            verified: true,
+            created_utc: 1_600_000_000,
+          },
+          timestamp: '2026-12-01T00:00:00.000Z',
+          score: 10,
+          commentCount: 2,
+          subreddit: 'Ceramics',
+          permalink: 'https://www.reddit.com/r/Ceramics/comments/author-rich/mug/',
+        },
+        comments: [],
+      },
+      detailPageUrlFor(postId),
+    );
+
+    expect(result.warnings).toEqual([]);
+    expect(result.posts[0]?.author).toEqual({
+      externalId: 't2_rich',
+      handle: 'rich_user',
+      avatarUrl: 'https://styles.redditmedia.com/avatar.png',
+      followerCount: 123,
+      isVerified: true,
+      joinedAt: '2020-09-13T12:26:40.000Z',
+    });
+  });
+});
+
 describe('Reddit subreddit-feed fallback', () => {
   it('maps explicit shreddit-post attributes when no search card exists', () => {
     const html = `<shreddit-post

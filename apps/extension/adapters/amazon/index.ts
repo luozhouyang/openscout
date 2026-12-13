@@ -3,6 +3,7 @@ import type {
   ListingDetail,
   NormalizedListing,
   NormalizedReview,
+  SellerDetail,
 } from '@product-scout/contracts';
 import { AppError, canonicalizeUrl } from '@product-scout/shared';
 
@@ -63,7 +64,7 @@ export interface AmazonCapabilities {
 export const AMAZON_CAPABILITIES = {
   searchProducts: true,
   getProductDetail: true,
-  getSellerDetail: false,
+  getSellerDetail: true,
   getReviews: true,
   getSearchMetrics: false,
   getSalesMetrics: false,
@@ -87,6 +88,9 @@ function isAmazonHost(hostname: string): boolean {
 }
 
 function pageTypeFromDocument(document: Document): PageType {
+  if (queryFirst(document, AMAZON_SELECTORS.seller.root) !== null) {
+    return 'seller';
+  }
   if (
     queryFirst(document, AMAZON_SELECTORS.search.container) !== null ||
     queryAllPriority(document, AMAZON_SELECTORS.search.resultCard).length > 0
@@ -115,8 +119,8 @@ function stripLocalePrefix(path: string): string {
 /**
  * Classifies an Amazon URL without reading the page.
  *
- * v1 supports `amazon.com` and `www.amazon.com` only. Search, product detail
- * and customer-review pages are collected; seller storefronts and ccTLDs stay
+ * v1 supports `amazon.com` and `www.amazon.com` only. Search, product detail,
+ * seller storefront and customer-review pages are collected; ccTLDs stay
  * `unknown` so no collect task targets a page type the adapter cannot read.
  */
 export function detectAmazonPageType(url: string, document?: Document): PageType {
@@ -137,15 +141,18 @@ export function detectAmazonPageType(url: string, document?: Document): PageType
   if (REVIEW_PATH_PATTERN.test(path)) {
     return 'reviews';
   }
-  if (/^\/(?:sp|stores|seller)(?:\/|$)/i.test(path)) {
-    return 'unknown';
+  const normalized = stripLocalePrefix(path);
+  // Seller storefronts: /sp?seller=<id>, /seller/<id> and /stores/<name>/... .
+  // They share no DOM with search or product detail, so classify before the
+  // generic paths but after dedicated review pages.
+  if (/^\/(?:sp|stores|seller)(?:\/|$)/i.test(normalized)) {
+    return 'seller';
   }
 
   if (LISTING_PATH_PATTERN.test(path)) {
     return 'listing';
   }
 
-  const normalized = stripLocalePrefix(path);
   if (/^\/s\/?$/i.test(normalized)) {
     return 'search';
   }
@@ -181,6 +188,7 @@ const BLOCK_TEXT_CONTAINERS =
 
 function hasCollectableContent(document: Document): boolean {
   return (
+    queryFirst(document, AMAZON_SELECTORS.seller.root) !== null ||
     queryAllPriority(document, AMAZON_SELECTORS.search.resultCard).length > 0 ||
     (queryFirst(document, AMAZON_SELECTORS.listing.title) !== null &&
       queryFirst(document, AMAZON_SELECTORS.listing.asin) !== null) ||
@@ -982,8 +990,17 @@ function sellerIdFromHref(href: string | undefined): string | undefined {
   }
   try {
     const url = new URL(href, BASE_URL);
-    const seller = url.searchParams.get('seller')?.trim();
-    return seller !== undefined && seller.length > 0 ? seller : undefined;
+    const fromQuery =
+      url.searchParams.get('seller') ??
+      url.searchParams.get('sellerID') ??
+      url.searchParams.get('sellerId') ??
+      url.searchParams.get('me') ??
+      undefined;
+    if (fromQuery !== undefined && /^[\w-]+$/.test(fromQuery.trim())) {
+      return fromQuery.trim();
+    }
+    const fromPath = url.pathname.match(/\/(?:seller|sp\/seller)\/([\w-]+)/i)?.[1];
+    return fromPath !== undefined && fromPath.length > 0 ? fromPath : undefined;
   } catch {
     return undefined;
   }
@@ -1400,10 +1417,216 @@ function hasEmptySearchState(document: Document): boolean {
   return /no results for your search query/i.test(text(slot));
 }
 
+interface AmazonSellerDetails {
+  businessName?: string;
+  businessAddress?: string;
+  vatNumber?: string;
+  location?: string;
+  country?: string;
+}
+
+const SELLER_BUSINESS_NAME_LABEL =
+  /business\s*name|company\s*name|seller\s*name|公司名称|公司名稱/i;
+const SELLER_ADDRESS_LABEL = /business\s*address|company\s*address|公司地址|注册地址|註冊地址/i;
+const SELLER_VAT_LABEL = /vat|tax\s*id|gst|增值税|增值稅|税号|稅號/i;
+const SELLER_ID_PATTERN = /^[\w-]+$/;
+
 /**
- * Amazon adapter for search results, product detail and customer reviews.
+ * Reads the localized "detailed seller information" rows.
  *
- * Seller storefronts remain out of scope. Sponsored search cards are skipped,
+ * Amazon labels are localized but the row structure is stable: a bold label
+ * span, an optional same-row value, then indented address lines. VAT/business
+ * name are exposed only when the page renders them.
+ */
+function readSellerDetails(document: Document): AmazonSellerDetails {
+  const section = queryFirst(document, AMAZON_SELECTORS.seller.details);
+  if (section === null) {
+    return {};
+  }
+
+  let businessName: string | undefined;
+  let businessAddress: string | undefined;
+  let vatNumber: string | undefined;
+
+  for (const row of Array.from(section.querySelectorAll('.a-row'))) {
+    const labelElement = row.querySelector('.a-text-bold');
+    if (labelElement === null) {
+      continue;
+    }
+    const label = text(labelElement)
+      .replace(/[：:]\s*$/, '')
+      .toLowerCase();
+    const parts: string[] = [];
+    const clone = row.cloneNode(true) as Element;
+    clone.querySelector('.a-text-bold')?.remove();
+    const direct = cleanContainerText(clone);
+    if (direct !== undefined) {
+      parts.push(direct);
+    }
+
+    let sibling = row.nextElementSibling;
+    while (
+      sibling !== null &&
+      sibling.matches('.a-row') &&
+      (sibling.matches('.indent-left') || sibling.querySelector('.indent-left') !== null)
+    ) {
+      const value = cleanContainerText(sibling);
+      if (value !== undefined) {
+        parts.push(value);
+      }
+      sibling = sibling.nextElementSibling;
+    }
+
+    const value = parts.join(', ');
+    if (value.length === 0) {
+      continue;
+    }
+    if (SELLER_BUSINESS_NAME_LABEL.test(label)) {
+      businessName = value;
+    } else if (SELLER_ADDRESS_LABEL.test(label)) {
+      businessAddress = value;
+    } else if (SELLER_VAT_LABEL.test(label)) {
+      vatNumber = value;
+    }
+  }
+
+  const addressLines =
+    businessAddress === undefined
+      ? []
+      : businessAddress
+          .split(/\s*,\s*/)
+          .map((line) => line.trim())
+          .filter((line) => line.length > 0);
+  const lastLine = addressLines.at(-1);
+  const country = lastLine !== undefined && /^[A-Z]{2}$/.test(lastLine) ? lastLine : undefined;
+
+  return {
+    ...(businessName === undefined ? {} : { businessName }),
+    ...(businessAddress === undefined ? {} : { businessAddress }),
+    ...(vatNumber === undefined ? {} : { vatNumber }),
+    ...(businessAddress === undefined ? {} : { location: businessAddress.slice(0, 300) }),
+    ...(country === undefined ? {} : { country }),
+  };
+}
+
+/** Reads the seller id from the page URL, storefront/contact links or a data hook. */
+function sellerExternalIdFromPage(document: Document): string | undefined {
+  const references = [
+    document.URL,
+    attr(queryFirst(document, AMAZON_SELECTORS.seller.storefront), 'href'),
+    attr(queryFirst(document, AMAZON_SELECTORS.seller.contact), 'href'),
+  ];
+
+  for (const reference of references) {
+    const id = sellerIdFromHref(reference);
+    if (id !== undefined && SELLER_ID_PATTERN.test(id)) {
+      return id;
+    }
+  }
+
+  const explicit = attr(queryFirst(document, '[data-seller-id]'), 'data-seller-id');
+  return explicit !== undefined && SELLER_ID_PATTERN.test(explicit) ? explicit : undefined;
+}
+
+function readPositiveFeedbackPercent(document: Document): number | undefined {
+  const summary = queryFirst(document, AMAZON_SELECTORS.seller.feedbackSummary);
+  const value = text(summary);
+  const match = /(\d{1,3}(?:[.,]\d+)?)\s*%\s*(?:positive|好评|好評)/i.exec(value);
+  if (match?.[1] === undefined) {
+    return undefined;
+  }
+  const percent = Number(match[1].replace(',', '.'));
+  return Number.isFinite(percent) && percent >= 0 && percent <= 100 ? percent : undefined;
+}
+
+/** Reads a count only from feedback copy that labels it reviews/ratings. */
+function readFeedbackReviewCount(document: Document): number | undefined {
+  const summary = queryFirst(document, AMAZON_SELECTORS.seller.feedbackSummary);
+  const value = text(summary);
+  const match =
+    /(?:based\s+on|from|共|of)\s*([\d.,]+)\s*(?:reviews?|ratings?|评价|評級)/i.exec(value) ??
+    /([\d.,]+)\s*(?:reviews?|ratings?|评价|評級)/i.exec(value);
+  return match?.[1] === undefined ? undefined : parseCount(match[1]);
+}
+
+interface BuiltSellerDetail {
+  detail?: SellerDetail;
+  completeness: number;
+}
+
+function buildSellerDetail(
+  document: Document,
+  sourceUrl: string,
+  warnings: string[],
+): BuiltSellerDetail {
+  const externalId = sellerExternalIdFromPage(document);
+  if (externalId === undefined) {
+    warnings.push('seller: cannot determine the seller id from the URL or page data');
+    return { completeness: 0 };
+  }
+
+  const name = readTextElement(document, AMAZON_SELECTORS.seller.name)?.slice(0, 500);
+  // A seller profile URL is stable across locale prefixes and storefront
+  // redirects; always emit the canonical /sp form.
+  const shopUrl = BASE_URL + 'sp?seller=' + encodeURIComponent(externalId);
+  const logoUrl = readImage(queryFirst(document, AMAZON_SELECTORS.seller.logo), sourceUrl);
+  const rating = readRating(document, AMAZON_SELECTORS.seller.rating);
+  const reviewCount =
+    parseCount(text(queryFirst(document, AMAZON_SELECTORS.seller.reviewCount))) ??
+    readFeedbackReviewCount(document);
+  const positiveFeedbackPercent = readPositiveFeedbackPercent(document);
+  const ratingPeriod = readTextElement(document, AMAZON_SELECTORS.seller.ratingPeriod);
+  const description = cleanContainerText(
+    queryFirst(document, AMAZON_SELECTORS.seller.about),
+  )?.slice(0, AMAZON_MAX_DESCRIPTION_LENGTH);
+  const details = readSellerDetails(document);
+
+  warnings.push(
+    ...missingFieldWarnings('seller', [
+      ['name', name],
+      ['logo', logoUrl],
+      ['rating', rating],
+      ['review count', reviewCount],
+      ['positive feedback percent', positiveFeedbackPercent],
+      ['description', description],
+      ['business name', details.businessName],
+      ['location', details.location],
+    ]),
+  );
+
+  const metadata: JsonObject = {
+    ...(positiveFeedbackPercent === undefined ? {} : { positiveFeedbackPercent }),
+    ...(ratingPeriod === undefined ? {} : { ratingPeriod }),
+    ...(details.businessName === undefined ? {} : { businessName: details.businessName }),
+    ...(details.businessAddress === undefined ? {} : { businessAddress: details.businessAddress }),
+    ...(details.vatNumber === undefined ? {} : { vatNumber: details.vatNumber }),
+  };
+
+  const detail: SellerDetail = {
+    id: buildEntityId(PLATFORM, 'seller', externalId),
+    platform: PLATFORM,
+    externalId,
+    shopUrl,
+    ...(name === undefined ? {} : { name }),
+    ...(logoUrl === undefined ? {} : { logoUrl }),
+    ...(description === undefined ? {} : { description }),
+    ...(details.location === undefined ? {} : { location: details.location }),
+    ...(details.country === undefined ? {} : { country: details.country }),
+    ...(rating === undefined ? {} : { rating }),
+    ...(reviewCount === undefined ? {} : { reviewCount }),
+    profileUpdatedAt: new Date().toISOString(),
+    metadata,
+  };
+
+  const total = tally([name, externalId, shopUrl, rating, reviewCount]);
+  return { detail, completeness: completeness(total.required, total.present) };
+}
+
+/**
+ * Amazon adapter for search results, product detail, seller storefronts and
+ * customer reviews.
+ *
+ * Sponsored search cards are skipped,
  * prices/ratings are localized-safe, review records require rating, body and
  * date, and a captcha/rate-limit page fails non-retryably instead of returning
  * an empty success.
@@ -1516,6 +1739,24 @@ export class AmazonAdapter implements PlatformAdapter {
     };
   }
 
+  async extractSellerDetail(document: Document): Promise<ExtractionResult<SellerDetail>> {
+    assertReadablePage(document, 'seller');
+    assertSupportedAmazonHost(document);
+
+    const extractedAt = new Date().toISOString();
+    const warnings: string[] = [];
+    const sourceUrl = amazonPageUrl(document) ?? BASE_URL;
+    const { detail, completeness: score } = buildSellerDetail(document, sourceUrl, warnings);
+
+    return {
+      data: detail === undefined ? [] : [detail],
+      sourceUrl,
+      extractedAt,
+      completeness: score,
+      warnings,
+    };
+  }
+
   async extractReviews(document: Document): Promise<ExtractionResult<NormalizedReview>> {
     assertReadablePage(document, 'reviews');
     assertSupportedAmazonHost(document);
@@ -1594,4 +1835,4 @@ export class AmazonAdapter implements PlatformAdapter {
 }
 
 /** Adapter instance registered by the extension's built-in registry. */
-export const amazonAdapter: PlatformAdapter = new AmazonAdapter();
+export const amazonAdapter: AmazonAdapter = new AmazonAdapter();

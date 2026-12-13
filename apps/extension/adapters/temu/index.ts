@@ -48,7 +48,7 @@ export interface TemuCapabilities {
 export const TEMU_CAPABILITIES = {
   searchProducts: true,
   getProductDetail: true,
-  getSellerDetail: false,
+  getSellerDetail: true,
   getReviews: true,
   getSearchMetrics: false,
   getSalesMetrics: false,
@@ -85,7 +85,20 @@ function classifyTemuPath(path: string, searchParams: URLSearchParams): PageType
   ) {
     return 'listing';
   }
-  if (path.startsWith('/store/') || path.startsWith('/shop/') || path.startsWith('/mall/')) {
+  // Store pages use four URL shapes in the wild: legacy /store/<id>,
+  // /shop/<slug>, /mall/<id> and the live /mall.html?mall_id=<id> plus
+  // /<slug>-m-<mallId>.html. The mall forms must be checked before search so
+  // a store landing page that keeps search query parameters is not misread.
+  if (
+    path.startsWith('/store/') ||
+    path.startsWith('/shop/') ||
+    path.startsWith('/mall/') ||
+    path.endsWith('/mall.html') ||
+    /-m-[A-Za-z0-9_-]+(?:\.html?)?$/i.test(path) ||
+    searchParams.has('mall_id') ||
+    searchParams.has('store_id') ||
+    searchParams.has('seller_id')
+  ) {
     return 'seller';
   }
   if (
@@ -112,6 +125,12 @@ function detectPageTypeFromDocument(document: Document): PageType {
       queryFirst(document, TEMU_SELECTORS.product.images) !== undefined)
   ) {
     return 'listing';
+  }
+  if (
+    queryFirst(document, TEMU_SELECTORS.seller.id) !== undefined ||
+    document.querySelector('[data-store-name], [data-mall-name], [data-store-header]') !== null
+  ) {
+    return 'seller';
   }
   if (
     document.querySelector(
@@ -176,6 +195,12 @@ function hasCollectableContent(document: Document): boolean {
     return true;
   }
   if (queryFirst(document, TEMU_SELECTORS.reviews.cards) !== undefined) {
+    return true;
+  }
+  if (
+    queryFirst(document, TEMU_SELECTORS.seller.id) !== undefined ||
+    document.querySelector('[data-store-name], [data-mall-name], [data-store-header]') !== null
+  ) {
     return true;
   }
   if (queryFirst(document, TEMU_SELECTORS.product.title) === undefined) {
@@ -452,11 +477,18 @@ function parseIdentifierFromUrl(
       return undefined;
     }
 
+    const liveMallMatch = url.pathname.match(/-m-([A-Za-z0-9_-]+?)(?:\.html?)?$/i);
+    if (liveMallMatch?.[1] !== undefined) {
+      return liveMallMatch[1];
+    }
     const pathMatch = url.pathname.match(/\/(?:store|shop|mall)\/([^/?#]+)/i);
     if (pathMatch?.[1] !== undefined) {
       return stripHtmlSuffix(decodeURIComponent(pathMatch[1]));
     }
-    const parameter = url.searchParams.get('store_id') ?? url.searchParams.get('seller_id');
+    const parameter =
+      url.searchParams.get('mall_id') ??
+      url.searchParams.get('store_id') ??
+      url.searchParams.get('seller_id');
     return parameter !== null && parameter.length > 0 ? parameter : undefined;
   } catch {
     return undefined;
@@ -936,6 +968,270 @@ function completenessFrom(checks: readonly boolean[]): number {
   return Math.round((present / checks.length) * 100) / 100;
 }
 
+interface JsonLdStoreData {
+  name?: string;
+  logoUrl?: string;
+  description?: string;
+  location?: string;
+  country?: string;
+  rating?: number;
+  reviewCount?: number;
+  storeId?: string;
+  url?: string;
+}
+
+function jsonRecord(value: unknown): Record<string, unknown> | undefined {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
+
+function jsonText(value: unknown): string | undefined {
+  if (typeof value === 'string') {
+    const trimmed = collapseWhitespace(value);
+    return trimmed.length > 0 ? trimmed : undefined;
+  }
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return String(value);
+  }
+  return undefined;
+}
+
+function jsonNumber(value: unknown): number | undefined {
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return value;
+  }
+  if (typeof value === 'string') {
+    const parsed = Number(value.replace(/,/g, ''));
+    return Number.isFinite(parsed) ? parsed : undefined;
+  }
+  return undefined;
+}
+
+function jsonImageUrl(value: unknown): string | undefined {
+  const direct = jsonText(value);
+  if (direct !== undefined) {
+    return direct;
+  }
+  const record = jsonRecord(value);
+  return record === undefined
+    ? undefined
+    : (jsonText(record['url']) ?? jsonText(record['contentUrl']));
+}
+
+function jsonTypes(value: unknown): string[] {
+  if (typeof value === 'string') {
+    return [value.toLowerCase()];
+  }
+  if (Array.isArray(value)) {
+    return value.flatMap((entry) => jsonTypes(entry));
+  }
+  return [];
+}
+
+function collectJsonLdNodes(value: unknown, nodes: Record<string, unknown>[], depth = 0): void {
+  if (depth > 4) {
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const entry of value) {
+      collectJsonLdNodes(entry, nodes, depth + 1);
+    }
+    return;
+  }
+  const record = jsonRecord(value);
+  if (record === undefined) {
+    return;
+  }
+  nodes.push(record);
+  if (record['@graph'] !== undefined) {
+    collectJsonLdNodes(record['@graph'], nodes, depth + 1);
+  }
+}
+
+/**
+ * Reads the Store/Organization JSON-LD block Temu renders on store pages.
+ *
+ * The visible header is heavily hashed and can hydrate late; the structured
+ * block is the most stable source for the profile name, logo, description,
+ * address and aggregate rating. It never invents an id: store identity still
+ * has to come from the URL or an explicit data hook.
+ */
+function readJsonLdStore(document: Document): JsonLdStoreData | undefined {
+  const nodes: Record<string, unknown>[] = [];
+  for (const script of document.querySelectorAll('script[type="application/ld+json"]')) {
+    const raw = script.textContent?.trim();
+    if (raw === undefined || raw.length === 0) {
+      continue;
+    }
+    try {
+      collectJsonLdNodes(JSON.parse(raw), nodes);
+    } catch {
+      // A broken marketing snippet must not stop the store extraction.
+    }
+  }
+
+  const hasType = (candidate: Record<string, unknown>, pattern: RegExp): boolean =>
+    jsonTypes(candidate['@type']).some((type) => pattern.test(type));
+  const node =
+    nodes.find((candidate) => hasType(candidate, /store|onlinestore/)) ??
+    nodes.find(
+      (candidate) =>
+        hasType(candidate, /organization|localbusiness/) &&
+        (candidate['aggregateRating'] !== undefined ||
+          candidate['address'] !== undefined ||
+          candidate['logo'] !== undefined),
+    ) ??
+    nodes.find(
+      (candidate) =>
+        candidate['name'] !== undefined &&
+        (candidate['aggregateRating'] !== undefined ||
+          candidate['logo'] !== undefined ||
+          candidate['address'] !== undefined),
+    );
+  if (node === undefined) {
+    return undefined;
+  }
+
+  const addressRecord = jsonRecord(node['address']);
+  const countryRecord = jsonRecord(addressRecord?.['addressCountry']);
+  const addressParts =
+    addressRecord === undefined
+      ? []
+      : [
+          jsonText(addressRecord['streetAddress']),
+          jsonText(addressRecord['addressLocality']),
+          jsonText(addressRecord['addressRegion']),
+          jsonText(addressRecord['postalCode']),
+          jsonText(addressRecord['addressCountry']) ?? jsonText(countryRecord?.['name']),
+        ].filter((part): part is string => part !== undefined);
+  const aggregate = jsonRecord(node['aggregateRating']);
+  const rating = jsonNumber(aggregate?.['ratingValue']);
+  const reviewCount = jsonNumber(aggregate?.['reviewCount'] ?? aggregate?.['ratingCount']);
+  const identifier = jsonRecord(node['identifier']);
+  const storeId =
+    jsonText(node['storeId']) ??
+    jsonText(node['mallId']) ??
+    jsonText(node['identifier']) ??
+    jsonText(identifier?.['value']) ??
+    undefined;
+  const url = jsonText(node['url']) ?? jsonText(node['@id']);
+  const name = jsonText(node['name']);
+  const logoUrl = jsonImageUrl(node['logo']) ?? jsonImageUrl(node['image']);
+  const description = jsonText(node['description']);
+  const country = jsonText(addressRecord?.['addressCountry']) ?? jsonText(countryRecord?.['name']);
+
+  return {
+    ...(name === undefined ? {} : { name }),
+    ...(logoUrl === undefined ? {} : { logoUrl }),
+    ...(description === undefined ? {} : { description }),
+    ...(addressParts.length === 0 ? {} : { location: addressParts.join(', ') }),
+    ...(country === undefined ? {} : { country }),
+    ...(rating === undefined || rating < 0 || rating > 5 ? {} : { rating }),
+    ...(reviewCount === undefined || reviewCount < 0
+      ? {}
+      : { reviewCount: Math.round(reviewCount) }),
+    ...(storeId === undefined ? {} : { storeId }),
+    ...(url === undefined ? {} : { url }),
+  };
+}
+
+function cleanStoreName(raw: string | undefined): string | undefined {
+  if (raw === undefined) {
+    return undefined;
+  }
+  const cleaned = collapseWhitespace(raw)
+    .replace(/\s*[|–-]\s*Temu\s*$/i, '')
+    .trim();
+  return cleaned.length > 0 && !/^temu$/i.test(cleaned) ? cleaned : undefined;
+}
+
+function storeIdFromUrl(value: string | undefined): string | undefined {
+  return value === undefined ? undefined : parseIdentifierFromUrl(value, 'store');
+}
+
+function readStoreId(
+  document: Document,
+  urls: readonly (string | undefined)[],
+  jsonLd: JsonLdStoreData | undefined,
+): string | undefined {
+  for (const url of urls) {
+    const id = storeIdFromUrl(url);
+    if (id !== undefined) {
+      return id;
+    }
+  }
+
+  const element = queryFirst(document, TEMU_SELECTORS.seller.id);
+  const explicit =
+    element?.getAttribute('data-store-id') ??
+    element?.getAttribute('data-mall-id') ??
+    element?.getAttribute('data-id') ??
+    undefined;
+  if (explicit !== undefined && explicit.trim().length > 0) {
+    return explicit.trim();
+  }
+
+  return jsonLd?.storeId ?? storeIdFromUrl(jsonLd?.url);
+}
+
+function readStoreCount(
+  root: ParentNode,
+  selector: Selector,
+  attributes: readonly string[],
+): number | undefined {
+  const element = queryFirst(root, selector);
+  if (element === undefined) {
+    return undefined;
+  }
+  for (const name of attributes) {
+    const parsed = parseReviewCount(element.getAttribute(name) ?? undefined);
+    if (parsed !== undefined) {
+      return parsed;
+    }
+  }
+  return parseReviewCount(elementText(element));
+}
+
+function parseYear(value: string | undefined): number | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+  const match = /\b((?:19|20)\d{2})\b/.exec(value);
+  if (match?.[1] === undefined) {
+    return undefined;
+  }
+  const year = Number(match[1]);
+  return Number.isInteger(year) && year >= 1990 && year <= 2100 ? year : undefined;
+}
+
+function readJoinedYear(root: ParentNode): { year?: number; display?: string } {
+  const element = queryFirst(root, TEMU_SELECTORS.seller.joined);
+  if (element === undefined) {
+    return {};
+  }
+  const display = elementText(element);
+  const explicit =
+    parseYear(element.getAttribute('data-joined-year') ?? undefined) ?? parseYear(display);
+  if (explicit !== undefined) {
+    return { year: explicit, ...(display === undefined ? {} : { display }) };
+  }
+  const yearsAgo = /(\d{1,2})\s*(?:\+)?\s*years?\s*(?:ago|on temu)/i.exec(display ?? '');
+  if (yearsAgo?.[1] !== undefined) {
+    const year = new Date().getUTCFullYear() - Number(yearsAgo[1]);
+    if (Number.isInteger(year) && year >= 1990 && year <= 2100) {
+      return { year, ...(display === undefined ? {} : { display }) };
+    }
+  }
+  return display === undefined ? {} : { display };
+}
+
+function sellerWarnings(fields: ReadonlyArray<readonly [string, unknown]>): string[] {
+  return fields
+    .filter(([, value]) => value === undefined)
+    .map(([name]) => `store: missing ${name}`);
+}
+
 function buildResult<T>(
   data: T[],
   sourceUrl: string,
@@ -1368,11 +1664,160 @@ export class TemuAdapter implements PlatformAdapter {
     return buildResult(reviews, sourceUrl, warnings, completenessFrom(checks));
   }
 
-  async extractSellerDetail(_document: Document): Promise<ExtractionResult<SellerDetail>> {
-    return Promise.reject(
-      new AppError('NOT_IMPLEMENTED', 'Temu seller extraction is not supported', {
-        context: { capability: 'getSellerDetail' },
-      }),
+  async extractSellerDetail(document: Document): Promise<ExtractionResult<SellerDetail>> {
+    assertNotBlocked(document);
+
+    const sourceUrl = resolvePageUrl(document);
+    const jsonLd = readJsonLdStore(document);
+    const header = queryFirst(document, TEMU_SELECTORS.seller.root);
+    const root = header ?? document;
+    const canonical = resolveUrl(readHref(document, TEMU_SELECTORS.seller.canonical), sourceUrl);
+    const shopUrl = canonical ?? resolveUrl(document.URL, BASE_URL) ?? sourceUrl;
+    const externalId = readStoreId(
+      document,
+      [shopUrl, sourceUrl, canonical, document.URL, jsonLd?.url],
+      jsonLd,
+    );
+
+    if (externalId === undefined) {
+      return buildResult(
+        [],
+        sourceUrl,
+        ['store: cannot determine the store id from the URL or page data'],
+        0,
+      );
+    }
+
+    // Prefer the explicit store-header container so a product card in the
+    // store grid can never donate its rating or review count. When the header
+    // has not rendered, the JSON-LD block is the trustworthy source.
+    const scopedName =
+      header === undefined
+        ? undefined
+        : cleanStoreName(readText(header, TEMU_SELECTORS.seller.name));
+    const name = (
+      scopedName ??
+      cleanStoreName(jsonLd?.name) ??
+      (header === undefined
+        ? cleanStoreName(readText(document, TEMU_SELECTORS.seller.name))
+        : undefined)
+    )?.slice(0, 500);
+
+    const logoUrl =
+      collectImages(root, TEMU_SELECTORS.seller.logo, shopUrl)[0] ??
+      resolveUrl(jsonLd?.logoUrl, shopUrl) ??
+      resolveUrl(readMeta(document, TEMU_SELECTORS.seller.ogImage), shopUrl);
+
+    const rating =
+      (header === undefined ? undefined : readRating(header, TEMU_SELECTORS.seller.rating)) ??
+      jsonLd?.rating;
+
+    const reviewCount =
+      (header === undefined
+        ? undefined
+        : readStoreCount(header, TEMU_SELECTORS.seller.reviewCount, [
+            'data-review-count',
+            'data-store-review-count',
+          ])) ?? jsonLd?.reviewCount;
+
+    const salesCount =
+      header !== undefined
+        ? readStoreCount(header, TEMU_SELECTORS.seller.salesCount, [
+            'data-sales-count',
+            'data-store-sales-count',
+            'data-store-sold-count',
+          ])
+        : readStoreCount(
+            document,
+            '[data-store-sales-count], [data-store-sold-count], [data-sales-count]',
+            ['data-sales-count', 'data-store-sales-count', 'data-store-sold-count'],
+          );
+
+    const followerCount =
+      header !== undefined
+        ? readStoreCount(header, TEMU_SELECTORS.seller.followerCount, [
+            'data-follower-count',
+            'data-store-follower-count',
+          ])
+        : readStoreCount(
+            document,
+            '[data-store-follower-count], [data-follower-count], [data-store-followers]',
+            ['data-follower-count', 'data-store-follower-count'],
+          );
+
+    const listingCount = readStoreCount(root, TEMU_SELECTORS.seller.listingCount, [
+      'data-listing-count',
+      'data-product-count',
+    ]);
+    const joined = readJoinedYear(root);
+    const description = (
+      readText(root, TEMU_SELECTORS.seller.description) ?? jsonLd?.description
+    )?.slice(0, 20_000);
+    const announcement = readText(root, TEMU_SELECTORS.seller.announcement)?.slice(0, 20_000);
+    const country = (readText(root, TEMU_SELECTORS.seller.country) ?? jsonLd?.country)?.slice(
+      0,
+      200,
+    );
+    const badges = queryAll(root, TEMU_SELECTORS.seller.badge)
+      .map((element) => elementText(element))
+      .filter((value): value is string => value !== undefined);
+    const salesElement = queryFirst(root, TEMU_SELECTORS.seller.salesCount);
+    const salesDisplay = elementText(salesElement);
+    const joinedElement = queryFirst(root, TEMU_SELECTORS.seller.joined);
+    const joinedDisplay = elementText(joinedElement);
+
+    const warnings = sellerWarnings([
+      ['name', name],
+      ['logo', logoUrl],
+      ['rating', rating],
+      ['review count', reviewCount],
+      ['sales count', salesCount],
+      ['follower count', followerCount],
+      ['description', description],
+    ]);
+
+    const metadata: JsonObject = {
+      ...(badges.length === 0 ? {} : { badges }),
+      ...(salesDisplay === undefined ? {} : { salesDisplay }),
+      ...(joinedDisplay === undefined ? {} : { joinedDisplay }),
+      ...(announcement === undefined ? {} : { announcement }),
+    };
+
+    const detail: SellerDetail = {
+      id: `${PLATFORM}-seller-${externalId}`,
+      platform: PLATFORM,
+      externalId,
+      shopUrl,
+      ...(name === undefined ? {} : { name }),
+      ...(country === undefined ? {} : { country }),
+      ...(logoUrl === undefined ? {} : { logoUrl }),
+      ...(description === undefined ? {} : { description }),
+      ...(announcement === undefined ? {} : { announcement }),
+      ...(jsonLd?.location === undefined ? {} : { location: jsonLd.location.slice(0, 300) }),
+      ...(rating === undefined ? {} : { rating }),
+      ...(reviewCount === undefined ? {} : { reviewCount }),
+      ...(salesCount === undefined ? {} : { salesCount }),
+      ...(followerCount === undefined ? {} : { followerCount }),
+      ...(listingCount === undefined ? {} : { listingCount }),
+      ...(joined.year === undefined ? {} : { joinedYear: joined.year }),
+      profileUpdatedAt: nowIso(),
+      metadata,
+    };
+
+    return buildResult(
+      [detail],
+      sourceUrl,
+      warnings,
+      completenessFrom([
+        name !== undefined,
+        externalId.length > 0,
+        shopUrl.length > 0,
+        logoUrl !== undefined,
+        rating !== undefined,
+        reviewCount !== undefined,
+        salesCount !== undefined,
+        followerCount !== undefined,
+      ]),
     );
   }
 }

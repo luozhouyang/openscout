@@ -1,4 +1,4 @@
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, inArray } from 'drizzle-orm';
 
 import type { JsonObject, SellerObservation } from '@product-scout/contracts';
 import { newId } from '@product-scout/shared';
@@ -14,6 +14,19 @@ export interface UpsertSellerInput {
   name?: string | undefined;
   country?: string | undefined;
   shopUrl?: string | undefined;
+  logoUrl?: string | undefined;
+  bannerUrl?: string | undefined;
+  description?: string | undefined;
+  announcement?: string | undefined;
+  location?: string | undefined;
+  currency?: string | undefined;
+  salesCount?: number | undefined;
+  reviewCount?: number | undefined;
+  rating?: number | undefined;
+  followerCount?: number | undefined;
+  listingCount?: number | undefined;
+  joinedYear?: number | undefined;
+  profileUpdatedAt?: string | undefined;
   metadata?: JsonObject | undefined;
   createdAt?: string | undefined;
   updatedAt?: string | undefined;
@@ -26,6 +39,19 @@ export interface SellerRecord {
   name?: string | undefined;
   country?: string | undefined;
   shopUrl?: string | undefined;
+  logoUrl?: string | undefined;
+  bannerUrl?: string | undefined;
+  description?: string | undefined;
+  announcement?: string | undefined;
+  location?: string | undefined;
+  currency?: string | undefined;
+  salesCount?: number | undefined;
+  reviewCount?: number | undefined;
+  rating?: number | undefined;
+  followerCount?: number | undefined;
+  listingCount?: number | undefined;
+  joinedYear?: number | undefined;
+  profileUpdatedAt?: string | undefined;
   metadata: JsonObject;
   createdAt: string;
   updatedAt: string;
@@ -74,6 +100,10 @@ export class SellerRepository {
 
     const existing = this.findByPlatformExternalId(platform, externalId);
     const timestamp = input.updatedAt ?? nowIso();
+    const profileUpdatedAt =
+      input.profileUpdatedAt ??
+      (hasProfileFields(input) ? timestamp : existing?.profileUpdatedAt) ??
+      null;
     const values = {
       id: existing?.id ?? input.id ?? newId(),
       platform,
@@ -81,6 +111,19 @@ export class SellerRepository {
       name: nonBlank(input.name) ?? existing?.name ?? null,
       country: nonBlank(input.country) ?? existing?.country ?? null,
       shopUrl: nonBlank(input.shopUrl) ?? existing?.shopUrl ?? null,
+      logoUrl: nonBlank(input.logoUrl) ?? existing?.logoUrl ?? null,
+      bannerUrl: nonBlank(input.bannerUrl) ?? existing?.bannerUrl ?? null,
+      description: nonBlank(input.description) ?? existing?.description ?? null,
+      announcement: nonBlank(input.announcement) ?? existing?.announcement ?? null,
+      location: nonBlank(input.location) ?? existing?.location ?? null,
+      currency: nonBlank(input.currency)?.toUpperCase() ?? existing?.currency ?? null,
+      salesCount: input.salesCount ?? existing?.salesCount ?? null,
+      reviewCount: input.reviewCount ?? existing?.reviewCount ?? null,
+      rating: input.rating ?? existing?.rating ?? null,
+      followerCount: input.followerCount ?? existing?.followerCount ?? null,
+      listingCount: input.listingCount ?? existing?.listingCount ?? null,
+      joinedYear: input.joinedYear ?? existing?.joinedYear ?? null,
+      profileUpdatedAt,
       metadataJson: stringifyJson(mergeMetadata(existing?.metadata, input.metadata)),
       createdAt: existing?.createdAt ?? input.createdAt ?? timestamp,
       updatedAt: timestamp,
@@ -95,6 +138,19 @@ export class SellerRepository {
           name: values.name,
           country: values.country,
           shopUrl: values.shopUrl,
+          logoUrl: values.logoUrl,
+          bannerUrl: values.bannerUrl,
+          description: values.description,
+          announcement: values.announcement,
+          location: values.location,
+          currency: values.currency,
+          salesCount: values.salesCount,
+          reviewCount: values.reviewCount,
+          rating: values.rating,
+          followerCount: values.followerCount,
+          listingCount: values.listingCount,
+          joinedYear: values.joinedYear,
+          profileUpdatedAt: values.profileUpdatedAt,
           metadataJson: values.metadataJson,
           updatedAt: values.updatedAt,
         },
@@ -108,6 +164,14 @@ export class SellerRepository {
   findById(id: string): SellerRecord | undefined {
     const row = this.db.select().from(sellers).where(eq(sellers.id, id)).get();
     return row ? toSeller(row) : undefined;
+  }
+
+  findByIds(ids: string[]): SellerRecord[] {
+    const unique = [...new Set(ids.filter((id) => id.length > 0))];
+    if (unique.length === 0) {
+      return [];
+    }
+    return this.db.select().from(sellers).where(inArray(sellers.id, unique)).all().map(toSeller);
   }
 
   findByPlatformExternalId(platform: string, externalId: string): SellerRecord | undefined {
@@ -216,6 +280,23 @@ export class SellerRepository {
   }
 }
 
+function hasProfileFields(input: UpsertSellerInput): boolean {
+  return [
+    input.logoUrl,
+    input.bannerUrl,
+    input.description,
+    input.announcement,
+    input.location,
+    input.currency,
+    input.salesCount,
+    input.reviewCount,
+    input.rating,
+    input.followerCount,
+    input.listingCount,
+    input.joinedYear,
+  ].some((value) => value !== undefined);
+}
+
 function nonBlank(value: string | undefined): string | undefined {
   if (value === undefined) {
     return undefined;
@@ -289,6 +370,19 @@ function toSeller(row: SellerRow): SellerRecord {
     name: row.name ?? undefined,
     country: row.country ?? undefined,
     shopUrl: row.shopUrl ?? undefined,
+    logoUrl: row.logoUrl ?? undefined,
+    bannerUrl: row.bannerUrl ?? undefined,
+    description: row.description ?? undefined,
+    announcement: row.announcement ?? undefined,
+    location: row.location ?? undefined,
+    currency: row.currency ?? undefined,
+    salesCount: row.salesCount ?? undefined,
+    reviewCount: row.reviewCount ?? undefined,
+    rating: row.rating ?? undefined,
+    followerCount: row.followerCount ?? undefined,
+    listingCount: row.listingCount ?? undefined,
+    joinedYear: row.joinedYear ?? undefined,
+    profileUpdatedAt: row.profileUpdatedAt ?? undefined,
     metadata: parseJson<JsonObject>(row.metadataJson, {}),
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,

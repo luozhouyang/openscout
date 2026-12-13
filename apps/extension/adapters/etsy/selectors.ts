@@ -25,6 +25,37 @@
  */
 import type { SelectorMap } from '../base/selectors.ts';
 
+/**
+ * Live shop-page hooks that have no generic `SelectorMap` field.
+ *
+ * The shop header is not a listing card or a review, so these values are read
+ * by the adapter with dedicated parsers (counts, years, image URLs) instead of
+ * the shared field transforms. Hooks are listed current-first and every older
+ * shape stays as a fallback until the live capture proves it is gone.
+ */
+export const etsyShopSelectors = {
+  /** Full location line, e.g. "Gold Coast, Australia". */
+  location: 'p.sb-shop-location, .shop-location, [data-shop-location]',
+  /** Square shop avatar. */
+  logo: 'img.shop-icon-external, [data-editable-img="shop-icon"] img',
+  /** Wide cover photo; Etsy serves it from the `/isbl/` asset path. */
+  banner: 'img[src*="/isbl/"]',
+  /** Review count label, e.g. "(1.6k)". */
+  reviewCount: '.rating-and-reviews-count__reviews-count, [data-review-count]',
+  /** Sales highlight, e.g. "6.7k Sales". */
+  sales: '[data-highlight="sales"], [data-shop-sales], .shop-sales',
+  /** Tenure highlight, e.g. "8 years on Etsy". */
+  joined: '[data-highlight="on_etsy"], [data-shop-joined], .shop-joined',
+  /** Followers link, e.g. "4259 Admirers". */
+  followers: 'a[href*="/favoriters"], [data-shop-followers]',
+  /** Shop search box announces the total, e.g. "Search all 9 items". */
+  listingCountSearch: '[data-region="search-items"] input, input[name="search_query"]',
+  description: '[data-shop-description], .shop-description, .sb-shop-description',
+  announcement: '[data-shop-announcement], .shop-announcement',
+  /** Shop headline/slogan shown in the About section. */
+  slogan: 'p.sb-shop-headline, .shop-slogan',
+} as const;
+
 export const etsySelectors: SelectorMap = {
   searchResult: {
     // Live search cards are `[data-listing-card-v2]` roots. Counting
@@ -102,10 +133,18 @@ export const etsySelectors: SelectorMap = {
     },
   },
   shop: {
-    name: { selector: 'h1.wt-text-heading-01, h1' },
-    country: { selector: '[data-shop-country], .shop-location' },
+    // The live shop header renders `h1.shop-name`; older captures used the
+    // generic heading class. Both are kept and bare `h1` stays last.
+    name: { selector: 'h1.shop-name, h1.wt-text-heading-01, h1' },
+    country: { selector: '[data-shop-country], p.sb-shop-location, .shop-location' },
     listingCount: { selector: '[data-listing-count], .shop-listing-count' },
-    rating: { selector: '[data-shop-rating], .shop-rating, [aria-label*="out of 5 stars"]' },
+    // The live banner exposes its recency-weighted average as text in
+    // `.rating-and-reviews-count__avg-rating`; the same node also carries the
+    // `data-rating` mirror. Generic labels stay last.
+    rating: {
+      selector:
+        '.rating-and-reviews-count__avg-rating, [data-highlight="rating"] [data-rating], [data-shop-rating], .shop-rating, [aria-label*="out of 5 stars"]',
+    },
   },
   reviews: {
     // Etsy no longer serves a standalone /reviews document; inline review

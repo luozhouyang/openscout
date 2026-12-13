@@ -81,7 +81,9 @@ describe('PlatformSettings', () => {
 
     expect(screen.getByText('连接器能力矩阵')).toBeInTheDocument();
     expect(screen.getByText('卖家详情')).toBeInTheDocument();
-    expect(screen.getByText('不提取卖家页面，也不提供搜索指标或销售指标。')).toBeInTheDocument();
+    expect(
+      screen.getByText('支持搜索、商品详情、卖家店铺详情与评价提取；不提供搜索指标或销售指标。'),
+    ).toBeInTheDocument();
     expect(screen.getAllByText('不支持').length).toBeGreaterThan(0);
     expect(container.querySelectorAll('[data-slot="skeleton"]')).toHaveLength(0);
   });
@@ -102,7 +104,7 @@ describe('PlatformSettings', () => {
     expect(screen.getAllByText('Not supported').length).toBeGreaterThan(0);
   });
 
-  it('documents Amazon as search, listing detail and reviews', () => {
+  it('documents Amazon as search, listing, seller and review extraction', () => {
     mockPlatforms(PLATFORMS);
 
     renderSettings('en');
@@ -111,18 +113,18 @@ describe('PlatformSettings', () => {
     expect(row).not.toBeNull();
     const cells = within(row as HTMLElement).getAllByRole('cell');
     expect(cells).toHaveLength(7);
-    expect(within(cells[1] as HTMLElement).getByText('Supported')).toBeInTheDocument();
-    expect(within(cells[2] as HTMLElement).getByText('Supported')).toBeInTheDocument();
-    expect(within(cells[3] as HTMLElement).getByText('Not supported')).toBeInTheDocument();
-    expect(within(cells[4] as HTMLElement).getByText('Supported')).toBeInTheDocument();
+    for (const cell of cells.slice(1, 5)) {
+      expect(within(cell as HTMLElement).getByText('Supported')).toBeInTheDocument();
+    }
     for (const cell of cells.slice(5)) {
       expect(within(cell as HTMLElement).getByText('Not supported')).toBeInTheDocument();
     }
     expect(
       screen.getByText(
-        /Search, listing detail and review extraction; reviews require a signed-in Amazon session/,
+        /Search, listing detail, seller storefront detail and review extraction; reviews require a signed-in Amazon session/,
       ),
     ).toBeInTheDocument();
+    expect(screen.queryByText(/Seller pages.*not extracted/i)).not.toBeInTheDocument();
   });
 
   it('enables a platform through IPC and refetches the catalogue', async () => {

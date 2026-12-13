@@ -52,13 +52,13 @@ describe('createCoreContainer marketplace registration', () => {
         getSalesMetrics: false,
       });
       expect(container.connectors.getMarketplace('temu')?.capabilities).toMatchObject({
-        getSellerDetail: false,
+        getSellerDetail: true,
         getSalesMetrics: false,
       });
       expect(container.connectors.getMarketplace('amazon')?.capabilities).toMatchObject({
         searchProducts: true,
         getProductDetail: true,
-        getSellerDetail: false,
+        getSellerDetail: true,
         getReviews: true,
         getSalesMetrics: false,
       });

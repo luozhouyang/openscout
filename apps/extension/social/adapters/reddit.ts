@@ -724,6 +724,29 @@ function readSnapshotMedia(value: unknown): SocialCaptureMedia[] | undefined {
   return media.length === 0 ? undefined : media;
 }
 
+/** Reads a Reddit user icon from the string fields the API exposes. */
+function readAvatarUrl(value: JsonRecord): string | undefined {
+  for (const key of ['icon_img', 'snoovatar_img', 'icon_url', 'avatar'] as const) {
+    const url = readHttpUrl(value[key]);
+    if (url !== undefined) {
+      return url;
+    }
+  }
+  return undefined;
+}
+
+/** Accepts a Reddit epoch-seconds field or an ISO timestamp field. */
+function readCreatedAt(value: JsonRecord): string | undefined {
+  const createdUtc = readInteger(value['created_utc'], 0);
+  if (createdUtc !== undefined) {
+    const milliseconds = createdUtc * 1000;
+    if (Number.isFinite(milliseconds)) {
+      return new Date(milliseconds).toISOString();
+    }
+  }
+  return readPublishedAt(value['created_at']) ?? readPublishedAt(value['created']);
+}
+
 /**
  * Accepts an explicit author object or the name-only string the DOM extract
  * carries. A Reddit username is both the external id and the handle, but only
@@ -747,9 +770,25 @@ function readSnapshotAuthor(value: unknown): SocialCaptureAuthor | undefined {
     return undefined;
   }
 
+  const avatarUrl = readAvatarUrl(value);
+  const followerCount =
+    readInteger(value['follower_count'], 0) ?? readInteger(value['followers'], 0);
+  const verified = value['verified'];
+  let isVerified: boolean | undefined;
+  if (typeof verified === 'boolean') {
+    isVerified = verified;
+  } else if (typeof value['is_verified'] === 'boolean') {
+    isVerified = value['is_verified'];
+  }
+  const joinedAt = readCreatedAt(value);
+
   return {
     externalId: id ?? name ?? '',
     ...(name === undefined ? {} : { handle: name }),
+    ...(avatarUrl === undefined ? {} : { avatarUrl }),
+    ...(followerCount === undefined ? {} : { followerCount }),
+    ...(isVerified === undefined ? {} : { isVerified }),
+    ...(joinedAt === undefined ? {} : { joinedAt }),
   };
 }
 

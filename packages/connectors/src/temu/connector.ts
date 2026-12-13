@@ -13,8 +13,9 @@ export type TemuConnectorOptions = MarketplaceConnectorRuntimeOptions;
  * Temu marketplace connector.
  *
  * Temu product URLs follow the extension adapter's `/goods/<id>` detection.
- * Seller detail is not extractable by the adapter, so the shared base returns
- * `unsupported` without sending a collection task.
+ * Live storefronts use `/mall.html?mall_id=<id>` (and some share links use
+ * `/<slug>-m-<id>.html`); the adapter recognizes both, so seller detail is a
+ * real collection action.
  */
 export class TemuConnector extends DelegatingMarketplaceConnector {
   readonly id = CONNECTOR_ID;
@@ -36,7 +37,7 @@ export class TemuConnector extends DelegatingMarketplaceConnector {
   }
 
   protected buildSellerUrl(externalId: string): string {
-    return `${TEMU_ORIGIN}/store/${encodeURIComponent(externalId)}`;
+    return `${TEMU_ORIGIN}/mall.html?mall_id=${encodeURIComponent(externalId)}`;
   }
 
   protected buildReviewsUrl(listingExternalId: string): string {

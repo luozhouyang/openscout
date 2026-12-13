@@ -75,7 +75,7 @@ const DOCUMENTED_PLATFORMS: readonly DocumentedPlatform[] = [
     capabilities: {
       searchProducts: true,
       getProductDetail: true,
-      getSellerDetail: false,
+      getSellerDetail: true,
       getReviews: true,
       getSearchMetrics: false,
       getSalesMetrics: false,
@@ -88,7 +88,7 @@ const DOCUMENTED_PLATFORMS: readonly DocumentedPlatform[] = [
     capabilities: {
       searchProducts: true,
       getProductDetail: true,
-      getSellerDetail: false,
+      getSellerDetail: true,
       getReviews: true,
       getSearchMetrics: false,
       getSalesMetrics: false,

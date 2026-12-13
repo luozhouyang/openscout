@@ -318,6 +318,135 @@ function readViewCount(renderer: JsonRecord): number | undefined {
   return undefined;
 }
 
+/** Accepts an absolute URL or YouTube's relative browse path. */
+function readProfileUrl(value: unknown): string | undefined {
+  const text = readNonEmptyString(value);
+  if (text === undefined) {
+    return undefined;
+  }
+
+  if (text.startsWith('/')) {
+    return `https://www.youtube.com${text}`;
+  }
+
+  try {
+    const url = new URL(text);
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Reads the channel avatar from the linked channel thumbnail renderer. */
+function readChannelAvatar(renderer: JsonRecord): string | undefined {
+  const supported = renderer['channelThumbnailSupportedRenderers'];
+  if (!isRecord(supported)) {
+    return undefined;
+  }
+  const link = supported['channelThumbnailWithLinkRenderer'];
+  if (!isRecord(link)) {
+    return undefined;
+  }
+  return readThumbnail(link)?.url;
+}
+
+function readOwnerBadges(value: unknown): boolean | undefined {
+  if (!Array.isArray(value)) {
+    return undefined;
+  }
+
+  for (const badge of value) {
+    if (!isRecord(badge)) {
+      continue;
+    }
+    const renderer = badge['metadataBadgeRenderer'];
+    if (!isRecord(renderer)) {
+      continue;
+    }
+    const style = readNonEmptyString(renderer['style']);
+    const icon = isRecord(renderer['icon']) ? renderer['icon'] : undefined;
+    const iconType = icon === undefined ? undefined : readNonEmptyString(icon['iconType']);
+    if (style?.includes('VERIFIED') === true || iconType === 'CHECK_CIRCLE_THICK') {
+      return true;
+    }
+  }
+
+  return undefined;
+}
+
+/**
+ * Parses only strict English subscriber counters. Locale formats are skipped
+ * rather than guessed; the compact suffix is the same one YouTube uses for
+ * view counters.
+ */
+const PLAIN_SUBSCRIBER_COUNT_PATTERN = /^(\d{1,3}(?:,\d{3})*|\d+)\s+subscribers?$/i;
+const COMPACT_SUBSCRIBER_COUNT_PATTERN = /^(\d+(?:\.\d+)?)([KMB])(?:\s+subscribers?)?$/i;
+const NO_SUBSCRIBERS_PATTERN = /^no\s+subscribers?$/i;
+
+function parseSubscriberCount(text: string): number | undefined {
+  const trimmed = text.trim();
+  if (trimmed.length === 0) {
+    return undefined;
+  }
+  if (NO_SUBSCRIBERS_PATTERN.test(trimmed)) {
+    return 0;
+  }
+
+  const plain = PLAIN_SUBSCRIBER_COUNT_PATTERN.exec(trimmed);
+  if (plain !== null) {
+    const numericText = plain[1];
+    if (numericText === undefined) {
+      return undefined;
+    }
+    const count = Number.parseInt(numericText.replace(/,/g, ''), 10);
+    return Number.isSafeInteger(count) && count >= 0 ? count : undefined;
+  }
+
+  const compact = COMPACT_SUBSCRIBER_COUNT_PATTERN.exec(trimmed);
+  if (compact === null) {
+    return undefined;
+  }
+
+  const numericText = compact[1];
+  const suffix = compact[2];
+  if (numericText === undefined || suffix === undefined) {
+    return undefined;
+  }
+
+  const numeric = Number.parseFloat(numericText);
+  const multiplier = COMPACT_COUNT_MULTIPLIERS[suffix.toLowerCase()];
+  if (!Number.isFinite(numeric) || numeric < 0 || multiplier === undefined) {
+    return undefined;
+  }
+
+  const count = Math.round(numeric * multiplier);
+  return Number.isSafeInteger(count) && count >= 0 ? count : undefined;
+}
+
+function readSubscriberCount(renderer: JsonRecord): number | undefined {
+  const owner = renderer['videoOwnerRenderer'];
+  const ownerRecord = isRecord(owner) ? owner : undefined;
+  for (const value of [ownerRecord?.['subscriberCountText'], renderer['subscriberCountText']]) {
+    const text = readText(value);
+    if (text === undefined) {
+      continue;
+    }
+    const count = parseSubscriberCount(text);
+    if (count !== undefined) {
+      return count;
+    }
+  }
+  return undefined;
+}
+
+function readChannelBio(renderer: JsonRecord): string | undefined {
+  const owner = renderer['videoOwnerRenderer'];
+  if (!isRecord(owner)) {
+    return undefined;
+  }
+  return readText(owner['description'])?.slice(0, 2_000);
+}
+
 function readAuthor(renderer: JsonRecord): SocialCaptureAuthor | undefined {
   const ownerText = renderer['ownerText'];
   if (!isRecord(ownerText) || !Array.isArray(ownerText['runs'])) {
@@ -348,6 +477,35 @@ function readAuthor(renderer: JsonRecord): SocialCaptureAuthor | undefined {
   if (displayName !== undefined) {
     author.displayName = displayName;
   }
+
+  const profileUrl = readProfileUrl(browseEndpoint?.['canonicalBaseUrl']);
+  if (profileUrl !== undefined) {
+    author.profileUrl = profileUrl;
+  }
+
+  const avatarUrl = readChannelAvatar(renderer);
+  if (avatarUrl !== undefined) {
+    author.avatarUrl = avatarUrl;
+  }
+
+  const ownerRenderer = renderer['videoOwnerRenderer'];
+  const ownerBadges = readOwnerBadges(
+    isRecord(ownerRenderer) ? ownerRenderer['ownerBadges'] : renderer['ownerBadges'],
+  );
+  if (ownerBadges !== undefined) {
+    author.isVerified = ownerBadges;
+  }
+
+  const subscriberCount = readSubscriberCount(renderer);
+  if (subscriberCount !== undefined) {
+    author.followerCount = subscriberCount;
+  }
+
+  const bio = readChannelBio(renderer);
+  if (bio !== undefined) {
+    author.bio = bio;
+  }
+
   return author;
 }
 
@@ -508,6 +666,12 @@ function readDetailAuthor(
   if (displayName !== undefined) {
     author.displayName = displayName;
   }
+
+  const profileUrl = readProfileUrl(microformat['ownerProfileUrl']);
+  if (profileUrl !== undefined) {
+    author.profileUrl = profileUrl;
+  }
+
   return author;
 }
 

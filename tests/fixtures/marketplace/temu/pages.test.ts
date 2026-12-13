@@ -5,9 +5,11 @@ import {
   ListingDetailSchema,
   NormalizedListingSchema,
   NormalizedReviewSchema,
+  SellerDetailSchema,
   type ListingDetail,
   type NormalizedListing,
   type NormalizedReview,
+  type SellerDetail,
 } from '@product-scout/contracts';
 import { JSDOM } from 'jsdom';
 import { describe, expect, it } from 'vitest';
@@ -26,6 +28,7 @@ import {
 type SearchResult = ExtractionResult<NormalizedListing>;
 type DetailResult = ExtractionResult<ListingDetail>;
 type ReviewResult = ExtractionResult<NormalizedReview>;
+type SellerResult = ExtractionResult<SellerDetail>;
 
 const SEARCH_URL = 'https://www.temu.com/search_result.html?search_key=ceramic+mug';
 const PRODUCT_URL = 'https://www.temu.com/goods/601099500002.html';
@@ -37,6 +40,8 @@ const RATE_LIMITED_URL = 'https://www.temu.com/search_result.html?search_key=rat
 const EMPTY_URL = 'https://www.temu.com/search_result.html?search_key=no-such-product';
 const SEARCH_V2_URL = 'https://www.temu.com/search_result.html?search_key=ceramic%20mug';
 const DETAIL_EMPTY_URL = 'https://www.temu.com/sg/test-ceramic-cup-g-9100000009.html';
+const SELLER_URL = 'https://www.temu.com/mall.html?mall_id=634418221025002';
+const SELLER_ID = '634418221025002';
 
 function fixture(name: string, url: string): Document {
   // The suite runs both from the repo root (`vp test --project node`) and from
@@ -66,12 +71,16 @@ function reviewsFixture(): Document {
   return fixture('reviews.html', REVIEWS_URL);
 }
 
+function sellerFixture(url = SELLER_URL): Document {
+  return fixture('seller.html', url);
+}
+
 describe('TemuAdapter capabilities', () => {
   it('declares exactly the supported marketplace capabilities', () => {
     expect(TEMU_CAPABILITIES).toEqual({
       searchProducts: true,
       getProductDetail: true,
-      getSellerDetail: false,
+      getSellerDetail: true,
       getReviews: true,
       getSearchMetrics: false,
       getSalesMetrics: false,
@@ -86,6 +95,13 @@ describe('TemuAdapter page detection', () => {
     expect(detectTemuPageType(PRODUCT_URL)).toBe('listing');
     expect(detectTemuPageType(REVIEWS_URL)).toBe('reviews');
     expect(detectTemuPageType('https://www.temu.com/store/7788.html')).toBe('seller');
+    expect(detectTemuPageType(SELLER_URL)).toBe('seller');
+    expect(detectTemuPageType('https://www.temu.com/sg/tg-speakerpop-m-634418221025002.html')).toBe(
+      'seller',
+    );
+    expect(detectTemuPageType('https://www.temu.com/mall.html?mall_id=634418221025002')).toBe(
+      'seller',
+    );
     expect(detectTemuPageType('https://www.temu.com/')).toBe('unknown');
     expect(detectTemuPageType('https://not-temu.com/goods/1.html')).toBe('unknown');
     expect(detectTemuPageType('https://www.temu.com/goods/123.html?q=mug')).toBe('listing');
@@ -94,6 +110,7 @@ describe('TemuAdapter page detection', () => {
     expect(temuAdapter.detectPage(SEARCH_URL, searchFixture()).pageType).toBe('search');
     expect(temuAdapter.detectPage(PRODUCT_URL, productFixture()).pageType).toBe('listing');
     expect(temuAdapter.detectPage(REVIEWS_URL, reviewsFixture()).pageType).toBe('reviews');
+    expect(temuAdapter.detectPage(SELLER_URL, sellerFixture()).pageType).toBe('seller');
   });
 
   it('detects the page type from the rendered DOM when the URL is ambiguous', () => {
@@ -384,6 +401,91 @@ describe('TemuAdapter product detail extraction', () => {
     const result: DetailResult = await temuAdapter.extractListingDetail(document);
     expect(result.data).toHaveLength(1);
     expect(result.data[0]?.description).toContain('403-B');
+  });
+});
+
+describe('TemuAdapter seller extraction', () => {
+  it('extracts the store profile from the header without product-card leakage', async () => {
+    const result: SellerResult = await temuAdapter.extractSellerDetail(sellerFixture());
+
+    expect(result.data).toHaveLength(1);
+    const seller = result.data[0];
+    expect(seller).toMatchObject({
+      id: `temu-seller-${SELLER_ID}`,
+      platform: 'temu',
+      externalId: SELLER_ID,
+      name: 'TG SpeakerPop',
+      shopUrl: 'https://www.temu.com/sg/tg-speakerpop-m-634418221025002.html',
+      logoUrl:
+        'https://img.kwcdn.com/supplier-public-tag/2079f65d25/e1aa0fa3-61b5-4407-8e9b-fd9000ffe8ba_300x300.jpeg',
+      description: 'Portable audio and smart accessories from the TG SpeakerPop studio.',
+      announcement: 'New season audio accessories are now available.',
+      country: 'CN',
+      location: "Bao'an District, Shenzhen, Guangdong, CN",
+      rating: 4.7,
+      reviewCount: 20411,
+      salesCount: 350000,
+      followerCount: 968,
+      listingCount: 42,
+      joinedYear: 2025,
+    });
+    expect(seller?.rating).not.toBe(3.2);
+    expect(seller?.reviewCount).not.toBe(122);
+    expect(seller?.metadata).toMatchObject({
+      badges: ['Star store'],
+      salesDisplay: '350K+ sold',
+      joinedDisplay: 'Store joined Temu 1 year ago',
+    });
+    expect(SellerDetailSchema.safeParse(seller).success).toBe(true);
+    expect(result.sourceUrl).toBe(SELLER_URL);
+    expect(result.completeness).toBe(1);
+    expect(result.warnings).toEqual([]);
+  });
+
+  it('reads the canonical -m- URL as the store identity and shop link', async () => {
+    const result: SellerResult = await temuAdapter.extractSellerDetail(
+      sellerFixture('https://www.temu.com/sg/tg-speakerpop-m-634418221025002.html'),
+    );
+
+    expect(result.data[0]).toMatchObject({
+      externalId: SELLER_ID,
+      shopUrl: 'https://www.temu.com/sg/tg-speakerpop-m-634418221025002.html',
+    });
+  });
+
+  it('falls back to embedded JSON-LD when the store header has not hydrated', async () => {
+    const document = sellerFixture();
+    document.querySelector('[data-store-header]')?.removeAttribute('data-store-header');
+    document.querySelector('[data-store-name]')?.remove();
+    document.querySelector('[data-store-logo]')?.remove();
+    document.querySelector('[data-store-rating]')?.remove();
+    document.querySelector('[data-store-review-count]')?.remove();
+
+    const result: SellerResult = await temuAdapter.extractSellerDetail(document);
+
+    expect(result.data[0]).toMatchObject({
+      externalId: SELLER_ID,
+      name: 'TG SpeakerPop',
+      rating: 4.7,
+      reviewCount: 20411,
+      location: "Bao'an District, Shenzhen, Guangdong, CN",
+    });
+    expect(result.data[0]?.logoUrl).toContain('img.kwcdn.com');
+    expect(SellerDetailSchema.safeParse(result.data[0]).success).toBe(true);
+  });
+
+  it('returns an empty result with a warning when the store id cannot be proven', async () => {
+    const document = sellerFixture('https://www.temu.com/mall.html');
+    document.querySelector('[data-store-header]')?.removeAttribute('data-store-id');
+    document.querySelector('link[rel="canonical"]')?.remove();
+    document.querySelector('meta[property="og:url"]')?.remove();
+    document.querySelector('script[type="application/ld+json"]')?.remove();
+
+    const result: SellerResult = await temuAdapter.extractSellerDetail(document);
+
+    expect(result.data).toEqual([]);
+    expect(result.completeness).toBe(0);
+    expect(result.warnings.join(' ')).toMatch(/store id/i);
   });
 });
 

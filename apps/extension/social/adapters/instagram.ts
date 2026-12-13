@@ -242,10 +242,34 @@ function readAuthor(value: unknown): SocialCaptureRecord['author'] | undefined {
   const handle = readText(value['username'], MAX_HANDLE_LENGTH);
   const displayName = readText(value['full_name'], MAX_DISPLAY_NAME_LENGTH);
 
+  const hdAvatar = isRecord(value['hd_profile_pic_url_info'])
+    ? readHttpUrl(value['hd_profile_pic_url_info']['url'])
+    : undefined;
+  const avatarUrl = hdAvatar ?? readHttpUrl(value['profile_pic_url']);
+  const bio = readText(value['biography'], 2_000);
+  const edgeFollowedBy = isRecord(value['edge_followed_by'])
+    ? value['edge_followed_by']
+    : undefined;
+  const edgeFollow = isRecord(value['edge_follow']) ? value['edge_follow'] : undefined;
+  const followerCount =
+    readCount(value['follower_count']) ??
+    (edgeFollowedBy === undefined ? undefined : readCount(edgeFollowedBy['count']));
+  const followingCount =
+    readCount(value['following_count']) ??
+    (edgeFollow === undefined ? undefined : readCount(edgeFollow['count']));
+  const postCount = readCount(value['media_count']);
+  const isVerified = typeof value['is_verified'] === 'boolean' ? value['is_verified'] : undefined;
+
   return {
     externalId,
     ...(handle === undefined ? {} : { handle }),
     ...(displayName === undefined ? {} : { displayName }),
+    ...(avatarUrl === undefined ? {} : { avatarUrl }),
+    ...(bio === undefined ? {} : { bio }),
+    ...(followerCount === undefined ? {} : { followerCount }),
+    ...(followingCount === undefined ? {} : { followingCount }),
+    ...(postCount === undefined ? {} : { postCount }),
+    ...(isVerified === undefined ? {} : { isVerified }),
   };
 }
 

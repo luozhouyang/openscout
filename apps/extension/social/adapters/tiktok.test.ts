@@ -576,9 +576,18 @@ describe('TikTok detail fixture replay', () => {
         externalId: author['id'],
         handle: author['uniqueId'],
         displayName: author['nickname'],
+        avatarUrl: author['avatarMedium'],
+        bio: author['signature'],
         ...(isRecord(authorStats) && typeof authorStats['followerCount'] === 'number'
           ? { followerCount: authorStats['followerCount'] }
           : {}),
+        ...(isRecord(authorStats) && typeof authorStats['followingCount'] === 'number'
+          ? { followingCount: authorStats['followingCount'] }
+          : {}),
+        ...(isRecord(authorStats) && typeof authorStats['videoCount'] === 'number'
+          ? { postCount: authorStats['videoCount'] }
+          : {}),
+        ...(typeof author['verified'] === 'boolean' ? { isVerified: author['verified'] } : {}),
       });
       expect(post.url).toBe(
         `https://www.tiktok.com/@${String(author['uniqueId'])}/video/${String(item['id'])}`,
@@ -756,10 +765,17 @@ describe('TikTok comments fixture replay', () => {
       expect(comment.parentExternalId).toBeUndefined();
 
       if (isRecord(user)) {
+        const avatarThumb = isRecord(user['avatar_thumb']) ? user['avatar_thumb'] : undefined;
+        const avatarUrls = avatarThumb?.['url_list'];
+        const avatarUrl =
+          Array.isArray(avatarUrls) && typeof avatarUrls[0] === 'string'
+            ? avatarUrls[0]
+            : undefined;
         expect(comment.author).toEqual({
           externalId: user['uid'],
           handle: user['unique_id'],
           displayName: user['nickname'],
+          ...(avatarUrl === undefined ? {} : { avatarUrl }),
         });
       }
 

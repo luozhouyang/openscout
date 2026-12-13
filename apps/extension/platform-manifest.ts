@@ -74,6 +74,11 @@ const ETSY_MANIFEST: PlatformManifest = {
       '[data-listing-id]',
     ],
     seller: [
+      // Live shop header (2026-12 capture); legacy hooks stay as fallbacks.
+      'h1.shop-name',
+      'img.shop-icon-external',
+      '[data-highlight="sales"]',
+      '.rating-and-reviews-count',
       'h1.wt-text-heading-01',
       '[data-shop-name]',
       '[data-shop-country]',
@@ -106,7 +111,7 @@ const TEMU_MANIFEST: PlatformManifest = {
       '[class*="product-title"]',
       '[class*="product-name"]',
     ],
-    seller: ['[data-seller-name]', '[class*="seller-name"]', 'a[href*="/store/"]'],
+    seller: [...TEMU_SELECTORS.seller.root, ...TEMU_SELECTORS.seller.name],
     reviews: [...TEMU_SELECTORS.reviews.cards],
   },
   auth: {
@@ -116,9 +121,9 @@ const TEMU_MANIFEST: PlatformManifest = {
 };
 
 /**
- * Amazon v1 covers search results, product detail and customer-review pages on
- * `amazon.com` / `www.amazon.com`. Seller storefronts and ccTLDs remain out of
- * scope, so their pages detect as `unknown`.
+ * Amazon v1 covers search results, product detail, seller storefronts and
+ * customer-review pages on `amazon.com` / `www.amazon.com`. ccTLDs remain out
+ * of scope, so their pages detect as `unknown`.
  *
  * The signed-out nav was observed live on 2026-12-13 and renders
  * `a[data-nav-role="signin"]`. The signed-in account link points at
@@ -134,6 +139,7 @@ const AMAZON_MANIFEST: PlatformManifest = {
   readiness: {
     search: [...AMAZON_READINESS.search],
     listing: [...AMAZON_READINESS.listing],
+    seller: [...AMAZON_READINESS.seller],
     reviews: [...AMAZON_READINESS.reviews],
   },
   auth: {

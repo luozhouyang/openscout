@@ -1,4 +1,5 @@
 import type {
+  JsonObject,
   ListingDetail,
   NormalizedListing,
   NormalizedReview,
@@ -40,7 +41,7 @@ import type {
   PlatformAdapter,
   SearchPagination,
 } from '../base/adapter';
-import { etsySelectors } from './selectors';
+import { etsySelectors, etsyShopSelectors } from './selectors';
 
 const PLATFORM = 'etsy';
 const EXTRACTION_METHOD = 'dom-selector';
@@ -642,6 +643,240 @@ function canonicalHref(document: Document): string | undefined {
   return attr(document.querySelector('link[rel="canonical"]'), 'href');
 }
 
+/**
+ * JSON-LD shop entities. Etsy puts the authoritative profile on the shop page:
+ * the `Organization` block carries the canonical name, description, logo,
+ * cover image, location, slogan and aggregate rating before the visible DOM has
+ * finished hydrating.
+ */
+type JsonLdNode = Record<string, unknown>;
+
+interface JsonLdShop {
+  name?: string;
+  description?: string;
+  url?: string;
+  logo?: string;
+  image?: string;
+  location?: string;
+  slogan?: string;
+  rating?: number;
+  reviewCount?: number;
+}
+
+const SHOP_JSON_LD_TYPES = new Set(['organization', 'onlinestore', 'store', 'localbusiness']);
+
+function isJsonLdNode(value: unknown): value is JsonLdNode {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function collectJsonLdNodes(value: unknown, nodes: JsonLdNode[], depth = 0): void {
+  if (depth > 5) {
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      collectJsonLdNodes(item, nodes, depth + 1);
+    }
+    return;
+  }
+  if (!isJsonLdNode(value)) {
+    return;
+  }
+  nodes.push(value);
+  if ('@graph' in value) {
+    collectJsonLdNodes(value['@graph'], nodes, depth + 1);
+  }
+}
+
+function jsonLdNodes(document: Document): JsonLdNode[] {
+  const nodes: JsonLdNode[] = [];
+  for (const script of document.querySelectorAll('script[type="application/ld+json"]')) {
+    try {
+      collectJsonLdNodes(JSON.parse(script.textContent ?? ''), nodes);
+    } catch {
+      // A malformed block is not fatal: the DOM fallbacks still run.
+    }
+  }
+  return nodes;
+}
+
+function jsonLdTypes(node: JsonLdNode): string[] {
+  const type = node['@type'];
+  if (typeof type === 'string') {
+    return [type];
+  }
+  if (Array.isArray(type)) {
+    return type.filter((entry): entry is string => typeof entry === 'string');
+  }
+  return [];
+}
+
+function jsonLdTextValue(value: unknown): string | undefined {
+  if (typeof value === 'string') {
+    return optionalText(value);
+  }
+  if (isJsonLdNode(value)) {
+    const name = value['name'];
+    if (typeof name === 'string') {
+      return optionalText(name);
+    }
+    const url = value['url'] ?? value['contentUrl'] ?? value['@id'];
+    if (typeof url === 'string') {
+      return optionalText(url);
+    }
+  }
+  return undefined;
+}
+
+function jsonLdText(node: JsonLdNode, key: string): string | undefined {
+  const value = node[key];
+  if (typeof value === 'string') {
+    return optionalText(value);
+  }
+  if (Array.isArray(value)) {
+    for (const entry of value) {
+      const textValue = jsonLdTextValue(entry);
+      if (textValue !== undefined) {
+        return textValue;
+      }
+    }
+    return undefined;
+  }
+  return jsonLdTextValue(value);
+}
+
+function jsonLdNumber(value: unknown): number | undefined {
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? value : undefined;
+  }
+  if (typeof value === 'string') {
+    const parsed = Number(value.trim());
+    return Number.isFinite(parsed) ? parsed : undefined;
+  }
+  return undefined;
+}
+
+function readJsonLdShop(document: Document): JsonLdShop {
+  const shop = jsonLdNodes(document).find((node) =>
+    jsonLdTypes(node).some((type) => SHOP_JSON_LD_TYPES.has(type.toLowerCase())),
+  );
+  if (shop === undefined) {
+    return {};
+  }
+
+  const name = jsonLdText(shop, 'name');
+  const description = jsonLdText(shop, 'description');
+  const url = jsonLdText(shop, 'url');
+  const logo = jsonLdText(shop, 'logo');
+  const image = jsonLdText(shop, 'image');
+  const location = jsonLdText(shop, 'location');
+  const slogan = jsonLdText(shop, 'slogan');
+  const aggregate = isJsonLdNode(shop['aggregateRating']) ? shop['aggregateRating'] : undefined;
+  const rating = aggregate === undefined ? undefined : jsonLdNumber(aggregate['ratingValue']);
+  const reviewCount = aggregate === undefined ? undefined : jsonLdNumber(aggregate['reviewCount']);
+
+  return {
+    ...(name === undefined ? {} : { name: name.slice(0, 500) }),
+    ...(description === undefined ? {} : { description: description.slice(0, 20_000) }),
+    ...(url === undefined ? {} : { url }),
+    ...(logo === undefined ? {} : { logo }),
+    ...(image === undefined ? {} : { image }),
+    ...(location === undefined ? {} : { location: location.slice(0, 300) }),
+    ...(slogan === undefined ? {} : { slogan: slogan.slice(0, 500) }),
+    ...(rating === undefined || rating < 0 || rating > 5 ? {} : { rating }),
+    ...(reviewCount === undefined || !Number.isInteger(reviewCount) || reviewCount < 0
+      ? {}
+      : { reviewCount }),
+  };
+}
+
+/** Reads the first element in a selector list whose text parses as a count. */
+function firstCount(root: ParentNode, selector: string): number | undefined {
+  for (const element of queryAllPriority(root, selector)) {
+    const value = parseCount(text(element));
+    if (value !== undefined) {
+      return value;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * The live shop search input announces the shop total in its placeholder
+ * ("Search all 9 items"). There is no visible listing-count node, so the label
+ * is the safest live source; the old data hook still wins when present.
+ */
+function listingCountFromSearch(document: Document): number | undefined {
+  for (const input of queryAllPriority(document, etsyShopSelectors.listingCountSearch)) {
+    const label = attr(input, 'placeholder') ?? attr(input, 'aria-label');
+    if (label === undefined) {
+      continue;
+    }
+    const match = /all\s+([\d.,]+(?:\s*[km])?)\s+items?/i.exec(label);
+    const value = match?.[1] === undefined ? undefined : parseCount(match[1]);
+    if (value !== undefined) {
+      return value;
+    }
+  }
+  return undefined;
+}
+
+/** "Gold Coast, Australia" -> "Australia"; a bare country is kept as-is. */
+function countryFromLocation(location: string | undefined): string | undefined {
+  if (location === undefined) {
+    return undefined;
+  }
+  const segments = location
+    .split(',')
+    .map((segment) => segment.trim())
+    .filter((segment) => segment.length > 0);
+  const country = segments.at(-1);
+  return country === undefined ? undefined : country.slice(0, 200);
+}
+
+const FOUR_DIGIT_YEAR = /((?:19|20)\d{2})/;
+const ON_ETSY_SINCE = /on\s+etsy\s+since\D{0,20}((?:19|20)\d{2})/i;
+const YEARS_ON_ETSY = /(\d{1,2})\s*years?/i;
+
+interface JoinedYear {
+  year?: number;
+  label?: string;
+}
+
+function isJoinedYear(year: number): boolean {
+  return Number.isInteger(year) && year >= 1990 && year <= 2100;
+}
+
+/**
+ * The live highlight says "8 years on Etsy"; the About section says
+ * "On Etsy since 2018". The explicit year wins because it cannot drift with the
+ * current clock. The tenure text is kept in metadata for audit either way.
+ */
+function readJoinedYear(document: Document, extractedAt: string): JoinedYear {
+  const label = optionalText(readFieldRaw(document, { selector: etsyShopSelectors.joined }));
+  const labelYear = label === undefined ? undefined : FOUR_DIGIT_YEAR.exec(label)?.[1];
+  if (labelYear !== undefined) {
+    const year = Number(labelYear);
+    return { ...(isJoinedYear(year) ? { year } : {}), ...(label === undefined ? {} : { label }) };
+  }
+
+  const pageText = document.body?.textContent ?? '';
+  const pageYear = ON_ETSY_SINCE.exec(pageText)?.[1];
+  if (pageYear !== undefined) {
+    const year = Number(pageYear);
+    return { ...(isJoinedYear(year) ? { year } : {}), ...(label === undefined ? {} : { label }) };
+  }
+
+  const years = label === undefined ? undefined : YEARS_ON_ETSY.exec(label)?.[1];
+  if (years !== undefined) {
+    const currentYear = new Date(extractedAt).getUTCFullYear();
+    const year = currentYear - Number(years);
+    return { ...(isJoinedYear(year) ? { year } : {}), ...(label === undefined ? {} : { label }) };
+  }
+
+  return label === undefined ? {} : { label };
+}
+
 function listingIdentity(
   document: Document,
   base: string,
@@ -993,26 +1228,72 @@ export class EtsyAdapter implements PlatformAdapter {
     const extractedAt = new Date().toISOString();
     const sourceUrl = pageSourceUrl(document);
     const base = documentBase(document);
-    const name = optionalText(readFieldRaw(document, etsySelectors.shop.name));
+    const jsonLd = readJsonLdShop(document);
+
+    const name = jsonLd.name ?? optionalText(readFieldRaw(document, etsySelectors.shop.name));
     const shopUrl =
-      normalizeShopUrl(canonicalHref(document), base) ?? normalizeShopUrl(document.URL, base);
+      normalizeShopUrl(jsonLd.url, base) ??
+      normalizeShopUrl(canonicalHref(document), base) ??
+      normalizeShopUrl(document.URL, base);
     const externalId =
       shopExternalIdFromUrl(shopUrl) ?? shopExternalIdFromUrl(canonicalHref(document)) ?? name;
-    const country = optionalText(readFieldRaw(document, etsySelectors.shop.country));
+
+    const logoUrl = normalizeImageUrl(
+      jsonLd.logo ?? readFieldRaw(document, { selector: etsyShopSelectors.logo, attribute: 'src' }),
+      base,
+    );
+    const bannerUrl = normalizeImageUrl(
+      jsonLd.image ??
+        readFieldRaw(document, { selector: etsyShopSelectors.banner, attribute: 'src' }),
+      base,
+    );
+    const description =
+      jsonLd.description ??
+      optionalText(readFieldRaw(document, { selector: etsyShopSelectors.description }));
+    const location =
+      jsonLd.location ??
+      optionalText(readFieldRaw(document, { selector: etsyShopSelectors.location }));
+    const country =
+      countryFromLocation(location) ??
+      optionalText(readFieldRaw(document, etsySelectors.shop.country));
+    const slogan =
+      jsonLd.slogan ?? optionalText(readFieldRaw(document, { selector: etsyShopSelectors.slogan }));
+    const announcement = optionalText(
+      readFieldRaw(document, { selector: etsyShopSelectors.announcement }),
+    );
+
+    const domRating =
+      jsonLd.rating === undefined ? readRating(document, etsySelectors.shop.rating) : undefined;
+    const rating = jsonLd.rating ?? domRating;
+    const reviewCount = jsonLd.reviewCount ?? firstCount(document, etsyShopSelectors.reviewCount);
+    const salesCount = firstCount(document, etsyShopSelectors.sales);
+    const followerCount = firstCount(document, etsyShopSelectors.followers);
     const listingCountRaw = readFieldRaw(document, etsySelectors.shop.listingCount);
-    const listingCount = listingCountRaw === undefined ? undefined : parseCount(listingCountRaw);
-    const rating = readRating(document, etsySelectors.shop.rating);
+    const listingCount =
+      (listingCountRaw === undefined ? undefined : parseCount(listingCountRaw)) ??
+      listingCountFromSearch(document);
+    const joined = readJoinedYear(document, extractedAt);
+
+    // Identity is the only part that can make the record unjoinable. Optional
+    // profile fields are omitted silently instead of warning on every sparse
+    // shop page.
     const warnings = missingFieldWarnings('shop', [
       ['name', name],
+      ['shop url', shopUrl],
       ['external id', externalId],
-      ['country', country],
-      ['listing count', listingCount],
-      ['rating', rating],
     ]);
 
     if (externalId === undefined) {
       return { data: [], sourceUrl, extractedAt, completeness: 0, warnings };
     }
+
+    const metadata: JsonObject = {
+      ...(joined.label === undefined ? {} : { joinedLabel: joined.label }),
+      ...(rating === undefined
+        ? {}
+        : { ratingSource: jsonLd.rating === undefined ? 'dom' : 'json-ld' }),
+      ...(slogan === undefined ? {} : { slogan }),
+    };
 
     const total = tally([name, externalId, shopUrl]);
     const detail: SellerDetail = {
@@ -1022,9 +1303,19 @@ export class EtsyAdapter implements PlatformAdapter {
       ...(name === undefined ? {} : { name }),
       ...(country === undefined ? {} : { country }),
       ...(shopUrl === undefined ? {} : { shopUrl }),
-      ...(listingCount === undefined ? {} : { listingCount }),
+      ...(logoUrl === undefined ? {} : { logoUrl }),
+      ...(bannerUrl === undefined ? {} : { bannerUrl }),
+      ...(description === undefined ? {} : { description }),
+      ...(announcement === undefined ? {} : { announcement }),
+      ...(location === undefined ? {} : { location }),
+      ...(salesCount === undefined ? {} : { salesCount }),
+      ...(reviewCount === undefined ? {} : { reviewCount }),
       ...(rating === undefined ? {} : { rating }),
-      metadata: {},
+      ...(followerCount === undefined ? {} : { followerCount }),
+      ...(listingCount === undefined ? {} : { listingCount }),
+      ...(joined.year === undefined ? {} : { joinedYear: joined.year }),
+      profileUpdatedAt: extractedAt,
+      metadata,
     };
 
     return {

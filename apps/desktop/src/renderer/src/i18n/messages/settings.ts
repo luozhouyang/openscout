@@ -39,9 +39,10 @@ export const zh: Record<string, string> = {
   'platforms.capability.getSearchMetrics': '搜索指标',
   'platforms.capability.getSalesMetrics': '销售指标',
   'platforms.limitation.etsy': '搜索与销售指标仍不受支持；绝不会根据结果推断。',
-  'platforms.limitation.temu': '不提取卖家页面，也不提供搜索指标或销售指标。',
+  'platforms.limitation.temu':
+    '支持搜索、商品详情、卖家店铺详情与评价提取；不提供搜索指标或销售指标。',
   'platforms.limitation.amazon':
-    '支持搜索、商品详情与评价提取；评价需要登录 Amazon 账号。不提取卖家页面、搜索指标或销售指标。',
+    '支持搜索、商品详情、卖家店铺详情与评价提取；评价需要登录 Amazon 账号。不提供搜索指标或销售指标。',
 
   'database.title': '数据库',
   'database.description': '检查本地 SQLite 存储并按需创建备份。',
@@ -336,9 +337,10 @@ export const en: Record<string, string> = {
   'platforms.capability.getSalesMetrics': 'Sales metrics',
   'platforms.limitation.etsy':
     'Search and sales metrics stay unsupported; they are never inferred from results.',
-  'platforms.limitation.temu': 'No seller page extraction, search metrics or sales metrics.',
+  'platforms.limitation.temu':
+    'Search, listing detail, seller storefront detail and review extraction; search metrics and sales metrics are not extracted.',
   'platforms.limitation.amazon':
-    'Search, listing detail and review extraction; reviews require a signed-in Amazon session. Seller pages, search metrics and sales metrics are not extracted.',
+    'Search, listing detail, seller storefront detail and review extraction; reviews require a signed-in Amazon session. Search metrics and sales metrics are not extracted.',
 
   'database.title': 'Database',
   'database.description': 'Inspect the local SQLite store and create an on-demand backup.',

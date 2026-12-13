@@ -188,7 +188,7 @@ describe('marketplace connector capabilities', () => {
     expect(new TemuConnector({ gateway }).capabilities).toEqual({
       searchProducts: true,
       getProductDetail: true,
-      getSellerDetail: false,
+      getSellerDetail: true,
       getReviews: true,
       getSearchMetrics: false,
       getSalesMetrics: false,
@@ -196,7 +196,7 @@ describe('marketplace connector capabilities', () => {
     expect(new AmazonConnector({ gateway }).capabilities).toEqual({
       searchProducts: true,
       getProductDetail: true,
-      getSellerDetail: false,
+      getSellerDetail: true,
       getReviews: true,
       getSearchMetrics: false,
       getSalesMetrics: false,
@@ -421,16 +421,27 @@ describe('TemuConnector', () => {
     expect(result.data).toEqual([temuListing()]);
   });
 
-  it('returns unsupported for seller detail instead of calling the gateway', async () => {
-    const { gateway, calls } = gatewayReturning(collectPayload({ platform: 'temu' }));
+  it('delegates seller detail to the Temu mall URL', async () => {
+    const seller = sellerDetail({
+      id: 'temu-seller-shop-1',
+      platform: 'temu',
+      shopUrl: 'https://www.temu.com/mall.html?mall_id=shop-1',
+    });
+    const { gateway, calls } = gatewayReturning(
+      collectPayload({ platform: 'temu', records: [seller], pageUrl: seller.shopUrl }),
+    );
 
     const result = await new TemuConnector({ gateway }).getSellerDetail?.({
       externalId: 'shop-1',
     });
 
-    expect(result?.status).toBe('unsupported');
-    expect(result?.error?.code).toBe('CONNECTOR_UNSUPPORTED');
-    expect(calls).toHaveLength(0);
+    expect(calls[0]).toEqual({
+      platform: 'temu',
+      action: 'seller_detail',
+      url: 'https://www.temu.com/mall.html?mall_id=shop-1',
+    });
+    expect(result?.status).toBe('success');
+    expect(result?.data?.externalId).toBe('shop-1');
   });
 });
 
@@ -479,14 +490,27 @@ describe('AmazonConnector', () => {
     expect(result.data).toEqual(detail);
   });
 
-  it('returns unsupported for seller detail without calling the gateway', async () => {
-    const { gateway, calls } = gatewayReturning(collectPayload({ platform: 'amazon' }));
+  it('delegates seller detail to the Amazon /sp seller URL', async () => {
+    const seller = sellerDetail({
+      id: 'amazon-seller-seller-1',
+      platform: 'amazon',
+      externalId: 'seller-1',
+      shopUrl: 'https://www.amazon.com/sp?seller=seller-1',
+    });
+    const { gateway, calls } = gatewayReturning(
+      collectPayload({ platform: 'amazon', records: [seller], pageUrl: seller.shopUrl }),
+    );
     const connector = new AmazonConnector({ gateway });
 
-    const seller = await connector.getSellerDetail?.({ externalId: 'seller-1' });
+    const result = await connector.getSellerDetail?.({ externalId: 'seller-1' });
 
-    expect(seller?.status).toBe('unsupported');
-    expect(calls).toHaveLength(0);
+    expect(calls[0]).toEqual({
+      platform: 'amazon',
+      action: 'seller_detail',
+      url: 'https://www.amazon.com/sp?seller=seller-1',
+    });
+    expect(result?.status).toBe('success');
+    expect(result?.data?.externalId).toBe('seller-1');
   });
 
   it('delegates reviews using the canonical /product-reviews/ASIN URL', async () => {
@@ -683,11 +707,11 @@ describe('marketplace connector registration', () => {
     expect(registry.listMarketplaces()).toEqual(['etsy', 'temu', 'amazon']);
     expect(registry.getMarketplace('etsy')?.id).toBe('etsy');
     expect(registry.getMarketplace('temu')?.id).toBe('temu');
-    expect(registry.getMarketplace('temu')?.capabilities.getSellerDetail).toBe(false);
+    expect(registry.getMarketplace('temu')?.capabilities.getSellerDetail).toBe(true);
     expect(registry.getMarketplace('amazon')?.capabilities).toEqual({
       searchProducts: true,
       getProductDetail: true,
-      getSellerDetail: false,
+      getSellerDetail: true,
       getReviews: true,
       getSearchMetrics: false,
       getSalesMetrics: false,

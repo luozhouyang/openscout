@@ -270,6 +270,39 @@ describe('Instagram search fixture replay', () => {
     ]);
   });
 
+  it('captures the enriched profile fields the user object exposes', async () => {
+    const fixture = await loadSearchFixture();
+    const body = cloneJson(fixture.body);
+    const item = required(collectMediaItems(body)[0], 'first media item');
+    item['user'] = {
+      pk: 'user-42',
+      username: 'mug.maker',
+      full_name: 'Mug Maker',
+      profile_pic_url: 'https://cdn.example.com/avatar.jpg',
+      hd_profile_pic_url_info: { url: 'https://cdn.example.com/avatar-hd.jpg' },
+      biography: 'Hand-thrown stoneware and speckled glazes',
+      follower_count: 12_000,
+      following_count: 340,
+      media_count: 210,
+      is_verified: true,
+    };
+
+    const result = normalize(body, fixture.sourceUrl);
+    const post = result.posts.find((candidate) => candidate.externalId === String(item['pk']));
+
+    expect(post?.author).toEqual({
+      externalId: 'user-42',
+      handle: 'mug.maker',
+      displayName: 'Mug Maker',
+      avatarUrl: 'https://cdn.example.com/avatar-hd.jpg',
+      bio: 'Hand-thrown stoneware and speckled glazes',
+      followerCount: 12_000,
+      followingCount: 340,
+      postCount: 210,
+      isVerified: true,
+    });
+  });
+
   it('maps a video item to kind video with a video media entry', async () => {
     const fixture = await loadSearchFixture();
     const items = collectMediaItems(fixture.body);
@@ -856,6 +889,8 @@ describe('Instagram comments fixture replay', () => {
       expect(comment.author).toEqual({
         externalId: String(user['pk']),
         handle: user['username'],
+        avatarUrl: user['profile_pic_url'],
+        isVerified: user['is_verified'],
       });
       expect(comment.publishedAt).toBe(new Date(Number(node['created_at']) * 1000).toISOString());
       expect(comment.metrics).toEqual({ likeCount: node['comment_like_count'] });

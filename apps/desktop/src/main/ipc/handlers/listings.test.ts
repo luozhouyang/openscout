@@ -2,7 +2,11 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { ListingRecord } from '@product-scout/database';
 
-import { createListingsIpcHandlers, LISTINGS_PAGE_SIZE_MAX } from './listings.ts';
+import {
+  createListingsIpcHandlers,
+  LISTINGS_PAGE_SIZE_MAX,
+  type SellerSummaryRecord,
+} from './listings.ts';
 
 function record(overrides: Partial<ListingRecord> = {}): ListingRecord {
   return {
@@ -24,7 +28,11 @@ function record(overrides: Partial<ListingRecord> = {}): ListingRecord {
 describe('listings.list', () => {
   it('projects a persisted row into the contract shape', async () => {
     const listPage = vi.fn(() => ({ items: [record()], total: 1 }));
-    const handlers = createListingsIpcHandlers({ listings: { listPage } });
+    const findByIds = vi.fn(() => []);
+    const handlers = createListingsIpcHandlers({
+      listings: { listPage },
+      sellers: { findByIds },
+    });
 
     await expect(handlers['listings.list']({})).resolves.toEqual({
       items: [
@@ -45,6 +53,65 @@ describe('listings.list', () => {
       total: 1,
     });
     expect(listPage).toHaveBeenCalledWith({ limit: 50, offset: 0 });
+    // A page with no seller ids must not hit the seller table.
+    expect(findByIds).not.toHaveBeenCalled();
+  });
+
+  it('joins sellers once for the unique ids on the page', async () => {
+    const listPage = vi.fn(() => ({
+      items: [
+        record({ id: 'listing-1', sellerId: 'seller-1' }),
+        record({ id: 'listing-2', sellerId: 'seller-1' }),
+        record({ id: 'listing-3', sellerId: 'seller-2' }),
+        record({ id: 'listing-4' }),
+        record({ id: 'listing-5', sellerId: 'seller-missing' }),
+      ],
+      total: 5,
+    }));
+    const findByIds = vi.fn((_ids: string[]): SellerSummaryRecord[] => [
+      {
+        id: 'seller-1',
+        name: 'Linen Studio',
+        shopUrl: 'https://www.etsy.com/shop/LinenStudio',
+        logoUrl: 'https://img.example/seller-1.png',
+      },
+      // No optional profile fields: only the id is projected.
+      { id: 'seller-2', name: '  ', shopUrl: '' },
+    ]);
+    const handlers = createListingsIpcHandlers({
+      listings: { listPage },
+      sellers: { findByIds },
+    });
+
+    const result = await handlers['listings.list']({});
+
+    expect(findByIds).toHaveBeenCalledTimes(1);
+    expect(findByIds).toHaveBeenCalledWith(['seller-1', 'seller-2', 'seller-missing']);
+    expect(result.items.map((item) => item.sellerId)).toEqual([
+      'seller-1',
+      'seller-1',
+      'seller-2',
+      undefined,
+      'seller-missing',
+    ]);
+    expect(result.items.map((item) => item.seller)).toEqual([
+      {
+        id: 'seller-1',
+        name: 'Linen Studio',
+        shopUrl: 'https://www.etsy.com/shop/LinenStudio',
+        logoUrl: 'https://img.example/seller-1.png',
+      },
+      {
+        id: 'seller-1',
+        name: 'Linen Studio',
+        shopUrl: 'https://www.etsy.com/shop/LinenStudio',
+        logoUrl: 'https://img.example/seller-1.png',
+      },
+      { id: 'seller-2' },
+      undefined,
+      // A seller id with no persisted row keeps the listing without a summary.
+      undefined,
+    ]);
   });
 
   it('forwards filters and clamps the page size', async () => {

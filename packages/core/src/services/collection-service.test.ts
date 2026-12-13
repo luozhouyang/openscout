@@ -628,6 +628,76 @@ describe('CollectionService', () => {
     expect(new CollectionChunkRepository(handle.db).isProcessed(extensionTask, 0, 0)).toBe(true);
   });
 
+  it('persists a rich shop profile through the seller repository', async () => {
+    const task = await service.createTask({ goal: 'shop research', platforms: ['etsy'] });
+    const extensionTask = `${task.id}::etsy`;
+    const profileUpdatedAt = '2026-12-13T04:05:06.000Z';
+
+    await service.handleResult(
+      payload({
+        taskId: extensionTask,
+        action: 'seller_detail',
+        pageUrl: 'https://www.etsy.com/shop/BZceramics',
+        extractedAt: profileUpdatedAt,
+        records: [
+          {
+            id: 'etsy-seller-BZceramics',
+            platform: 'etsy',
+            externalId: 'BZceramics',
+            name: 'BZceramics',
+            country: 'Australia',
+            shopUrl: 'https://www.etsy.com/shop/BZceramics',
+            logoUrl:
+              'https://i.etsystatic.com/18265806/c/1167/1167/56/52/isla/6ed806/85283344/isla_500x500.85283344_fb1s3ri2.jpg',
+            bannerUrl:
+              'https://i.etsystatic.com/18265806/r/isbl/68a0ff/44465220/isbl_fullxfull.44465220_kcdkapuu.jpg',
+            description:
+              'Shop All about handmade ceramics by BZceramics located in Gold Coast, Australia.',
+            location: 'Gold Coast, Australia',
+            salesCount: 6700,
+            reviewCount: 1649,
+            rating: 4.9,
+            followerCount: 4259,
+            joinedYear: 2018,
+            profileUpdatedAt,
+            metadata: { joinedLabel: '8 years on Etsy', ratingSource: 'json-ld' },
+          },
+        ],
+      }),
+    );
+
+    const seller = new SellerRepository(handle.db).findByPlatformExternalId('etsy', 'BZceramics');
+    expect(seller).toMatchObject({
+      id: 'etsy-seller-BZceramics',
+      name: 'BZceramics',
+      country: 'Australia',
+      shopUrl: 'https://www.etsy.com/shop/BZceramics',
+      logoUrl:
+        'https://i.etsystatic.com/18265806/c/1167/1167/56/52/isla/6ed806/85283344/isla_500x500.85283344_fb1s3ri2.jpg',
+      bannerUrl:
+        'https://i.etsystatic.com/18265806/r/isbl/68a0ff/44465220/isbl_fullxfull.44465220_kcdkapuu.jpg',
+      description:
+        'Shop All about handmade ceramics by BZceramics located in Gold Coast, Australia.',
+      location: 'Gold Coast, Australia',
+      salesCount: 6700,
+      reviewCount: 1649,
+      rating: 4.9,
+      followerCount: 4259,
+      joinedYear: 2018,
+      profileUpdatedAt,
+      metadata: {
+        joinedLabel: '8 years on Etsy',
+        ratingSource: 'json-ld',
+        rating: 4.9,
+      },
+    });
+
+    const listings = handle.sqlite
+      .prepare('SELECT COUNT(*) AS count FROM platform_listings')
+      .get() as { count: number };
+    expect(listings.count).toBe(0);
+  });
+
   it('skips a malformed seller record with a warning instead of ingesting a listing', async () => {
     const progress: string[] = [];
     events.on('research.task.progress', (event) => progress.push(event.message ?? ''));

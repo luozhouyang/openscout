@@ -6,6 +6,7 @@ import type {
 import {
   EvidenceRepository,
   ListingRepository,
+  SocialAuthorRepository,
   SocialCommentRepository,
   SocialIngestRunRepository,
   SocialMetricRepository,
@@ -174,6 +175,213 @@ describe('SocialIngestService.ingestBatch', () => {
     const post = posts.findByPlatformExternalId('reddit', 'r-1');
     expect(post?.evidenceId).toBe(result.evidenceByPostId[post?.id ?? '']);
     expect(metrics.listForPost(post?.id ?? '')).toHaveLength(1);
+  });
+
+  it('upserts enriched author profiles from post and comment authors', async () => {
+    const database = testDatabase();
+    const service = createService(database);
+    const authors = new SocialAuthorRepository(database.db);
+    const posts = new SocialPostRepository(database.db);
+    const comments = new SocialCommentRepository(database.db);
+
+    const postAuthor = {
+      externalId: 'author-post',
+      handle: 'mug.maker',
+      displayName: 'Mug Maker',
+      avatarUrl: 'https://cdn.example.com/mug-maker.jpg',
+      bio: 'Hand-thrown stoneware and speckled glazes.',
+      profileUrl: 'https://www.reddit.com/user/mug.maker',
+      followerCount: 12_400,
+      followingCount: 87,
+      postCount: 214,
+      isVerified: true,
+      joinedAt: '2020-05-01T00:00:00.000Z',
+    };
+    const commentAuthor = {
+      externalId: 'author-comment',
+      handle: 'glaze.fan',
+      displayName: 'Glaze Fan',
+      avatarUrl: 'https://cdn.example.com/glaze-fan.jpg',
+      followerCount: 310,
+    };
+
+    const result = await service.ingestBatch({
+      ...batchInput,
+      records: [{ ...redditPost, author: postAuthor }],
+      comments: [{ ...redditComment, author: commentAuthor }],
+    });
+
+    expect(result.postCount).toBe(1);
+    expect(result.commentCount).toBe(1);
+    expect(authors.list()).toHaveLength(2);
+    expect(authors.findByPlatformExternalId('reddit', 'author-post')).toMatchObject({
+      ...postAuthor,
+      firstSeenAt: NOW,
+      lastSeenAt: NOW,
+    });
+    expect(authors.findByPlatformExternalId('reddit', 'author-comment')).toMatchObject({
+      ...commentAuthor,
+      firstSeenAt: NOW,
+      lastSeenAt: NOW,
+    });
+
+    // The flat author columns stay populated for query compatibility.
+    const storedPost = posts.findByPlatformExternalId('reddit', 'r-1');
+    expect(storedPost).toMatchObject({
+      authorExternalId: 'author-post',
+      authorHandle: 'mug.maker',
+      authorDisplayName: 'Mug Maker',
+      authorFollowerCount: 12_400,
+    });
+    const storedComment = comments.listByRun('run-1')[0];
+    expect(storedComment).toMatchObject({
+      authorExternalId: 'author-comment',
+      authorHandle: 'glaze.fan',
+      authorDisplayName: 'Glaze Fan',
+    });
+  });
+
+  it('dedupes authors across a batch and merges their profile fields', async () => {
+    const database = testDatabase();
+    const service = createService(database);
+    const authors = new SocialAuthorRepository(database.db);
+
+    const result = await service.ingestBatch({
+      ...batchInput,
+      records: [
+        {
+          ...redditPost,
+          author: {
+            externalId: 'shared-author',
+            handle: 'shared',
+            avatarUrl: 'https://cdn.example.com/shared.jpg',
+          },
+        },
+      ],
+      comments: [
+        {
+          ...redditComment,
+          author: {
+            externalId: 'shared-author',
+            displayName: 'Shared Author',
+            bio: 'A bio only the comment carries.',
+            followerCount: 99,
+          },
+        },
+      ],
+    });
+
+    expect(result.postCount).toBe(1);
+    expect(result.commentCount).toBe(1);
+    expect(authors.list()).toHaveLength(1);
+    expect(authors.findByPlatformExternalId('reddit', 'shared-author')).toMatchObject({
+      externalId: 'shared-author',
+      handle: 'shared',
+      displayName: 'Shared Author',
+      avatarUrl: 'https://cdn.example.com/shared.jpg',
+      bio: 'A bio only the comment carries.',
+      followerCount: 99,
+      firstSeenAt: NOW,
+      lastSeenAt: NOW,
+    });
+  });
+
+  it('replays without duplicating an author and advances only lastSeenAt', async () => {
+    const database = testDatabase();
+    const service = createService(database);
+    const authors = new SocialAuthorRepository(database.db);
+    const richPost = {
+      ...redditPost,
+      author: {
+        externalId: 'author-replay',
+        handle: 'replay',
+        displayName: 'Replay Author',
+        bio: 'Stable profile',
+      },
+    };
+
+    await service.ingestBatch({ ...batchInput, records: [richPost] });
+    const first = authors.findByPlatformExternalId('reddit', 'author-replay');
+    expect(first).toBeDefined();
+
+    const later = '2026-12-12T13:00:00.000Z';
+    const replay = await service.ingestBatch({
+      ...batchInput,
+      batchId: 'batch-replay',
+      capturedAt: later,
+      records: [
+        {
+          ...richPost,
+          provenance: { ...richPost.provenance, capturedAt: later },
+        },
+      ],
+    });
+
+    expect(replay.importedCount).toBe(0);
+    expect(replay.updatedCount).toBe(1);
+    expect(authors.list()).toHaveLength(1);
+    expect(authors.findByPlatformExternalId('reddit', 'author-replay')).toMatchObject({
+      id: first?.id,
+      externalId: 'author-replay',
+      handle: 'replay',
+      displayName: 'Replay Author',
+      bio: 'Stable profile',
+      firstSeenAt: NOW,
+      lastSeenAt: later,
+    });
+  });
+
+  it('does not erase a stored profile when a later capture omits its fields', async () => {
+    const database = testDatabase();
+    const service = createService(database);
+    const authors = new SocialAuthorRepository(database.db);
+
+    const richPost = {
+      ...redditPost,
+      author: {
+        externalId: 'author-partial',
+        handle: 'partial',
+        displayName: 'Full Profile',
+        avatarUrl: 'https://cdn.example.com/full.jpg',
+        bio: 'Full bio',
+        profileUrl: 'https://www.reddit.com/user/partial',
+        followerCount: 500,
+        followingCount: 40,
+        postCount: 12,
+        isVerified: true,
+        joinedAt: '2019-03-04T00:00:00.000Z',
+      },
+    };
+    await service.ingestBatch({ ...batchInput, records: [richPost] });
+
+    const later = '2026-12-12T13:00:00.000Z';
+    await service.ingestBatch({
+      ...batchInput,
+      batchId: 'batch-partial',
+      capturedAt: later,
+      records: [
+        {
+          ...richPost,
+          provenance: { ...richPost.provenance, capturedAt: later },
+          author: { externalId: 'author-partial', followerCount: 650 },
+        },
+      ],
+    });
+
+    expect(authors.findByPlatformExternalId('reddit', 'author-partial')).toMatchObject({
+      handle: 'partial',
+      displayName: 'Full Profile',
+      avatarUrl: 'https://cdn.example.com/full.jpg',
+      bio: 'Full bio',
+      profileUrl: 'https://www.reddit.com/user/partial',
+      followerCount: 650,
+      followingCount: 40,
+      postCount: 12,
+      isVerified: true,
+      joinedAt: '2019-03-04T00:00:00.000Z',
+      firstSeenAt: NOW,
+      lastSeenAt: later,
+    });
   });
 
   it('does not create or finalize a run', async () => {
@@ -989,6 +1197,7 @@ describe('createCoreContainer social wiring', () => {
 
     try {
       expect(container.socialIngestService).toBeInstanceOf(SocialIngestService);
+      expect(container.repositories.socialAuthors).toBeDefined();
       expect(container.repositories.socialPosts).toBeDefined();
       expect(container.repositories.socialComments).toBeDefined();
       expect(container.repositories.socialMetrics).toBeDefined();

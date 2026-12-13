@@ -16,6 +16,8 @@ import {
   ListingDetailSchema,
   NormalizedListingSchema,
   NormalizedReviewSchema,
+  SellerDetailSchema,
+  type SellerDetail,
 } from '@product-scout/contracts';
 import { isAppError } from '@product-scout/shared';
 import { JSDOM } from 'jsdom';
@@ -35,6 +37,8 @@ import {
 } from './index';
 
 const SEARCH_URL = 'https://www.amazon.com/s?k=ceramic+mug';
+const SELLER_ID = 'A298HLTSQGKDEB';
+const SELLER_URL = `https://www.amazon.com/sp?seller=${SELLER_ID}`;
 const PRODUCT_URL = 'https://www.amazon.com/dp/B0DCGLKZCQ';
 const ASIN = 'B0DCGLKZCQ';
 const REVIEWS_ASIN = 'B0AMZREV01';
@@ -67,6 +71,16 @@ function reviewFixture(url = REVIEWS_URL): Document {
     .find((candidate) => existsSync(candidate));
   if (path === undefined) {
     throw new Error('Amazon reviews fixture is missing');
+  }
+  return new JSDOM(readFileSync(path, 'utf8'), { url }).window.document;
+}
+
+function sellerFixture(url = SELLER_URL): Document {
+  const path = [process.cwd(), resolve(process.cwd(), '../..')]
+    .map((root) => resolve(root, 'tests/fixtures/marketplace/amazon/seller.html'))
+    .find((candidate) => existsSync(candidate));
+  if (path === undefined) {
+    throw new Error('Amazon seller fixture is missing');
   }
   return new JSDOM(readFileSync(path, 'utf8'), { url }).window.document;
 }
@@ -215,11 +229,11 @@ async function expectBlocked(
 }
 
 describe('AmazonAdapter capabilities', () => {
-  it('advertises review extraction alongside search and detail', () => {
+  it('advertises seller and review extraction alongside search and detail', () => {
     expect(AMAZON_CAPABILITIES).toEqual({
       searchProducts: true,
       getProductDetail: true,
-      getSellerDetail: false,
+      getSellerDetail: true,
       getReviews: true,
       getSearchMetrics: false,
       getSalesMetrics: false,
@@ -332,9 +346,22 @@ describe('Amazon page detection', () => {
     expect(detectAmazonPageType(PRODUCT_URL)).toBe('listing');
   });
 
-  it('stays unknown for seller, ccTLD, lookalike and unsupported paths', () => {
-    expect(detectAmazonPageType('https://www.amazon.com/sp?seller=A298HLTSQGKDEB')).toBe('unknown');
-    expect(detectAmazonPageType('https://www.amazon.com/stores/NOVA/page/1')).toBe('unknown');
+  it('classifies /sp, /stores and /seller storefronts as seller', () => {
+    expect(detectAmazonPageType(SELLER_URL)).toBe('seller');
+    expect(detectAmazonPageType('https://www.amazon.com/sp')).toBe('seller');
+    expect(detectAmazonPageType('https://www.amazon.com/seller/A298HLTSQGKDEB')).toBe('seller');
+    expect(detectAmazonPageType('https://www.amazon.com/stores/NOVA/page/1')).toBe('seller');
+    expect(detectAmazonPageType('https://www.amazon.com/-/zh/sp?seller=A298HLTSQGKDEB')).toBe(
+      'seller',
+    );
+
+    // Seller classification must not steal product, review or search pages.
+    expect(detectAmazonPageType(PRODUCT_URL)).toBe('listing');
+    expect(detectAmazonPageType(REVIEWS_URL)).toBe('reviews');
+    expect(detectAmazonPageType(SEARCH_URL)).toBe('search');
+  });
+
+  it('stays unknown for ccTLD, lookalike and unsupported paths', () => {
     expect(detectAmazonPageType('https://www.amazon.co.jp/dp/B0DCGLKZCQ')).toBe('unknown');
     expect(detectAmazonPageType('https://www.amazon.co.jp/product-reviews/B0CX1J2WGV')).toBe(
       'unknown',
@@ -346,8 +373,12 @@ describe('Amazon page detection', () => {
   it('falls back to rendered landmarks when the URL is ambiguous', () => {
     const search = searchPage([searchCard(ASIN, PRODUCT_TITLE)]);
     const detail = detailPage();
+    const seller = sellerFixture();
     expect(detectAmazonPageType('https://www.amazon.com/', search)).toBe('search');
     expect(detectAmazonPageType('https://www.amazon.com/', detail)).toBe('listing');
+    expect(detectAmazonPageType('https://www.amazon.com/stores/NOVA/page/1', seller)).toBe(
+      'seller',
+    );
   });
 });
 
@@ -485,6 +516,134 @@ describe('Amazon review date parser', () => {
       parseAmazonReviewDate('Reviewed in the United States on February 31, 2022'),
     ).toBeUndefined();
     expect(parseAmazonReviewDate('2022年2月31日')).toBeUndefined();
+  });
+});
+
+describe('Amazon seller extraction', () => {
+  it('extracts the seller profile, feedback, about and business address', async () => {
+    const result = await amazonAdapter.extractSellerDetail(sellerFixture());
+
+    expect(result.data).toHaveLength(1);
+    const seller: SellerDetail | undefined = result.data[0];
+    expect(seller).toMatchObject({
+      id: `amazon-seller-${SELLER_ID}`,
+      platform: 'amazon',
+      externalId: SELLER_ID,
+      name: 'Nova Blue',
+      shopUrl: `https://www.amazon.com/sp?seller=${SELLER_ID}`,
+      description: 'Nova Blue 竭诚为每位买家提供高标准的客户服务。',
+      location: 'Shelton Street, 71-75, LONDON, London, WC2H 9JQ, GB',
+      country: 'GB',
+      rating: 4.8,
+      reviewCount: 78,
+    });
+    expect(seller?.metadata).toMatchObject({
+      positiveFeedbackPercent: 96,
+      ratingPeriod: '12 个月',
+      businessName: 'Novax Systems Limited',
+      businessAddress: 'Shelton Street, 71-75, LONDON, London, WC2H 9JQ, GB',
+    });
+    expect(seller?.logoUrl).toBeUndefined();
+    expect(SellerDetailSchema.safeParse(seller).success).toBe(true);
+    expect(result.sourceUrl).toBe(SELLER_URL);
+    expect(result.completeness).toBe(1);
+    expect(result.warnings.join(' ')).toMatch(/logo/i);
+    expect(result.warnings.join(' ')).not.toMatch(/rating|review count|location|description/i);
+  });
+
+  it('keeps a real seller logo when the header renders one', async () => {
+    const document = sellerFixture();
+    document
+      .querySelector('#seller-info-card')
+      ?.insertAdjacentHTML(
+        'afterbegin',
+        '<img class="seller-logo" src="https://m.media-amazon.com/images/I/seller-logo._AC_SL1500_.jpg" />',
+      );
+
+    const result = await amazonAdapter.extractSellerDetail(document);
+
+    expect(result.data[0]?.logoUrl).toBe(
+      'https://m.media-amazon.com/images/I/seller-logo._AC_SL1500_.jpg',
+    );
+    expect(result.warnings.join(' ')).not.toMatch(/logo/i);
+  });
+
+  it('reads English business labels and a VAT row when present', async () => {
+    const document = sellerFixture();
+    const details = document.querySelector('#page-section-detail-seller-info');
+    details?.replaceChildren();
+    details?.insertAdjacentHTML(
+      'beforeend',
+      `<div class="a-row"><span class="a-text-bold">Business Name:</span><span>Nova Blue Trading Ltd</span></div>
+       <div class="a-row"><span class="a-text-bold">VAT Number:</span><span>GB123456789</span></div>
+       <div class="a-row"><span class="a-text-bold">Business Address:</span></div>
+       <div class="a-row indent-left"><span>10 Downing Street</span></div>
+       <div class="a-row indent-left"><span>London</span></div>
+       <div class="a-row indent-left"><span>GB</span></div>`,
+    );
+
+    const result = await amazonAdapter.extractSellerDetail(document);
+
+    expect(result.data[0]).toMatchObject({
+      location: '10 Downing Street, London, GB',
+      country: 'GB',
+    });
+    expect(result.data[0]?.metadata).toMatchObject({
+      businessName: 'Nova Blue Trading Ltd',
+      vatNumber: 'GB123456789',
+    });
+  });
+
+  it('still returns identity when optional profile sections are absent', async () => {
+    const document = sellerFixture();
+    document.querySelector('#seller-info-feedback-summary')?.remove();
+    document.querySelector('#seller-feedback-summary-rating')?.remove();
+    document.querySelector('#page-section-about-seller')?.remove();
+    document.querySelector('#page-section-detail-seller-info')?.remove();
+
+    const result = await amazonAdapter.extractSellerDetail(document);
+
+    expect(result.data).toHaveLength(1);
+    expect(result.data[0]).toMatchObject({
+      externalId: SELLER_ID,
+      name: 'Nova Blue',
+      shopUrl: `https://www.amazon.com/sp?seller=${SELLER_ID}`,
+    });
+    expect(result.data[0]?.rating).toBeUndefined();
+    expect(result.data[0]?.reviewCount).toBeUndefined();
+    expect(result.data[0]?.description).toBeUndefined();
+    expect(result.data[0]?.location).toBeUndefined();
+    expect(result.warnings.join(' ')).toMatch(/rating/i);
+    expect(result.warnings.join(' ')).toMatch(/location/i);
+  });
+
+  it('falls back to a data-seller-id hook when no link carries the id', async () => {
+    const document = sellerFixture('https://www.amazon.com/stores/NOVA/page/1');
+    document.querySelector('#seller-info-storefront-link')?.remove();
+    document.querySelector('#seller-info-card')?.setAttribute('data-seller-id', SELLER_ID);
+
+    const result = await amazonAdapter.extractSellerDetail(document);
+
+    expect(result.data[0]).toMatchObject({
+      externalId: SELLER_ID,
+      shopUrl: `https://www.amazon.com/sp?seller=${SELLER_ID}`,
+    });
+  });
+
+  it('returns an empty result with a warning when the seller id cannot be proven', async () => {
+    const document = sellerFixture('https://www.amazon.com/stores/NOVA/page/1');
+    document.querySelector('#seller-info-storefront-link')?.remove();
+    document.querySelector('#seller-info-card')?.removeAttribute('data-seller-id');
+
+    const result = await amazonAdapter.extractSellerDetail(document);
+
+    expect(result.data).toEqual([]);
+    expect(result.completeness).toBe(0);
+    expect(result.warnings.join(' ')).toMatch(/seller id/i);
+  });
+
+  it('does not treat the seller page as a blocked page', () => {
+    expect(detectAmazonBlockReason(sellerFixture())).toBeUndefined();
   });
 });
 

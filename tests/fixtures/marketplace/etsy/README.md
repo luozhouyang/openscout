@@ -17,3 +17,12 @@ capture of a real Etsy listing.
 It is used by `pages.test.ts` (selector extraction) and
 `tests/e2e/quick-add-real-listing.spec.ts` (real Chromium content script plus
 the quick-add service).
+
+`captured-shop-BZceramics.html` is the matching real shop-page capture:
+
+- Source: `https://www.etsy.com/sg-en/shop/BZceramics`
+- Captured: 2026-12-13 from the same live Chrome session.
+- Kept: the JSON-LD `Organization` block and the visible shop stats
+  (sales highlight, years on Etsy, rating, review count, admirers).
+- Sanitized the same way as the listing capture; non-JSON-LD scripts are
+  removed.

@@ -230,6 +230,82 @@ describe('YouTube search fixture replay', () => {
 });
 
 describe('YouTube renderer mapping', () => {
+  it('captures the enriched channel fields a videoRenderer exposes', () => {
+    const renderer = {
+      videoId: 'dQw4w9WgXcQ',
+      title: { runs: [{ text: 'A ceramic mug review' }] },
+      ownerText: {
+        runs: [
+          {
+            text: '@studio',
+            navigationEndpoint: {
+              browseEndpoint: { browseId: 'UC-123', canonicalBaseUrl: '/@studio' },
+            },
+          },
+        ],
+      },
+      channelThumbnailSupportedRenderers: {
+        channelThumbnailWithLinkRenderer: {
+          thumbnail: {
+            thumbnails: [{ url: 'https://yt3.ggpht.com/channel.jpg', width: 68, height: 68 }],
+          },
+        },
+      },
+      videoOwnerRenderer: {
+        ownerBadges: [
+          {
+            metadataBadgeRenderer: {
+              style: 'BADGE_STYLE_TYPE_VERIFIED',
+              icon: { iconType: 'CHECK_CIRCLE_THICK' },
+            },
+          },
+        ],
+        subscriberCountText: { simpleText: '25,600 subscribers' },
+        description: { simpleText: 'Weekly ceramics tutorials.' },
+      },
+    };
+
+    const result = normalize(rendererBody(renderer));
+    const post = result.posts[0];
+    if (post === undefined) {
+      throw new Error('YouTube adapter produced no post');
+    }
+
+    expect(post.author).toEqual({
+      externalId: 'UC-123',
+      displayName: '@studio',
+      profileUrl: 'https://www.youtube.com/@studio',
+      avatarUrl: 'https://yt3.ggpht.com/channel.jpg',
+      isVerified: true,
+      followerCount: 25_600,
+      bio: 'Weekly ceramics tutorials.',
+    });
+  });
+
+  it('parses compact and grouped subscriber counters, skipping unknown formats', () => {
+    const authorFor = (subscriberText: string) => {
+      const result = normalize(
+        rendererBody({
+          videoId: 'video-count',
+          ownerText: {
+            runs: [
+              {
+                text: '@studio',
+                navigationEndpoint: { browseEndpoint: { browseId: 'UC-count' } },
+              },
+            ],
+          },
+          videoOwnerRenderer: { subscriberCountText: { simpleText: subscriberText } },
+        }),
+      );
+      return result.posts[0]?.author;
+    };
+
+    expect(authorFor('1.2M subscribers')?.followerCount).toBe(1_200_000);
+    expect(authorFor('12,345 subscribers')?.followerCount).toBe(12_345);
+    expect(authorFor('1.234 visualizaciones')?.followerCount).toBeUndefined();
+  });
+
   it('maps metrics, duration, author, thumbnail and product links from real field paths', () => {
     const renderer = {
       videoId: 'dQw4w9WgXcQ',

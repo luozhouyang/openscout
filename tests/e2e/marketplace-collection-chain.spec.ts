@@ -80,6 +80,15 @@ test('routes Amazon review URLs to the sanitized fixture capture', async () => {
         new URL('https://www.amazon.com/gp/customer-reviews/B0AMZREV01'),
       ),
     ).toEqual({ platform: 'amazon', name: 'reviews' });
+    expect(
+      resolveMarketplaceFixtureRoute(new URL('https://www.amazon.com/sp?seller=A298HLTSQGKDEB')),
+    ).toEqual({ platform: 'amazon', name: 'seller' });
+    expect(
+      resolveMarketplaceFixtureRoute(new URL('https://www.temu.com/mall.html?mall_id=45456903367')),
+    ).toEqual({ platform: 'temu', name: 'seller' });
+    expect(
+      resolveMarketplaceFixtureRoute(new URL('https://www.temu.com/sindlan-m-45456903367.html')),
+    ).toEqual({ platform: 'temu', name: 'seller' });
 
     const page = await fixtures.page('amazon', 'reviews');
     expect(page.html).toContain('id="cm_cr-review_list"');

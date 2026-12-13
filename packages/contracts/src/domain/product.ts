@@ -28,6 +28,16 @@ export const ProductSchema = z.object({
 
 export type Product = z.infer<typeof ProductSchema>;
 
+/** Seller summary joined into a persisted listing for display. */
+export const ListingSellerSummarySchema = z.object({
+  id: IdSchema,
+  name: z.string().max(500).optional(),
+  shopUrl: UrlSchema.optional(),
+  logoUrl: UrlSchema.optional(),
+});
+
+export type ListingSellerSummary = z.infer<typeof ListingSellerSummarySchema>;
+
 export const PlatformListingSchema = z.object({
   id: IdSchema,
   productId: IdSchema.optional(),
@@ -39,6 +49,8 @@ export const PlatformListingSchema = z.object({
   price: NonNegativeNumberSchema.optional(),
   currency: CurrencySchema.optional(),
   sellerId: IdSchema.optional(),
+  /** Joined from the local seller row; absent when the listing has no seller id. */
+  seller: ListingSellerSummarySchema.optional(),
   category: z.string().optional(),
   imageUrls: z.array(UrlSchema),
   attributes: JsonObjectSchema,

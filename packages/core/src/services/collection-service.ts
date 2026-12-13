@@ -370,8 +370,21 @@ function toSellerDetail(value: unknown, payload: CollectResultPayload): SellerDe
     ...(typeof record.name === 'string' ? { name: record.name } : {}),
     ...(typeof record.country === 'string' ? { country: record.country } : {}),
     ...(typeof record.shopUrl === 'string' ? { shopUrl: record.shopUrl } : {}),
-    ...(typeof record.listingCount === 'number' ? { listingCount: record.listingCount } : {}),
+    ...(typeof record.logoUrl === 'string' ? { logoUrl: record.logoUrl } : {}),
+    ...(typeof record.bannerUrl === 'string' ? { bannerUrl: record.bannerUrl } : {}),
+    ...(typeof record.description === 'string' ? { description: record.description } : {}),
+    ...(typeof record.announcement === 'string' ? { announcement: record.announcement } : {}),
+    ...(typeof record.location === 'string' ? { location: record.location } : {}),
+    ...(typeof record.currency === 'string' ? { currency: record.currency } : {}),
+    ...(typeof record.salesCount === 'number' ? { salesCount: record.salesCount } : {}),
+    ...(typeof record.reviewCount === 'number' ? { reviewCount: record.reviewCount } : {}),
     ...(typeof record.rating === 'number' ? { rating: record.rating } : {}),
+    ...(typeof record.followerCount === 'number' ? { followerCount: record.followerCount } : {}),
+    ...(typeof record.listingCount === 'number' ? { listingCount: record.listingCount } : {}),
+    ...(typeof record.joinedYear === 'number' ? { joinedYear: record.joinedYear } : {}),
+    ...(typeof record.profileUpdatedAt === 'string'
+      ? { profileUpdatedAt: record.profileUpdatedAt }
+      : {}),
   });
 
   if (!parsed.success) {
@@ -393,8 +406,21 @@ function toSellerDetail(value: unknown, payload: CollectResultPayload): SellerDe
       ...(detail.name === undefined ? {} : { name: detail.name }),
       ...(detail.country === undefined ? {} : { country: detail.country }),
       ...(detail.shopUrl === undefined ? {} : { shopUrl: detail.shopUrl }),
-      ...(detail.listingCount === undefined ? {} : { listingCount: detail.listingCount }),
+      ...(detail.logoUrl === undefined ? {} : { logoUrl: detail.logoUrl }),
+      ...(detail.bannerUrl === undefined ? {} : { bannerUrl: detail.bannerUrl }),
+      ...(detail.description === undefined ? {} : { description: detail.description }),
+      ...(detail.announcement === undefined ? {} : { announcement: detail.announcement }),
+      ...(detail.location === undefined ? {} : { location: detail.location }),
+      ...(detail.currency === undefined ? {} : { currency: detail.currency }),
+      ...(detail.salesCount === undefined ? {} : { salesCount: detail.salesCount }),
+      ...(detail.reviewCount === undefined ? {} : { reviewCount: detail.reviewCount }),
       ...(detail.rating === undefined ? {} : { rating: detail.rating }),
+      ...(detail.followerCount === undefined ? {} : { followerCount: detail.followerCount }),
+      ...(detail.listingCount === undefined ? {} : { listingCount: detail.listingCount }),
+      ...(detail.joinedYear === undefined ? {} : { joinedYear: detail.joinedYear }),
+      ...(detail.profileUpdatedAt === undefined
+        ? {}
+        : { profileUpdatedAt: detail.profileUpdatedAt }),
     },
   };
 }
@@ -1728,6 +1754,21 @@ export class CollectionService {
             ...(input.name === undefined ? {} : { name: input.name }),
             ...(input.country === undefined ? {} : { country: input.country }),
             ...(input.shopUrl === undefined ? {} : { shopUrl: input.shopUrl }),
+            ...(input.logoUrl === undefined ? {} : { logoUrl: input.logoUrl }),
+            ...(input.bannerUrl === undefined ? {} : { bannerUrl: input.bannerUrl }),
+            ...(input.description === undefined ? {} : { description: input.description }),
+            ...(input.announcement === undefined ? {} : { announcement: input.announcement }),
+            ...(input.location === undefined ? {} : { location: input.location }),
+            ...(input.currency === undefined ? {} : { currency: input.currency }),
+            ...(input.salesCount === undefined ? {} : { salesCount: input.salesCount }),
+            ...(input.reviewCount === undefined ? {} : { reviewCount: input.reviewCount }),
+            ...(input.rating === undefined ? {} : { rating: input.rating }),
+            ...(input.followerCount === undefined ? {} : { followerCount: input.followerCount }),
+            ...(input.listingCount === undefined ? {} : { listingCount: input.listingCount }),
+            ...(input.joinedYear === undefined ? {} : { joinedYear: input.joinedYear }),
+            ...(input.profileUpdatedAt === undefined
+              ? {}
+              : { profileUpdatedAt: input.profileUpdatedAt }),
             ...(input.metadata === undefined ? {} : { metadata: input.metadata }),
           }),
         stats: (sellerId) => {

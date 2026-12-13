@@ -66,25 +66,21 @@ type XOperation = 'search' | 'detail' | 'comments';
 interface PostMappingOptions {
   /** Prefer the long-form `note_tweet` text over `legacy.full_text`. */
   preferNoteText: boolean;
-  /** Read the author's follower count from `relationship_counts`. */
-  includeFollowerCount: boolean;
   /** Map `legacy.bookmark_count` to `metrics.saveCount`. */
   includeBookmarkCount: boolean;
   /** Detect videos and fall back to `entities.media` for detail/comments. */
   includeVideoMedia: boolean;
 }
 
-/** Search keeps its shipped mapping; enrichment is only for detail/comments. */
+/** Search maps the lighter field set; detail/comments add bookmarks and video media. */
 const SEARCH_POST_OPTIONS: PostMappingOptions = {
   preferNoteText: false,
-  includeFollowerCount: false,
   includeBookmarkCount: false,
   includeVideoMedia: false,
 };
 
 const ENRICHED_POST_OPTIONS: PostMappingOptions = {
   preferNoteText: true,
-  includeFollowerCount: true,
   includeBookmarkCount: true,
   includeVideoMedia: true,
 };
@@ -269,10 +265,7 @@ function screenNameFor(tweet: JsonRecord): string | undefined {
   );
 }
 
-function authorFor(
-  tweet: JsonRecord,
-  includeFollowerCount: boolean,
-): SocialCaptureAuthor | undefined {
+function authorFor(tweet: JsonRecord): SocialCaptureAuthor | undefined {
   const user = readPath(tweet, ['core', 'user_results', 'result']);
   const externalId =
     nonEmptyString(readPath(user, ['rest_id'])) ??
@@ -294,11 +287,58 @@ function authorFor(
     ...(displayName === undefined ? {} : { displayName }),
   };
 
-  if (includeFollowerCount) {
-    const followerCount = count(readPath(user, ['relationship_counts', 'followers']));
-    if (followerCount !== undefined) {
-      author.followerCount = followerCount;
-    }
+  const avatarUrl =
+    absoluteHttpUrl(readPath(user, ['avatar', 'image_url'])) ??
+    absoluteHttpUrl(readPath(user, ['legacy', 'profile_image_url_https']));
+  if (avatarUrl !== undefined) {
+    author.avatarUrl = avatarUrl;
+  }
+
+  const bio =
+    nonEmptyString(readPath(user, ['profile_bio', 'description'])) ??
+    nonEmptyString(readPath(user, ['legacy', 'description']));
+  if (bio !== undefined) {
+    author.bio = bio.slice(0, 2_000);
+  }
+
+  const followerCount =
+    count(readPath(user, ['relationship_counts', 'followers'])) ??
+    count(readPath(user, ['legacy', 'followers_count']));
+  if (followerCount !== undefined) {
+    author.followerCount = followerCount;
+  }
+
+  const followingCount =
+    count(readPath(user, ['relationship_counts', 'following'])) ??
+    count(readPath(user, ['legacy', 'friends_count']));
+  if (followingCount !== undefined) {
+    author.followingCount = followingCount;
+  }
+
+  const postCount =
+    count(readPath(user, ['tweet_counts', 'tweets'])) ??
+    count(readPath(user, ['legacy', 'statuses_count']));
+  if (postCount !== undefined) {
+    author.postCount = postCount;
+  }
+
+  const verification = readPath(user, ['verification', 'verified']);
+  const blueVerified = readPath(user, ['is_blue_verified']);
+  let isVerified: boolean | undefined;
+  if (typeof verification === 'boolean') {
+    isVerified = verification;
+  } else if (typeof blueVerified === 'boolean') {
+    isVerified = blueVerified;
+  }
+  if (isVerified !== undefined) {
+    author.isVerified = isVerified;
+  }
+
+  const joinedAt =
+    publishedAt(readPath(user, ['core', 'created_at'])) ??
+    publishedAt(readPath(user, ['legacy', 'created_at']));
+  if (joinedAt !== undefined) {
+    author.joinedAt = joinedAt;
   }
 
   return author;
@@ -505,7 +545,7 @@ function toRecord(
   const text = textFor(tweet, options.preferNoteText);
   const language = nonEmptyString(readPath(tweet, ['legacy', 'lang']));
   const createdAt = publishedAt(readPath(tweet, ['legacy', 'created_at']));
-  const author = authorFor(tweet, options.includeFollowerCount);
+  const author = authorFor(tweet);
   const metrics = metricsFor(tweet, options.includeBookmarkCount);
   const productLinks = productLinksFor(tweet);
   const media = mediaFor(tweet, options.includeVideoMedia);
@@ -567,7 +607,7 @@ function toComment(
   const parentExternalId =
     replyTo !== undefined && replyTo !== focalExternalId ? replyTo : undefined;
   const language = nonEmptyString(readPath(tweet, ['legacy', 'lang']));
-  const author = authorFor(tweet, true);
+  const author = authorFor(tweet);
   const metrics = metricsFor(tweet, true);
   const createdAt = publishedAt(readPath(tweet, ['legacy', 'created_at']));
 

@@ -60,6 +60,40 @@ function platformLabel(
   return platforms.find((platform) => platform.id === id)?.displayName ?? id;
 }
 
+/** Display name first, then the stored seller id, then the "not available" label. */
+function sellerLabel(listing: PlatformListing, fallback: string): string {
+  const name = listing.seller?.name?.trim();
+  if (name !== undefined && name.length > 0) {
+    return name;
+  }
+  const sellerId = listing.sellerId?.trim();
+  return sellerId === undefined || sellerId.length === 0 ? fallback : sellerId;
+}
+
+/**
+ * Seller cell: the joined seller name links to the shop when the profile has a
+ * URL. Without a joined seller the stored id stays plain text, so the raw
+ * internal row id is only a fallback, never the primary label.
+ */
+function SellerCell({ listing, fallback }: { listing: PlatformListing; fallback: string }) {
+  const label = sellerLabel(listing, fallback);
+  const shopUrl = listing.seller?.shopUrl?.trim();
+  if (shopUrl === undefined || shopUrl.length === 0) {
+    return <span>{label}</span>;
+  }
+  return (
+    <a
+      className="underline-offset-3 hover:underline"
+      href={shopUrl}
+      target="_blank"
+      rel="noreferrer"
+      title={label}
+    >
+      {label}
+    </a>
+  );
+}
+
 /**
  * Collected-listings page.
  *
@@ -223,8 +257,8 @@ export function ListingsPage() {
                   <TableCell className="tabular-nums">
                     {formatPrice(listing, t('listings.common.notAvailable'))}
                   </TableCell>
-                  <TableCell className="max-w-40 truncate font-mono text-xs">
-                    {listing.sellerId ?? t('listings.common.notAvailable')}
+                  <TableCell className="max-w-40 truncate text-xs">
+                    <SellerCell listing={listing} fallback={t('listings.common.notAvailable')} />
                   </TableCell>
                   <TableCell className="whitespace-nowrap text-xs text-muted-foreground">
                     {formatDate(listing.lastSeenAt)}

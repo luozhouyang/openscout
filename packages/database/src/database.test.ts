@@ -815,6 +815,7 @@ describe('database', () => {
       'seller_observations',
       'sellers',
       'skill_executions',
+      'social_authors',
       'social_comments',
       'social_ingest_runs',
       'social_post_listings',

@@ -17,7 +17,8 @@
         "saleSearch": "sale-search.html",
         "sessionSearch": "session-search.html",
         "saleListing": "sale-listing.html",
-        "capturedListing": "captured-listing-4365102303.html"
+        "capturedListing": "captured-listing-4365102303.html",
+        "capturedShop": "captured-shop-BZceramics.html"
       }
     },
     "temu": {
@@ -25,6 +26,7 @@
       "pages": {
         "search": "search.html",
         "listing": "product.html",
+        "seller": "seller.html",
         "reviews": "reviews.html",
         "empty": "empty.html",
         "captcha": "captcha.html",
@@ -34,6 +36,7 @@
     "amazon": {
       "origin": "https://www.amazon.com",
       "pages": {
+        "seller": "seller.html",
         "reviews": "reviews.html"
       }
     }

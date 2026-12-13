@@ -5,6 +5,7 @@ import {
   IdSchema,
   IsoDateSchema,
   JsonObjectSchema,
+  NonNegativeIntSchema,
   ScoreSchema,
   UrlSchema,
 } from '../schemas/primitives.ts';
@@ -41,8 +42,14 @@ export const SocialAuthorSchema = z.object({
   externalId: z.string().min(1),
   handle: z.string().max(200).optional(),
   displayName: z.string().max(200).optional(),
-  followerCount: z.number().int().nonnegative().optional(),
+  avatarUrl: UrlSchema.optional(),
+  bio: z.string().max(2_000).optional(),
+  profileUrl: UrlSchema.optional(),
+  followerCount: NonNegativeIntSchema.optional(),
+  followingCount: NonNegativeIntSchema.optional(),
+  postCount: NonNegativeIntSchema.optional(),
   isVerified: z.boolean().optional(),
+  joinedAt: IsoDateSchema.optional(),
 });
 
 export type SocialAuthor = z.infer<typeof SocialAuthorSchema>;
