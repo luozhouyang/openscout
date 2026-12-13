@@ -13,6 +13,7 @@ import { useState } from 'react';
 import { EmptyState } from '../components/empty-state';
 import { PageHeader } from '../components/page-header';
 import { PageShell } from '../components/page-shell';
+import { MISSING_VALUE } from '../features/products/format';
 import {
   MergeReview,
   type MergeReviewGroup,
@@ -71,6 +72,10 @@ function errorText(error: Error | null | undefined, fallback: string): string {
   return message === undefined || message.length === 0 ? fallback : message;
 }
 
+function caughtMessage(caught: unknown, fallback: string): string {
+  return caught instanceof Error && caught.message.trim() !== '' ? caught.message : fallback;
+}
+
 function csvCell(value: string): string {
   return /[",\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value;
 }
@@ -88,6 +93,7 @@ export function ProductsPage() {
   const [sort, setSort] = useState<ProductSort>('lastSeen');
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
   const [mergeSelection, setMergeSelection] = useState<ProductSummary[] | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const platformsQuery = useIpcQuery('platforms.list');
   const platforms: readonly Platform[] = Array.isArray(platformsQuery.data)
@@ -141,19 +147,43 @@ export function ProductsPage() {
     setSelectedIds(selected ? new Set(items.map((row) => row.id)) : new Set());
   };
 
-  const applyDecision = async (decision: ProductDecision): Promise<void> => {
-    await Promise.all(
-      selectedRows.map((row) => invokeIpc('products.update', { id: row.id, decision })),
-    );
+  /**
+   * Batch actions fail as a unit: the visible error names the action, and the
+   * selection is kept so the user can retry without re-picking rows.
+   */
+  const runBatchAction = async (
+    action: () => Promise<unknown>,
+    errorKey: string,
+  ): Promise<void> => {
+    setActionError(null);
+    try {
+      await action();
+    } catch (caught) {
+      setActionError(
+        t(errorKey, {
+          message: caughtMessage(caught, t('products.actions.error.fallback')),
+        }),
+      );
+      return;
+    }
     setSelectedIds(new Set());
     refetchAll();
   };
 
-  const archiveSelected = async (): Promise<void> => {
-    await Promise.all(selectedRows.map((row) => invokeIpc('products.archive', { id: row.id })));
-    setSelectedIds(new Set());
-    refetchAll();
-  };
+  const applyDecision = (decision: ProductDecision): Promise<void> =>
+    runBatchAction(
+      () =>
+        Promise.all(
+          selectedRows.map((row) => invokeIpc('products.update', { id: row.id, decision })),
+        ),
+      'products.actions.error.decision',
+    );
+
+  const archiveSelected = (): Promise<void> =>
+    runBatchAction(
+      () => Promise.all(selectedRows.map((row) => invokeIpc('products.archive', { id: row.id }))),
+      'products.actions.error.archive',
+    );
 
   const resolveMatch = async (input: MergeResolveInput): Promise<unknown> => {
     const result = await invokeIpc('products.resolveMatch', input);
@@ -221,7 +251,7 @@ export function ProductsPage() {
     price: t('products.merge.price'),
     confidence: t('products.merge.confidence'),
     mixedCurrencies: t('products.price.mixed'),
-    notAvailable: '—',
+    notAvailable: MISSING_VALUE,
   };
 
   const [mergeFirst, ...mergeRest] = mergeSelection ?? [];
@@ -275,6 +305,7 @@ export function ProductsPage() {
             onClick={() => {
               setView(option);
               setMergeSelection(null);
+              setActionError(null);
             }}
           >
             {t(`products.views.${option}`)}
@@ -314,8 +345,18 @@ export function ProductsPage() {
               : t('products.count', { count: total })}
           </p>
 
+          {actionError === null ? null : (
+            <p role="alert" className="text-sm text-destructive">
+              {actionError}
+            </p>
+          )}
+
           {selectedRows.length === 0 ? null : (
-            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2">
+            <div
+              role="group"
+              aria-label={t('products.actions.label')}
+              className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2"
+            >
               <span className="text-sm text-muted-foreground">
                 {t('products.selection.count', { count: selectedRows.length })}
               </span>
@@ -367,6 +408,7 @@ export function ProductsPage() {
                 variant="ghost"
                 onClick={() => {
                   setSelectedIds(new Set());
+                  setActionError(null);
                 }}
               >
                 {t('products.actions.clearSelection')}

@@ -1,10 +1,17 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { I18nProvider } from '../i18n';
 import { ProductsPage } from './products';
 
-const { useIpcQueryMock } = vi.hoisted(() => ({ useIpcQueryMock: vi.fn() }));
+const { invokeIpcMock, useIpcQueryMock } = vi.hoisted(() => ({
+  invokeIpcMock: vi.fn(),
+  useIpcQueryMock: vi.fn(),
+}));
+vi.mock('../lib/ipc', () => ({
+  invokeIpc: (...args: unknown[]) => invokeIpcMock(...args),
+}));
 vi.mock('../hooks/use-ipc-query', () => ({
   useIpcQuery: (...args: unknown[]) => useIpcQueryMock(...args),
 }));
@@ -40,6 +47,7 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
+  invokeIpcMock.mockReset();
   useIpcQueryMock.mockReset();
   useIpcQueryMock.mockImplementation((channel: string) => {
     if (channel === 'products.list') return queryResult({ items: [row], total: 1 });
@@ -50,7 +58,7 @@ beforeEach(() => {
 });
 
 describe('ProductsPage', () => {
-  it('renders decision columns and missing values as dashes', () => {
+  it('renders decision columns with formatted price and margin', () => {
     render(
       <I18nProvider initialLocale="en">
         <ProductsPage />
@@ -76,5 +84,65 @@ describe('ProductsPage', () => {
       </I18nProvider>,
     );
     expect(screen.getByText('No products yet')).toBeInTheDocument();
+  });
+
+  it('renders missing metrics as dashes instead of zero', () => {
+    useIpcQueryMock.mockImplementation((channel: string) => {
+      if (channel === 'products.list') {
+        return queryResult({
+          items: [
+            {
+              ...row,
+              id: 'p2',
+              canonicalName: 'Sparse product',
+              priceRanges: [],
+              reviewCount: undefined,
+              reviewCoverage: 0,
+              opportunityScore: undefined,
+              profitMargin: undefined,
+              lastSeenAt: undefined,
+            },
+          ],
+          total: 1,
+        });
+      }
+      if (channel === 'products.listMatches') return queryResult({ groups: [], total: 0 });
+      if (channel === 'platforms.list') return queryResult([]);
+      return queryResult(undefined);
+    });
+
+    render(
+      <I18nProvider initialLocale="en">
+        <ProductsPage />
+      </I18nProvider>,
+    );
+
+    // Price, reviews, opportunity, margin and last seen are all absent.
+    expect(screen.getAllByText('—')).toHaveLength(5);
+  });
+
+  it('surfaces batch action errors and keeps the selection', async () => {
+    const user = userEvent.setup();
+    invokeIpcMock.mockRejectedValue(new Error('disk full'));
+
+    render(
+      <I18nProvider initialLocale="en">
+        <ProductsPage />
+      </I18nProvider>,
+    );
+
+    await user.click(screen.getByRole('checkbox', { name: 'Select Linen tote' }));
+    const bulk = screen.getByRole('group', { name: 'Bulk actions' });
+    await user.click(within(bulk).getByRole('button', { name: 'Pursue' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Could not update the selected products: disk full',
+    );
+    expect(invokeIpcMock).toHaveBeenCalledWith('products.update', {
+      id: 'p1',
+      decision: 'pursue',
+    });
+    // The failed batch keeps the selection so the user can retry.
+    expect(screen.getByRole('checkbox', { name: 'Select Linen tote' })).toBeChecked();
   });
 });

@@ -67,6 +67,10 @@ export const zh: Record<string, string> = {
   'actions.archive': '归档',
   'actions.exportCsv': '导出 CSV',
   'actions.clearSelection': '取消选择',
+  'actions.label': '批量操作',
+  'actions.error.decision': '无法更新所选产品的决策：{message}',
+  'actions.error.archive': '无法归档所选产品：{message}',
+  'actions.error.fallback': '操作失败，请重试。',
 
   'merge.title': '合并审核',
   'merge.description': '确认同一产品的匹配提案，或忽略错误的提案。',
@@ -156,6 +160,10 @@ export const en: Record<string, string> = {
   'actions.archive': 'Archive',
   'actions.exportCsv': 'Export CSV',
   'actions.clearSelection': 'Clear selection',
+  'actions.label': 'Bulk actions',
+  'actions.error.decision': 'Could not update the selected products: {message}',
+  'actions.error.archive': 'Could not archive the selected products: {message}',
+  'actions.error.fallback': 'The action failed. Try again.',
 
   'merge.title': 'Merge review',
   'merge.description': 'Confirm matches for the same product, or ignore proposals that are wrong.',
