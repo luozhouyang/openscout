@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   ProductDetailSchema,
+  ProductListInputSchema,
   ProductListResultSchema,
   ProductResolveMatchInputSchema,
   ProductUpdateInputSchema,
@@ -44,6 +45,13 @@ describe('product workspace contracts', () => {
     expect(ProductResolveMatchInputSchema.parse({ matchId: 'm1', action: 'reject' })).toEqual({
       matchId: 'm1',
       action: 'reject',
+    });
+  });
+
+  it('accepts the archived view flag in the product list input', () => {
+    expect(ProductListInputSchema.parse({ status: 'archived', includeArchived: true })).toEqual({
+      status: 'archived',
+      includeArchived: true,
     });
   });
 

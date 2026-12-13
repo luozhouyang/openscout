@@ -106,6 +106,7 @@ export const ProductListInputSchema = z.object({
   platformId: z.string().min(1).optional(),
   status: ProductStatusSchema.optional(),
   decision: ProductDecisionSchema.optional(),
+  includeArchived: z.boolean().optional(),
   sort: z.enum(['lastSeen', 'opportunityScore', 'profitMargin', 'reviewCount', 'name']).optional(),
   limit: z.number().int().positive().max(100).optional(),
   offset: z.number().int().nonnegative().optional(),
