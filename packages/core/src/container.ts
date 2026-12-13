@@ -12,10 +12,13 @@ import {
   EvidenceRepository,
   KeywordRepository,
   ListingRepository,
+  MatchRepository,
   NicheRepository,
   ObservationRepository,
   OpportunityRepository,
   PlatformRepository,
+  ProductLinkRepository,
+  ProductRepository,
   ProfitRepository,
   ResearchRepository,
   ResearchRunRepository,
@@ -68,6 +71,7 @@ import {
   type CollectionTransport,
 } from './services/collection-service.ts';
 import { syncPlatformCatalogue } from './services/platform-catalogue.ts';
+import { ProductService } from './services/product-service.ts';
 import { ResearchService } from './services/research-service.ts';
 import { createOpportunityWriter } from './services/opportunity-writer.ts';
 import { ResearchRunService, type ReportWriterPort } from './services/research-run-service.ts';
@@ -170,6 +174,8 @@ export interface CoreRepositories {
   observations: ObservationRepository;
   opportunities: OpportunityRepository;
   platforms: PlatformRepository;
+  productLinks: ProductLinkRepository;
+  products: ProductRepository;
   profits: ProfitRepository;
   research: ResearchRepository;
   reviews: ReviewRepository;
@@ -198,6 +204,7 @@ export interface CoreContainer {
   researchRunService: ResearchRunService;
   socialIngestService: SocialIngestService;
   socialCaptureService: SocialCaptureService;
+  products: ProductService;
   dataEngine: {
     runPipeline: typeof runDataPipeline;
     normalizeListing: typeof normalizeListing;
@@ -256,6 +263,8 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
       observations: new ObservationRepository(database.db),
       opportunities: new OpportunityRepository(database.db),
       platforms: new PlatformRepository(database.db),
+      productLinks: new ProductLinkRepository(database.db),
+      products: new ProductRepository(database.db),
       profits: new ProfitRepository(database.db),
       research: new ResearchRepository(database.db),
       reviews: new ReviewRepository(database.db),
@@ -346,6 +355,20 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
     // as partial instead of being resumed with a missing extension stream.
     socialCaptureService.sweepIdleSessions();
 
+    const productService = new ProductService({
+      db: database.db,
+      products: repositories.products,
+      links: repositories.productLinks,
+      listings: repositories.listings,
+      matches: new MatchRepository(database.db),
+      profits: repositories.profits,
+      evidence: repositories.evidence,
+      opportunities: repositories.opportunities,
+    });
+    // Startup backfill: existing listings get a provisional product so the
+    // product workspace is populated on first open. Failures propagate.
+    productService.backfillFromListings();
+
     return {
       database,
       ownsDatabase,
@@ -360,6 +383,7 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
       researchRunService,
       socialIngestService,
       socialCaptureService,
+      products: productService,
       dataEngine: {
         runPipeline: runDataPipeline,
         normalizeListing,
