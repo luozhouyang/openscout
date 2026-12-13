@@ -88,6 +88,21 @@ describe('ProductDetailPage', () => {
     expect(screen.queryByText('Analysis is not wired yet')).not.toBeInTheDocument();
   });
 
+  it('shows the period selector only on the demand tab', async () => {
+    const user = userEvent.setup();
+    render(
+      <I18nProvider initialLocale="en">
+        <ProductDetailPage productId="p1" />
+      </I18nProvider>,
+    );
+
+    await user.click(screen.getByRole('tab', { name: 'Demand & trends' }));
+    expect(screen.getByRole('group', { name: 'Period' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('tab', { name: 'Competition' }));
+    expect(screen.queryByRole('group', { name: 'Period' })).not.toBeInTheDocument();
+  });
+
   it('shows an honest missing state when the product does not exist', () => {
     useIpcQueryMock.mockImplementation(() => ({
       data: undefined,

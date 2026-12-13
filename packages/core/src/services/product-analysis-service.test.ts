@@ -435,6 +435,31 @@ describe('ProductAnalysisService demand analysis', () => {
     ]);
   });
 
+  it('warns about market currency mismatch and mixed currencies', async () => {
+    addListing('l3', { price: 18, currency: 'EUR' });
+    addObservation('l1', { reviewCount: 12, evidenceId: 'ev-l1' });
+    addObservation('l3', { reviewCount: 5, evidenceId: 'ev-l3' });
+
+    const result = await service.getDemandAnalysis({
+      productId: 'p1',
+      market: MARKET,
+      period: PERIOD,
+    });
+
+    expect(result.warnings).toContain('product.marketCurrencyMismatch');
+    expect(result.warnings).toContain('product.mixedCurrencies');
+
+    const call = intelligence.validateMarket.mock.calls.at(0)?.[0];
+    expect(call).toBeDefined();
+    if (call === undefined) {
+      throw new Error('expected the analysis engine to be called');
+    }
+    expect(call.listings).toEqual([
+      { reviewCount: 12, price: 20, evidenceIds: ['ev-l1'] },
+      { reviewCount: 5, evidenceIds: ['ev-l3'] },
+    ]);
+  });
+
   it('keeps other-currency listings out of price metrics but in the evidence', async () => {
     addListing('l3', { price: 18, currency: 'EUR' });
     addObservation('l1', { reviewCount: 12, evidenceId: 'ev-l1' });

@@ -210,6 +210,7 @@ export function ProductDetailPage({ productId }: ProductDetailPageProps = {}) {
               onMarketChange={setSelectedMarketId}
               days={analysisDays}
               onDaysChange={setAnalysisDays}
+              showPeriod={tab === 'demand'}
             />
           ) : null}
           <div className="pt-2">{renderTab(detail)}</div>

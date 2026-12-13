@@ -329,7 +329,7 @@ function toListRow(row: RawProductRow): ProductListRowRecord {
     canonicalName: row.canonical_name,
     status: row.status as ProductStatus,
     decision: row.decision as ProductDecision,
-    platforms: row.platforms === null ? [] : row.platforms.split(','),
+    platforms: row.platforms === null ? [] : row.platforms.split(',').sort(),
     listingCount,
     priceRanges: parseJson<ProductPriceRange[]>(row.price_ranges_json, []),
     ...(row.review_count === null ? {} : { reviewCount: row.review_count }),

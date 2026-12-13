@@ -149,7 +149,7 @@ function ProductCountCard({
 export function ProductCards() {
   const t = useT();
   const provisional = useIpcQuery('products.list', { status: 'provisional', limit: 5 });
-  const matches = useIpcQuery('products.listMatches', { limit: 1 });
+  const matches = useIpcQuery('products.listMatches', { limit: 5 });
   const watch = useIpcQuery('products.list', { decision: 'watch', limit: 5 });
   const pursue = useIpcQuery('products.list', { decision: 'pursue', limit: 5 });
 

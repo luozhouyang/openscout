@@ -15,6 +15,7 @@ import { Textarea } from '@product-scout/ui/components/textarea';
 import { CircleAlert, CircleCheck } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
+import { ANALYSIS_WARNING_KEYS } from './analysis/analysis-ui';
 import { redactFailureReason } from '../../components/task-diagnostics';
 import { useT } from '../../i18n';
 import { invokeIpc } from '../../lib/ipc';
@@ -278,9 +279,10 @@ export function ProductOverview({ detail, onChanged }: ProductOverviewProps) {
             <p className="text-sm text-muted-foreground">{MISSING_VALUE}</p>
           ) : (
             <ul className="flex list-disc flex-col gap-1 pl-5 text-sm text-muted-foreground">
-              {detail.warnings.map((warning) => (
-                <li key={warning}>{warning}</li>
-              ))}
+              {detail.warnings.map((warning, index) => {
+                const key = ANALYSIS_WARNING_KEYS[warning];
+                return <li key={`${index}:${warning}`}>{key === undefined ? warning : t(key)}</li>;
+              })}
             </ul>
           )}
         </CardContent>

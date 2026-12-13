@@ -105,7 +105,7 @@ export function productTools(services: McpServices): McpToolDefinition[] {
           ...(input.decision === undefined ? {} : { decision: input.decision }),
         });
         return {
-          status: result.items.length > 0 ? ('ok' as const) : ('not_found' as const),
+          status: 'ok' as const,
           warnings: result.total === 0 ? ['no persisted products matched the filters'] : [],
           evidenceIds: [],
           items: result.items,

@@ -78,6 +78,8 @@ export const ANALYSIS_WARNING_KEYS: Readonly<Record<string, string>> = Object.fr
   'product.reviewsMissing': 'products.detail.analysis.warning.reviewsMissing',
   'product.reviewsWithoutEvidence': 'products.detail.analysis.warning.reviewsWithoutEvidence',
   'product.priceSignalsMissing': 'products.detail.analysis.warning.priceSignalsMissing',
+  'product.marketCurrencyMismatch': 'products.detail.analysis.warning.marketCurrencyMismatch',
+  'product.mixedCurrencies': 'products.detail.analysis.warning.mixedCurrencies',
 });
 
 /**
@@ -89,6 +91,8 @@ export const DEMAND_WARNING_CODES = Object.freeze([
   'product.noOwnListings',
   'product.keywordsMissing',
   'product.keywordNotTaggedToMarket',
+  'product.marketCurrencyMismatch',
+  'product.mixedCurrencies',
 ]);
 
 export const COMPETITION_WARNING_CODES = Object.freeze([
@@ -96,6 +100,8 @@ export const COMPETITION_WARNING_CODES = Object.freeze([
   'product.competitorsMissing',
   'product.reviewsMissing',
   'product.reviewsWithoutEvidence',
+  'product.marketCurrencyMismatch',
+  'product.mixedCurrencies',
 ]);
 
 export const CUSTOMER_WARNING_CODES = Object.freeze([

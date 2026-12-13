@@ -84,28 +84,32 @@ export class NicheRepository {
 
   /** Replaces the niche's keyword cohort with the given keyword ids. */
   replaceKeywords(nicheId: string, keywordIds: readonly string[]): void {
-    this.db.delete(nicheKeywords).where(eq(nicheKeywords.nicheId, nicheId)).run();
+    this.db.transaction(() => {
+      this.db.delete(nicheKeywords).where(eq(nicheKeywords.nicheId, nicheId)).run();
 
-    const unique = [...new Set(keywordIds.filter((id) => id.trim().length > 0))];
-    if (unique.length > 0) {
-      this.db
-        .insert(nicheKeywords)
-        .values(unique.map((keywordId) => ({ nicheId, keywordId, weight: 1 })))
-        .run();
-    }
+      const unique = [...new Set(keywordIds.filter((id) => id.trim().length > 0))];
+      if (unique.length > 0) {
+        this.db
+          .insert(nicheKeywords)
+          .values(unique.map((keywordId) => ({ nicheId, keywordId, weight: 1 })))
+          .run();
+      }
+    });
   }
 
   /** Replaces the niche's listing membership with the given listing ids. */
   replaceListings(nicheId: string, listingIds: readonly string[]): void {
-    this.db.delete(nicheListings).where(eq(nicheListings.nicheId, nicheId)).run();
+    this.db.transaction(() => {
+      this.db.delete(nicheListings).where(eq(nicheListings.nicheId, nicheId)).run();
 
-    const unique = [...new Set(listingIds.filter((id) => id.trim().length > 0))];
-    if (unique.length > 0) {
-      this.db
-        .insert(nicheListings)
-        .values(unique.map((listingId) => ({ nicheId, listingId, createdAt: nowIso() })))
-        .run();
-    }
+      const unique = [...new Set(listingIds.filter((id) => id.trim().length > 0))];
+      if (unique.length > 0) {
+        this.db
+          .insert(nicheListings)
+          .values(unique.map((listingId) => ({ nicheId, listingId, createdAt: nowIso() })))
+          .run();
+      }
+    });
   }
 
   /** Listing ids linked to the niche, sorted ascending. */

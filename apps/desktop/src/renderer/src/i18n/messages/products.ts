@@ -129,6 +129,10 @@ export const zh: Record<string, string> = {
   'detail.analysis.warning.reviewsMissing': '采集自有评论后才能进行客户分析',
   'detail.analysis.warning.reviewsWithoutEvidence': '部分评论没有证据 ID，无法支撑主题，已排除。',
   'detail.analysis.warning.priceSignalsMissing': '尚无已存储的价格信号，价格敏感度保持未知。',
+  'detail.analysis.warning.marketCurrencyMismatch':
+    '部分自有 Listing 的币种与所选市场不一致，其价格已排除在价格指标之外。',
+  'detail.analysis.warning.mixedCurrencies':
+    '自有 Listing 使用多种币种，价格信号无法直接合并比较。',
   'detail.analysis.metric.confidence': '置信度 {percent}',
   'detail.analysis.demand.searchDemand': '搜索需求',
   'detail.analysis.demand.listingCount': '自有 Listing 数',
@@ -416,6 +420,10 @@ export const en: Record<string, string> = {
     'Some reviews carry no evidence id and cannot ground a theme; they were excluded.',
   'detail.analysis.warning.priceSignalsMissing':
     'No persisted price signals are available; price sensitivity stays unknown.',
+  'detail.analysis.warning.marketCurrencyMismatch':
+    'Some own listings are priced in another currency than the selected market; their prices were excluded from price metrics.',
+  'detail.analysis.warning.mixedCurrencies':
+    'Own listings use more than one currency, so their price signals cannot be merged directly.',
   'detail.analysis.metric.confidence': 'Confidence {percent}',
   'detail.analysis.demand.searchDemand': 'Search demand',
   'detail.analysis.demand.listingCount': 'Own listings',

@@ -120,6 +120,8 @@ export const PRODUCT_ANALYSIS_WARNINGS = {
   reviewsMissing: 'product.reviewsMissing',
   reviewsWithoutEvidence: 'product.reviewsWithoutEvidence',
   priceSignalsMissing: 'product.priceSignalsMissing',
+  marketCurrencyMismatch: 'product.marketCurrencyMismatch',
+  mixedCurrencies: 'product.mixedCurrencies',
 } as const;
 
 /** Competition and customer analysis are not period-scoped; scope resolution still needs bounds. */
@@ -250,13 +252,28 @@ export class ProductAnalysisService {
     const period = { start: input.period.start, end: input.period.end };
     const keywordIds = uniqueStrings(scope.keywords.confirmed.map((link) => link.keywordId));
 
+    // Prices only compare inside one currency; say so instead of silently
+    // dropping the listings priced in another one.
+    const ownCurrencies = uniqueStrings(
+      scope.ownListings
+        .map((listing) => listing.currency)
+        .filter((currency): currency is string => currency !== undefined && currency.length > 0),
+    );
+    const warnings = [...scope.warnings];
+    if (ownCurrencies.some((currency) => currency !== input.market.currency)) {
+      warnings.push(PRODUCT_ANALYSIS_WARNINGS.marketCurrencyMismatch);
+    }
+    if (ownCurrencies.length > 1) {
+      warnings.push(PRODUCT_ANALYSIS_WARNINGS.mixedCurrencies);
+    }
+
     if (keywordIds.length === 0) {
       return {
         status: 'insufficient_data',
         marketId: input.market.id,
         period,
         trendPoints: [],
-        warnings: uniqueStrings(scope.warnings),
+        warnings: uniqueStrings(warnings),
         evidenceIds: scope.evidenceIds,
       };
     }
@@ -349,7 +366,7 @@ export class ProductAnalysisService {
       ...(priceDistribution === undefined ? {} : { priceDistribution }),
       ...(seasonality === undefined ? {} : { seasonality }),
       trendPoints,
-      warnings: uniqueStrings([...scope.warnings, ...metrics.warnings]),
+      warnings: uniqueStrings([...warnings, ...metrics.warnings]),
       evidenceIds: uniqueEvidenceIds([
         ...listingEvidence,
         ...collectMetricEvidence(metrics),

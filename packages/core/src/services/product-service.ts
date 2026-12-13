@@ -210,6 +210,9 @@ export class ProductService {
    */
   update(id: string, patch: ProductUpdatePatch): ProductRecord {
     const product = this.requireProduct(id);
+    if (product.status === 'archived') {
+      throw new AppError('INVALID_INPUT', `PRODUCT_ARCHIVED: product ${id} is archived`);
+    }
     if (patch.status !== undefined) {
       this.assertStatusChange(product, patch.status);
     }

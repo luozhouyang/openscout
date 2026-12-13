@@ -359,6 +359,13 @@ describe('ProductService status guards', () => {
     expect(() => service.update('empty', { status: 'provisional' })).toThrow(/PRODUCT_ARCHIVED/);
   });
 
+  it('refuses metadata and decision edits on an archived product', () => {
+    products.create({ id: 'empty', canonicalName: 'Empty product' });
+    service.archive('empty');
+    expect(() => service.update('empty', { decision: 'pursue' })).toThrow(/PRODUCT_ARCHIVED/);
+    expect(() => service.update('empty', { canonicalName: 'Renamed' })).toThrow(/PRODUCT_ARCHIVED/);
+  });
+
   it('archives only products without their own listings', () => {
     const product = service.ensureProductForListing(seedListing('l1'));
     expect(() => service.archive(product.id)).toThrow(/PRODUCT_ARCHIVED/);

@@ -159,6 +159,19 @@ describe('product MCP tools', () => {
     expect(result.warnings).toEqual([]);
   });
 
+  it('returns ok for a successful empty list', async () => {
+    const registry = registryFor(createPort({ list: () => ({ items: [], total: 0 }) }));
+    const result = (await registry.call('list_products', {}, {})) as {
+      status: string;
+      total: number;
+      warnings: string[];
+    };
+
+    expect(result.status).toBe('ok');
+    expect(result.total).toBe(0);
+    expect(result.warnings).toEqual(['no persisted products matched the filters']);
+  });
+
   it('returns a not_found result for an unknown product', async () => {
     const registry = registryFor(createPort());
     const result = (await registry.call('get_product', { id: 'missing' }, {})) as {
