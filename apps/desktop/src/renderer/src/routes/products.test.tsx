@@ -121,6 +121,35 @@ describe('ProductsPage', () => {
     expect(screen.getAllByText('—')).toHaveLength(5);
   });
 
+  it('disables batch writes but keeps export on the archived view', async () => {
+    const user = userEvent.setup();
+    useIpcQueryMock.mockImplementation((channel: string) => {
+      if (channel === 'products.list') {
+        return queryResult({ items: [{ ...row, status: 'archived' }], total: 1 });
+      }
+      if (channel === 'products.listMatches') return queryResult({ groups: [], total: 0 });
+      if (channel === 'platforms.list') return queryResult([]);
+      return queryResult(undefined);
+    });
+
+    render(
+      <I18nProvider initialLocale="en">
+        <ProductsPage />
+      </I18nProvider>,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Archived' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Select Linen tote' }));
+
+    const bulk = screen.getByRole('group', { name: 'Bulk actions' });
+    expect(within(bulk).getByRole('button', { name: 'Merge selected' })).toBeDisabled();
+    expect(within(bulk).getByRole('button', { name: 'Watch' })).toBeDisabled();
+    expect(within(bulk).getByRole('button', { name: 'Pursue' })).toBeDisabled();
+    expect(within(bulk).getByRole('button', { name: 'Reject' })).toBeDisabled();
+    expect(within(bulk).getByRole('button', { name: 'Archive' })).toBeDisabled();
+    expect(within(bulk).getByRole('button', { name: 'Export CSV' })).toBeEnabled();
+  });
+
   it('surfaces batch action errors and keeps the selection', async () => {
     const user = userEvent.setup();
     invokeIpcMock.mockRejectedValue(new Error('disk full'));
@@ -133,6 +162,7 @@ describe('ProductsPage', () => {
 
     await user.click(screen.getByRole('checkbox', { name: 'Select Linen tote' }));
     const bulk = screen.getByRole('group', { name: 'Bulk actions' });
+    expect(within(bulk).getByRole('button', { name: 'Pursue' })).toBeEnabled();
     await user.click(within(bulk).getByRole('button', { name: 'Pursue' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(

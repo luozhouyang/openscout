@@ -44,6 +44,8 @@ function summaryLine(parts: readonly (string | undefined)[]): string {
 export function ProductOverview({ detail, onChanged }: ProductOverviewProps) {
   const t = useT();
   const { product } = detail;
+  // Archived products are read-only; the service rejects every update.
+  const readOnly = product.status === 'archived';
   const [name, setName] = useState(product.canonicalName);
   const [description, setDescription] = useState(product.description ?? '');
   const [notes, setNotes] = useState(product.notes ?? '');
@@ -111,6 +113,7 @@ export function ProductOverview({ detail, onChanged }: ProductOverviewProps) {
             <Textarea
               id="product-detail-description"
               value={description}
+              disabled={readOnly}
               onChange={(event) => setDescription(event.target.value)}
             />
           </div>
@@ -119,11 +122,16 @@ export function ProductOverview({ detail, onChanged }: ProductOverviewProps) {
             <Textarea
               id="product-detail-notes"
               value={notes}
+              disabled={readOnly}
               onChange={(event) => setNotes(event.target.value)}
             />
           </div>
           <div>
-            <Button type="button" disabled={saving || name.trim() === ''} onClick={save}>
+            <Button
+              type="button"
+              disabled={readOnly || saving || name.trim() === ''}
+              onClick={save}
+            >
               {saving ? t('products.detail.header.saving') : t('products.detail.header.save')}
             </Button>
           </div>

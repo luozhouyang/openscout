@@ -31,6 +31,8 @@ export function ProductDetailHeader({ product, onChanged }: ProductDetailHeaderP
   const [pending, setPending] = useState<'status' | 'decision' | 'archive' | undefined>(undefined);
   const [error, setError] = useState<string | undefined>(undefined);
   const [archived, setArchived] = useState(false);
+  // Archived products are read-only; the service rejects every update.
+  const readOnly = product.status === 'archived';
 
   const update = (
     kind: 'status' | 'decision',
@@ -82,18 +84,28 @@ export function ProductDetailHeader({ product, onChanged }: ProductDetailHeaderP
             <a className={buttonVariants({ variant: 'ghost', size: 'sm' })} href="#/products">
               {t('products.detail.back')}
             </a>
-            <a
-              className={buttonVariants({ variant: 'outline', size: 'sm' })}
-              href="#/products"
-              title={t('products.detail.header.mergeHint')}
-            >
-              {t('products.detail.header.merge')}
-            </a>
+            {readOnly ? (
+              <span
+                className={buttonVariants({ variant: 'outline', size: 'sm' })}
+                aria-disabled="true"
+                title={t('products.detail.header.mergeHint')}
+              >
+                {t('products.detail.header.merge')}
+              </span>
+            ) : (
+              <a
+                className={buttonVariants({ variant: 'outline', size: 'sm' })}
+                href="#/products"
+                title={t('products.detail.header.mergeHint')}
+              >
+                {t('products.detail.header.merge')}
+              </a>
+            )}
             <Button
               type="button"
               variant="outline"
               size="sm"
-              disabled={pending === 'archive' || product.status === 'archived'}
+              disabled={pending === 'archive' || readOnly}
               onClick={archive}
             >
               {pending === 'archive'
@@ -113,7 +125,7 @@ export function ProductDetailHeader({ product, onChanged }: ProductDetailHeaderP
             id="product-status"
             className={selectClassName}
             value={product.status}
-            disabled={pending === 'status'}
+            disabled={readOnly || pending === 'status'}
             onChange={(event) => {
               update('status', { status: event.target.value as ProductStatus });
             }}
@@ -133,7 +145,7 @@ export function ProductDetailHeader({ product, onChanged }: ProductDetailHeaderP
             id="product-decision"
             className={selectClassName}
             value={product.decision}
-            disabled={pending === 'decision'}
+            disabled={readOnly || pending === 'decision'}
             onChange={(event) => {
               update('decision', { decision: event.target.value as ProductDecision });
             }}

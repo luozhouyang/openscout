@@ -120,6 +120,8 @@ export function ProductsPage() {
   );
   const badgeQuery = useIpcQuery('products.listMatches', { limit: 1 });
 
+  // Archived rows are read-only, so batch writes are disabled in that view.
+  const archivedView = view === 'archived';
   const items = listQuery.data?.items ?? [];
   const total = listQuery.data?.total ?? 0;
   const pendingTotal = badgeQuery.data?.total ?? 0;
@@ -363,7 +365,7 @@ export function ProductsPage() {
               <Button
                 type="button"
                 size="sm"
-                disabled={selectedRows.length < 2}
+                disabled={archivedView || selectedRows.length < 2}
                 onClick={() => {
                   setMergeSelection(selectedRows);
                 }}
@@ -380,6 +382,7 @@ export function ProductsPage() {
                   type="button"
                   size="sm"
                   variant="outline"
+                  disabled={archivedView}
                   onClick={() => {
                     void applyDecision(decision);
                   }}
@@ -391,6 +394,7 @@ export function ProductsPage() {
                 type="button"
                 size="sm"
                 variant="outline"
+                disabled={archivedView}
                 onClick={() => {
                   void archiveSelected();
                 }}

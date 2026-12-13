@@ -88,6 +88,54 @@ describe('ProductDetailPage', () => {
     expect(screen.queryByText('Analysis is not wired yet')).not.toBeInTheDocument();
   });
 
+  it('keeps product controls enabled for an active product', () => {
+    render(
+      <I18nProvider initialLocale="en">
+        <ProductDetailPage productId="p1" />
+      </I18nProvider>,
+    );
+
+    expect(screen.getByLabelText('Status')).toBeEnabled();
+    expect(screen.getByLabelText('Decision')).toBeEnabled();
+    expect(screen.getByLabelText('Description')).toBeEnabled();
+    expect(screen.getByLabelText('Notes')).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Archive' })).toBeEnabled();
+    expect(screen.getByRole('link', { name: 'Merge with another product' })).toBeInTheDocument();
+  });
+
+  it('disables product edits but keeps navigation for an archived product', () => {
+    const archivedDetail = {
+      ...detail,
+      product: { ...detail.product, status: 'archived' },
+    };
+    useIpcQueryMock.mockImplementation((channel: string) =>
+      channel === 'products.get'
+        ? { data: archivedDetail, isLoading: false, error: null, refetch: vi.fn() }
+        : { data: undefined, isLoading: false, error: null, refetch: vi.fn() },
+    );
+
+    render(
+      <I18nProvider initialLocale="en">
+        <ProductDetailPage productId="p1" />
+      </I18nProvider>,
+    );
+
+    expect(screen.getByLabelText('Status')).toBeDisabled();
+    expect(screen.getByLabelText('Decision')).toBeDisabled();
+    expect(screen.getByLabelText('Description')).toBeDisabled();
+    expect(screen.getByLabelText('Notes')).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Archive' })).toBeDisabled();
+    expect(
+      screen.queryByRole('link', { name: 'Merge with another product' }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Back to products' })).toHaveAttribute(
+      'href',
+      '#/products',
+    );
+  });
+
   it('shows the period selector only on the demand tab', async () => {
     const user = userEvent.setup();
     render(
