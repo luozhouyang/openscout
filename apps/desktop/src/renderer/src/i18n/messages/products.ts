@@ -186,6 +186,7 @@ export const zh: Record<string, string> = {
   'detail.evidence.columns.actions': '操作',
   'detail.social.link': '打开社媒发现',
   'detail.social.description': '社媒采集与评论为该产品提供依据。',
+  'detail.social.empty': '暂无关联社媒帖子',
 };
 
 export const en: Record<string, string> = {
@@ -378,4 +379,5 @@ export const en: Record<string, string> = {
   'detail.evidence.columns.actions': 'Actions',
   'detail.social.link': 'Open social discovery',
   'detail.social.description': 'Social captures and comments inform this product.',
+  'detail.social.empty': 'No social posts linked to this product yet',
 };

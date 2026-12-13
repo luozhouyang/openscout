@@ -120,6 +120,12 @@ export const SocialPostsListInputSchema = PaginationSchema.extend({
   platform: SocialPlatformSchema.optional(),
   /** Case-insensitive full-text query over title and text. */
   query: z.string().trim().min(1).max(200).optional(),
+  /**
+   * Restrict the feed to posts linked to this product's listings.
+   *
+   * Absent keeps the unfiltered workspace feed unchanged.
+   */
+  productId: IdSchema.optional(),
 });
 
 export type SocialPostsListInput = z.infer<typeof SocialPostsListInputSchema>;

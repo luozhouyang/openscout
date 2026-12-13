@@ -11,6 +11,7 @@ import { ProductEvidencePanel } from '../features/products/product-evidence-pane
 import { ProductOverview } from '../features/products/product-overview';
 import { ProductQuotesPanel } from '../features/products/product-quotes-panel';
 import { ProductReportsPanel } from '../features/products/product-reports-panel';
+import { ProductSocialPanel } from '../features/products/product-social-panel';
 import { useIpcQuery } from '../hooks/use-ipc-query';
 import { useT } from '../i18n';
 import { ProfitCalculator } from '../features/profit/profit-calculator';
@@ -116,6 +117,7 @@ export function ProductDetailPage({ productId }: ProductDetailPageProps = {}) {
               </a>{' '}
               — {t('products.detail.social.description')}
             </p>
+            <ProductSocialPanel productId={product.product.id} />
             <ProductEvidencePanel productId={product.product.id} />
           </div>
         );

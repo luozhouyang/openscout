@@ -20,8 +20,10 @@ import {
   SOCIAL_IPC_CHANNELS,
   SOCIAL_POSTS_PAGE_SIZE,
   SOCIAL_POSTS_PAGE_SIZE_MAX,
+  type ListingReadPort,
   type SocialCaptureControlPort,
   type SocialCommentReadPort,
+  type SocialPostListingReadPort,
   type SocialPostReadPort,
   type SocialPostRow,
   type SocialRunReadPort,
@@ -115,6 +117,22 @@ function fakeRuns(overrides: Partial<SocialRunReadPort> = {}): SocialRunReadPort
   return {
     findById: vi.fn<SocialRunReadPort['findById']>(() => undefined),
     list: vi.fn<SocialRunReadPort['list']>(() => []),
+    ...overrides,
+  };
+}
+
+function fakeListings(overrides: Partial<ListingReadPort> = {}): ListingReadPort {
+  return {
+    listByProduct: vi.fn<ListingReadPort['listByProduct']>(() => []),
+    ...overrides,
+  };
+}
+
+function fakePostListings(
+  overrides: Partial<SocialPostListingReadPort> = {},
+): SocialPostListingReadPort {
+  return {
+    listByListingIds: vi.fn<SocialPostListingReadPort['listByListingIds']>(() => []),
     ...overrides,
   };
 }
@@ -679,6 +697,82 @@ describe('social.listPosts', () => {
     expect(listByPlatform).toHaveBeenCalledWith('tiktok', 2);
     expect(result.items.map((item) => item.id)).toEqual(['b']);
     expect(result.total).toBe(3);
+  });
+
+  it('filters posts linked to a product when productId is supplied', async () => {
+    const handlers = createSocialIpcHandlers({
+      posts: fakePosts({
+        findByIds: (ids) => ids.map((id) => postRow({ id, platform: 'reddit' })),
+      }),
+      listings: fakeListings({ listByProduct: () => [{ id: 'l1' }] }),
+      postListings: fakePostListings({ listByListingIds: () => [{ postId: 'p1' }] }),
+    });
+
+    const result = await handlers['social.listPosts']({ productId: 'prod-1' });
+
+    expect(result.items.map((item) => item.id)).toEqual(['p1']);
+    expect(result.total).toBe(1);
+    expect(result.warnings).toEqual([]);
+    expect(IpcMap['social.listPosts'].input.safeParse({ productId: 'prod-1' }).success).toBe(true);
+    expect(IpcMap['social.listPosts'].output.safeParse(result).success).toBe(true);
+  });
+
+  it('skips deleted posts, sorts newest first and pages after filtering', async () => {
+    const listByProduct = vi.fn<ListingReadPort['listByProduct']>(() => [
+      { id: 'l1' },
+      { id: 'l2' },
+    ]);
+    const listByListingIds = vi.fn<SocialPostListingReadPort['listByListingIds']>(() => [
+      { postId: 'p1' },
+      { postId: 'p2' },
+      { postId: 'p3' },
+    ]);
+    const findByIds = vi.fn<SocialPostReadPort['findByIds']>(() => [
+      postRow({ id: 'p1', lastSeenAt: '2026-12-01T00:00:00.000Z' }),
+      postRow({ id: 'p2', lastSeenAt: '2026-12-09T00:00:00.000Z' }),
+      postRow({
+        id: 'p3',
+        lastSeenAt: '2026-12-05T00:00:00.000Z',
+        deletedAt: '2026-12-06T00:00:00.000Z',
+      }),
+    ]);
+    const handlers = createSocialIpcHandlers({
+      posts: fakePosts({ findByIds }),
+      listings: fakeListings({ listByProduct }),
+      postListings: fakePostListings({ listByListingIds }),
+    });
+
+    const result = await handlers['social.listPosts']({
+      productId: 'prod-1',
+      limit: 1,
+      offset: 1,
+    });
+
+    expect(listByProduct).toHaveBeenCalledWith('prod-1');
+    expect(listByListingIds).toHaveBeenCalledWith(['l1', 'l2']);
+    expect(result.items.map((item) => item.id)).toEqual(['p1']);
+    expect(result.total).toBe(2);
+  });
+
+  it('returns an empty product feed when the product has no linked posts', async () => {
+    const findByIds = vi.fn<SocialPostReadPort['findByIds']>(() => []);
+    const handlers = createSocialIpcHandlers({
+      posts: fakePosts({ findByIds }),
+      listings: fakeListings(),
+      postListings: fakePostListings(),
+    });
+
+    const result = await handlers['social.listPosts']({ productId: 'prod-empty' });
+
+    expect(result).toEqual({ items: [], total: 0, warnings: [] });
+  });
+
+  it('reports NOT_IMPLEMENTED when the product link readers are not wired', async () => {
+    const handlers = createSocialIpcHandlers({ posts: fakePosts() });
+
+    await expect(handlers['social.listPosts']({ productId: 'prod-1' })).rejects.toMatchObject({
+      code: 'NOT_IMPLEMENTED',
+    });
   });
 
   it('omits absent fields and truncates a long summary text within the contract bound', async () => {
