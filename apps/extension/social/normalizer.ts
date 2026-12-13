@@ -36,6 +36,12 @@ export interface PageNormalizerOptions {
   /** Document URL that owns this normalizer; fixes the expected platform. */
   pageUrl: URL;
   /**
+   * Live document URL for SPA navigation. Social sites change the URL without a
+   * reload; comments must join the page the response belongs to, not the URL
+   * captured at document_start. Falls back to `pageUrl` when absent/throws.
+   */
+  getPageUrl?: () => URL;
+  /**
    * Clock used only when a caller bypasses the bridge with an invalid
    * `capturedAt`; the bridge already rejects such messages.
    */
@@ -147,6 +153,19 @@ function resolveCapturedAt(
 export function createPageNormalizer(options: PageNormalizerOptions): PageNormalizer {
   const { registry, queue, pageUrl } = options;
   const now = options.now ?? (() => new Date().toISOString());
+
+  /** Reads the live URL, falling back to the document_start URL on failure. */
+  function resolvePageUrl(): URL {
+    if (options.getPageUrl === undefined) {
+      return pageUrl;
+    }
+    try {
+      const live = options.getPageUrl();
+      return live instanceof URL ? live : pageUrl;
+    } catch {
+      return pageUrl;
+    }
+  }
   const seenPosts = new Set<string>();
   const seenComments = new Set<string>();
 
@@ -234,6 +253,7 @@ export function createPageNormalizer(options: PageNormalizerOptions): PageNormal
 
   async function acceptMessage(
     message: SocialHookObservation,
+    page: URL,
     result: PageNormalizerResult,
   ): Promise<void> {
     // Defense in depth: a rejection or throttle page is not data. The content
@@ -249,12 +269,9 @@ export function createPageNormalizer(options: PageNormalizerOptions): PageNormal
       return;
     }
 
-    const adapter = registry.forUrl(pageUrl);
+    const adapter = registry.forUrl(page);
     if (adapter === undefined) {
-      addWarning(
-        result,
-        `No social adapter is registered for the page host "${pageUrl.hostname}".`,
-      );
+      addWarning(result, `No social adapter is registered for the page host "${page.hostname}".`);
       return;
     }
 
@@ -274,19 +291,26 @@ export function createPageNormalizer(options: PageNormalizerOptions): PageNormal
       return;
     }
 
-    let matched: boolean;
-    try {
-      matched = adapter.matchesResponse(message.url) === true;
-    } catch (error) {
-      addWarning(
-        result,
-        `Adapter "${adapter.platform}" response check failed: ${errorMessage(error)}.`,
-      );
-      return;
-    }
-    if (!matched) {
-      addWarning(result, `No "${adapter.platform}" response rule matched the observed endpoint.`);
-      return;
+    // Embedded page JSON and DOM snapshots carry the page URL, not a network
+    // endpoint. They are platform-checked above and trusted only as far as the
+    // adapter's own shape validation; network responses must still match the
+    // adapter's fixture-backed endpoint list.
+    const source = message.source ?? 'network';
+    if (source === 'network') {
+      let matched: boolean;
+      try {
+        matched = adapter.matchesResponse(message.url) === true;
+      } catch (error) {
+        addWarning(
+          result,
+          `Adapter "${adapter.platform}" response check failed: ${errorMessage(error)}.`,
+        );
+        return;
+      }
+      if (!matched) {
+        addWarning(result, `No "${adapter.platform}" response rule matched the observed endpoint.`);
+        return;
+      }
     }
 
     const captured = resolveCapturedAt(message.capturedAt, now);
@@ -300,8 +324,9 @@ export function createPageNormalizer(options: PageNormalizerOptions): PageNormal
         url: message.url,
         ...(isHttpStatus(message.status) ? { status: message.status } : {}),
         body: message.body,
-        pageUrl,
+        pageUrl: page,
         capturedAt: captured.capturedAt,
+        source,
         ...(options.authState === undefined ? {} : { authState: options.authState }),
       });
     } catch (error) {
@@ -330,7 +355,7 @@ export function createPageNormalizer(options: PageNormalizerOptions): PageNormal
     async accept(message: SocialHookObservation): Promise<PageNormalizerResult> {
       const result: PageNormalizerResult = { posts: 0, comments: 0, warnings: [] };
       try {
-        await acceptMessage(message, result);
+        await acceptMessage(message, resolvePageUrl(), result);
       } catch (error) {
         addWarning(result, `Social normalization failed: ${errorMessage(error)}.`);
       }

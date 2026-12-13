@@ -49,6 +49,7 @@ describe('parseHookMessage source and origin', () => {
     expect(message?.url.href).toBe(RESPONSE_URL);
     expect(message?.status).toBe(200);
     expect(message?.contentType).toBe('application/json; charset=utf-8');
+    expect(message?.source).toBe('network');
     expect(message?.body).toEqual({ items: [] });
     expect(message?.capturedAt).toBe(CAPTURED_AT);
   });
@@ -78,6 +79,22 @@ describe('parseHookMessage source and origin', () => {
 
   it('never throws when the page URL is not a URL', () => {
     expect(parseHookMessage(event(), undefined as unknown as URL, SOURCE)).toBeUndefined();
+  });
+});
+
+describe('parseHookMessage observation source', () => {
+  it('accepts embedded and DOM snapshots and rejects unknown sources', () => {
+    for (const source of ['embedded', 'dom'] as const) {
+      const message = parseHookMessage(event(payload({ source })), PAGE_URL, SOURCE);
+      expect(message?.source).toBe(source);
+    }
+    expect(parseHookMessage(event(payload({ source: 'network' })), PAGE_URL, SOURCE)?.source).toBe(
+      'network',
+    );
+    expect(
+      parseHookMessage(event(payload({ source: 'screen' })), PAGE_URL, SOURCE),
+    ).toBeUndefined();
+    expect(parseHookMessage(event(payload({ source: null })), PAGE_URL, SOURCE)).toBeUndefined();
   });
 });
 

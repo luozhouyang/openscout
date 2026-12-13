@@ -75,9 +75,34 @@ export interface PipelineRawReview {
   createdAt: string;
 }
 
+/**
+ * One seller-detail record from a platform adapter.
+ *
+ * Seller details are not listings: a seller page must never be normalized as a
+ * fake product. The pipeline upserts the seller through `PipelineSellerPort`
+ * and treats the chunk as valid even when it has no listing items.
+ *
+ * `listingCount` and `rating` are folded into the seller row's `metadata`
+ * because the `sellers` table has no dedicated columns and the append-only
+ * observation table requires a review count seller pages do not expose.
+ */
+export interface PipelineSellerDetail {
+  /** Adapter-provided stable id; `platform` + `externalId` still dedupe. */
+  id?: string;
+  platform: string;
+  externalId: string;
+  name?: string;
+  country?: string;
+  shopUrl?: string;
+  listingCount?: number;
+  rating?: number;
+  metadata?: JsonObject;
+}
+
 export interface PipelineRawInput {
   items: AdapterListing[];
   reviews?: PipelineRawReview[];
+  sellers?: PipelineSellerDetail[];
   /** Stable chunk id used for replay protection. Hash of the payload if omitted. */
   chunkId?: string;
   sourceId?: string;
@@ -145,6 +170,9 @@ export interface PipelineSellerUpsert {
   platform: string;
   externalId: string;
   name?: string;
+  country?: string;
+  shopUrl?: string;
+  metadata?: JsonObject;
 }
 
 export interface PipelineSellerStats {
@@ -248,6 +276,7 @@ export interface PipelineResult {
   warnings: string[];
   counts: {
     listings: number;
+    sellers: number;
     observations: number;
     reviews: number;
     evidence: number;
@@ -362,6 +391,88 @@ function persistSellerHistory(
   }
 }
 
+/**
+ * Upserts seller-detail records and returns the number of distinct sellers.
+ *
+ * Invalid records are skipped with a warning instead of being turned into a
+ * listing or failing the whole chunk. Duplicate records within one chunk are
+ * written once; the repository dedupes across chunks by platform + external id.
+ */
+function persistSellerDetails(
+  details: readonly PipelineSellerDetail[],
+  port: PipelineSellerPort | undefined,
+  warnings: string[],
+): number {
+  if (details.length === 0) {
+    return 0;
+  }
+  if (port === undefined) {
+    warnings.push(
+      `seller detail skipped: seller repository unavailable (${details.length} record${
+        details.length === 1 ? '' : 's'
+      })`,
+    );
+    return 0;
+  }
+
+  const seen = new Set<string>();
+  for (const detail of details) {
+    const platform = detail.platform.trim().toLowerCase();
+    const externalId = detail.externalId.trim();
+    const label = `${platform.length > 0 ? platform : 'unknown'}:${
+      externalId.length > 0 ? externalId : 'unknown'
+    }`;
+
+    if (platform.length === 0 || externalId.length === 0) {
+      warnings.push(
+        `seller detail skipped: missing ${platform.length === 0 ? 'platform' : 'externalId'} (${label})`,
+      );
+      continue;
+    }
+    if (
+      detail.listingCount !== undefined &&
+      (!Number.isInteger(detail.listingCount) || detail.listingCount < 0)
+    ) {
+      warnings.push(`seller detail skipped: invalid listingCount (${label})`);
+      continue;
+    }
+    if (
+      detail.rating !== undefined &&
+      (!Number.isFinite(detail.rating) || detail.rating < 0 || detail.rating > 5)
+    ) {
+      warnings.push(`seller detail skipped: invalid rating (${label})`);
+      continue;
+    }
+
+    const key = `${platform}\u0000${externalId}`;
+    if (seen.has(key)) {
+      continue;
+    }
+
+    // The sellers table has no listingCount/rating columns and seller
+    // observations require a totalReviewCount the shop page does not expose,
+    // so the detail counters are retained in the JSON metadata.
+    const metadata: JsonObject = {
+      ...detail.metadata,
+      ...(detail.listingCount === undefined ? {} : { listingCount: detail.listingCount }),
+      ...(detail.rating === undefined ? {} : { rating: detail.rating }),
+    };
+
+    port.upsert({
+      id: detail.id !== undefined && detail.id.trim().length > 0 ? detail.id : newId(),
+      platform,
+      externalId,
+      ...(detail.name === undefined ? {} : { name: detail.name }),
+      ...(detail.country === undefined ? {} : { country: detail.country }),
+      ...(detail.shopUrl === undefined ? {} : { shopUrl: detail.shopUrl }),
+      ...(Object.keys(metadata).length === 0 ? {} : { metadata }),
+    });
+    seen.add(key);
+  }
+
+  return seen.size;
+}
+
 function canonicalPairKey(first: string, second: string): string {
   return first <= second ? `${first}\u0000${second}` : `${second}\u0000${first}`;
 }
@@ -390,7 +501,14 @@ export async function runDataPipeline(
 function executePipeline(raw: PipelineRawInput, deps: PipelineDeps): PipelineResult {
   const collectedAt = raw.collectedAt ?? deps.now ?? new Date().toISOString();
   const chunkId =
-    raw.chunkId ?? stableHash(JSON.stringify({ items: raw.items, reviews: raw.reviews ?? [] }));
+    raw.chunkId ??
+    stableHash(
+      JSON.stringify({
+        items: raw.items,
+        reviews: raw.reviews ?? [],
+        sellers: raw.sellers ?? [],
+      }),
+    );
 
   if (deps.chunks?.has(chunkId) === true) {
     return {
@@ -402,7 +520,7 @@ function executePipeline(raw: PipelineRawInput, deps: PipelineDeps): PipelineRes
       quality: [],
       matches: [],
       warnings: [],
-      counts: { listings: 0, observations: 0, reviews: 0, evidence: 0, matches: 0 },
+      counts: { listings: 0, sellers: 0, observations: 0, reviews: 0, evidence: 0, matches: 0 },
     };
   }
 
@@ -426,6 +544,10 @@ function executePipeline(raw: PipelineRawInput, deps: PipelineDeps): PipelineRes
   const quality: PipelineQuality[] = [];
   const sellerStats = new Map<string, SellerSeen>();
   let observationCount = 0;
+
+  // Seller-only chunks are valid: detail pages carry identity and shop stats
+  // but no listings, so this write must not depend on the listing loop below.
+  const sellerDetailCount = persistSellerDetails(raw.sellers ?? [], deps.sellers, warnings);
 
   for (const listing of deduplicated) {
     const adapterRaw = rawByKey.get(listingKey(listing));
@@ -682,6 +804,7 @@ function executePipeline(raw: PipelineRawInput, deps: PipelineDeps): PipelineRes
     warnings,
     counts: {
       listings: persisted.length,
+      sellers: sellerDetailCount,
       observations: observationCount,
       reviews: uniqueReviews.length,
       evidence: allEvidence.length,

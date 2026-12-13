@@ -68,9 +68,41 @@ export const AMAZON_SELECTORS = {
     prime:
       'i.a-icon-prime:not(.aok-hidden), #prime-badge:not(.aok-hidden), [aria-label="Amazon Prime"]:not(.aok-hidden)',
   },
+  reviews: {
+    container: '#cm_cr-review_list',
+    item: '#cm_cr-review_list [data-hook="review"]',
+    /**
+     * The captured reviews render uses the canonical `review-star-rating` hook.
+     * The suffixed form (`review-star-rating-*`) is kept as a defensive
+     * fallback for Amazon A/B variants documented in the audit; it is not
+     * present in the committed fixture.
+     */
+    rating: '[data-hook="review-star-rating"], [data-hook^="review-star-rating-"]',
+    title: '[data-hook="review-title"]',
+    body: '[data-hook="review-body"]',
+    date: '[data-hook="review-date"]',
+    /** Author text is read only to mint a deterministic fallback id. */
+    author:
+      '[data-hook="review-author"], [data-hook="genome-widget"] .a-profile-name, .a-profile-name',
+    /** Review pages expose the product link when the URL has no ASIN segment. */
+    productLink: '[data-hook="product-link"]',
+    /**
+     * The 2022 render used `pagination-bar`; newer Amazon pages use
+     * `cr-pagination`. Both wrap the same `li.a-last a` next-page anchor.
+     */
+    nextPage:
+      '#cm_cr-pagination_bar li.a-last a, [data-hook="cr-pagination"] li.a-last a, [data-hook="pagination-bar"] li.a-last a, li.a-last a',
+    noReviews: '[data-hook="no-reviews"]',
+  },
   block: {
     captcha:
       'form[action*="/errors/validateCaptcha"], #captcha-container, img[src*="/captcha/"], [data-testid*="captcha"], [id^="amzn-captcha"]',
+    /**
+     * Strong sign-in-wall markers. The `/ap/signin` path is checked first;
+     * these DOM hooks catch an inline sign-in render that kept the original URL.
+     */
+    login:
+      'form[name="signIn"], form[action*="/ap/signin"], #ap_email, input#ap_email, #ap_signin_form',
     forbidden: '[data-error-code="403"], [data-error-code="429"], [data-error-code="503"]',
   },
 } as const;
@@ -81,9 +113,11 @@ export const AMAZON_SELECTORS = {
  * Search pages always render the results container, including a zero-result
  * search. Detail pages render both the visible title span and the ASIN input;
  * `#productTitle` alone is ambiguous because Amazon duplicates the id on a
- * hidden input.
+ * hidden input. Reviews pages always render the list container, even when the
+ * captured page has no complete review cards to emit.
  */
 export const AMAZON_READINESS = {
   search: ['[data-component-type="s-search-results"]'],
   listing: ['span#productTitle', 'input#ASIN'],
+  reviews: ['#cm_cr-review_list'],
 } as const;

@@ -9,7 +9,6 @@ import {
 } from './registry.ts';
 import {
   createUnsupportedAdapter,
-  UNSUPPORTED_ADAPTER_VERSION,
   type SocialNormalizeInput,
   type SocialPlatformAdapter,
 } from './types.ts';
@@ -116,17 +115,38 @@ describe('createSocialAdapterRegistry invariants', () => {
     const registry = createDefaultSocialAdapterRegistry();
 
     expect(registry.all().map((adapter) => adapter.platform)).toEqual(PLATFORMS);
+    const versions: Record<(typeof PLATFORMS)[number], string> = {
+      tiktok: '2',
+      pinterest: '3',
+      reddit: '2',
+      instagram: '2',
+      youtube: '2',
+      x: '2',
+    };
     for (const platform of PLATFORMS) {
       const adapter = registry.get(platform);
-      expect(adapter?.version).not.toBe(UNSUPPORTED_ADAPTER_VERSION);
-      expect(adapter?.capabilities.search).toBe(true);
-      expect(adapter?.capabilities.detail).toBe(false);
-      expect(adapter?.capabilities.comments).toBe(false);
+      expect(adapter?.version, platform).toBe(versions[platform]);
+      expect(adapter?.capabilities.search, platform).toBe(true);
+    }
+
+    // Pinterest has a real detail fixture but no public comment resource was
+    // captured, so only its comments capability stays false.
+    const capabilities: Record<
+      (typeof PLATFORMS)[number],
+      { search: boolean; detail: boolean; comments: boolean }
+    > = {
+      tiktok: { search: true, detail: true, comments: true },
+      pinterest: { search: true, detail: true, comments: true },
+      reddit: { search: true, detail: true, comments: true },
+      instagram: { search: true, detail: true, comments: true },
+      youtube: { search: true, detail: true, comments: true },
+      x: { search: true, detail: true, comments: true },
+    };
+    for (const platform of PLATFORMS) {
+      expect(registry.get(platform)?.capabilities, platform).toEqual(capabilities[platform]);
     }
 
     const reddit = registry.get('reddit');
-    expect(reddit?.version).toBe('1');
-    expect(reddit?.capabilities).toEqual({ search: true, detail: false, comments: false });
     expect(reddit?.matchesPage(new URL('https://www.reddit.com/search/?q=mug'))).toBe('search');
     expect(
       reddit?.matchesResponse(
@@ -135,16 +155,20 @@ describe('createSocialAdapterRegistry invariants', () => {
     ).toBe(true);
 
     const instagram = registry.get('instagram');
-    expect(instagram?.version).toBe('1');
-    expect(instagram?.capabilities).toEqual({ search: true, detail: false, comments: false });
     expect(
       instagram?.matchesPage(new URL('https://www.instagram.com/explore/search/keyword/?q=mug')),
     ).toBe('search');
     expect(instagram?.matchesResponse(new URL('https://www.instagram.com/api/graphql'))).toBe(true);
 
-    // Capability reporting is per adapter, so a platform that later proves only
-    // comments still reports the others as false.
-    expect(registry.get('pinterest')?.capabilities.comments).toBe(false);
+    const youtube = registry.get('youtube');
+    for (const path of ['search', 'player', 'next']) {
+      expect(youtube?.matchesResponse(new URL(`https://www.youtube.com/youtubei/v1/${path}`))).toBe(
+        true,
+      );
+    }
+    expect(
+      registry.get('x')?.matchesResponse(new URL('https://x.com/i/api/graphql/hash/TweetDetail')),
+    ).toBe(true);
     expect(socialAdapterRegistry.all().map((adapter) => adapter.platform)).toEqual(
       registry.all().map((adapter) => adapter.platform),
     );

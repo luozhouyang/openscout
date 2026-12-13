@@ -10,9 +10,33 @@
       "sourceUrl": "https://x.com/i/api/graphql/WcMk5GS1l9BTv_pVWxqS8A/SearchTimeline",
       "capturedAt": "2026-12-12T05:34:38.327Z",
       "contentType": "application/json",
-      "byteLength": 475692,
-      "sha256": "b05dcd3e200c0833ba5a248ff15c63b5f069ebcf39ef6c9890f89306c4778228",
-      "sanitizerVersion": "2"
+      "byteLength": 475766,
+      "sha256": "7c4fe4cd8176a2686750f25c44f233ca89be28982db8c5f9b71d48090c15f607",
+      "sanitizerVersion": "4"
+    },
+    {
+      "name": "detail",
+      "path": "detail.json",
+      "kind": "detail",
+      "platform": "x",
+      "sourceUrl": "https://x.com/i/api/graphql/U8lc5aomF5krJzZ9vJ9wxg/TweetResultByRestId",
+      "capturedAt": "2026-12-13T05:58:44.463Z",
+      "contentType": "application/json",
+      "byteLength": 10116,
+      "sha256": "a003c1b02f41ade1256267ae847fe459d5b0df2ca8574f0a5804e7391c826aad",
+      "sanitizerVersion": "4"
+    },
+    {
+      "name": "comments",
+      "path": "comments.json",
+      "kind": "comments",
+      "platform": "x",
+      "sourceUrl": "https://x.com/i/api/graphql/JSFuBgYJEe9FMyB4P9XwwA/TweetDetail",
+      "capturedAt": "2026-12-13T05:58:44.463Z",
+      "contentType": "application/json",
+      "byteLength": 131963,
+      "sha256": "9746cdc593177b1dc13da27595a3cb3eb45a149ed081872533d64c559f35225d",
+      "sanitizerVersion": "4"
     }
   ]
 }

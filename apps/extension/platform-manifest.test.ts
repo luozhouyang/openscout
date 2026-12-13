@@ -64,11 +64,13 @@ describe('platform manifest', () => {
     expect(readinessSelectors('amazon', 'listing')).toEqual(
       expect.arrayContaining(['span#productTitle', 'input#ASIN']),
     );
+    expect(readinessSelectors('amazon', 'reviews')).toContain('#cm_cr-review_list');
+    expect(readinessSelectors('amazon', 'reviews')).not.toContain('span#productTitle');
   });
 
   it('returns readiness selectors without a platform switch in the caller', () => {
     expect(readinessSelectors('etsy', 'search')).toContain(
-      '[data-search-results] [data-listing-id], [data-search-results] li.wt-list-unstyled',
+      '[data-search-results] [data-listing-card-v2], [data-search-results] li.wt-list-unstyled',
     );
     expect(readinessSelectors('temu', 'search').length).toBeGreaterThan(0);
     expect(readinessSelectors('etsy', 'unknown')).toEqual([]);

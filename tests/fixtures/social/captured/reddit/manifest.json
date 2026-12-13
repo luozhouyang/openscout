@@ -10,9 +10,33 @@
       "sourceUrl": "https://www.reddit.com/svc/shreddit/search/",
       "capturedAt": "2026-12-12T15:10:00.000Z",
       "contentType": "text/vnd.reddit.partial+html",
-      "byteLength": 117396,
-      "sha256": "fb12cee1d155638bfb9d7117f9401790acbed22b72607d142eb8b792af58d0d8",
-      "sanitizerVersion": "2"
+      "byteLength": 108821,
+      "sha256": "6962a91f40746f3a71413593ea6688e318c0eecdfb0bcb1a7132c6e84d7dd103",
+      "sanitizerVersion": "4"
+    },
+    {
+      "name": "detail",
+      "path": "detail.json",
+      "kind": "detail",
+      "platform": "reddit",
+      "sourceUrl": "https://www.reddit.com/",
+      "capturedAt": "2026-12-13T05:59:53.829Z",
+      "contentType": "application/json",
+      "byteLength": 10665,
+      "sha256": "1269e361a0fcd0713aa51155b7d3aa2b0d94a2a19efe9c959a1838cc58dc8353",
+      "sanitizerVersion": "3"
+    },
+    {
+      "name": "comments",
+      "path": "comments.json",
+      "kind": "comments",
+      "platform": "reddit",
+      "sourceUrl": "https://www.reddit.com/",
+      "capturedAt": "2026-12-13T05:59:53.829Z",
+      "contentType": "application/json",
+      "byteLength": 10665,
+      "sha256": "1269e361a0fcd0713aa51155b7d3aa2b0d94a2a19efe9c959a1838cc58dc8353",
+      "sanitizerVersion": "3"
     }
   ]
 }

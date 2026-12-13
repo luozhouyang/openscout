@@ -13,6 +13,30 @@
       "byteLength": 984930,
       "sha256": "878a1afae3e829b35048b53f3f0f7b73b663cf6e38e64f88acdd8e36ff634a35",
       "sanitizerVersion": "2"
+    },
+    {
+      "name": "detail",
+      "path": "detail.json",
+      "kind": "detail",
+      "platform": "youtube",
+      "sourceUrl": "https://www.youtube.com/youtubei/v1/player",
+      "capturedAt": "2026-12-13T05:57:59.183Z",
+      "contentType": "application/json",
+      "byteLength": 109429,
+      "sha256": "1f36da4d0cfd4c07907de8bfc85a41f1cc6e7db8b420923cc2241e791c804a2a",
+      "sanitizerVersion": "3"
+    },
+    {
+      "name": "comments",
+      "path": "comments.json",
+      "kind": "comments",
+      "platform": "youtube",
+      "sourceUrl": "https://www.youtube.com/youtubei/v1/next",
+      "capturedAt": "2026-12-13T05:57:59.183Z",
+      "contentType": "application/json",
+      "byteLength": 479589,
+      "sha256": "6b9ccb877bed816ee8d757808b5bd80d81fe6762d8ea73e6b461396639a5e5c2",
+      "sanitizerVersion": "3"
     }
   ]
 }

@@ -61,7 +61,11 @@ export interface SelectorMap {
 
 export const TEMU_SELECTORS = {
   search: {
+    // Live search has no semantic card/testid hooks. The stable wrapper is
+    // `[data-tooltip^="goodContainer-"]`; the legacy candidates remain for
+    // the fixture/older render shape.
     resultCards: [
+      '[data-tooltip^="goodContainer-"]',
       '[data-testid="search-result"]',
       '[data-testid="goods-card"]',
       'a[data-goods-id]',
@@ -73,8 +77,16 @@ export const TEMU_SELECTORS = {
       '[class*="product-card"]',
       '[class*="search-result"]',
     ],
-    title: ['[data-testid="goods-title"]', '[class*="goods-title"]', 'h3', '[class*="title"]'],
+    title: [
+      'h2[aria-label]',
+      'h2 span',
+      '[data-testid="goods-title"]',
+      '[class*="goods-title"]',
+      'h3',
+      '[class*="title"]',
+    ],
     price: [
+      '[data-sales] [data-type="price"]',
       '[data-price]',
       '[data-testid="goods-price"]',
       '[class*="goods-price"]',
@@ -93,12 +105,12 @@ export const TEMU_SELECTORS = {
       '[class*="stars"]',
     ],
     reviewCount: ['[data-review-count]', '[class*="review-count"]', '[class*="reviews"]'],
-    image: ['img'],
-    link: ['a[href]'],
+    image: ['img[data-js-main-img]', '[data-tooltip^="goodsImage-"] img', 'img'],
+    link: ['a[href*="-g-"]', 'a[href]'],
     sellerName: ['[data-seller-name]', '[class*="seller-name"]', '[class*="seller"]'],
     sellerId: ['[data-seller-id]'],
     nextPage: ['a[rel="next"]', '[data-testid="next-page"]'],
-    scrollContainer: ['[data-testid="search-results"]', 'main'],
+    scrollContainer: ['#main', '[data-testid="search-results"]', 'main'],
   },
   product: {
     title: [

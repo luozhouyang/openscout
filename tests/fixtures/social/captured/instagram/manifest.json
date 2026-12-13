@@ -13,6 +13,54 @@
       "byteLength": 326412,
       "sha256": "87bbd88e77223737bb4def0295789b6217efeb81e113cec5acbb3dbfe15f1d85",
       "sanitizerVersion": "2"
+    },
+    {
+      "name": "detail",
+      "path": "detail.json",
+      "kind": "detail",
+      "platform": "instagram",
+      "sourceUrl": "https://www.instagram.com/api/graphql",
+      "capturedAt": "2026-12-13T06:12:30.941Z",
+      "contentType": "text/javascript",
+      "byteLength": 8231,
+      "sha256": "d2cc3860c277f1ad1bc2b55cc9a63cd6d86548e02aee0236cad6fd9fdfedf2cc",
+      "sanitizerVersion": "4"
+    },
+    {
+      "name": "comments-replies-primary",
+      "path": "comments-replies-primary.json",
+      "kind": "comments",
+      "platform": "instagram",
+      "sourceUrl": "https://www.instagram.com/api/graphql",
+      "capturedAt": "2026-12-13T06:16:32.869Z",
+      "contentType": "text/javascript",
+      "byteLength": 1686,
+      "sha256": "f7af32947b0d000cdadc6c376fb25fb575abf5bc89b1b56a1981583c79bb40d4",
+      "sanitizerVersion": "4"
+    },
+    {
+      "name": "comments-replies",
+      "path": "comments-replies.json",
+      "kind": "comments",
+      "platform": "instagram",
+      "sourceUrl": "https://www.instagram.com/api/graphql",
+      "capturedAt": "2026-12-13T06:16:38.032Z",
+      "contentType": "text/javascript",
+      "byteLength": 6487,
+      "sha256": "c6de8c726377227ce43218641748b9c2d155d4418d2f09b01edfd22bfb828921",
+      "sanitizerVersion": "4"
+    },
+    {
+      "name": "comments",
+      "path": "comments.json",
+      "kind": "comments",
+      "platform": "instagram",
+      "sourceUrl": "https://www.instagram.com/api/graphql",
+      "capturedAt": "2026-12-13T06:18:29.339Z",
+      "contentType": "text/javascript",
+      "byteLength": 12631,
+      "sha256": "e834954a0c25313f801f0599c30681a66ff4df6b2a8b8f435b8566f7958ca32a",
+      "sanitizerVersion": "4"
     }
   ]
 }

@@ -102,7 +102,7 @@ describe('PlatformSettings', () => {
     expect(screen.getAllByText('Not supported').length).toBeGreaterThan(0);
   });
 
-  it('documents Amazon as search and listing detail only', () => {
+  it('documents Amazon as search, listing detail and reviews', () => {
     mockPlatforms(PLATFORMS);
 
     renderSettings('en');
@@ -113,11 +113,15 @@ describe('PlatformSettings', () => {
     expect(cells).toHaveLength(7);
     expect(within(cells[1] as HTMLElement).getByText('Supported')).toBeInTheDocument();
     expect(within(cells[2] as HTMLElement).getByText('Supported')).toBeInTheDocument();
-    for (const cell of cells.slice(3)) {
+    expect(within(cells[3] as HTMLElement).getByText('Not supported')).toBeInTheDocument();
+    expect(within(cells[4] as HTMLElement).getByText('Supported')).toBeInTheDocument();
+    for (const cell of cells.slice(5)) {
       expect(within(cell as HTMLElement).getByText('Not supported')).toBeInTheDocument();
     }
     expect(
-      screen.getByText(/Search and listing detail only; seller pages, reviews/),
+      screen.getByText(
+        /Search, listing detail and review extraction; reviews require a signed-in Amazon session/,
+      ),
     ).toBeInTheDocument();
   });
 

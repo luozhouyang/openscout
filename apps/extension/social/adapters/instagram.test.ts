@@ -1,6 +1,6 @@
 // @vitest-environment node
 
-import { SocialCaptureRecordSchema } from '@product-scout/contracts';
+import { SocialCaptureCommentSchema, SocialCaptureRecordSchema } from '@product-scout/contracts';
 import { describe, expect, it } from 'vitest';
 
 import { loadSocialFixture } from '../../../../tests/setup/social-fixtures.ts';
@@ -54,6 +54,30 @@ function collectMediaItems(body: unknown): Record<string, unknown>[] {
   return items;
 }
 
+function firstDetailItem(body: unknown): Record<string, unknown> {
+  const items = readPath(body, ['data', 'xdt_api__v1__media__shortcode__web_info', 'items']);
+  if (!Array.isArray(items)) {
+    throw new Error('Detail fixture has no items array');
+  }
+  return asRecord(items[0]);
+}
+
+function commentNodes(body: unknown): Record<string, unknown>[] {
+  const edges = readPath(body, ['data', 'comments_media', 'comments_connection', 'edges']);
+  if (!Array.isArray(edges)) {
+    return [];
+  }
+  return edges.map((edge) => asRecord(asRecord(edge)['node']));
+}
+
+function replyNodes(body: unknown): Record<string, unknown>[] {
+  const edges = readPath(body, ['data', 'fetch__XIGComment', 'child_comments_connection', 'edges']);
+  if (!Array.isArray(edges)) {
+    return [];
+  }
+  return edges.map((edge) => asRecord(asRecord(edge)['node']));
+}
+
 function cloneJson<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
 }
@@ -65,12 +89,12 @@ function required<T>(value: T | undefined, label: string): T {
   return value;
 }
 
-async function loadSearchFixture(): Promise<{
+async function loadFixture(name: string): Promise<{
   body: unknown;
   capturedAt: string;
   sourceUrl: string;
 }> {
-  const fixture = await loadSocialFixture('instagram', 'search');
+  const fixture = await loadSocialFixture('instagram', name);
   return {
     body: fixture.body,
     capturedAt: fixture.entry.capturedAt,
@@ -78,20 +102,33 @@ async function loadSearchFixture(): Promise<{
   };
 }
 
-function normalize(body: unknown, sourceUrl = RESPONSE_URL.href) {
-  return adapter.normalize({
+function loadSearchFixture() {
+  return loadFixture('search');
+}
+
+function normalizeWith(
+  target: ReturnType<typeof createInstagramAdapter>,
+  body: unknown,
+  sourceUrl = RESPONSE_URL.href,
+  pageUrl = PAGE_URL,
+) {
+  return target.normalize({
     url: new URL(sourceUrl),
     body,
-    pageUrl: PAGE_URL,
+    pageUrl,
     capturedAt: '2026-12-13T04:54:45.342Z',
   });
 }
 
+function normalize(body: unknown, sourceUrl = RESPONSE_URL.href, pageUrl = PAGE_URL) {
+  return normalizeWith(adapter, body, sourceUrl, pageUrl);
+}
+
 describe('createInstagramAdapter', () => {
-  it('declares the proven search capability', () => {
+  it('declares the proven search, detail and comments capabilities', () => {
     expect(adapter.platform).toBe('instagram');
-    expect(adapter.version).toBe('1');
-    expect(adapter.capabilities).toEqual({ search: true, detail: false, comments: false });
+    expect(adapter.version).toBe('2');
+    expect(adapter.capabilities).toEqual({ search: true, detail: true, comments: true });
   });
 
   it('recognizes keyword search, post and reel pages only', () => {
@@ -568,14 +605,27 @@ describe('Instagram search fixture replay', () => {
     expect(post.media?.every((media) => media.type === 'image')).toBe(true);
   });
 
-  it('returns one warning and no records for an unknown top-level shape', () => {
+  it('returns one warning and no records for an unknown GraphQL operation', () => {
     for (const body of [
       null,
       {},
       { data: {} },
+      { data: { some_other_operation: {} } },
+      { edges: [] },
+    ]) {
+      const result = normalize(body);
+
+      expect(result.posts).toEqual([]);
+      expect(result.comments).toEqual([]);
+      expect(result.warnings).toHaveLength(1);
+      expect(result.warnings[0]).toMatch(/recognized|unknown/);
+    }
+  });
+
+  it('returns a search-shape warning for a malformed search envelope', () => {
+    for (const body of [
       { data: { xdt_fbsearch__top_serp_graphql: {} } },
       { data: { xdt_fbsearch__top_serp_graphql: { edges: 'not-an-array' } } },
-      { edges: [] },
     ]) {
       const result = normalize(body);
 
@@ -584,5 +634,352 @@ describe('Instagram search fixture replay', () => {
       expect(result.warnings).toHaveLength(1);
       expect(result.warnings[0]).toMatch(/xdt_fbsearch__top_serp_graphql\.edges/);
     }
+  });
+});
+
+describe('Instagram detail fixture replay', () => {
+  it('maps the captured detail item to a schema-valid video post', async () => {
+    const fixture = await loadFixture('detail');
+    const item = firstDetailItem(fixture.body);
+    const user = asRecord(item['user']);
+    const caption = asRecord(item['caption']);
+    const takenAt = required(item['taken_at'], 'detail taken_at');
+    const firstVideo = asRecord((item['video_versions'] as unknown[])[0]);
+
+    const result = normalize(fixture.body, fixture.sourceUrl);
+    const post = required(result.posts[0], 'detail post');
+
+    expect(result.comments).toEqual([]);
+    expect(result.warnings).toEqual([]);
+    expect(result.posts).toHaveLength(1);
+    expect(SocialCaptureRecordSchema.safeParse(post).success).toBe(true);
+    expect(post).toMatchObject({
+      schemaVersion: 1,
+      platform: 'instagram',
+      externalId: String(item['pk']),
+      kind: 'video',
+      url: `https://www.instagram.com/p/${String(item['code'])}/`,
+      text: caption['text'],
+      author: {
+        externalId: String(user['id']),
+        handle: user['username'],
+        displayName: user['full_name'],
+      },
+      publishedAt: new Date(Number(takenAt) * 1000).toISOString(),
+      metrics: {
+        likeCount: item['like_count'],
+        commentCount: item['comment_count'],
+      },
+      attributes: {
+        mediaType: item['media_type'],
+        productType: item['product_type'],
+      },
+    });
+    expect(post.metrics).not.toHaveProperty('viewCount');
+    expect(post.media).toEqual([
+      {
+        type: 'video',
+        url: firstVideo['url'],
+        width: firstVideo['width'],
+        height: firstVideo['height'],
+      },
+    ]);
+  });
+
+  it('maps detail carousel children with the first candidate and rendition', async () => {
+    const fixture = await loadFixture('detail');
+    const body = cloneJson(fixture.body);
+    const item = firstDetailItem(body);
+
+    item['media_type'] = 8;
+    item['carousel_media'] = [
+      {
+        media_type: 1,
+        image_versions2: {
+          candidates: [
+            { url: 'https://example.invalid/first-image', width: 10, height: 10 },
+            { url: 'https://example.invalid/larger-image', width: 99, height: 99 },
+          ],
+        },
+      },
+      {
+        media_type: 2,
+        image_versions2: {
+          candidates: [{ url: 'https://example.invalid/video-cover', width: 5, height: 5 }],
+        },
+        video_versions: [
+          { url: 'https://example.invalid/first-video', width: 11, height: 12 },
+          { url: 'https://example.invalid/larger-video', width: 100, height: 100 },
+        ],
+      },
+    ];
+    item['carousel_media_count'] = 2;
+
+    const result = normalize(body, fixture.sourceUrl);
+    const post = required(result.posts[0], 'detail carousel post');
+
+    expect(post.kind).toBe('image');
+    expect(post.media).toEqual([
+      { type: 'image', url: 'https://example.invalid/first-image', width: 10, height: 10 },
+      { type: 'video', url: 'https://example.invalid/first-video', width: 11, height: 12 },
+    ]);
+  });
+
+  it('maps play_count to viewCount when view_count is absent', async () => {
+    const fixture = await loadFixture('detail');
+    const body = cloneJson(fixture.body);
+    const item = firstDetailItem(body);
+
+    item['view_count'] = null;
+    item['play_count'] = 4321;
+
+    const result = normalize(body, fixture.sourceUrl);
+    const post = required(result.posts[0], 'detail post');
+
+    expect(post.metrics).toEqual({
+      likeCount: item['like_count'],
+      commentCount: item['comment_count'],
+      viewCount: 4321,
+    });
+  });
+
+  it('extracts unique absolute product links from the detail caption', async () => {
+    const fixture = await loadFixture('detail');
+    const body = cloneJson(fixture.body);
+    const item = firstDetailItem(body);
+    asRecord(item['caption'])['text'] =
+      'Shop https://example.com/mug, then https://example.com/mug and https://example.org/plate. Ignore ftp://example.org/file';
+
+    const result = normalize(body, fixture.sourceUrl);
+    const post = required(result.posts[0], 'detail post');
+
+    expect(post.productLinks).toEqual(['https://example.com/mug', 'https://example.org/plate']);
+  });
+
+  it('rejects an unsafe detail shortcode', async () => {
+    const fixture = await loadFixture('detail');
+    const body = cloneJson(fixture.body);
+    firstDetailItem(body)['code'] = '..';
+
+    const result = normalize(body, fixture.sourceUrl);
+
+    expect(result.posts).toEqual([]);
+    expect(result.comments).toEqual([]);
+    expect(result.warnings).toHaveLength(1);
+    expect(result.warnings[0]).toMatch(/no usable code/);
+  });
+
+  it('skips a detail item whose code differs from a /p/ or /reel/ page', async () => {
+    const fixture = await loadFixture('detail');
+    const item = firstDetailItem(fixture.body);
+    const code = String(item['code']);
+
+    for (const path of ['/p/other-code/', '/reel/other-code/']) {
+      const result = normalize(
+        fixture.body,
+        fixture.sourceUrl,
+        new URL(`https://www.instagram.com${path}`),
+      );
+
+      expect(result.posts).toEqual([]);
+      expect(result.comments).toEqual([]);
+      expect(result.warnings).toHaveLength(1);
+      expect(result.warnings[0]).toMatch(/code .* page/);
+    }
+
+    for (const path of [`/p/${code}/`, `/reel/${code}/`]) {
+      const result = normalize(
+        fixture.body,
+        fixture.sourceUrl,
+        new URL(`https://www.instagram.com${path}`),
+      );
+
+      expect(result.warnings).toEqual([]);
+      expect(result.posts).toHaveLength(1);
+      expect(result.posts[0]?.url).toBe(`https://www.instagram.com/p/${code}/`);
+    }
+
+    // A page without a shortcode keeps the captured detail item.
+    const noCode = normalize(
+      fixture.body,
+      fixture.sourceUrl,
+      new URL('https://www.instagram.com/explore/tags/ceramicmug/'),
+    );
+    expect(noCode.warnings).toEqual([]);
+    expect(noCode.posts).toHaveLength(1);
+  });
+  it('warns for a malformed detail envelope', () => {
+    for (const body of [
+      { data: { xdt_api__v1__media__shortcode__web_info: {} } },
+      { data: { xdt_api__v1__media__shortcode__web_info: { items: 'not-an-array' } } },
+    ]) {
+      const result = normalize(body);
+
+      expect(result.posts).toEqual([]);
+      expect(result.comments).toEqual([]);
+      expect(result.warnings).toHaveLength(1);
+      expect(result.warnings[0]).toMatch(/xdt_api__v1__media__shortcode__web_info\.items/);
+    }
+  });
+});
+
+describe('Instagram comments fixture replay', () => {
+  it('maps all 10 top-level comments with authors, times, metrics and post id', async () => {
+    const fixture = await loadFixture('comments');
+    const media = asRecord(readPath(fixture.body, ['data', 'comments_media']));
+    const detail = await loadFixture('detail');
+    const detailItems = readPath(detail.body, [
+      'data',
+      'xdt_api__v1__media__shortcode__web_info',
+      'items',
+    ]);
+    const detailItem = asRecord(Array.isArray(detailItems) ? detailItems[0] : undefined);
+    const nodes = commentNodes(fixture.body);
+    const result = normalize(fixture.body, fixture.sourceUrl);
+
+    expect(nodes).toHaveLength(10);
+    expect(result.posts).toEqual([]);
+    expect(result.warnings).toEqual([]);
+    expect(result.comments).toHaveLength(10);
+
+    for (const [index, comment] of result.comments.entries()) {
+      const node = required(nodes[index], `comment node ${index}`);
+      const user = asRecord(node['user']);
+
+      expect(SocialCaptureCommentSchema.safeParse(comment).success).toBe(true);
+      expect(comment.platform).toBe('instagram');
+      expect(comment.postExternalId).toBe(String(media['id']));
+      // The detail record uses the media pk; comments must join that same id.
+      expect(comment.postExternalId).toBe(String(detailItem['pk']));
+      expect(comment.externalId).toBe(String(node['id']));
+      expect(comment.text).toBe(node['text']);
+      expect(comment.author).toEqual({
+        externalId: String(user['pk']),
+        handle: user['username'],
+      });
+      expect(comment.publishedAt).toBe(new Date(Number(node['created_at']) * 1000).toISOString());
+      expect(comment.metrics).toEqual({ likeCount: node['comment_like_count'] });
+      expect(comment).not.toHaveProperty('parentExternalId');
+    }
+  });
+
+  it('warns for malformed comments envelopes', () => {
+    for (const body of [
+      { data: { comments_media: {} } },
+      { data: { comments_media: { id: 'id:media-1' } } },
+      { data: { comments_media: { id: 'id:media-1', comments_connection: {} } } },
+    ]) {
+      const result = normalize(body);
+
+      expect(result.posts).toEqual([]);
+      expect(result.comments).toEqual([]);
+      expect(result.warnings).toHaveLength(1);
+      expect(result.warnings[0]).toMatch(/comments_media/);
+    }
+  });
+});
+
+describe('Instagram reply comments fixtures', () => {
+  it('replays the one-child replies response without inventing a post id', async () => {
+    const fixture = await loadFixture('comments-replies-primary');
+    const nodes = replyNodes(fixture.body);
+    const result = normalizeWith(createInstagramAdapter(), fixture.body, fixture.sourceUrl);
+
+    expect(nodes).toHaveLength(1);
+    expect(result.posts).toEqual([]);
+    expect(result.comments).toEqual([]);
+    expect(result.warnings).toHaveLength(1);
+    expect(result.warnings[0]).toMatch(/provable post id|media_id/);
+  });
+
+  it('replays the five-child replies response without inventing a post id', async () => {
+    const fixture = await loadFixture('comments-replies');
+    const nodes = replyNodes(fixture.body);
+    const result = normalizeWith(createInstagramAdapter(), fixture.body, fixture.sourceUrl);
+
+    expect(nodes).toHaveLength(5);
+    expect(result.posts).toEqual([]);
+    expect(result.comments).toEqual([]);
+    expect(result.warnings).toHaveLength(1);
+    expect(result.warnings[0]).toMatch(/provable post id|media_id/);
+  });
+
+  it('joins replies to the post after the comments page populated the cache', async () => {
+    // The captured reply parent is not on the first comments page, so point
+    // each reply fixture at a comment id the comments fixture actually returned.
+    const correlated = createInstagramAdapter();
+    const commentsFixture = await loadFixture('comments');
+    const commentsResult = normalizeWith(
+      correlated,
+      commentsFixture.body,
+      commentsFixture.sourceUrl,
+    );
+
+    expect(commentsResult.warnings).toEqual([]);
+    expect(commentsResult.comments).toHaveLength(10);
+
+    const cachedParent = String(
+      required(commentNodes(commentsFixture.body)[0], 'cached parent')['id'],
+    );
+    const expectedPostId = required(commentsResult.comments[0], 'cached comment').postExternalId;
+
+    for (const [name, expectedCount] of [
+      ['comments-replies-primary', 1],
+      ['comments-replies', 5],
+    ] as const) {
+      const fixture = await loadFixture(name);
+      const body = cloneJson(fixture.body);
+      const fetch = asRecord(readPath(body, ['data', 'fetch__XIGComment']));
+      fetch['id'] = cachedParent;
+
+      const children = replyNodes(body);
+      for (const child of children) {
+        child['parent_comment_id'] = cachedParent;
+      }
+
+      const result = normalizeWith(correlated, body, fixture.sourceUrl);
+
+      expect(result.posts).toEqual([]);
+      expect(result.warnings).toEqual([]);
+      expect(result.comments).toHaveLength(expectedCount);
+      for (const [index, comment] of result.comments.entries()) {
+        const child = required(children[index], `reply child ${index}`);
+        expect(SocialCaptureCommentSchema.safeParse(comment).success).toBe(true);
+        expect(comment.postExternalId).toBe(expectedPostId);
+        expect(comment.externalId).toBe(String(child['id']));
+        expect(comment.parentExternalId).toBe(cachedParent);
+      }
+    }
+  });
+
+  it('emits reply comments when the response carries a provable media id', async () => {
+    for (const mediaIdKey of ['media_id', 'mediaId']) {
+      const fixture = await loadFixture('comments-replies-primary');
+      const body = cloneJson(fixture.body);
+      const fetch = asRecord(readPath(body, ['data', 'fetch__XIGComment']));
+      const node = required(replyNodes(body)[0], 'reply node');
+      fetch[mediaIdKey] = 'id:provable-media';
+
+      const result = normalize(body, fixture.sourceUrl);
+      const comment = required(result.comments[0], 'reply comment');
+
+      expect(result.warnings).toEqual([]);
+      expect(result.posts).toEqual([]);
+      expect(result.comments).toHaveLength(1);
+      expect(SocialCaptureCommentSchema.safeParse(comment).success).toBe(true);
+      expect(comment.postExternalId).toBe('id:provable-media');
+      expect(comment.externalId).toBe(String(node['id']));
+      expect(comment.parentExternalId).toBe(String(node['parent_comment_id']));
+    }
+  });
+
+  it('warns when a provable media id exists but the reply edges are malformed', () => {
+    const result = normalize({
+      data: { fetch__XIGComment: { id: 'id:parent', media_id: 'id:media-1' } },
+    });
+
+    expect(result.comments).toEqual([]);
+    expect(result.warnings).toHaveLength(1);
+    expect(result.warnings[0]).toMatch(/child_comments_connection\.edges/);
   });
 });

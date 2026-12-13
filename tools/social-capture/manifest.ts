@@ -94,7 +94,7 @@ export const REDDIT_PARTIAL_CONTENT_TYPE = 'text/vnd.reddit.partial+html';
  * Version of the sanitizer rules. Bump whenever a replacement rule changes;
  * every regenerated fixture records the version that produced it.
  */
-export const SANITIZER_VERSION = '2';
+export const SANITIZER_VERSION = '4';
 
 export const SOCIAL_PLATFORMS = [
   'tiktok',

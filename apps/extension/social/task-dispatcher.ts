@@ -322,7 +322,12 @@ function armRequest(
     caps: armCaps(task, remaining),
     ...(task.subject === undefined ? {} : { subject: task.subject }),
     ...(phase === undefined ? {} : { phase }),
-    ...(seen === undefined || seen.postIds.length === 0 ? {} : { seenPostIds: [...seen.postIds] }),
+    // A detail page re-observes the focal post so its metrics/text can enrich
+    // the search row. Suppressing it as "already seen" would drop the whole
+    // point of detail navigation; the ingest path upserts by external id.
+    ...(phase === 'detail' || seen === undefined || seen.postIds.length === 0
+      ? {}
+      : { seenPostIds: [...seen.postIds] }),
     ...(seen === undefined || seen.commentIds.length === 0
       ? {}
       : { seenCommentIds: [...seen.commentIds] }),
@@ -333,8 +338,23 @@ function detailDepth(task: SocialCaptureTask): SocialCaptureDepth {
   return task.depth === 'posts_metrics_comments' ? 'posts_metrics_comments' : 'posts_metrics';
 }
 
-function requiresDetailNavigation(task: SocialCaptureTask): boolean {
-  return task.target.kind === 'search' && task.depth !== 'posts';
+function requiresDetailNavigation(
+  task: SocialCaptureTask,
+  registry: SocialAdapterRegistry,
+): boolean {
+  if (task.depth === 'posts') {
+    return false;
+  }
+  if (task.target.kind === 'search') {
+    return true;
+  }
+  // A URL target can itself be a search/list page; it runs the same detail
+  // plan after search-complete as an explicit search target.
+  try {
+    return registry.get(task.platform)?.matchesPage(new URL(task.target.url)) === 'search';
+  } catch {
+    return false;
+  }
 }
 
 function statusProgress(state: SocialTaskState): {
@@ -1029,7 +1049,7 @@ export function createSocialTaskDispatcher(
       return;
     }
 
-    if (requiresDetailNavigation(state.task)) {
+    if (requiresDetailNavigation(state.task, registry)) {
       if (!state.searchComplete) {
         return;
       }
@@ -1114,7 +1134,10 @@ export function createSocialTaskDispatcher(
           }
           const baseCaps = armCaps(latest.task);
           const remaining = {
-            posts: Math.max(0, baseCaps.maxItems - latest.progress.posts),
+            // Detail enrichment is capped by maxDetailPosts, not by the search
+            // item budget: the focal post was already counted once and its
+            // detail observation must still reach the daemon.
+            posts: baseCaps.maxItems,
             comments: Math.max(0, baseCaps.maxComments - latest.progress.comments),
           };
           void Promise.resolve()
@@ -1189,7 +1212,7 @@ export function createSocialTaskDispatcher(
     if (state === undefined || isSocialTaskTerminal(state.status)) {
       return;
     }
-    if (!requiresDetailNavigation(state.task)) {
+    if (!requiresDetailNavigation(state.task, registry)) {
       phasesComplete.add(taskId);
       await maybeFinalize(taskId);
       return;
@@ -1379,7 +1402,7 @@ export function createSocialTaskDispatcher(
       const current = store.get(taskId);
       if (
         current !== undefined &&
-        requiresDetailNavigation(current.task) &&
+        requiresDetailNavigation(current.task, registry) &&
         !current.searchComplete &&
         !detailLoops.has(taskId)
       ) {

@@ -135,6 +135,7 @@ function message(overrides: Partial<SocialHookObservation> = {}): SocialHookObse
     contentType: 'application/json; charset=utf-8',
     body: { items: [] },
     capturedAt: CAPTURED_AT,
+    source: 'network',
     ...overrides,
   };
 }
@@ -146,6 +147,72 @@ function withoutStatus(observation: SocialHookObservation): SocialHookObservatio
 }
 
 describe('createPageNormalizer acceptance', () => {
+  it('uses the live page URL for SPA navigation instead of the document_start URL', async () => {
+    const normalize = normalizeReturning({ posts: [post()], comments: [], warnings: [] });
+    const adapter = adapterWith(normalize);
+    const live = new URL('https://www.reddit.com/r/cups/');
+    const normalizer = createPageNormalizer({
+      registry: createSocialAdapterRegistry([adapter]),
+      queue: new RecordingQueue(),
+      pageUrl: PAGE_URL,
+      getPageUrl: () => live,
+    });
+
+    await normalizer.accept(message());
+
+    expect(normalize).toHaveBeenCalledWith(expect.objectContaining({ pageUrl: live }));
+  });
+
+  it('falls back to the document_start URL when the live getter throws', async () => {
+    const normalize = normalizeReturning({ posts: [post()], comments: [], warnings: [] });
+    const normalizer = createPageNormalizer({
+      registry: createSocialAdapterRegistry([adapterWith(normalize)]),
+      queue: new RecordingQueue(),
+      pageUrl: PAGE_URL,
+      getPageUrl: () => {
+        throw new Error('gone');
+      },
+    });
+
+    await normalizer.accept(message());
+
+    expect(normalize).toHaveBeenCalledWith(expect.objectContaining({ pageUrl: PAGE_URL }));
+  });
+
+  it('accepts an embedded snapshot without a network endpoint match', async () => {
+    const normalize = normalizeReturning({ posts: [post()], comments: [], warnings: [] });
+    const adapter = adapterWith(normalize);
+    const queue = new RecordingQueue();
+    const { normalizer } = setup({ adapter, queue });
+
+    const result = await normalizer.accept(
+      message({
+        source: 'embedded',
+        url: PAGE_URL,
+        body: { embedded: true },
+      }),
+    );
+
+    expect(result.posts).toBe(1);
+    expect(result.warnings).toEqual([]);
+    expect(normalize).toHaveBeenCalledWith(
+      expect.objectContaining({ source: 'embedded', body: { embedded: true } }),
+    );
+  });
+
+  it('does not let a snapshot bypass the platform host check', async () => {
+    const queue = new RecordingQueue();
+    const { normalizer } = setup({
+      adapter: adapterWith(normalizeReturning({ posts: [], comments: [], warnings: [] })),
+      queue,
+    });
+    const result = await normalizer.accept(
+      message({ source: 'embedded', url: new URL('https://example.test/api') }),
+    );
+    expect(result.posts).toBe(0);
+    expect(result.warnings.join(' ')).toMatch(/does not match the "reddit" adapter/);
+  });
+
   it('enqueues valid posts and comments and surfaces adapter warnings', async () => {
     const normalize = normalizeReturning({
       posts: [post()],

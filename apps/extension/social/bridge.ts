@@ -20,6 +20,9 @@ import { SOCIAL_HOOK_CHANNEL } from './hook.ts';
 /** Maximum serialized body size accepted from the page (design §5.2). */
 export const SOCIAL_HOOK_MAX_BODY_BYTES = 5 * 1024 * 1024;
 
+/** How a captured body reached the isolated world. */
+export type SocialObservationSource = 'network' | 'embedded' | 'dom';
+
 /** A hook message that passed every isolated-world check. */
 export interface SocialHookObservation {
   /** Allowlisted response URL; HTTPS and parseable. */
@@ -32,6 +35,12 @@ export interface SocialHookObservation {
   body: unknown;
   /** Capture timestamp, ISO-8601 with an explicit offset or `Z`. */
   capturedAt: string;
+  /** Network response (default), embedded page JSON, or a DOM snapshot. */
+  source: SocialObservationSource;
+}
+
+function isObservationSource(value: unknown): value is SocialObservationSource {
+  return value === 'network' || value === 'embedded' || value === 'dom';
 }
 
 /** The `MessageEvent` fields the bridge inspects. */
@@ -124,7 +133,13 @@ export function parseHookMessage(
       return undefined;
     }
 
-    return { url, status, contentType, body, capturedAt };
+    const rawSource = payload['source'];
+    if (rawSource !== undefined && !isObservationSource(rawSource)) {
+      return undefined;
+    }
+    const source: SocialObservationSource = rawSource ?? 'network';
+
+    return { url, status, contentType, body, capturedAt, source };
   } catch {
     // Hostile getters, a broken proxy or an invalid page URL are all rejects.
     return undefined;

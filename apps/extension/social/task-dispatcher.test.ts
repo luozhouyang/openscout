@@ -537,6 +537,49 @@ describe('createSocialTaskDispatcher detail navigation', () => {
     }
   });
 
+  it('runs detail navigation for a URL target that is a search page', async () => {
+    const fake = harness({
+      onArm: (tabId) => {
+        if (tabId === 1) {
+          return;
+        }
+        queueMicrotask(() => {
+          void fake.dispatcher.handleContentMessage('task-1', {
+            type: SOCIAL_CAPTURE_DETAIL_COMPLETE_MESSAGE,
+            taskId: 'task-1',
+          });
+        });
+      },
+    });
+
+    await fake.dispatcher.accept(
+      task({
+        target: { kind: 'url', url: 'https://www.reddit.com/search/?q=mug' },
+        depth: 'posts_metrics',
+        maxDetailPosts: 1,
+      }),
+    );
+    const payload = batch({ records: [record(0)], done: false });
+    await fake.dispatcher.handleContentMessage(
+      'task-1',
+      contentMessage(SOCIAL_CAPTURE_BATCH_ENVELOPE_TYPE, payload),
+    );
+    fake.dispatcher.handleAck({ batchId: payload.batchId, status: 'accepted', retryable: false });
+
+    await fake.dispatcher.handleContentMessage('task-1', {
+      type: SOCIAL_CAPTURE_SEARCH_COMPLETE_MESSAGE,
+      taskId: 'task-1',
+    });
+
+    expect(fake.opened.some((entry) => entry.url.includes('/comments/0'))).toBe(true);
+    expect(
+      fake.arms.some(
+        (arm) =>
+          arm.message['type'] === SOCIAL_CAPTURE_ARM_MESSAGE && arm.message['phase'] === 'detail',
+      ),
+    ).toBe(true);
+  });
+
   it('times out a URL-target detail page capture', async () => {
     vi.useFakeTimers();
     try {
@@ -804,7 +847,7 @@ describe('createSocialTaskDispatcher detail navigation', () => {
     expect(batches(fake.sent).some((payload) => payload.done === true)).toBe(true);
   });
 
-  it('passes the remaining task-wide budget to detail pages', async () => {
+  it('arms detail pages to re-observe focal posts without search dedupe', async () => {
     let dispatcher: SocialTaskDispatcher;
     const fake = harness({
       onArm: (tabId) => {
@@ -838,8 +881,10 @@ describe('createSocialTaskDispatcher detail navigation', () => {
 
     const detailArms = fake.arms.filter((arm) => arm.message['depth'] === 'posts_metrics');
     const detailArm = detailArms[detailArms.length - 1];
-    expect(detailArm?.message['caps']).toMatchObject({ maxItems: 1, maxComments: 5 });
-    expect(detailArm?.message['seenPostIds']).toEqual(['reddit:post-0']);
+    expect(detailArm?.message['caps']).toMatchObject({ maxItems: 2, maxComments: 5 });
+    // The detail page must be able to enrich the post the search already
+    // captured; the ingest path upserts by platform + external id.
+    expect(detailArm?.message['seenPostIds']).toBeUndefined();
   });
 
   it('carries phase warnings into the dispatcher-owned done marker', async () => {

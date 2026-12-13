@@ -1,10 +1,13 @@
 import {
+  SocialCaptureCommentSchema,
   SocialCaptureRecordSchema,
   type JsonObject,
   type SocialCaptureAuthor,
-  type SocialEngagement,
+  type SocialCaptureComment,
   type SocialCaptureMedia,
+  type SocialCaptureProvenance,
   type SocialCaptureRecord,
+  type SocialEngagement,
 } from '@product-scout/contracts';
 
 import type {
@@ -15,16 +18,19 @@ import type {
 } from './types.ts';
 
 /**
- * TikTok search adapter.
+ * TikTok search, detail and comment adapter.
  *
- * The committed fixture is a sanitized `/api/search/general/full/` body from
- * a real search page. Results arrive under `data`, each entry wrapping an
- * `item`; this adapter maps only field paths present in that response.
- * Missing fields stay absent, and a response without a `data` array yields a
- * warning and no records instead of a guessed mapping.
+ * Search replays a sanitized `/api/search/general/full/` body, where results
+ * arrive under `data`, each entry wrapping an `item`. Detail supports both the
+ * embedded page payload (`{ itemInfo: { itemStruct } }`, which is what the
+ * committed fixture is) and the network `/api/item/detail` shape (either
+ * `itemInfo.itemStruct` or a top-level `itemStruct`), mapping exactly one
+ * record. Comments replay `/api/comment/list`, including the embedded
+ * `reply_comment` previews as child comments.
  *
- * Detail and comment capture are not implemented yet: their fixtures land in a
- * later slice, and the capabilities advertise that honestly.
+ * Missing fields stay absent, malformed rows are dropped with bounded
+ * warnings, and an unknown response shape yields a warning instead of a
+ * guessed mapping.
  */
 
 const TIKTOK_DOMAIN = 'tiktok.com';
@@ -32,6 +38,8 @@ const TIKTOK_SEARCH_URL = 'https://www.tiktok.com/search?q=';
 const TIKTOK_NO_HANDLE_VIDEO_URL = 'https://www.tiktok.com/@/video/';
 const TIKTOK_PROFILE_URL = 'https://www.tiktok.com/@';
 const SEARCH_RESPONSE_PATH = '/api/search/general/full';
+const DETAIL_RESPONSE_PATH = '/api/item/detail';
+const COMMENTS_RESPONSE_PATH = '/api/comment/list';
 const CAPTURE_ID_PREFIX = 'social-capture:tiktok:';
 
 const MAX_TEXT_LENGTH = 20_000;
@@ -40,6 +48,8 @@ const MAX_DISPLAY_NAME_LENGTH = 200;
 const MAX_HASHTAG_LENGTH = 100;
 const MAX_HASHTAGS = 100;
 const MAX_PRODUCT_LINKS = 20;
+const MAX_WARNINGS = 50;
+const MAX_WARNING_LENGTH = 500;
 
 const PRODUCT_LINK_PATTERN = /https?:\/\/[^\s<>"'`]+/gi;
 const TRAILING_PUNCTUATION = /[.,;:!?)\]}]+$/;
@@ -57,6 +67,11 @@ function errorMessage(error: unknown): string {
 function isTiktokHost(url: URL): boolean {
   const host = url.hostname.toLowerCase().replace(/\.$/, '');
   return host === TIKTOK_DOMAIN || host.endsWith(`.${TIKTOK_DOMAIN}`);
+}
+
+/** Matches an endpoint pathname with at most one trailing slash. */
+function responsePath(url: URL): string {
+  return url.pathname.endsWith('/') ? url.pathname.slice(0, -1) : url.pathname;
 }
 
 /**
@@ -77,6 +92,14 @@ function readNonEmptyString(value: unknown, maxLength?: number): string | undefi
     : trimmed.slice(0, maxLength);
 }
 
+/** Reads a string or finite numeric platform id as a non-empty string. */
+function readIdentifier(value: unknown): string | undefined {
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return String(value);
+  }
+  return readNonEmptyString(value);
+}
+
 /** Reads a finite, non-negative integer; 0 is a real counter, not missing. */
 function readNonNegativeInteger(value: unknown): number | undefined {
   return typeof value === 'number' &&
@@ -87,12 +110,32 @@ function readNonNegativeInteger(value: unknown): number | undefined {
     : undefined;
 }
 
-/** Converts TikTok's Unix-seconds `createTime` to an ISO timestamp. */
+/**
+ * Reads Unix seconds from a number or a numeric string. TikTok sometimes
+ * serializes counters as strings; a non-numeric string stays absent.
+ */
+function readUnixSeconds(value: unknown): number | undefined {
+  if (typeof value === 'number') {
+    return Number.isFinite(value) && value > 0 ? value : undefined;
+  }
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (!/^\d+$/.test(trimmed)) {
+      return undefined;
+    }
+    const parsed = Number(trimmed);
+    return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : undefined;
+  }
+  return undefined;
+}
+
+/** Converts TikTok's Unix-seconds `createTime`/`create_time` to an ISO timestamp. */
 function readPublishedAt(value: unknown): string | undefined {
-  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
+  const seconds = readUnixSeconds(value);
+  if (seconds === undefined) {
     return undefined;
   }
-  const date = new Date(value * 1000);
+  const date = new Date(seconds * 1000);
   return Number.isFinite(date.getTime()) ? date.toISOString() : undefined;
 }
 
@@ -154,6 +197,30 @@ function readAuthor(item: JsonRecord): SocialCaptureAuthor | undefined {
     if (followerCount !== undefined) {
       result.followerCount = followerCount;
     }
+  }
+
+  return result;
+}
+
+/** Comment users carry `uid`/`unique_id`/`nickname` instead of `id`. */
+function readCommentAuthor(value: unknown): SocialCaptureAuthor | undefined {
+  if (!isRecord(value)) {
+    return undefined;
+  }
+
+  const externalId = readIdentifier(value['uid']);
+  if (externalId === undefined) {
+    return undefined;
+  }
+
+  const result: SocialCaptureAuthor = { externalId };
+  const handle = readNonEmptyString(value['unique_id'], MAX_HANDLE_LENGTH);
+  if (handle !== undefined) {
+    result.handle = handle;
+  }
+  const displayName = readNonEmptyString(value['nickname'], MAX_DISPLAY_NAME_LENGTH);
+  if (displayName !== undefined) {
+    result.displayName = displayName;
   }
 
   return result;
@@ -297,6 +364,34 @@ function firstIssueMessage(error: {
   return path.length > 0 ? `${path}: ${issue.message}` : issue.message;
 }
 
+/**
+ * Adds one warning within the wire contract's bounded count and length.
+ * Malformed batches must never turn into an unbounded warning list.
+ */
+function warn(warnings: string[], message: string): void {
+  if (warnings.length >= MAX_WARNINGS) {
+    return;
+  }
+  warnings.push(
+    message.length <= MAX_WARNING_LENGTH
+      ? message
+      : `${message.slice(0, MAX_WARNING_LENGTH - 3)}...`,
+  );
+}
+
+function buildProvenance(input: SocialNormalizeInput): SocialCaptureProvenance {
+  const provenance: SocialCaptureProvenance = {
+    accessMethod: 'user-assisted',
+    provider: 'chrome-extension',
+    sourceUrl: input.pageUrl.href,
+    capturedAt: input.capturedAt,
+  };
+  if (input.authState !== undefined) {
+    provenance.authState = input.authState;
+  }
+  return provenance;
+}
+
 function buildRecord(
   item: JsonRecord,
   input: SocialNormalizeInput,
@@ -313,12 +408,7 @@ function buildRecord(
     externalId,
     kind: 'video',
     url: buildVideoUrl(readHandle(item), externalId),
-    provenance: {
-      accessMethod: 'user-assisted',
-      provider: 'chrome-extension',
-      sourceUrl: input.pageUrl.href,
-      capturedAt: input.capturedAt,
-    },
+    provenance: buildProvenance(input),
   };
 
   const text = readNonEmptyString(item['desc'], MAX_TEXT_LENGTH);
@@ -361,18 +451,328 @@ function buildRecord(
     record.attributes = attributes;
   }
 
-  if (input.authState !== undefined) {
-    record.provenance.authState = input.authState;
+  return record;
+}
+
+/**
+ * Resolves the single item in a detail response.
+ *
+ * The embedded page payload and `/api/item/detail` both nest it under
+ * `itemInfo.itemStruct`; the network shape may instead expose a top-level
+ * `itemStruct`.
+ */
+function readDetailItem(body: unknown): JsonRecord | undefined {
+  if (!isRecord(body)) {
+    return undefined;
   }
 
-  return record;
+  const itemInfo = body['itemInfo'];
+  if (isRecord(itemInfo)) {
+    const nested = itemInfo['itemStruct'];
+    if (isRecord(nested)) {
+      return nested;
+    }
+  }
+
+  const direct = body['itemStruct'];
+  return isRecord(direct) ? direct : undefined;
+}
+
+/** Whether the body at least claims to be a detail envelope. */
+function hasDetailEnvelope(body: unknown): boolean {
+  if (!isRecord(body)) {
+    return false;
+  }
+  return isRecord(body['itemInfo']) || isRecord(body['itemStruct']);
+}
+
+/** Parses the numeric video id from a TikTok detail page URL, when present. */
+function readVideoIdFromPageUrl(pageUrl: URL): string | undefined {
+  const path = pageUrl.pathname.replace(/\/+$/, '');
+  const patterns = [/^\/@[^/]+\/video\/([^/]+)$/, /^\/video\/([^/]+)$/];
+  for (const pattern of patterns) {
+    const match = pattern.exec(path);
+    if (match !== null) {
+      return readNonEmptyString(match[1]);
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Reads a comment's `reply_id` as a real parent. TikTok uses `"0"` (or a
+ * mirror of the post id) to mean "no reply parent", which must stay absent.
+ */
+function readParentExternalId(comment: JsonRecord, postExternalId: string): string | undefined {
+  const replyId = readIdentifier(comment['reply_id']);
+  if (replyId === undefined || replyId === '0' || replyId === postExternalId) {
+    return undefined;
+  }
+  return replyId;
+}
+
+interface CommentBuildOptions {
+  readonly label: string;
+  readonly fallbackPostExternalId?: string;
+  readonly parentExternalId?: string;
+}
+
+/**
+ * Maps one comment object from `/api/comment/list`.
+ *
+ * The post id comes from `aweme_id`, falling back to the video id in the page
+ * URL when the response omits it. Embedded reply previews pass the root
+ * comment id as the parent instead of trusting their own `reply_id`.
+ */
+function buildComment(
+  value: unknown,
+  input: SocialNormalizeInput,
+  options: CommentBuildOptions,
+  warnings: string[],
+): SocialCaptureComment | undefined {
+  if (!isRecord(value)) {
+    warn(warnings, `Skipped ${options.label}: expected a comment object.`);
+    return undefined;
+  }
+
+  const externalId = readIdentifier(value['cid']);
+  if (externalId === undefined) {
+    warn(warnings, `Skipped ${options.label}: missing cid.`);
+    return undefined;
+  }
+
+  const text = readNonEmptyString(value['text'], MAX_TEXT_LENGTH);
+  if (text === undefined) {
+    warn(warnings, `Skipped ${options.label} "${externalId}": missing text.`);
+    return undefined;
+  }
+
+  const postExternalId = readIdentifier(value['aweme_id']) ?? options.fallbackPostExternalId;
+  if (postExternalId === undefined) {
+    warn(
+      warnings,
+      `Skipped ${options.label} "${externalId}": missing aweme_id and no video id in the page URL.`,
+    );
+    return undefined;
+  }
+
+  const comment: SocialCaptureComment = {
+    schemaVersion: 1,
+    captureId: `${CAPTURE_ID_PREFIX}${externalId}`,
+    platform: 'tiktok',
+    postExternalId,
+    externalId,
+    text,
+    provenance: buildProvenance(input),
+  };
+
+  const parentExternalId = options.parentExternalId ?? readParentExternalId(value, postExternalId);
+  if (parentExternalId !== undefined) {
+    comment.parentExternalId = parentExternalId;
+  }
+
+  const author = readCommentAuthor(value['user']);
+  if (author !== undefined) {
+    comment.author = author;
+  }
+
+  const likeCount = readNonNegativeInteger(value['digg_count']);
+  if (likeCount !== undefined) {
+    comment.metrics = { likeCount };
+  }
+
+  const publishedAt = readPublishedAt(value['create_time']);
+  if (publishedAt !== undefined) {
+    comment.publishedAt = publishedAt;
+  }
+
+  const parsed = SocialCaptureCommentSchema.safeParse(comment);
+  if (!parsed.success) {
+    warn(
+      warnings,
+      `Dropped invalid TikTok comment "${externalId}": ${firstIssueMessage(parsed.error)}.`,
+    );
+    return undefined;
+  }
+
+  return parsed.data;
+}
+
+function normalizeSearch(input: SocialNormalizeInput): SocialNormalizationResult {
+  const data = isRecord(input.body) ? input.body['data'] : undefined;
+  if (!Array.isArray(data)) {
+    return {
+      posts: [],
+      comments: [],
+      warnings: ['TikTok response has an unknown shape: expected a data array.'],
+    };
+  }
+
+  const posts: SocialCaptureRecord[] = [];
+  const warnings: string[] = [];
+
+  for (const entry of data) {
+    if (!isRecord(entry)) {
+      warn(warnings, 'Skipped a TikTok search entry that is not an object.');
+      continue;
+    }
+
+    const item = entry['item'];
+    if (!isRecord(item)) {
+      warn(warnings, 'Skipped a TikTok search entry without an item object.');
+      continue;
+    }
+
+    try {
+      const record = buildRecord(item, input);
+      if (record === undefined) {
+        warn(warnings, 'Dropped a TikTok search item without an id.');
+        continue;
+      }
+
+      const parsed = SocialCaptureRecordSchema.safeParse(record);
+      if (!parsed.success) {
+        warn(
+          warnings,
+          `Dropped invalid TikTok video "${record.externalId}": ${firstIssueMessage(parsed.error)}.`,
+        );
+        continue;
+      }
+      posts.push(parsed.data);
+    } catch (error) {
+      warn(warnings, `Dropped an unreadable TikTok search item: ${errorMessage(error)}.`);
+    }
+  }
+
+  return { posts, comments: [], warnings };
+}
+
+function normalizeDetail(input: SocialNormalizeInput): SocialNormalizationResult {
+  const item = readDetailItem(input.body);
+  if (item === undefined) {
+    return {
+      posts: [],
+      comments: [],
+      warnings: [
+        'TikTok detail response has no itemInfo.itemStruct or itemStruct object; the shape is unknown.',
+      ],
+    };
+  }
+
+  const expectedExternalId = readVideoIdFromPageUrl(input.pageUrl);
+  const externalId = readNonEmptyString(item['id']);
+  if (
+    expectedExternalId !== undefined &&
+    externalId !== undefined &&
+    externalId !== expectedExternalId
+  ) {
+    return {
+      posts: [],
+      comments: [],
+      warnings: [
+        `Skipped TikTok detail item "${externalId}" because it does not match video "${expectedExternalId}" from the page URL.`,
+      ],
+    };
+  }
+
+  const warnings: string[] = [];
+  try {
+    const record = buildRecord(item, input);
+    if (record === undefined) {
+      warn(warnings, 'Dropped a TikTok detail item without an id.');
+      return { posts: [], comments: [], warnings };
+    }
+
+    const parsed = SocialCaptureRecordSchema.safeParse(record);
+    if (!parsed.success) {
+      warn(
+        warnings,
+        `Dropped invalid TikTok video "${record.externalId}": ${firstIssueMessage(parsed.error)}.`,
+      );
+      return { posts: [], comments: [], warnings };
+    }
+
+    return { posts: [parsed.data], comments: [], warnings };
+  } catch (error) {
+    warn(warnings, `Dropped an unreadable TikTok detail item: ${errorMessage(error)}.`);
+    return { posts: [], comments: [], warnings };
+  }
+}
+
+function normalizeComments(input: SocialNormalizeInput): SocialNormalizationResult {
+  const body = isRecord(input.body) ? input.body : undefined;
+  const data = body === undefined ? undefined : body['comments'];
+  if (!Array.isArray(data)) {
+    return {
+      posts: [],
+      comments: [],
+      warnings: ['TikTok comments response has an unknown shape: expected a comments array.'],
+    };
+  }
+
+  const pageVideoId = readVideoIdFromPageUrl(input.pageUrl);
+  const comments: SocialCaptureComment[] = [];
+  const warnings: string[] = [];
+  const seen = new Set<string>();
+
+  for (const [index, entry] of data.entries()) {
+    try {
+      const comment = buildComment(
+        entry,
+        input,
+        {
+          label: `a comments entry at index ${index}`,
+          ...(pageVideoId === undefined ? {} : { fallbackPostExternalId: pageVideoId }),
+        },
+        warnings,
+      );
+      if (comment === undefined || seen.has(comment.externalId)) {
+        continue;
+      }
+
+      seen.add(comment.externalId);
+      comments.push(comment);
+
+      // TikTok embeds a bounded reply preview on some root comments. A full
+      // preview is a comment object, so it becomes a child of that root.
+      const root = isRecord(entry) ? entry : undefined;
+      const previews = root === undefined ? undefined : root['reply_comment'];
+      const previewList = Array.isArray(previews) ? previews : isRecord(previews) ? [previews] : [];
+
+      for (const [previewIndex, preview] of previewList.entries()) {
+        const child = buildComment(
+          preview,
+          input,
+          {
+            label: `a reply preview at index ${previewIndex} of comment "${comment.externalId}"`,
+            fallbackPostExternalId: comment.postExternalId,
+            parentExternalId: comment.externalId,
+          },
+          warnings,
+        );
+        if (child === undefined || seen.has(child.externalId)) {
+          continue;
+        }
+
+        seen.add(child.externalId);
+        comments.push(child);
+      }
+    } catch (error) {
+      warn(
+        warnings,
+        `Skipped an unreadable TikTok comment at index ${index}: ${errorMessage(error)}.`,
+      );
+    }
+  }
+
+  return { posts: [], comments, warnings };
 }
 
 export function createTiktokAdapter(): SocialPlatformAdapter {
   return {
     platform: 'tiktok',
-    version: '1',
-    capabilities: { search: true, detail: false, comments: false },
+    version: '2',
+    capabilities: { search: true, detail: true, comments: true },
 
     matchesPage(url: URL): SocialPageKind {
       if (!isTiktokHost(url)) {
@@ -396,60 +796,39 @@ export function createTiktokAdapter(): SocialPlatformAdapter {
     },
 
     matchesResponse(url: URL): boolean {
-      if (!isTiktokHost(url)) {
+      if (url.protocol !== 'https:' || !isTiktokHost(url)) {
         return false;
       }
-      const path = url.pathname.replace(/\/+$/, '');
-      return path === SEARCH_RESPONSE_PATH;
+      const path = responsePath(url);
+      return (
+        path === SEARCH_RESPONSE_PATH ||
+        path === DETAIL_RESPONSE_PATH ||
+        path === COMMENTS_RESPONSE_PATH
+      );
     },
 
     normalize(input: SocialNormalizeInput): SocialNormalizationResult {
       try {
-        const data = isRecord(input.body) ? input.body['data'] : undefined;
-        if (!Array.isArray(data)) {
-          return {
-            posts: [],
-            comments: [],
-            warnings: ['TikTok response has an unknown shape: expected a data array.'],
-          };
+        const path = responsePath(input.url);
+        if (path === SEARCH_RESPONSE_PATH) {
+          return normalizeSearch(input);
+        }
+        if (path === DETAIL_RESPONSE_PATH) {
+          return normalizeDetail(input);
+        }
+        if (path === COMMENTS_RESPONSE_PATH) {
+          return normalizeComments(input);
         }
 
-        const posts: SocialCaptureRecord[] = [];
-        const warnings: string[] = [];
-
-        for (const entry of data) {
-          if (!isRecord(entry)) {
-            warnings.push('Skipped a TikTok search entry that is not an object.');
-            continue;
-          }
-
-          const item = entry['item'];
-          if (!isRecord(item)) {
-            warnings.push('Skipped a TikTok search entry without an item object.');
-            continue;
-          }
-
-          try {
-            const record = buildRecord(item, input);
-            if (record === undefined) {
-              warnings.push('Dropped a TikTok search item without an id.');
-              continue;
-            }
-
-            const parsed = SocialCaptureRecordSchema.safeParse(record);
-            if (!parsed.success) {
-              warnings.push(
-                `Dropped invalid TikTok video "${record.externalId}": ${firstIssueMessage(parsed.error)}.`,
-              );
-              continue;
-            }
-            posts.push(parsed.data);
-          } catch (error) {
-            warnings.push(`Dropped an unreadable TikTok search item: ${errorMessage(error)}.`);
-          }
+        // Embedded page JSON has the page URL, not an API pathname. Shape is
+        // the honest discriminator there, and it never overrides a known path.
+        if (hasDetailEnvelope(input.body)) {
+          return normalizeDetail(input);
         }
-
-        return { posts, comments: [], warnings };
+        if (isRecord(input.body) && Array.isArray(input.body['comments'])) {
+          return normalizeComments(input);
+        }
+        return normalizeSearch(input);
       } catch (error) {
         return {
           posts: [],

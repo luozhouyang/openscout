@@ -89,7 +89,7 @@ const DOCUMENTED_PLATFORMS: readonly DocumentedPlatform[] = [
       searchProducts: true,
       getProductDetail: true,
       getSellerDetail: false,
-      getReviews: false,
+      getReviews: true,
       getSearchMetrics: false,
       getSalesMetrics: false,
     },

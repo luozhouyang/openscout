@@ -92,6 +92,32 @@ describe('SellerRepository', () => {
     });
   });
 
+  it('merges metadata across successive observations instead of replacing it', () => {
+    const sellers = new SellerRepository(handle.db);
+
+    const first = sellers.upsert({
+      platform: 'etsy',
+      externalId: 'shop-meta',
+      metadata: { source: 'catalog', listingCount: 10, tags: ['paper'] },
+    });
+    const second = sellers.upsert({
+      platform: 'etsy',
+      externalId: 'shop-meta',
+      metadata: { listingCount: 12, rating: 4.9 },
+    });
+    const third = sellers.upsert({
+      platform: 'etsy',
+      externalId: 'shop-meta',
+      metadata: {},
+    });
+    const expected = { source: 'catalog', listingCount: 12, tags: ['paper'], rating: 4.9 };
+
+    expect(second.id).toBe(first.id);
+    expect(second.metadata).toEqual(expected);
+    // An empty observation must not erase the merged snapshot either.
+    expect(third.metadata).toEqual(expected);
+  });
+
   it('computes repository-wide seller stats from listings and reviews', () => {
     const sellers = new SellerRepository(handle.db);
     const listings = new ListingRepository(handle.db);

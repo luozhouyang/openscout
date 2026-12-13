@@ -5,6 +5,8 @@ import type {
   SocialPlatform,
 } from '@product-scout/contracts';
 
+import type { SocialObservationSource } from '../bridge.ts';
+
 /**
  * Contract every platform adapter implements (design §5.5).
  *
@@ -39,6 +41,8 @@ export interface SocialNormalizeInput {
   /** Page-level login state, never derived from cookies or tokens. */
   authState?: AuthState;
   capturedAt: string;
+  /** Network response (default), embedded page JSON, or a DOM snapshot. */
+  source?: SocialObservationSource;
 }
 
 /** Normalized records and comments plus every reason the shape was skipped. */
@@ -58,6 +62,13 @@ export interface SocialPlatformAdapter {
   buildSearchUrl(query: string): string | undefined;
   matchesResponse(url: URL): boolean;
   normalize(input: SocialNormalizeInput): SocialNormalizationResult;
+  /**
+   * Optional structured snapshot of a detail page whose comments are rendered
+   * into the DOM rather than fetched as JSON. The isolated world passes the
+   * live document; the result goes through `normalize` with source `dom`.
+   * Must never throw; undefined means the page has nothing to snapshot.
+   */
+  extractDomSnapshot?(document: Document): unknown;
 }
 
 /** Version marker for an adapter that has not been verified yet. */

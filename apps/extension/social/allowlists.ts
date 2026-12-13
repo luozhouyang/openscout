@@ -55,20 +55,26 @@ interface CapturedEndpoint {
 const CAPTURED_ENDPOINTS: readonly CapturedEndpoint[] = [
   {
     hosts: ['youtube.com'],
-    matchesPath: (pathname) => /^\/youtubei\/v1\/search\/?$/.test(pathname),
+    matchesPath: (pathname) => /^\/youtubei\/v1\/(?:search|player|next)\/?$/.test(pathname),
   },
   {
     hosts: ['tiktok.com'],
-    matchesPath: (pathname) => /^\/api\/search\/general\/full\/?$/.test(pathname),
+    matchesPath: (pathname) =>
+      /^\/api\/(?:search\/general\/full|comment\/list|item\/detail)\/?$/.test(pathname),
   },
   {
     hosts: ['pinterest.com'],
-    matchesPath: (pathname) => /^\/resource\/BaseSearchResource\/get\/?$/.test(pathname),
+    matchesPath: (pathname) =>
+      /^\/resource\/(?:BaseSearchResource|PinResource|UnifiedCommentsResource)\/get\/?$/.test(
+        pathname,
+      ),
   },
   {
     hosts: ['x.com', 'twitter.com'],
     matchesPath: (pathname) =>
-      /^\/i\/api\/graphql\/[A-Za-z0-9_-]+\/SearchTimeline\/?$/.test(pathname),
+      /^\/i\/api\/graphql\/[A-Za-z0-9_-]+\/(?:SearchTimeline|TweetDetail|TweetResultByRestId)\/?$/.test(
+        pathname,
+      ),
   },
   {
     hosts: ['reddit.com'],

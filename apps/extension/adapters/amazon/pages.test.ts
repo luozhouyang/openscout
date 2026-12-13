@@ -9,12 +9,20 @@
  * not hand-drawn "happy path" fixtures: sponsored cards, duplicate price text,
  * `/clp/` canonicals and block pages are all represented.
  */
-import { ListingDetailSchema, NormalizedListingSchema } from '@product-scout/contracts';
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+import {
+  ListingDetailSchema,
+  NormalizedListingSchema,
+  NormalizedReviewSchema,
+} from '@product-scout/contracts';
 import { isAppError } from '@product-scout/shared';
 import { JSDOM } from 'jsdom';
 import { describe, expect, it } from 'vitest';
 
 import {
+  AMAZON_CAPABILITIES,
   AMAZON_MAX_SEARCH_ITEMS,
   AmazonAdapter,
   amazonAdapter,
@@ -23,11 +31,18 @@ import {
   parseAmazonPrice,
   parseAmazonRating,
   parseAmazonReviewCount,
+  parseAmazonReviewDate,
 } from './index';
 
 const SEARCH_URL = 'https://www.amazon.com/s?k=ceramic+mug';
 const PRODUCT_URL = 'https://www.amazon.com/dp/B0DCGLKZCQ';
 const ASIN = 'B0DCGLKZCQ';
+const REVIEWS_ASIN = 'B0AMZREV01';
+const REVIEWS_URL = `https://www.amazon.com/product-reviews/${REVIEWS_ASIN}`;
+const REVIEWS_NEXT_URL = `https://www.amazon.com/product-reviews/${REVIEWS_ASIN}?pageNumber=2`;
+const SIGNIN_URL =
+  'https://www.amazon.com/ap/signin?openid.return_to=https%3A%2F%2Fwww.amazon.com%2Fproduct-reviews%2F' +
+  REVIEWS_ASIN;
 const PRODUCT_TITLE =
   'NOVA CERAMICS Coffee Tumbler – Travel Mug - On the Go Coffee Mug – Microwave & Dishwasher Safe Green Coffee Tumbler - Gifts For Women Men Him Her – 16oz – Monsoon';
 
@@ -36,6 +51,54 @@ function page(body: string, url: string, title = 'Amazon.com'): Document {
     `<!doctype html><html lang="en-us"><head><title>${title}</title><meta charset="utf-8"></head><body>${body}</body></html>`,
     { url },
   ).window.document;
+}
+
+/**
+ * Loads the sanitized real reviews capture.
+ *
+ * The raw archived Amazon page lives under the gitignored
+ * `.social-captures/amazon/` directory; the committed fixture keeps its card,
+ * rating, date, title, body and pagination structure while replacing all
+ * review text, reviewer names and URLs.
+ */
+function reviewFixture(url = REVIEWS_URL): Document {
+  const path = [process.cwd(), resolve(process.cwd(), '../..')]
+    .map((root) => resolve(root, 'tests/fixtures/marketplace/amazon/reviews.html'))
+    .find((candidate) => existsSync(candidate));
+  if (path === undefined) {
+    throw new Error('Amazon reviews fixture is missing');
+  }
+  return new JSDOM(readFileSync(path, 'utf8'), { url }).window.document;
+}
+
+function repoFile(path: string): string {
+  const file = [process.cwd(), resolve(process.cwd(), '../..')]
+    .map((root) => resolve(root, path))
+    .find((candidate) => existsSync(candidate));
+  if (file === undefined) {
+    throw new Error(`Repository file is missing: ${path}`);
+  }
+  return readFileSync(file, 'utf8');
+}
+
+const CAPABILITY_KEYS = [
+  'searchProducts',
+  'getProductDetail',
+  'getSellerDetail',
+  'getReviews',
+  'getSearchMetrics',
+  'getSalesMetrics',
+] as const;
+
+function parseCapabilityBooleans(block: string): Record<string, boolean> {
+  const parsed: Record<string, boolean> = {};
+  for (const key of CAPABILITY_KEYS) {
+    const match = new RegExp(`\\b${key}:\\s*(true|false)\\b`).exec(block);
+    if (match?.[1] !== undefined) {
+      parsed[key] = match[1] === 'true';
+    }
+  }
+  return parsed;
 }
 
 function escaped(value: string): string {
@@ -139,7 +202,7 @@ function detailPage(extra = '', productTitle = PRODUCT_TITLE): Document {
 
 async function expectBlocked(
   document: Document,
-  expected: { code: 'CAPTCHA' | 'FORBIDDEN' | 'RATE_LIMITED'; reason: string },
+  expected: { code: 'CAPTCHA' | 'FORBIDDEN' | 'RATE_LIMITED' | 'BLOCKED'; reason: string },
 ): Promise<void> {
   const error = await amazonAdapter.extractSearchResults(document).catch((value: unknown) => value);
   expect(isAppError(error)).toBe(true);
@@ -150,6 +213,44 @@ async function expectBlocked(
   expect(error.retryable).toBe(false);
   expect(error.context?.['reason']).toBe(expected.reason);
 }
+
+describe('AmazonAdapter capabilities', () => {
+  it('advertises review extraction alongside search and detail', () => {
+    expect(AMAZON_CAPABILITIES).toEqual({
+      searchProducts: true,
+      getProductDetail: true,
+      getSellerDetail: false,
+      getReviews: true,
+      getSearchMetrics: false,
+      getSalesMetrics: false,
+    });
+    expect(new AmazonAdapter().capabilities).toEqual(AMAZON_CAPABILITIES);
+  });
+
+  it('keeps the connector and desktop capability copies in agreement', () => {
+    const connector = repoFile('packages/connectors/src/amazon/capabilities.ts');
+    const connectorStart = connector.indexOf('export const AMAZON_CAPABILITIES');
+    const connectorEnd = connector.indexOf('};', connectorStart);
+    expect(connectorStart).toBeGreaterThan(-1);
+    expect(connectorEnd).toBeGreaterThan(connectorStart);
+    expect(parseCapabilityBooleans(connector.slice(connectorStart, connectorEnd))).toEqual(
+      AMAZON_CAPABILITIES,
+    );
+
+    const desktop = repoFile(
+      'apps/desktop/src/renderer/src/features/settings/platform-settings.tsx',
+    );
+    const amazon = desktop.indexOf("key: 'amazon'");
+    const desktopStart = desktop.indexOf('capabilities: {', amazon);
+    const desktopEnd = desktop.indexOf('}', desktopStart);
+    expect(amazon).toBeGreaterThan(-1);
+    expect(desktopStart).toBeGreaterThan(amazon);
+    expect(desktopEnd).toBeGreaterThan(desktopStart);
+    expect(parseCapabilityBooleans(desktop.slice(desktopStart, desktopEnd))).toEqual(
+      AMAZON_CAPABILITIES,
+    );
+  });
+});
 
 describe('Amazon price, rating and review-count parsers', () => {
   it('parses USD, JPY without a space, ￥ and comma-decimal prices', () => {
@@ -203,13 +304,41 @@ describe('Amazon page detection', () => {
     ).toBe('listing');
   });
 
-  it('stays unknown for seller, review, ccTLD, lookalike and unsupported paths', () => {
-    expect(detectAmazonPageType('https://www.amazon.com/product-reviews/B0DCGLKZCQ')).toBe(
-      'unknown',
+  it('classifies dedicated review paths without stealing search or detail', () => {
+    expect(detectAmazonPageType(`https://www.amazon.com/product-reviews/${REVIEWS_ASIN}`)).toBe(
+      'reviews',
     );
+    expect(detectAmazonPageType(`https://www.amazon.com/gp/customer-reviews/${REVIEWS_ASIN}`)).toBe(
+      'reviews',
+    );
+    expect(detectAmazonPageType('https://www.amazon.com/customer-reviews')).toBe('reviews');
+    expect(
+      detectAmazonPageType(
+        `https://www.amazon.com/Echo-Dot/product-reviews/${REVIEWS_ASIN}/ref=cm_cr_arp_d_paging_btm`,
+      ),
+    ).toBe('reviews');
+    expect(
+      detectAmazonPageType(
+        `https://www.amazon.com/gp/customer-reviews/R1AMZTEST001?ASIN=${REVIEWS_ASIN}`,
+      ),
+    ).toBe('reviews');
+    expect(
+      detectAmazonPageType(`https://www.amazon.com/-/zh/product-reviews/${REVIEWS_ASIN}`),
+    ).toBe('reviews');
+
+    // Review pages have their own page type; they must not leak into the
+    // search or detail selectors.
+    expect(detectAmazonPageType(SEARCH_URL)).toBe('search');
+    expect(detectAmazonPageType(PRODUCT_URL)).toBe('listing');
+  });
+
+  it('stays unknown for seller, ccTLD, lookalike and unsupported paths', () => {
     expect(detectAmazonPageType('https://www.amazon.com/sp?seller=A298HLTSQGKDEB')).toBe('unknown');
     expect(detectAmazonPageType('https://www.amazon.com/stores/NOVA/page/1')).toBe('unknown');
     expect(detectAmazonPageType('https://www.amazon.co.jp/dp/B0DCGLKZCQ')).toBe('unknown');
+    expect(detectAmazonPageType('https://www.amazon.co.jp/product-reviews/B0CX1J2WGV')).toBe(
+      'unknown',
+    );
     expect(detectAmazonPageType('https://not-amazon.com/dp/B0DCGLKZCQ')).toBe('unknown');
     expect(detectAmazonPageType('https://www.amazon.com/')).toBe('unknown');
   });
@@ -314,6 +443,294 @@ describe('Amazon search extraction', () => {
   it('drops foreign pagination links instead of navigating off Amazon', () => {
     const document = searchPage([searchCard(ASIN, PRODUCT_TITLE)], 'https://evil.example/s?page=2');
     expect(amazonAdapter.searchPagination?.(document)).toEqual({ mode: 'none' });
+  });
+});
+
+describe('Amazon review date parser', () => {
+  it('reads the explicit country and normalizes English dates to UTC noon', () => {
+    expect(parseAmazonReviewDate('Reviewed in the United States 🇺🇸 on December 13, 2022')).toEqual({
+      createdAt: '2022-12-13T12:00:00.000Z',
+      country: 'United States',
+    });
+    expect(parseAmazonReviewDate('Reviewed in Canada on November 2, 2023')).toEqual({
+      createdAt: '2023-11-02T12:00:00.000Z',
+      country: 'Canada',
+    });
+    expect(parseAmazonReviewDate('Reviewed in the United Kingdom 🇬🇧 on January 18, 2024')).toEqual({
+      createdAt: '2024-01-18T12:00:00.000Z',
+      country: 'United Kingdom',
+    });
+  });
+
+  it('reads Chinese, bare and ISO dates without requiring "Reviewed in"', () => {
+    expect(parseAmazonReviewDate('2022年12月13日在美国评论')).toEqual({
+      createdAt: '2022-12-13T12:00:00.000Z',
+      country: '美国',
+    });
+    expect(parseAmazonReviewDate('2022年12月13日')).toEqual({
+      createdAt: '2022-12-13T12:00:00.000Z',
+    });
+    expect(parseAmazonReviewDate('December 13, 2022')).toEqual({
+      createdAt: '2022-12-13T12:00:00.000Z',
+    });
+    expect(parseAmazonReviewDate('2022-12-13')).toEqual({
+      createdAt: '2022-12-13T12:00:00.000Z',
+    });
+  });
+
+  it('never invents a date from missing or impossible input', () => {
+    expect(parseAmazonReviewDate(undefined)).toBeUndefined();
+    expect(parseAmazonReviewDate('')).toBeUndefined();
+    expect(
+      parseAmazonReviewDate('Reviewed in the United States on February 31, 2022'),
+    ).toBeUndefined();
+    expect(parseAmazonReviewDate('2022年2月31日')).toBeUndefined();
+  });
+});
+
+describe('Amazon reviews extraction', () => {
+  it('replays the sanitized real reviews page with ASIN identity and pagination', async () => {
+    const adapter = new AmazonAdapter();
+    const document = reviewFixture();
+
+    expect(detectAmazonPageType(REVIEWS_URL)).toBe('reviews');
+    expect(detectAmazonPageType('https://www.amazon.com/', document)).toBe('reviews');
+    expect(adapter.detectPage(REVIEWS_URL, document).pageType).toBe('reviews');
+
+    const result = await adapter.extractReviews(document);
+    expect(result.sourceUrl).toBe(REVIEWS_URL);
+    expect(result.data).toHaveLength(3);
+    expect(result.data.map((review) => review.listingId)).toEqual([
+      REVIEWS_ASIN,
+      REVIEWS_ASIN,
+      REVIEWS_ASIN,
+    ]);
+
+    const [first, second, third] = result.data;
+    expect(first).toMatchObject({
+      externalId: 'R1AMZTEST001',
+      rating: 5,
+      country: 'United States',
+      createdAt: '2022-12-13T12:00:00.000Z',
+    });
+    expect(first?.content).toContain('Great everyday mug');
+    expect(first?.content).toContain('Holds heat well and the handle is comfortable.');
+
+    expect(second).toMatchObject({
+      externalId: 'R2AMZTEST002',
+      rating: 4,
+      country: 'Canada',
+      createdAt: '2023-11-02T12:00:00.000Z',
+    });
+    expect(second?.content).toContain('Nice glaze');
+    expect(second?.content).toContain('The color matches the photos');
+
+    expect(third).toMatchObject({
+      rating: 3,
+      country: 'United Kingdom',
+      createdAt: '2024-01-18T12:00:00.000Z',
+    });
+    // No review id in the container: a deterministic hash replaces it and
+    // never becomes the review URL.
+    expect(third?.externalId).toMatch(/^review-[0-9a-f]{8}$/);
+    expect(third?.content).toContain('Smaller than expected');
+    expect(third?.content).toContain('It holds less coffee than I hoped.');
+
+    // The fallback id is derived from ASIN + date + author text, so a fresh
+    // replay of the same DOM must mint the same id.
+    const replay = await adapter.extractReviews(reviewFixture());
+    expect(replay.data[2]?.externalId).toBe(third?.externalId);
+
+    for (const review of result.data) {
+      expect(NormalizedReviewSchema.safeParse(review).success).toBe(true);
+    }
+
+    expect(result.nextUrl).toBe(REVIEWS_NEXT_URL);
+    expect(result.done).toBeUndefined();
+    expect(result.warnings.join(' ')).toMatch(/review 4: .*missing rating/);
+    expect(result.warnings.join(' ')).toMatch(/review 5: .*missing content/);
+    expect(result.warnings.join(' ')).toMatch(/reviews: skipped 2 incomplete review/);
+    expect(result.warnings.length).toBeLessThanOrEqual(4);
+    expect(result.completeness).toBe(1);
+  });
+
+  it('extracts zh-CN cards with Chinese dates and a class-only rating fallback', async () => {
+    const adapter = new AmazonAdapter();
+    const document = page(
+      `<div id="cm_cr-review_list">
+        <div data-hook="review" id="RZH123456789" class="a-section review aok-relative">
+          <div data-hook="genome-widget"><span class="a-profile-name">买家甲</span></div>
+          <div class="a-row">
+            <a class="a-link-normal"><i data-hook="review-star-rating" class="a-icon a-icon-star a-star-5 review-rating"><span class="a-icon-alt">5 颗星，最多 5 颗星</span></i></a>
+            <a data-hook="review-title" class="a-size-base a-link-normal review-title"><span>保温很好</span></a>
+          </div>
+          <span data-hook="review-date" class="a-size-base a-color-secondary review-date">2022年12月13日在美国评论</span>
+          <span data-hook="review-body" class="a-size-base review-text review-text-content"><span>手柄握着舒服，早上咖啡还是热的。</span></span>
+        </div>
+        <div data-hook="review" id="RZH987654321" class="a-section review aok-relative">
+          <div data-hook="genome-widget"><span class="a-profile-name">买家乙</span></div>
+          <div class="a-row">
+            <a class="a-link-normal"><i data-hook="review-star-rating" class="a-icon a-icon-star a-star-4 review-rating" aria-hidden="true"></i></a>
+            <a data-hook="review-title" class="a-size-base a-link-normal review-title"><span>一般</span></a>
+          </div>
+          <span data-hook="review-date" class="a-size-base a-color-secondary review-date">2023年1月5日在日本评论</span>
+          <span data-hook="review-body" class="a-size-base review-text review-text-content"><span>容量有点小。</span></span>
+        </div>
+        <div data-hook="review" id="RZH112233445" class="a-section review aok-relative">
+          <div data-hook="genome-widget"><span class="a-profile-name">买家丙</span></div>
+          <div class="a-row">
+            <a class="a-link-normal"><i data-hook="review-star-rating" class="a-icon a-icon-star a-star-5 review-rating" aria-hidden="true"></i></a>
+            <a data-hook="review-title" class="a-size-base a-link-normal review-title"><span>很好</span></a>
+          </div>
+          <span data-hook="review-date" class="a-size-base a-color-secondary review-date">2023年2月1日在加拿大评论</span>
+          <span data-hook="review-body" class="a-size-base review-text review-text-content"><span>第二次购买。</span></span>
+        </div>
+        <div data-hook="review" id="RZH556677889" class="a-section review aok-relative">
+          <div data-hook="genome-widget"><span class="a-profile-name">买家丁</span></div>
+          <div class="a-row">
+            <a class="a-link-normal"><i data-hook="review-star-rating" class="a-icon a-icon-star a-star-4-5 review-rating" aria-hidden="true"></i></a>
+            <a data-hook="review-title" class="a-size-base a-link-normal review-title"><span>不错</span></a>
+          </div>
+          <span data-hook="review-date" class="a-size-base a-color-secondary review-date">2023年3月1日在英国评论</span>
+          <span data-hook="review-body" class="a-size-base review-text review-text-content"><span>价格合适。</span></span>
+        </div>
+      </div>`,
+      REVIEWS_URL,
+      '亚马逊：客户评论',
+    );
+
+    const result = await adapter.extractReviews(document);
+    expect(result.data).toHaveLength(4);
+    expect(result.data[0]).toMatchObject({
+      externalId: 'RZH123456789',
+      listingId: REVIEWS_ASIN,
+      rating: 5,
+      country: '美国',
+      createdAt: '2022-12-13T12:00:00.000Z',
+    });
+    expect(result.data[0]?.content).toContain('保温很好');
+    expect(result.data[0]?.content).toContain('手柄握着舒服');
+    expect(result.data[1]).toMatchObject({
+      externalId: 'RZH987654321',
+      listingId: REVIEWS_ASIN,
+      // The icon has no aria/text rating; the stable a-star-4 class wins.
+      rating: 4,
+      country: '日本',
+      createdAt: '2023-01-05T12:00:00.000Z',
+    });
+    expect(result.data[1]?.content).toContain('容量有点小');
+    expect(result.data[2]).toMatchObject({
+      externalId: 'RZH112233445',
+      rating: 5,
+      country: '加拿大',
+      createdAt: '2023-02-01T12:00:00.000Z',
+    });
+    expect(result.data[3]).toMatchObject({
+      externalId: 'RZH556677889',
+      // `a-star-4-5` carries a half star in the class-only fallback.
+      rating: 4.5,
+      country: '英国',
+      createdAt: '2023-03-01T12:00:00.000Z',
+    });
+    expect(result.warnings).toEqual([]);
+    expect(result.done).toBe(true);
+  });
+
+  it('reads the listing ASIN from the product link when the URL has no ASIN segment', async () => {
+    const adapter = new AmazonAdapter();
+    const result = await adapter.extractReviews(
+      reviewFixture('https://www.amazon.com/customer-reviews'),
+    );
+
+    expect(result.data).toHaveLength(3);
+    expect(result.data.every((review) => review.listingId === REVIEWS_ASIN)).toBe(true);
+  });
+
+  it('returns no records when the listing ASIN cannot be determined', async () => {
+    const adapter = new AmazonAdapter();
+    const document = reviewFixture('https://www.amazon.com/customer-reviews');
+    document.querySelector('#cm_cr-product-info')?.remove();
+
+    const result = await adapter.extractReviews(document);
+    expect(result.data).toEqual([]);
+    expect(result.done).toBe(true);
+    expect(result.warnings.join(' ')).toMatch(/cannot determine the listing ASIN/);
+  });
+
+  it('supports the newer cr-pagination hook', async () => {
+    const adapter = new AmazonAdapter();
+    const document = reviewFixture();
+    const bar = document.querySelector('#cm_cr-pagination_bar');
+    bar?.removeAttribute('id');
+    bar?.setAttribute('data-hook', 'cr-pagination');
+
+    const result = await adapter.extractReviews(document);
+    expect(result.nextUrl).toBe(REVIEWS_NEXT_URL);
+  });
+
+  it('drops an off-host next-page link instead of navigating away', async () => {
+    const adapter = new AmazonAdapter();
+    const document = reviewFixture();
+    document
+      .querySelector('#cm_cr-pagination_bar li.a-last a')
+      ?.setAttribute('href', 'https://evil.example/product-reviews/B0AMZREV01?pageNumber=2');
+
+    const result = await adapter.extractReviews(document);
+    expect(result.nextUrl).toBeUndefined();
+    expect(result.done).toBe(true);
+  });
+
+  it('bounds warnings when many cards are incomplete', async () => {
+    const adapter = new AmazonAdapter();
+    const document = reviewFixture();
+    const list = document.querySelector('#cm_cr-review_list');
+    const template = document.querySelector('#cm_cr-review_list [data-hook="review"]');
+    expect(list).not.toBeNull();
+    expect(template).not.toBeNull();
+    if (list === null || template === null) {
+      return;
+    }
+
+    for (let index = 0; index < 30; index += 1) {
+      const clone = template.cloneNode(true) as Element;
+      clone.removeAttribute('id');
+      clone.removeAttribute('data-review-id');
+      clone.querySelector('[data-hook^="review-star-rating"]')?.closest('a')?.remove();
+      clone.querySelector('[data-hook="review-body"]')?.remove();
+      list.append(clone);
+    }
+
+    const result = await adapter.extractReviews(document);
+    expect(result.data).toHaveLength(3);
+    // 20 per-card warnings plus the suppression notice plus the summary.
+    expect(result.warnings.length).toBeLessThanOrEqual(22);
+    expect(result.warnings.join(' ')).toMatch(/further incomplete-review warnings suppressed/);
+  });
+
+  it('fails non-retryably on a captcha review page', async () => {
+    const adapter = new AmazonAdapter();
+    const document = page(
+      '<form action="/errors/validateCaptcha"></form><div id="captcha-container">Enter the characters you see below</div>',
+      REVIEWS_URL,
+      'Robot Check',
+    );
+
+    expect(detectAmazonBlockReason(document)).toBe('captcha');
+    await expect(adapter.extractReviews(document)).rejects.toMatchObject({
+      code: 'CAPTCHA',
+      retryable: false,
+    });
+  });
+
+  it('refuses to extract a regional ccTLD review render as amazon.com', async () => {
+    const adapter = new AmazonAdapter();
+    const document = reviewFixture(`https://www.amazon.co.jp/product-reviews/${REVIEWS_ASIN}`);
+
+    await expect(adapter.extractReviews(document)).rejects.toMatchObject({
+      code: 'EXTRACTION_FAILED',
+      retryable: false,
+      context: { reason: 'unsupported_host' },
+    });
   });
 });
 
@@ -468,6 +885,48 @@ describe('Amazon block detection', () => {
       code: 'CAPTCHA',
       retryable: false,
     });
+  });
+
+  it('classifies the Amazon sign-in wall as a non-retryable BLOCKED page', async () => {
+    const document = page(
+      '<form name="signIn" action="/ap/signin"><h1>Sign in</h1><input id="ap_email" name="email" type="email"></form>',
+      SIGNIN_URL,
+      'Amazon Sign-In',
+    );
+
+    expect(detectAmazonBlockReason(document)).toBe('login_required');
+    expect(new AmazonAdapter().detectPage(SIGNIN_URL, document)).toMatchObject({
+      pageType: 'unknown',
+      blockedReason: 'login_required',
+      blocked: {
+        code: 'BLOCKED',
+        reason: 'access_denied',
+        message: expect.stringMatching(/sign-in is required/i),
+      },
+    });
+    await expectBlocked(document, { code: 'BLOCKED', reason: 'login_required' });
+    await expect(new AmazonAdapter().extractReviews(document)).rejects.toMatchObject({
+      code: 'BLOCKED',
+      retryable: false,
+      context: { reason: 'login_required' },
+    });
+  });
+
+  it('detects a sign-in path even when the form did not render', () => {
+    const document = page('', SIGNIN_URL, 'Amazon Sign-In');
+    expect(detectAmazonBlockReason(document)).toBe('login_required');
+  });
+
+  it('does not claim a ccTLD sign-in page as an Amazon block', () => {
+    const document = page(
+      '<form name="signIn" action="/ap/signin"><input id="ap_email"></form>',
+      'https://www.amazon.co.jp/ap/signin',
+      'Amazon Sign-In',
+    );
+    expect(new AmazonAdapter().detectPage(document.URL, document)).toMatchObject({
+      pageType: 'unknown',
+    });
+    expect(new AmazonAdapter().detectPage(document.URL, document).blocked).toBeUndefined();
   });
 
   it('fails non-retryably on the Amazon automated-access notice', async () => {

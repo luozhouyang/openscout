@@ -101,6 +101,28 @@ describe('Etsy URL normalization', () => {
     expect(normalizeListingUrl('https://etsy.com/listing/8123456001')).toBeUndefined();
   });
 
+  it('strips regional locale prefixes from listing and shop URLs', () => {
+    for (const locale of ['uk', 'de', 'fr', 'sg-en', 'en-gb', 'pt-br']) {
+      expect(
+        normalizeListingUrl(`https://www.etsy.com/${locale}/listing/8123456001/botanical`),
+      ).toBe('https://www.etsy.com/listing/8123456001');
+      expect(normalizeShopUrl(`https://www.etsy.com/${locale}/shop/FernAndInkStudio`)).toBe(
+        'https://www.etsy.com/shop/FernAndInkStudio',
+      );
+      expect(
+        normalizeListingUrl(`/${locale}/listing/8123456001/botanical`, 'https://www.etsy.com/'),
+      ).toBe('https://www.etsy.com/listing/8123456001');
+    }
+  });
+
+  it('keeps rejecting lookalike hosts and non-listing paths after normalization', () => {
+    expect(normalizeListingUrl('https://not-etsy.example/uk/listing/8123456001')).toBeUndefined();
+    expect(normalizeShopUrl('https://etsy.com/de/shop/FernAndInkStudio')).toBeUndefined();
+    expect(normalizeListingUrl('https://www.etsy.com/uk/c/prints/8123456001')).toBeUndefined();
+    expect(normalizeShopUrl('https://www.etsy.com/de/listing/8123456001')).toBeUndefined();
+    expect(normalizeListingUrl('https://www.etsy.com/uk/shop/FernAndInkStudio')).toBeUndefined();
+  });
+
   it('canonicalizes shop URLs and extracts the slug', () => {
     const url = normalizeShopUrl(
       '/shop/FernAndInkStudio?ref=listing_shop',
@@ -123,5 +145,13 @@ describe('Etsy URL normalization', () => {
     expect(parseIsoDate('2025-12-02')).toBe('2025-12-02T00:00:00.000Z');
     expect(parseIsoDate('not a date')).toBeUndefined();
     expect(buildEntityId('etsy', 'listing', '8123456001')).toBe('etsy-listing-8123456001');
+  });
+
+  it('anchors human date-only review text at noon UTC', () => {
+    expect(parseIsoDate('2 Dec, 2025')).toBe('2025-12-02T12:00:00.000Z');
+    expect(parseIsoDate('2 December 2025')).toBe('2025-12-02T12:00:00.000Z');
+    expect(parseIsoDate('December 2, 2025')).toBe('2025-12-02T12:00:00.000Z');
+    expect(parseIsoDate('28 Nov, 2025')).toBe('2025-11-28T12:00:00.000Z');
+    expect(parseIsoDate('32 Dec, 2025')).toBeUndefined();
   });
 });

@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-08",
+  "version": "2026-12-13",
   "platforms": {
     "etsy": {
       "origin": "https://www.etsy.com",
@@ -28,6 +28,12 @@
         "empty": "empty.html",
         "captcha": "captcha.html",
         "forbidden": "forbidden.html"
+      }
+    },
+    "amazon": {
+      "origin": "https://www.amazon.com",
+      "pages": {
+        "reviews": "reviews.html"
       }
     }
   }

@@ -207,6 +207,15 @@ export interface DbReviewRow {
   content: string;
 }
 
+export interface DbSellerRow {
+  platformId: string;
+  externalId: string;
+  name: string | null;
+  country: string | null;
+  shopUrl: string | null;
+  metadata: Record<string, unknown>;
+}
+
 export interface DbChunkRow {
   taskId: string;
   pageIndex: number;
@@ -219,6 +228,7 @@ export interface DbChunkRow {
 export interface DbSnapshot {
   listings: DbListingRow[];
   reviews: DbReviewRow[];
+  sellers: DbSellerRow[];
   chunks: DbChunkRow[];
 }
 
@@ -287,6 +297,15 @@ interface RawReviewRow {
   listing_external_id: string;
   rating: number;
   content: string;
+}
+
+interface RawSellerRow {
+  platform: string;
+  external_id: string;
+  name: string | null;
+  country: string | null;
+  shop_url: string | null;
+  metadata_json: string;
 }
 
 interface RawChunkRow {
@@ -374,6 +393,15 @@ function parseStringArray(json: string): string[] {
       : [];
   } catch {
     return [];
+  }
+}
+
+function parseJsonObject(json: string): Record<string, unknown> {
+  try {
+    const parsed: unknown = JSON.parse(json);
+    return isRecord(parsed) ? parsed : {};
+  } catch {
+    return {};
   }
 }
 
@@ -813,6 +841,13 @@ class Harness implements MarketplaceChainHarness {
           ORDER BY l.platform_id, l.external_id, r.external_id`,
       )
       .all() as RawReviewRow[];
+    const sellers = sqlite
+      .prepare(
+        `SELECT platform, external_id, name, country, shop_url, metadata_json
+           FROM sellers
+          ORDER BY platform, external_id`,
+      )
+      .all() as RawSellerRow[];
     const chunks = sqlite
       .prepare(
         `SELECT task_id, page_index, chunk_index, processed_at, payload
@@ -839,6 +874,14 @@ class Harness implements MarketplaceChainHarness {
         listingExternalId: row.listing_external_id,
         rating: row.rating,
         content: row.content,
+      })),
+      sellers: sellers.map((row) => ({
+        platformId: row.platform,
+        externalId: row.external_id,
+        name: row.name,
+        country: row.country,
+        shopUrl: row.shop_url,
+        metadata: parseJsonObject(row.metadata_json),
       })),
       chunks: chunks.map((row) => ({
         taskId: row.task_id,

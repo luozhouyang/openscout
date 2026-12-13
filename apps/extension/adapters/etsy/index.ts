@@ -34,6 +34,7 @@ import {
 } from '../../extractors/fields';
 import type {
   ExtractionResult,
+  PageBlock,
   PageContext,
   PageType,
   PlatformAdapter,
@@ -45,6 +46,23 @@ const PLATFORM = 'etsy';
 const EXTRACTION_METHOD = 'dom-selector';
 
 export const ETSY_URL_PATTERN = 'https://www.etsy.com/*';
+
+/** Why Etsy served a page that cannot be collected. */
+export type EtsyBlockReason =
+  | 'captcha'
+  | 'challenge'
+  | 'access_denied'
+  | 'rate_limited'
+  | 'login_required';
+
+export interface EtsyPageContext extends PageContext {
+  platform: string;
+  url: string;
+  pageType: PageType;
+  detectedAt: string;
+  /** Present when the page is an anti-bot, access-denied or login wall. */
+  blockedReason?: EtsyBlockReason;
+}
 
 function isEtsyHost(hostname: string): boolean {
   return hostname.toLowerCase() === 'www.etsy.com';
@@ -115,23 +133,43 @@ function pageTypeFromDocument(document: Document): PageType {
   return 'unknown';
 }
 
-function detectPage(url: string, document: Document): PageContext {
+function detectPage(url: string, document: Document): EtsyPageContext {
+  const detectedAt = new Date().toISOString();
+
+  // A block page has no page type, so the host must be proven first.
+  let hostIsEtsy = false;
+  try {
+    hostIsEtsy = isEtsyHost(new URL(url).hostname);
+  } catch {
+    hostIsEtsy = false;
+  }
+  if (!hostIsEtsy) {
+    return { platform: PLATFORM, url, pageType: 'unknown', detectedAt };
+  }
+
+  const blockedReason = detectEtsyBlockReason(document);
+  if (blockedReason !== undefined) {
+    return {
+      platform: PLATFORM,
+      url,
+      pageType: 'unknown',
+      detectedAt,
+      blockedReason,
+      blocked: etsyBlockInfo(blockedReason),
+    };
+  }
+
   let pageType = detectEtsyPageType(url);
 
   if (pageType === 'unknown') {
-    try {
-      const host = new URL(url).hostname;
-      pageType = isEtsyHost(host) ? pageTypeFromDocument(document) : 'unknown';
-    } catch {
-      pageType = 'unknown';
-    }
+    pageType = pageTypeFromDocument(document);
   }
 
   return {
     platform: PLATFORM,
     url,
     pageType,
-    detectedAt: new Date().toISOString(),
+    detectedAt,
   };
 }
 
@@ -179,18 +217,27 @@ function currencyHint(document: Document): string | undefined {
 }
 
 const PRICE_CONTAINER_SELECTOR =
-  '.v2-listing-card__price, [data-buy-box-region="price"], [data-price-container]';
+  '.v2-listing-card__price, .n-listing-card__price, [data-buy-box-region="price"], [data-price-container]';
 const COMPARE_AT_SELECTOR =
-  's, del, [class*="strikethrough"], [class*="compare-at"], [data-compare-at-price]';
+  's, del, [class*="strikethrough"], [class*="compare-at"], [class*="original-price"], [data-compare-at-price]';
+const SCREEN_READER_ONLY_SELECTOR =
+  '.wt-screen-reader-only, [class*="screen-reader-only"], [class*="sr-only"]';
 
 function isBareAmount(value: string): boolean {
   return !/[€£¥￥₹₩₽₺$]/.test(value) && /^[\d.,\u00a0\u202f\s]+$/.test(value);
 }
 
-function stripCompareAt(element: Element): string {
+/**
+ * Visible price text only. Compare-at nodes and screen-reader labels such as
+ * "Price:" are removed before parsing so a live buy box like
+ * `Price:SGD 52.00+` becomes `SGD 52.00+`.
+ */
+function priceNodeText(element: Element): string {
   const clone = element.cloneNode(true) as Element;
-  for (const compareAt of clone.querySelectorAll(COMPARE_AT_SELECTOR)) {
-    compareAt.remove();
+  for (const removed of clone.querySelectorAll(
+    `${COMPARE_AT_SELECTOR}, ${SCREEN_READER_ONLY_SELECTOR}`,
+  )) {
+    removed.remove();
   }
   return text(clone);
 }
@@ -223,7 +270,7 @@ function priceText(
     return undefined;
   }
 
-  let value = text(element);
+  let value = priceNodeText(element);
   if (value.length === 0) {
     return attr(element, 'data-price-value') ?? attr(element, 'data-price');
   }
@@ -231,7 +278,7 @@ function priceText(
   if (isBareAmount(value)) {
     const container = element.closest(PRICE_CONTAINER_SELECTOR) ?? element.parentElement;
     if (container !== null) {
-      const combined = stripCompareAt(container);
+      const combined = priceNodeText(container);
       if (combined.length > 0 && !isBareAmount(combined)) {
         return combined;
       }
@@ -251,7 +298,7 @@ function priceText(
   }
 
   if (element.querySelector(COMPARE_AT_SELECTOR) !== null) {
-    const stripped = stripCompareAt(element);
+    const stripped = priceNodeText(element);
     if (stripped.length > 0) {
       return stripped;
     }
@@ -275,14 +322,234 @@ function readPrice(
     return undefined;
   }
 
-  return parsePrice(raw, hint);
+  // Live Etsy buy boxes mark a starting price with a trailing "+". It is not
+  // a range separator and must not make the amount unparseable.
+  return parsePrice(raw.replace(/\+\s*$/, '').trim(), hint);
 }
 
 /**
- * Stops extraction when Etsy serves a captcha, an access-denied page or a
- * bot-check interstitial. The task engine treats the error as terminal for the
- * task rather than trying to bypass the control.
+ * Strong page-level challenge controls. These are unambiguous even when a
+ * stale search shell is still rendered, so they win over collectable nodes.
  */
+const ETSY_CAPTCHA_SELECTOR =
+  '#captcha-container, [data-testid="captcha"], .captcha-container, iframe[src*="captcha"], form[action*="captcha"], [data-page="captcha"]';
+
+/** Explicit page-level error markers, independent of the rendered title. */
+const ETSY_ERROR_SELECTOR =
+  '[data-page="error"], [data-error-code], [data-status-code="403"], [data-status-code="429"], .error-page';
+
+const ETSY_LOGIN_SELECTOR =
+  'form[action*="/signin"], form[action*="/login"], [data-page="signin"], [data-testid="signin-form"], input[autocomplete^="current-"]';
+
+const ETSY_CAPTCHA_TEXT =
+  /just a moment|verify (that )?you are (a )?human|checking your browser|security check/i;
+const ETSY_CHALLENGE_TEXT = /just a moment|checking your browser/i;
+const ETSY_RATE_LIMIT_TEXT = /too many requests|rate limit/i;
+const ETSY_ACCESS_DENIED_TEXT = /access denied|403 forbidden|request blocked|page (is )?blocked/i;
+const ETSY_LOGIN_TEXT =
+  /sign in to continue|log in to continue|please (sign|log) in|you (must|need to) (sign|log) in|login required/i;
+
+const ETSY_BLOCK_CODES: Readonly<Record<EtsyBlockReason, PageBlock['code']>> = {
+  captcha: 'CAPTCHA',
+  challenge: 'CAPTCHA',
+  access_denied: 'FORBIDDEN',
+  rate_limited: 'RATE_LIMITED',
+  login_required: 'BLOCKED',
+};
+
+const ETSY_BLOCK_REASONS: Readonly<Record<EtsyBlockReason, PageBlock['reason']>> = {
+  captcha: 'captcha',
+  challenge: 'challenge',
+  access_denied: 'access_denied',
+  rate_limited: 'rate_limited',
+  // The shared reason union has no login variant; the block code still tells
+  // pacing that this page needs a human.
+  login_required: 'access_denied',
+};
+
+const ETSY_BLOCK_MESSAGES: Readonly<Record<EtsyBlockReason, string>> = {
+  captcha: 'Etsy requires human verification before it can be extracted',
+  challenge: 'Etsy is checking the browser before it can be extracted',
+  access_denied: 'Etsy blocked access to the page',
+  rate_limited: 'Etsy is rate limiting the request',
+  login_required: 'Etsy requires the user to sign in before it can be extracted',
+};
+
+/** Structured block info shared by detection, extraction and the probe. */
+export function etsyBlockInfo(reason: EtsyBlockReason): PageBlock {
+  return {
+    code: ETSY_BLOCK_CODES[reason],
+    reason: ETSY_BLOCK_REASONS[reason],
+    message: ETSY_BLOCK_MESSAGES[reason],
+  };
+}
+
+const CARD_TEXT_SELECTOR = '[data-listing-id], [data-search-results] li, [data-review-id]';
+
+/**
+ * Live cards are `[data-listing-card-v2]` elements inside a list item; the
+ * legacy list item selector also matches the wrapper, so collecting both
+ * alternatives at once would count every live card twice. Use exactly one
+ * shape: the v2 card when present, otherwise the legacy item.
+ */
+const SEARCH_CARD_V2_SELECTOR = '[data-search-results] [data-listing-card-v2]';
+const SEARCH_CARD_LEGACY_SELECTOR = '[data-search-results] li.wt-list-unstyled';
+
+function searchCards(document: Document): Element[] {
+  const live = queryAllPriority(document, SEARCH_CARD_V2_SELECTOR);
+  if (live.length > 0) {
+    return live;
+  }
+  const legacy = queryAllPriority(document, SEARCH_CARD_LEGACY_SELECTOR);
+  if (legacy.length > 0) {
+    return legacy;
+  }
+  // Oldest captured cards put `data-listing-id` directly on the result item
+  // without the `wt-list-unstyled` class or a v2 card wrapper.
+  return queryAllPriority(document, '[data-search-results] [data-listing-id]');
+}
+
+/**
+ * True when the page rendered a real result card, listing detail, shop header
+ * or review. Block text is never trusted on such a page: a product can be
+ * titled "Access Denied" or "Too Many Requests".
+ */
+function hasCollectableContent(document: Document): boolean {
+  if (queryAllPriority(document, etsySelectors.searchResult.item).length > 0) {
+    return true;
+  }
+  if (queryAllPriority(document, etsySelectors.reviews.item).length > 0) {
+    return true;
+  }
+  if (document.querySelector('[data-listing-id]') !== null) {
+    return true;
+  }
+
+  // Detail fields prove a listing even when Etsy omits its canonical tag
+  // (for example during an A/B render): title plus a price, gallery image or
+  // description is collectable content, not an error shell.
+  if (queryFirst(document, etsySelectors.listing.title.selector) !== null) {
+    if (
+      queryFirst(document, etsySelectors.listing.price.selector) !== null ||
+      queryAllPriority(document, etsySelectors.listing.images.selector).length > 0 ||
+      queryFirst(document, etsySelectors.listing.description.selector) !== null
+    ) {
+      return true;
+    }
+  }
+
+  const canonical = canonicalHref(document);
+  if (canonical === undefined) {
+    return false;
+  }
+  if (
+    canonical.includes('/listing/') &&
+    queryFirst(document, etsySelectors.listing.title.selector) !== null
+  ) {
+    return true;
+  }
+  return (
+    canonical.includes('/shop/') && queryFirst(document, etsySelectors.shop.name.selector) !== null
+  );
+}
+
+/**
+ * Reads only page-level copy: the document title, headings outside a card or
+ * detail node, and explicit error containers. Body text is deliberately never
+ * scanned.
+ */
+function pageLevelBlockText(document: Document): string {
+  const parts: string[] = [document.title ?? ''];
+  for (const heading of document.querySelectorAll('h1, h2')) {
+    if (heading.closest(CARD_TEXT_SELECTOR) !== null) {
+      continue;
+    }
+    const value = text(heading);
+    if (value.length > 0) {
+      parts.push(value);
+    }
+  }
+  for (const container of queryAllPriority(document, ETSY_ERROR_SELECTOR)) {
+    const value = text(container);
+    if (value.length > 0) {
+      parts.push(value);
+    }
+  }
+  return parts.join(' ').replace(/\s+/g, ' ').trim().slice(0, 20_000);
+}
+
+function textBlockReason(value: string): EtsyBlockReason | undefined {
+  if (ETSY_LOGIN_TEXT.test(value)) {
+    return 'login_required';
+  }
+  if (ETSY_CAPTCHA_TEXT.test(value)) {
+    return ETSY_CHALLENGE_TEXT.test(value) ? 'challenge' : 'captcha';
+  }
+  if (ETSY_RATE_LIMIT_TEXT.test(value) || /\b429\b/.test(value)) {
+    return 'rate_limited';
+  }
+  if (ETSY_ACCESS_DENIED_TEXT.test(value) || /\b403\b/.test(value)) {
+    return 'access_denied';
+  }
+  return undefined;
+}
+
+function explicitBlockReason(document: Document): EtsyBlockReason | undefined {
+  for (const element of document.querySelectorAll('[data-error-code], [data-status-code]')) {
+    // A card-level marker is not a page-level error; only page-level nodes can
+    // outrank collectable content.
+    if (element.closest(CARD_TEXT_SELECTOR) !== null) {
+      continue;
+    }
+    const code = attr(element, 'data-error-code') ?? attr(element, 'data-status-code');
+    if (code === '429') {
+      return 'rate_limited';
+    }
+    if (code === '403' || code === '401') {
+      return 'access_denied';
+    }
+    if (code !== undefined && /captcha|challenge/i.test(code)) {
+      return 'captcha';
+    }
+  }
+
+  const errorMarker = document.querySelector('[data-page="error"], .error-page');
+  if (errorMarker !== null) {
+    const fromText = textBlockReason(text(errorMarker));
+    return fromText ?? 'access_denied';
+  }
+  return undefined;
+}
+
+/**
+ * Classifies the rendered Etsy document as a typed block page.
+ *
+ * Etsy sometimes serves interstitials with HTTP 200, so the DOM is checked as
+ * well as the URL. A word in the title or a product heading is never enough on
+ * its own: text is only considered when no collectable node rendered, or an
+ * explicit page-level error/challenge marker corroborates it.
+ */
+export function detectEtsyBlockReason(document: Document): EtsyBlockReason | undefined {
+  if (queryFirst(document, ETSY_CAPTCHA_SELECTOR) !== null) {
+    return 'captcha';
+  }
+
+  const explicit = explicitBlockReason(document);
+  if (explicit !== undefined) {
+    return explicit;
+  }
+
+  if (queryFirst(document, ETSY_LOGIN_SELECTOR) !== null) {
+    return 'login_required';
+  }
+
+  if (hasCollectableContent(document)) {
+    return undefined;
+  }
+
+  return textBlockReason(pageLevelBlockText(document));
+}
+
 /**
  * Reads Etsy's authoritative listing review count.
  *
@@ -326,37 +593,23 @@ function hasNoReviews(document: Document): boolean {
   return /be the first to review this item/i.test(document.body?.textContent ?? '');
 }
 
-function assertReadablePage(document: Document, pageType: string): void {
-  const title = (document.title ?? '').toLowerCase();
-  const errorContainer = queryFirst(
-    document,
-    '#captcha-container, [data-testid="captcha"], .captcha-container, iframe[src*="captcha"], [data-page="error"], [data-error-code], .error-page',
-  );
-  const errorText = (errorContainer?.textContent ?? '').toLowerCase();
-  const combined = `${title} ${errorText}`;
-
-  const captcha =
-    queryFirst(
-      document,
-      '#captcha-container, [data-testid="captcha"], .captcha-container, iframe[src*="captcha"]',
-    ) !== null;
-  const forbidden =
-    queryFirst(document, '[data-error-code="403"], [data-error-code="429"]') !== null;
-  const challenge =
-    /just a moment|verify you are human|checking your browser|access denied|403 forbidden|too many requests/.test(
-      combined,
-    );
-
-  if (captcha || forbidden || challenge) {
-    throw new AppError('EXTRACTION_FAILED', 'Etsy returned a blocked or interstitial page', {
-      retryable: true,
-      context: {
-        platform: PLATFORM,
-        pageType,
-        reason: captcha ? 'captcha' : forbidden ? 'access_denied' : 'challenge',
-      },
-    });
+/**
+ * Extraction-time gate. Blocked pages fail with their stable CAPTCHA/
+ * FORBIDDEN/RATE_LIMITED/BLOCKED code and are never retried automatically:
+ * retrying does not solve a challenge or a login wall, and the extension never
+ * bypasses either on the user's behalf.
+ */
+function assertReadablePage(document: Document, pageType: PageType): void {
+  const reason = detectEtsyBlockReason(document);
+  if (reason === undefined) {
+    return;
   }
+
+  const block = etsyBlockInfo(reason);
+  throw new AppError(block.code, block.message, {
+    retryable: false,
+    context: { platform: PLATFORM, pageType, reason },
+  });
 }
 
 function missingFieldWarnings(
@@ -413,7 +666,7 @@ function reviewExternalId(
   createdAt: string | undefined,
   content: string | undefined,
 ): string | undefined {
-  const direct = attr(item, 'data-review-id');
+  const direct = attr(item, 'data-review-id') ?? attr(item, 'data-review-region');
   if (direct !== undefined) {
     return direct;
   }
@@ -431,17 +684,91 @@ function reviewExternalId(
 }
 
 /**
+ * Live cards expose the shop URL as `data-shop-url` on the seller-name span,
+ * while legacy cards use a nested `a[href]`. A FieldSelector can carry only
+ * one attribute name, so the authoritative hook is read here first.
+ */
+function cardShopHref(card: Element): string | undefined {
+  const live = attr(queryFirst(card, '[data-shop-url]'), 'data-shop-url');
+  return live ?? readFieldRaw(card, etsySelectors.searchResult.shopUrl);
+}
+
+function cardRating(card: Element): number | undefined {
+  return (
+    readRating(card, { selector: 'clg-static-review-stars', attribute: 'rating' }) ??
+    readRating(card, etsySelectors.searchResult.rating)
+  );
+}
+
+function cardReviewCount(card: Element): number | undefined {
+  const raw =
+    readFieldRaw(card, {
+      selector: 'clg-static-review-stars',
+      attribute: 'review-count-text',
+    }) ?? readFieldRaw(card, etsySelectors.searchResult.reviewCount);
+  return raw === undefined ? undefined : parseCount(raw);
+}
+
+/**
+ * Live listing pages carry the authoritative rating on a hidden input inside
+ * the '#reviews' anchor. The legacy `[data-rating]` fallback also matches
+ * per-star icons (values 0-4), so it must never win over the hidden input.
+ */
+function listingRating(document: Document): number | undefined {
+  return (
+    readRating(document, {
+      selector: 'a[href*="#reviews"] input[name="rating"]',
+      attribute: 'value',
+    }) ?? readRating(document, etsySelectors.listing.rating)
+  );
+}
+
+function reviewRating(item: Element): number | undefined {
+  return (
+    readRating(item, { selector: 'input[name="rating"]', attribute: 'value' }) ??
+    readRating(item, {
+      selector:
+        '[data-stars-svg-container] .wt-screen-reader-only, [data-rating], .review-rating, [aria-label*="out of 5 stars"]',
+    })
+  );
+}
+
+/**
+ * Inline review dates render as a bare text node next to the author
+ * ("buyer 2 Dec, 2025"), so the author prefix is stripped before parsing.
+ */
+function reviewDate(item: Element, author: string | undefined): string | undefined {
+  const raw = readFieldRaw(item, etsySelectors.reviews.date);
+  if (raw === undefined) {
+    return undefined;
+  }
+  if (author !== undefined && raw.startsWith(`${author} `)) {
+    const remainder = raw.slice(author.length).trim();
+    if (remainder.length > 0) {
+      return remainder;
+    }
+  }
+  return raw;
+}
+
+/**
  * Etsy adapter for search, listing, shop and review pages.
  *
  * Extraction is selector-driven and field-by-field: a missing optional field is
- * omitted with a warning, while blocked pages fail with `EXTRACTION_FAILED`.
- * Nothing is defaulted to zero or an empty string.
+ * omitted with a warning, while blocked pages fail with their stable
+ * CAPTCHA/FORBIDDEN/RATE_LIMITED/BLOCKED code. Nothing is defaulted to zero or
+ * an empty string.
  */
 export class EtsyAdapter implements PlatformAdapter {
   readonly platform = PLATFORM;
 
-  detectPage(url: string, document: Document): PageContext {
+  detectPage(url: string, document: Document): EtsyPageContext {
     return detectPage(url, document);
+  }
+
+  detectBlock(document: Document): PageBlock | undefined {
+    const reason = detectEtsyBlockReason(document);
+    return reason === undefined ? undefined : etsyBlockInfo(reason);
   }
 
   async extractSearchResults(document: Document): Promise<ExtractionResult<NormalizedListing>> {
@@ -451,7 +778,7 @@ export class EtsyAdapter implements PlatformAdapter {
     const sourceUrl = pageSourceUrl(document);
     const base = documentBase(document);
     const hint = currencyHint(document);
-    const cards = queryAllPriority(document, etsySelectors.searchResult.item);
+    const cards = searchCards(document);
 
     if (cards.length === 0) {
       return {
@@ -467,6 +794,7 @@ export class EtsyAdapter implements PlatformAdapter {
     const data: NormalizedListing[] = [];
     const warnings: string[] = [];
     const tallies: FieldTally[] = [];
+    const seen = new Set<string>();
 
     cards.forEach((card, index) => {
       const scope = `search result ${index + 1}`;
@@ -476,13 +804,13 @@ export class EtsyAdapter implements PlatformAdapter {
         listingExternalIdFromUrl(url) ?? attr(card, 'data-listing-id') ?? undefined;
       const price = readPrice(card, etsySelectors.searchResult.price, hint);
       const shop = readFieldRaw(card, etsySelectors.searchResult.shop);
-      const shopHref = readFieldRaw(card, etsySelectors.searchResult.shopUrl);
+      const shopHref = cardShopHref(card);
       const shopUrl = normalizeShopUrl(shopHref, base);
-      const shopExternalId = shopExternalIdFromUrl(shopUrl ?? shopHref);
+      const shopExternalId =
+        shopExternalIdFromUrl(shopUrl ?? shopHref) ?? optionalText(attr(card, 'data-shop-id'));
       const image = normalizeImageUrl(readFieldRaw(card, etsySelectors.searchResult.image), base);
-      const rating = readRating(card, etsySelectors.searchResult.rating);
-      const reviewCountRaw = readFieldRaw(card, etsySelectors.searchResult.reviewCount);
-      const reviewCount = reviewCountRaw === undefined ? undefined : parseCount(reviewCountRaw);
+      const rating = cardRating(card);
+      const reviewCount = cardReviewCount(card);
 
       warnings.push(
         ...missingFieldWarnings(scope, [
@@ -501,6 +829,12 @@ export class EtsyAdapter implements PlatformAdapter {
       if (title === undefined || url === undefined || externalId === undefined) {
         return;
       }
+      // Duplicate cards can render in more than one rail on the same page; the
+      // listing id is the identity, so emit it once.
+      if (seen.has(externalId)) {
+        return;
+      }
+      seen.add(externalId);
 
       // Only emitted records contribute to completeness, so skipped cards can
       // never report a healthy score with no data.
@@ -599,7 +933,7 @@ export class EtsyAdapter implements PlatformAdapter {
             externalId: sellerExternalId,
             ...(sellerName === undefined ? {} : { name: sellerName }),
           };
-    const rating = readRating(document, etsySelectors.listing.rating);
+    const rating = listingRating(document);
     const reviewCountRaw = readFieldRaw(document, etsySelectors.listing.reviewCount);
     const reviewCount =
       listingRatingCount(document) ??
@@ -654,7 +988,7 @@ export class EtsyAdapter implements PlatformAdapter {
   }
 
   async extractSellerDetail(document: Document): Promise<ExtractionResult<SellerDetail>> {
-    assertReadablePage(document, 'shop');
+    assertReadablePage(document, 'seller');
 
     const extractedAt = new Date().toISOString();
     const sourceUrl = pageSourceUrl(document);
@@ -743,11 +1077,10 @@ export class EtsyAdapter implements PlatformAdapter {
 
     items.forEach((item, index) => {
       const scope = `review ${index + 1}`;
-      const rating = readRating(item, etsySelectors.reviews.rating);
+      const rating = reviewRating(item);
       const content = optionalText(readFieldRaw(item, etsySelectors.reviews.content));
-      const dateRaw = readFieldRaw(item, etsySelectors.reviews.date);
-      const createdAt = parseIsoDate(dateRaw);
       const author = optionalText(readFieldRaw(item, etsySelectors.reviews.author));
+      const createdAt = parseIsoDate(reviewDate(item, author));
       const externalId = reviewExternalId(item, author, createdAt, content);
 
       warnings.push(

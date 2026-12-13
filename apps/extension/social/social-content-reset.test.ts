@@ -267,6 +267,7 @@ function dispatchObservation(n: number, status = 200, body: unknown = { n }): vo
           contentType: 'application/json',
           body,
           capturedAt: NOW,
+          source: 'network',
         },
       },
     }),
@@ -382,7 +383,7 @@ afterEach(() => {
 });
 
 describe('social content reset sequencing', () => {
-  it('clears pre-arm records first and sends a gated post-arm record after the clear', async () => {
+  it('adopts pre-arm records on the first task arm and gates post-arm records', async () => {
     await startContentScript();
     try {
       dispatchObservation(1);
@@ -420,7 +421,9 @@ describe('social content reset sequencing', () => {
         expect(dataBatches().length).toBeGreaterThan(0);
       });
       const forwarded = dataBatches().flatMap((payload) => payload.records);
-      expect(forwarded.map((entry) => entry.externalId)).toEqual(['post-2']);
+      // A freshly opened task tab must keep the responses its page issued
+      // before the arm arrived; the gated post-arm record follows them.
+      expect(forwarded.map((entry) => entry.externalId)).toEqual(['post-1', 'post-2']);
     } finally {
       await stopContentScript();
     }
@@ -445,12 +448,13 @@ describe('social content reset sequencing', () => {
       });
       state.drainStarted = markStarted;
 
+      // Use a session arm for generation A: sessions always reset, while the
+      // first task arm intentionally adopts its document's pre-arm responses.
       await sendRuntime({
         type: SOCIAL_CAPTURE_ARM_MESSAGE,
-        taskId: 'task-a',
-        depth: 'posts',
-        caps: { maxItems: 5, maxComments: 5, maxPages: 1 },
-        phase: 'search',
+        sessionId: 'session-a',
+        subject: { type: 'keyword', id: 'keyword-1' },
+        depth: 'posts_metrics_comments',
       });
       await drainStarted;
 
@@ -689,6 +693,7 @@ describe('social content capture blocks', () => {
   it('does not scroll a hidden page until a visibilitychange makes it visible', async () => {
     let hidden = false;
     const ownDescriptor = Object.getOwnPropertyDescriptor(document, 'visibilityState');
+    state.platformEnabled = true;
     await startContentScript();
     try {
       Object.defineProperty(document, 'visibilityState', {

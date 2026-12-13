@@ -106,11 +106,12 @@ the wrapper or a raw HTML string.
 
 A platform is only testable after it has at least:
 
-| Kind       | Purpose                                       |
-| ---------- | --------------------------------------------- |
-| `search`   | list/search response with pagination metadata |
-| `detail`   | single post/video/pin detail response         |
-| `comments` | comment list or continuation response         |
+| Kind               | Purpose                                       |
+| ------------------ | --------------------------------------------- |
+| `search`           | list/search response with pagination metadata |
+| `detail`           | single post/video/pin detail response         |
+| `comments`         | comment list or continuation response         |
+| `comments-replies` | child/reply comment page (optional)           |
 
 Add more fixtures for edge cases (empty results, missing optional fields,
 duplicate ids, second page). Keep each fixture limited to one response so the
@@ -119,14 +120,28 @@ unsupported until the three minimum kinds are committed.
 
 ### Current coverage
 
-Search fixtures exist for YouTube, TikTok, Pinterest, X, Reddit and Instagram
-(the Reddit fixture is a `text/vnd.reddit.partial+html` search partial, not
-JSON). Instagram serves its keyword-search GraphQL body as
-`text/javascript` even though the body is JSON; the sanitizer accepts that
-content type only for the exact `instagram.com/api/graphql` endpoint. No detail
-or comments fixtures have been recorded yet, so these platforms are **not fully
-supported**; do not claim full platform support, detail parsing or comment
-parentage coverage until those kinds are committed.
+Search, detail and first-page comments fixtures exist for YouTube, TikTok,
+Pinterest, X, Reddit and Instagram. Reddit search is a
+`text/vnd.reddit.partial+html` partial and its detail/comments fixture is a
+real DOM extract. Instagram serves its GraphQL bodies as `text/javascript`
+even though the body is JSON; the sanitizer accepts that content type only for
+the exact `instagram.com/api/graphql` endpoint, and it has a second comments
+fixture for reply pages (`comments-replies*`). Pinterest detail and comments
+were captured separately from the same pin (`detail-comment-pin` +
+`comments`); details are accepted from network `PinResource/get` responses
+and embedded `__PWS_INITIAL_PROPS__`, while comments come from
+`UnifiedCommentsResource/get`.
+
+Detail capture has two extra sources besides network JSON:
+
+- **Embedded JSON** for TikTok (`__UNIVERSAL_DATA_FOR_REHYDRATION__`) and
+  Pinterest (`__PWS_INITIAL_PROPS__`), read by the MAIN-world hook and tagged
+  `source: 'embedded'`.
+- **DOM snapshot** for Reddit, extracted from `shreddit-post` /
+  `shreddit-comment` attributes and tagged `source: 'dom'`.
+
+Both still pass the same contract and adapter validation. Fixtures are stored in
+Git LFS (see `.gitattributes`); raw captures are never committed.
 
 ## Sanitization rules
 
@@ -155,6 +170,8 @@ thumbnail URLs become `https://example.invalid/<hash12>`.
 | names, usernames, handles, authors, owners, emails             | `name:<hash12>`                    |
 | titles, descriptions, body text, captions                      | `text:<hash12>`                    |
 | numeric id keys                                                | deterministic 12-digit integer     |
+| public counters (`viewCount`, `like_count`, `score`, …)        | number                             |
+| timestamps (`created_at`, `createTime`, `publishDate`, …)      | ISO-8601 string or epoch number    |
 | every other non-empty string                                   | `str:<hash12>`                     |
 
 `<hash12>` is the first 12 hex characters of SHA-256 over the sanitizer
@@ -199,7 +216,7 @@ Documented limitations:
       "contentType": "application/json",
       "byteLength": 1234,
       "sha256": "…64 lowercase hex characters…",
-      "sanitizerVersion": "2"
+      "sanitizerVersion": "4"
     }
   ]
 }

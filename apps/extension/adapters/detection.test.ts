@@ -26,7 +26,7 @@ describe('adapter page detection', () => {
     expect(detectTemuPageType('https://not-temu.com/search')).toBe('unknown');
   });
 
-  it('classifies Amazon search and product paths and rejects unknown pages', () => {
+  it('classifies Amazon search, product and review paths and rejects unknown pages', () => {
     expect(detectAmazonPageType('https://www.amazon.com/s?k=ceramic+mug')).toBe('search');
     expect(detectAmazonPageType('https://www.amazon.com/-/zh/s?k=ceramic+mug')).toBe('search');
     expect(detectAmazonPageType('https://www.amazon.com/s?k=ceramic+mug&page=2')).toBe('search');
@@ -41,9 +41,10 @@ describe('adapter page detection', () => {
     ).toBe('listing');
     expect(detectAmazonPageType('https://www.amazon.com/-/zh/dp/B0DCGLKZCQ')).toBe('listing');
     expect(detectAmazonPageType('https://www.amazon.com/product-reviews/B0DCGLKZCQ')).toBe(
-      'unknown',
+      'reviews',
     );
-    expect(detectAmazonPageType('https://www.amazon.com/gp/customer-reviews/R123')).toBe('unknown');
+    expect(detectAmazonPageType('https://www.amazon.com/gp/customer-reviews/R123')).toBe('reviews');
+    expect(detectAmazonPageType('https://www.amazon.com/customer-reviews')).toBe('reviews');
     expect(detectAmazonPageType('https://www.amazon.com/sp?seller=A298HLTSQGKDEB')).toBe('unknown');
     expect(detectAmazonPageType('https://www.amazon.co.jp/dp/B0DCGLKZCQ')).toBe('unknown');
     expect(detectAmazonPageType('https://www.amazon.com.example.net/dp/B0DCGLKZCQ')).toBe(

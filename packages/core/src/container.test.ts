@@ -59,7 +59,7 @@ describe('createCoreContainer marketplace registration', () => {
         searchProducts: true,
         getProductDetail: true,
         getSellerDetail: false,
-        getReviews: false,
+        getReviews: true,
         getSalesMetrics: false,
       });
     } finally {

@@ -81,7 +81,7 @@ export class SellerRepository {
       name: nonBlank(input.name) ?? existing?.name ?? null,
       country: nonBlank(input.country) ?? existing?.country ?? null,
       shopUrl: nonBlank(input.shopUrl) ?? existing?.shopUrl ?? null,
-      metadataJson: stringifyJson(nonEmptyObject(input.metadata) ?? existing?.metadata ?? {}),
+      metadataJson: stringifyJson(mergeMetadata(existing?.metadata, input.metadata)),
       createdAt: existing?.createdAt ?? input.createdAt ?? timestamp,
       updatedAt: timestamp,
     };
@@ -226,6 +226,25 @@ function nonBlank(value: string | undefined): string | undefined {
 
 function nonEmptyObject(value: JsonObject | undefined): JsonObject | undefined {
   return value === undefined || Object.keys(value).length === 0 ? undefined : value;
+}
+
+/**
+ * Shallow-merges one seller observation's metadata into the stored snapshot.
+ *
+ * A seller-detail chunk carries only the counters it observed (for example
+ * listingCount/rating), while an earlier listing chunk may have contributed
+ * other keys. Replacing the whole object would erase those keys, so the new
+ * non-empty entries win and everything else is kept.
+ */
+function mergeMetadata(
+  existing: JsonObject | undefined,
+  incoming: JsonObject | undefined,
+): JsonObject {
+  const added = nonEmptyObject(incoming);
+  if (added === undefined) {
+    return existing ?? {};
+  }
+  return { ...existing, ...added };
 }
 
 function assertSellerObservation(input: AppendSellerObservationInput): void {

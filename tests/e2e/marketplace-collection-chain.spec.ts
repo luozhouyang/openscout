@@ -6,6 +6,7 @@ import {
   fixtureListingIds,
   fixtureReviewIds,
   fixtureReviewListingId,
+  fixtureSellerDetail,
 } from './marketplace-fixture-ids.ts';
 import {
   MarketplaceChainUnavailableError,
@@ -22,7 +23,11 @@ import {
   acquireChannelPortLock,
   type ChannelPortLock,
 } from './channel-port-lock.ts';
-import type { FixturePlatform } from './fixtures-server.ts';
+import {
+  resolveMarketplaceFixtureRoute,
+  startFixtureServer,
+  type FixturePlatform,
+} from './fixtures-server.ts';
 
 /**
  * Etsy/Temu full-chain collection E2E.
@@ -47,6 +52,11 @@ const PLATFORM_CASES: readonly PlatformCase[] = [
   { platform: 'temu', goal: 'ceramic mug' },
 ];
 
+// TODO(P1-5): add Amazon to the full search/detail/reviews chain once live
+// amazon.com review pages no longer redirect to sign-in and captured search +
+// listing fixtures exist. The reviews fixture is routed today so the future
+// chain can reuse it without rework.
+
 /**
  * Dedicated anti-bot codes each failure fixture must produce. Generic
  * `EXTRACTION_FAILED` and `CONNECTOR_UNSUPPORTED` are deliberately rejected:
@@ -56,6 +66,29 @@ const BLOCKED_CODES: Record<'captcha' | 'forbidden', ReadonlySet<string>> = {
   captcha: new Set(['CAPTCHA', 'BLOCKED']),
   forbidden: new Set(['FORBIDDEN', 'BLOCKED']),
 };
+
+test('routes Amazon review URLs to the sanitized fixture capture', async () => {
+  const fixtures = await startFixtureServer();
+  try {
+    expect(
+      resolveMarketplaceFixtureRoute(
+        new URL('https://www.amazon.com/product-reviews/B0AMZREV01?pageNumber=2'),
+      ),
+    ).toEqual({ platform: 'amazon', name: 'reviews' });
+    expect(
+      resolveMarketplaceFixtureRoute(
+        new URL('https://www.amazon.com/gp/customer-reviews/B0AMZREV01'),
+      ),
+    ).toEqual({ platform: 'amazon', name: 'reviews' });
+
+    const page = await fixtures.page('amazon', 'reviews');
+    expect(page.html).toContain('id="cm_cr-review_list"');
+    expect(page.html).toContain('data-hook="review"');
+    expect(page.html).toContain('data-hook="review-star-rating"');
+  } finally {
+    await fixtures.close();
+  }
+});
 
 test('harness forwards maxItems and maxPages onto gateway task requests', () => {
   const mapped = withTaskLimits(
@@ -246,6 +279,58 @@ test.describe('marketplace collection chain', () => {
 
         expectChunkProcessed(db, run.taskId);
       });
+
+      if (platformCase.platform === 'etsy') {
+        test('seller detail persists the shop and never creates a fake listing', async () => {
+          const active = requireHarness();
+          const fixture = await active.fixturePage('etsy', 'seller');
+          const expected = fixtureSellerDetail(fixture.html);
+          expect(expected, 'the shop fixture must identify a seller').toBeDefined();
+          if (expected === undefined) {
+            return;
+          }
+          const shopUrl = fixtureCanonicalUrl(fixture.html);
+          expect(shopUrl, 'the shop fixture must declare a canonical URL').toBeDefined();
+          if (shopUrl === undefined) {
+            return;
+          }
+
+          const before = active.readDb();
+          const run = requirePageSuccess(
+            await active.runPageTask('etsy', 'seller_detail', shopUrl),
+          );
+          expectServedFixture(active, 'etsy', 'seller');
+          expect(run.records).toHaveLength(1);
+          expectSameIds(
+            externalIdsOf(run.records),
+            [expected.externalId],
+            'extension seller records',
+          );
+
+          const db = active.readDb();
+          // Earlier listing chunks already created one seller row per card;
+          // the shop detail must enrich its own identity, not replace them.
+          const sellerRows = sellersFor(db, 'etsy').filter(
+            (seller) => seller.externalId === expected.externalId,
+          );
+          expect(sellerRows, 'the shop detail must persist one seller row').toHaveLength(1);
+          const row = sellerRows[0];
+          expect(row?.shopUrl).toBe(shopUrl);
+          expect(row?.country).toBe(expected.country);
+          expect(row?.metadata['listingCount']).toBe(expected.listingCount);
+          expect(row?.metadata['rating']).toBe(expected.rating);
+
+          // The shop URL and name must never become a product row, even though
+          // the generic listing mapper would accept both.
+          expect(listingsFor(db, 'etsy')).toHaveLength(before.listings.length);
+          expectSameIds(
+            listingsFor(db, 'etsy').map((listing) => listing.externalId),
+            [...searchIds, detailId],
+            'SQLite listings after seller detail',
+          );
+          expectChunkProcessed(db, run.taskId);
+        });
+      }
 
       test('closing and reopening the database keeps rows; chunk replay is idempotent', async () => {
         const active = requireHarness();
@@ -497,6 +582,10 @@ function expectReviewRow(row: DbReviewRow, listingId: string): void {
 
 function listingsFor(db: DbSnapshot, platform: FixturePlatform): DbSnapshot['listings'] {
   return db.listings.filter((row) => row.platformId === platform);
+}
+
+function sellersFor(db: DbSnapshot, platform: FixturePlatform): DbSnapshot['sellers'] {
+  return db.sellers.filter((row) => row.platformId === platform);
 }
 
 function reviewsFor(

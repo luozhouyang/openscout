@@ -1,6 +1,8 @@
 import {
+  SocialCaptureCommentSchema,
   SocialCaptureRecordSchema,
   type SocialCaptureAuthor,
+  type SocialCaptureComment,
   type SocialCaptureMedia,
   type SocialCaptureRecord,
   type SocialEngagement,
@@ -14,21 +16,33 @@ import type {
 } from './types.ts';
 
 /**
- * X (Twitter) adapter backed by a real, sanitized `SearchTimeline` response.
+ * X (Twitter) adapter backed by real, sanitized GraphQL responses.
  *
- * Only the fields present in the committed fixture are mapped. Cursors and
- * modules without a tweet result are skipped, and a response that does not
- * carry the SearchTimeline envelope produces a warning instead of records.
+ * Search replays a committed `SearchTimeline` body, detail replays
+ * `TweetResultByRestId`, and comments replays `TweetDetail`. Only the field
+ * paths present in those captures are mapped: missing fields stay absent, a
+ * response that does not carry the operation's envelope yields a warning, and
+ * an invalid row is dropped instead of reaching the capture pipeline.
  */
 
 /** Version of the mapping rules; bumped when a field path changes. */
-const ADAPTER_VERSION = '1';
+const ADAPTER_VERSION = '2';
 
 /** Canonical web origin used for derived post URLs. */
 const X_WEB_ORIGIN = 'https://x.com';
 
-/** GraphQL SearchTimeline path with its rotating operation id segment. */
-const SEARCH_TIMELINE_PATH = /^\/i\/api\/graphql\/[A-Za-z0-9_-]+\/SearchTimeline\/?$/;
+/**
+ * GraphQL operation path with its rotating operation id segment.
+ *
+ * The id is an opaque hash, not always hexadecimal: it may contain case and
+ * underscores. The operation name is the stable part and is the only thing
+ * the adapter branches on.
+ */
+const GRAPHQL_OPERATION_PATH =
+  /^\/i\/api\/graphql\/[A-Za-z0-9_-]+\/(SearchTimeline|TweetDetail|TweetResultByRestId)\/?$/u;
+
+/** Path segment of a status page, used to scope a TweetDetail conversation. */
+const STATUS_PAGE_PATH = /(?:^|\/)status\/([^/?#]+)/u;
 
 /** Product-link cap from `SocialCaptureRecordSchema`. */
 const MAX_PRODUCT_LINKS = 20;
@@ -36,10 +50,44 @@ const MAX_PRODUCT_LINKS = 20;
 /** Media cap from `SocialCaptureRecordSchema`. */
 const MAX_MEDIA = 20;
 
+/** Warning cap from `SocialCaptureBatchPayloadSchema`. */
+const MAX_WARNINGS = 50;
+
+/** Warning length cap from `SocialCaptureBatchPayloadSchema`. */
+const MAX_WARNING_LENGTH = 500;
+
 /** Trailing punctuation that a link's surrounding text might add. */
 const TRAILING_URL_PUNCTUATION = /[),.;!?\]}]+$/u;
 
 type JsonRecord = Record<string, unknown>;
+
+type XOperation = 'search' | 'detail' | 'comments';
+
+interface PostMappingOptions {
+  /** Prefer the long-form `note_tweet` text over `legacy.full_text`. */
+  preferNoteText: boolean;
+  /** Read the author's follower count from `relationship_counts`. */
+  includeFollowerCount: boolean;
+  /** Map `legacy.bookmark_count` to `metrics.saveCount`. */
+  includeBookmarkCount: boolean;
+  /** Detect videos and fall back to `entities.media` for detail/comments. */
+  includeVideoMedia: boolean;
+}
+
+/** Search keeps its shipped mapping; enrichment is only for detail/comments. */
+const SEARCH_POST_OPTIONS: PostMappingOptions = {
+  preferNoteText: false,
+  includeFollowerCount: false,
+  includeBookmarkCount: false,
+  includeVideoMedia: false,
+};
+
+const ENRICHED_POST_OPTIONS: PostMappingOptions = {
+  preferNoteText: true,
+  includeFollowerCount: true,
+  includeBookmarkCount: true,
+  includeVideoMedia: true,
+};
 
 function isRecord(value: unknown): value is JsonRecord {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -92,7 +140,89 @@ function publishedAt(value: unknown): string | undefined {
   return new Date(timestamp).toISOString();
 }
 
-function metricsFor(tweet: JsonRecord): SocialEngagement | undefined {
+/** Adds a warning, keeping the count and each message within the wire caps. */
+function warn(warnings: string[], message: string): void {
+  if (warnings.length >= MAX_WARNINGS) {
+    return;
+  }
+
+  warnings.push(
+    message.length <= MAX_WARNING_LENGTH
+      ? message
+      : `${message.slice(0, MAX_WARNING_LENGTH - 3)}...`,
+  );
+}
+
+function operationForPath(pathname: string): XOperation | undefined {
+  const match = GRAPHQL_OPERATION_PATH.exec(pathname);
+  if (match === null) {
+    return undefined;
+  }
+
+  switch (match[1]) {
+    case 'SearchTimeline':
+      return 'search';
+    case 'TweetDetail':
+      return 'comments';
+    case 'TweetResultByRestId':
+      return 'detail';
+    default:
+      return undefined;
+  }
+}
+
+/** Reads the tweet id from a status page URL, when the page has one. */
+function statusIdFor(pageUrl: URL): string | undefined {
+  const match = STATUS_PAGE_PATH.exec(pageUrl.pathname);
+  const raw = match?.[1];
+  if (raw === undefined) {
+    return undefined;
+  }
+
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+}
+
+function tweetIdFor(tweet: unknown): string | undefined {
+  return (
+    nonEmptyString(readPath(tweet, ['rest_id'])) ??
+    nonEmptyString(readPath(tweet, ['legacy', 'id_str']))
+  );
+}
+
+function conversationIdFor(tweet: unknown): string | undefined {
+  return nonEmptyString(readPath(tweet, ['legacy', 'conversation_id_str']));
+}
+
+/**
+ * Unwraps `TweetWithVisibilityResults`, whose `result` carries the tweet
+ * under `tweet`; a plain tweet result is returned unchanged.
+ */
+function unwrapTweetResult(value: unknown): JsonRecord | undefined {
+  if (!isRecord(value)) {
+    return undefined;
+  }
+
+  const nested = value['tweet'];
+  return isRecord(nested) ? nested : value;
+}
+
+function textFor(tweet: JsonRecord, preferNoteText: boolean): string | undefined {
+  const noteText = nonEmptyString(
+    readPath(tweet, ['note_tweet', 'note_tweet_results', 'result', 'text']),
+  );
+  const fullText = nonEmptyString(readPath(tweet, ['legacy', 'full_text']));
+
+  return preferNoteText ? (noteText ?? fullText) : (fullText ?? noteText);
+}
+
+function metricsFor(
+  tweet: JsonRecord,
+  includeBookmarkCount: boolean,
+): SocialEngagement | undefined {
   const legacy = readPath(tweet, ['legacy']);
   const metrics: SocialEngagement = {};
 
@@ -116,6 +246,13 @@ function metricsFor(tweet: JsonRecord): SocialEngagement | undefined {
     metrics.quoteCount = quoteCount;
   }
 
+  if (includeBookmarkCount) {
+    const saveCount = count(readPath(legacy, ['bookmark_count']));
+    if (saveCount !== undefined) {
+      metrics.saveCount = saveCount;
+    }
+  }
+
   const viewCount = count(readPath(tweet, ['views', 'count']));
   if (viewCount !== undefined) {
     metrics.viewCount = viewCount;
@@ -132,7 +269,10 @@ function screenNameFor(tweet: JsonRecord): string | undefined {
   );
 }
 
-function authorFor(tweet: JsonRecord): SocialCaptureAuthor | undefined {
+function authorFor(
+  tweet: JsonRecord,
+  includeFollowerCount: boolean,
+): SocialCaptureAuthor | undefined {
   const user = readPath(tweet, ['core', 'user_results', 'result']);
   const externalId =
     nonEmptyString(readPath(user, ['rest_id'])) ??
@@ -148,11 +288,20 @@ function authorFor(tweet: JsonRecord): SocialCaptureAuthor | undefined {
     nonEmptyString(readPath(user, ['core', 'name'])) ??
     nonEmptyString(readPath(user, ['name']));
 
-  return {
+  const author: SocialCaptureAuthor = {
     externalId,
     ...(handle === undefined ? {} : { handle }),
     ...(displayName === undefined ? {} : { displayName }),
   };
+
+  if (includeFollowerCount) {
+    const followerCount = count(readPath(user, ['relationship_counts', 'followers']));
+    if (followerCount !== undefined) {
+      author.followerCount = followerCount;
+    }
+  }
+
+  return author;
 }
 
 function absoluteHttpUrl(value: unknown): string | undefined {
@@ -224,8 +373,52 @@ function productLinksFor(tweet: JsonRecord): string[] | undefined {
   return links.length === 0 ? undefined : links;
 }
 
-function mediaFor(tweet: JsonRecord): SocialCaptureMedia[] | undefined {
-  const rawMedia = readPath(tweet, ['legacy', 'extended_entities', 'media']);
+/**
+ * Picks the playable rendition of a video.
+ *
+ * A `media_url_https` video is only the poster frame, so variants are used
+ * when X exposes them. MP4 is preferred over a streaming manifest and, within
+ * the same kind, the highest bitrate wins. A sanitized fixture masks
+ * `content_type`, which leaves the bitrate as the stable discriminator.
+ */
+function preferredVideoUrl(videoInfo: JsonRecord): string | undefined {
+  const variants = videoInfo['variants'];
+  if (!Array.isArray(variants)) {
+    return undefined;
+  }
+
+  let best: { url: string; score: number } | undefined;
+
+  for (const variant of variants) {
+    if (!isRecord(variant)) {
+      continue;
+    }
+
+    const url = absoluteHttpUrl(variant['url']);
+    if (url === undefined) {
+      continue;
+    }
+
+    const contentType = nonEmptyString(variant['content_type'])?.toLowerCase();
+    const playable =
+      contentType === undefined || contentType === 'video/mp4' || contentType === 'video/webm';
+    const score = (playable ? 1_000_000_000 : 0) + (count(variant['bitrate']) ?? 0);
+
+    if (best === undefined || score > best.score) {
+      best = { url, score };
+    }
+  }
+
+  return best?.url;
+}
+
+function mediaFor(tweet: JsonRecord, includeVideoMedia: boolean): SocialCaptureMedia[] | undefined {
+  const extended = readPath(tweet, ['legacy', 'extended_entities', 'media']);
+  const rawMedia =
+    includeVideoMedia && !Array.isArray(extended)
+      ? readPath(tweet, ['legacy', 'entities', 'media'])
+      : extended;
+
   if (!Array.isArray(rawMedia)) {
     return undefined;
   }
@@ -238,15 +431,19 @@ function mediaFor(tweet: JsonRecord): SocialCaptureMedia[] | undefined {
       continue;
     }
 
-    // The sanitizer masks `type`, so the absolute media URL is the stable
-    // signal. Photos expose `media_url_https`; `media_url` is the fallback.
-    const url = absoluteHttpUrl(item['media_url_https']) ?? absoluteHttpUrl(item['media_url']);
+    // The sanitizer masks `type`, so `video_info` is the stable signal for
+    // a video. Photos expose `media_url_https`; `media_url` is the fallback.
+    const videoInfo = item['video_info'];
+    const isVideo = includeVideoMedia && isRecord(videoInfo);
+    const videoUrl = isVideo ? preferredVideoUrl(videoInfo) : undefined;
+    const url =
+      videoUrl ?? absoluteHttpUrl(item['media_url_https']) ?? absoluteHttpUrl(item['media_url']);
     if (url === undefined || seen.has(url)) {
       continue;
     }
 
     seen.add(url);
-    media.push({ type: 'image', url });
+    media.push({ type: isVideo ? 'video' : 'image', url });
     if (media.length >= MAX_MEDIA) {
       break;
     }
@@ -267,18 +464,33 @@ function issueSummary(
   return path.length > 0 ? `${path}: ${issue.message}` : issue.message;
 }
 
-function unknownShape(reason: string): SocialNormalizationResult {
+function provenanceFor(input: SocialNormalizeInput): SocialCaptureRecord['provenance'] {
   return {
-    posts: [],
-    comments: [],
-    warnings: [`Unrecognized X SearchTimeline response: ${reason}.`],
+    accessMethod: 'user-assisted',
+    provider: 'chrome-extension',
+    sourceUrl: input.pageUrl.href,
+    ...(input.authState === undefined ? {} : { authState: input.authState }),
+    capturedAt: input.capturedAt,
   };
 }
 
-function toRecord(tweet: JsonRecord, input: SocialNormalizeInput): SocialCaptureRecord | undefined {
-  const legacy = readPath(tweet, ['legacy']);
-  const externalId =
-    nonEmptyString(readPath(tweet, ['rest_id'])) ?? nonEmptyString(readPath(legacy, ['id_str']));
+function unknownShape(
+  operation: 'SearchTimeline' | 'TweetDetail' | 'TweetResultByRestId',
+  reason: string,
+): SocialNormalizationResult {
+  return {
+    posts: [],
+    comments: [],
+    warnings: [`Unrecognized X ${operation} response: ${reason}.`],
+  };
+}
+
+function toRecord(
+  tweet: JsonRecord,
+  input: SocialNormalizeInput,
+  options: PostMappingOptions,
+): SocialCaptureRecord | undefined {
+  const externalId = tweetIdFor(tweet);
 
   if (externalId === undefined) {
     return undefined;
@@ -290,15 +502,13 @@ function toRecord(tweet: JsonRecord, input: SocialNormalizeInput): SocialCapture
       ? `${X_WEB_ORIGIN}/i/status/${externalId}`
       : `${X_WEB_ORIGIN}/${screenName}/status/${externalId}`;
 
-  const text =
-    nonEmptyString(readPath(legacy, ['full_text'])) ??
-    nonEmptyString(readPath(tweet, ['note_tweet', 'note_tweet_results', 'result', 'text']));
-  const language = nonEmptyString(readPath(legacy, ['lang']));
-  const createdAt = publishedAt(readPath(legacy, ['created_at']));
-  const author = authorFor(tweet);
-  const metrics = metricsFor(tweet);
+  const text = textFor(tweet, options.preferNoteText);
+  const language = nonEmptyString(readPath(tweet, ['legacy', 'lang']));
+  const createdAt = publishedAt(readPath(tweet, ['legacy', 'created_at']));
+  const author = authorFor(tweet, options.includeFollowerCount);
+  const metrics = metricsFor(tweet, options.includeBookmarkCount);
   const productLinks = productLinksFor(tweet);
-  const media = mediaFor(tweet);
+  const media = mediaFor(tweet, options.includeVideoMedia);
 
   return {
     schemaVersion: 1,
@@ -314,14 +524,335 @@ function toRecord(tweet: JsonRecord, input: SocialNormalizeInput): SocialCapture
     ...(metrics === undefined ? {} : { metrics }),
     ...(media === undefined ? {} : { media }),
     ...(productLinks === undefined ? {} : { productLinks }),
-    provenance: {
-      accessMethod: 'user-assisted',
-      provider: 'chrome-extension',
-      sourceUrl: input.pageUrl.href,
-      capturedAt: input.capturedAt,
-      ...(input.authState === undefined ? {} : { authState: input.authState }),
-    },
+    provenance: provenanceFor(input),
   };
+}
+
+function validateRecord(
+  candidate: SocialCaptureRecord,
+  warnings: string[],
+): SocialCaptureRecord | undefined {
+  const parsed = SocialCaptureRecordSchema.safeParse(candidate);
+  if (!parsed.success) {
+    warn(
+      warnings,
+      `Dropped an invalid X post "${candidate.externalId}": ${issueSummary(parsed.error.issues)}.`,
+    );
+    return undefined;
+  }
+
+  return parsed.data;
+}
+
+function toComment(
+  tweet: JsonRecord,
+  focalExternalId: string,
+  postExternalId: string,
+  input: SocialNormalizeInput,
+  warnings: string[],
+): SocialCaptureComment | undefined {
+  const externalId = tweetIdFor(tweet);
+  if (externalId === undefined) {
+    warn(warnings, 'Skipped an X TweetDetail reply without a tweet id.');
+    return undefined;
+  }
+
+  const text = textFor(tweet, true);
+  if (text === undefined) {
+    warn(warnings, `Skipped X reply "${externalId}" because it has no text.`);
+    return undefined;
+  }
+
+  const replyTo = nonEmptyString(readPath(tweet, ['legacy', 'in_reply_to_status_id_str']));
+  const parentExternalId =
+    replyTo !== undefined && replyTo !== focalExternalId ? replyTo : undefined;
+  const language = nonEmptyString(readPath(tweet, ['legacy', 'lang']));
+  const author = authorFor(tweet, true);
+  const metrics = metricsFor(tweet, true);
+  const createdAt = publishedAt(readPath(tweet, ['legacy', 'created_at']));
+
+  const candidate: SocialCaptureComment = {
+    schemaVersion: 1,
+    captureId: `x:${externalId}`,
+    platform: 'x',
+    postExternalId,
+    externalId,
+    ...(parentExternalId === undefined ? {} : { parentExternalId }),
+    text,
+    ...(language === undefined ? {} : { language }),
+    ...(author === undefined ? {} : { author }),
+    ...(metrics === undefined ? {} : { metrics }),
+    ...(createdAt === undefined ? {} : { publishedAt: createdAt }),
+    provenance: provenanceFor(input),
+  };
+
+  const parsed = SocialCaptureCommentSchema.safeParse(candidate);
+  if (!parsed.success) {
+    warn(
+      warnings,
+      `Dropped an invalid X comment "${externalId}": ${issueSummary(parsed.error.issues)}.`,
+    );
+    return undefined;
+  }
+
+  return parsed.data;
+}
+
+/**
+ * Flattens every tweet result in a TweetDetail body.
+ *
+ * The focal tweet is a direct `entry.content.itemContent` result while the
+ * replies are module entries under `entry.content.items[].item.itemContent`.
+ * `TweetWithVisibilityResults` wraps either shape in `tweet`.
+ */
+function conversationTweets(instructions: readonly unknown[]): JsonRecord[] {
+  const tweets: JsonRecord[] = [];
+  const seen = new Set<string>();
+
+  function add(value: unknown): void {
+    const tweet = unwrapTweetResult(value);
+    if (tweet === undefined) {
+      return;
+    }
+
+    const externalId = tweetIdFor(tweet);
+    if (externalId === undefined || seen.has(externalId)) {
+      return;
+    }
+
+    seen.add(externalId);
+    tweets.push(tweet);
+  }
+
+  for (const instruction of instructions) {
+    const entries = readPath(instruction, ['entries']);
+    if (!Array.isArray(entries)) {
+      continue;
+    }
+
+    for (const entry of entries) {
+      const content = readPath(entry, ['content']);
+      add(readPath(content, ['itemContent', 'tweet_results', 'result']));
+
+      const items = readPath(content, ['items']);
+      if (!Array.isArray(items)) {
+        continue;
+      }
+
+      for (const item of items) {
+        add(readPath(item, ['item', 'itemContent', 'tweet_results', 'result']));
+      }
+    }
+  }
+
+  return tweets;
+}
+
+function normalizeSearch(
+  input: SocialNormalizeInput,
+  warnings: string[],
+): SocialNormalizationResult {
+  const instructions = readPath(input.body, [
+    'data',
+    'search_by_raw_query',
+    'search_timeline',
+    'timeline',
+    'instructions',
+  ]);
+
+  if (!Array.isArray(instructions)) {
+    return unknownShape(
+      'SearchTimeline',
+      'missing data.search_by_raw_query.search_timeline.timeline.instructions',
+    );
+  }
+
+  const posts: SocialCaptureRecord[] = [];
+
+  for (const instruction of instructions) {
+    const entries = readPath(instruction, ['entries']);
+    if (!Array.isArray(entries)) {
+      continue;
+    }
+
+    for (const entry of entries) {
+      const tweet = readPath(entry, ['content', 'itemContent', 'tweet_results', 'result']);
+
+      // Cursor and module entries have no tweet result and are expected
+      // traffic, not an unknown shape.
+      if (!isRecord(tweet)) {
+        continue;
+      }
+
+      const candidate = toRecord(tweet, input, SEARCH_POST_OPTIONS);
+      if (candidate === undefined) {
+        continue;
+      }
+
+      const parsed = validateRecord(candidate, warnings);
+      if (parsed !== undefined) {
+        posts.push(parsed);
+      }
+    }
+  }
+
+  return { posts, comments: [], warnings };
+}
+
+function normalizeDetail(
+  input: SocialNormalizeInput,
+  warnings: string[],
+): SocialNormalizationResult {
+  const tweet = unwrapTweetResult(readPath(input.body, ['data', 'tweetResult', 'result']));
+
+  if (tweet === undefined) {
+    return unknownShape('TweetResultByRestId', 'missing data.tweetResult.result');
+  }
+
+  // A status page can receive a detail response for a quoted or embedded
+  // tweet. Only the requested status may become the page's post.
+  const pageStatusId = statusIdFor(input.pageUrl);
+  if (pageStatusId !== undefined && tweetIdFor(tweet) !== pageStatusId) {
+    warn(
+      warnings,
+      `X TweetResultByRestId result does not match page status "${pageStatusId}"; skipped it.`,
+    );
+    return { posts: [], comments: [], warnings };
+  }
+
+  const candidate = toRecord(tweet, input, ENRICHED_POST_OPTIONS);
+  if (candidate === undefined) {
+    return unknownShape('TweetResultByRestId', 'the tweet result has no usable id');
+  }
+
+  const post = validateRecord(candidate, warnings);
+  return { posts: post === undefined ? [] : [post], comments: [], warnings };
+}
+
+function normalizeComments(
+  input: SocialNormalizeInput,
+  warnings: string[],
+): SocialNormalizationResult {
+  const instructions = readPath(input.body, [
+    'data',
+    'threaded_conversation_with_injections_v2',
+    'instructions',
+  ]);
+
+  if (!Array.isArray(instructions)) {
+    return unknownShape(
+      'TweetDetail',
+      'missing data.threaded_conversation_with_injections_v2.instructions',
+    );
+  }
+
+  const tweets = conversationTweets(instructions);
+  if (tweets.length === 0) {
+    return unknownShape(
+      'TweetDetail',
+      'no tweet results under data.threaded_conversation_with_injections_v2.instructions',
+    );
+  }
+
+  const pageStatusId = statusIdFor(input.pageUrl);
+  const firstConversationId = conversationIdFor(tweets[0]);
+  const conversationId = pageStatusId ?? firstConversationId ?? tweetIdFor(tweets[0]);
+
+  if (conversationId === undefined) {
+    return unknownShape('TweetDetail', 'the conversation has no tweet id');
+  }
+
+  // On a detail page a TweetDetail response can contain promoted or suggested
+  // tweets. Only the page's own conversation is acceptable in that case.
+  const isPageConversation = (tweet: JsonRecord): boolean =>
+    conversationIdFor(tweet) === conversationId || tweetIdFor(tweet) === conversationId;
+
+  // The page URL identifies the exact tweet the user opened. Prefer it over
+  // the conversation root so a reply page captures that reply, not the root.
+  const focal =
+    (pageStatusId === undefined
+      ? undefined
+      : (tweets.find((tweet) => tweetIdFor(tweet) === pageStatusId) ??
+        tweets.find(isPageConversation))) ?? tweets[0];
+  if (focal === undefined) {
+    return unknownShape('TweetDetail', 'missing a focal tweet');
+  }
+
+  const focalExternalId = tweetIdFor(focal);
+  if (focalExternalId === undefined) {
+    return unknownShape('TweetDetail', 'the focal tweet has no id');
+  }
+
+  if (pageStatusId !== undefined && !tweets.some(isPageConversation)) {
+    warn(
+      warnings,
+      `X TweetDetail response is not the conversation for status "${pageStatusId}"; skipped it.`,
+    );
+    return { posts: [], comments: [], warnings };
+  }
+
+  // Comments belong to the tweet shown on the page. A reply page's
+  // `conversation_id_str` points at the root; using it would attach the
+  // replies to a post this capture never stored.
+  const postExternalId = focalExternalId;
+  const posts: SocialCaptureRecord[] = [];
+  const comments: SocialCaptureComment[] = [];
+
+  const candidate = toRecord(focal, input, ENRICHED_POST_OPTIONS);
+  if (candidate === undefined) {
+    warn(warnings, `Skipped the focal X tweet "${focalExternalId}" because its record is invalid.`);
+  } else {
+    const post = validateRecord(candidate, warnings);
+    if (post !== undefined) {
+      posts.push(post);
+    }
+  }
+
+  // Replies are emitted from a reply tree anchored at the focal tweet. A
+  // conversation-id match only counts when it equals the focal id, so a reply
+  // page excludes the conversation root; unrelated promoted tweets never join.
+  const candidates = tweets.filter((tweet) => {
+    const externalId = tweetIdFor(tweet);
+    return externalId !== undefined && externalId !== focalExternalId;
+  });
+  const includedIds = new Set<string>([focalExternalId]);
+
+  // Walk the reply tree outward from the page's tweet. This includes direct
+  // and nested replies and excludes unrelated promoted/suggested tweets even
+  // when they share the conversation id.
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const tweet of candidates) {
+      const externalId = tweetIdFor(tweet);
+      if (externalId === undefined || includedIds.has(externalId)) {
+        continue;
+      }
+
+      const replyTo = nonEmptyString(readPath(tweet, ['legacy', 'in_reply_to_status_id_str']));
+      const inConversation =
+        conversationIdFor(tweet) === postExternalId ||
+        (replyTo !== undefined && includedIds.has(replyTo));
+      if (inConversation) {
+        includedIds.add(externalId);
+        changed = true;
+      }
+    }
+  }
+
+  for (const tweet of candidates) {
+    const externalId = tweetIdFor(tweet);
+    if (externalId === undefined || !includedIds.has(externalId)) {
+      continue;
+    }
+
+    const comment = toComment(tweet, focalExternalId, postExternalId, input, warnings);
+    if (comment !== undefined) {
+      comments.push(comment);
+    }
+  }
+
+  return { posts, comments, warnings };
 }
 
 function matchesXHost(hostname: string): boolean {
@@ -334,14 +865,18 @@ function matchesXHost(hostname: string): boolean {
   );
 }
 
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
 export function createXAdapter(): SocialPlatformAdapter {
   return {
     platform: 'x',
     version: ADAPTER_VERSION,
     capabilities: {
       search: true,
-      detail: false,
-      comments: false,
+      detail: true,
+      comments: true,
     },
 
     matchesPage(url: URL): SocialPageKind {
@@ -365,60 +900,40 @@ export function createXAdapter(): SocialPlatformAdapter {
     },
 
     matchesResponse(url: URL): boolean {
-      return matchesXHost(url.hostname) && SEARCH_TIMELINE_PATH.test(url.pathname);
+      return (
+        url.protocol === 'https:' &&
+        matchesXHost(url.hostname) &&
+        GRAPHQL_OPERATION_PATH.test(url.pathname)
+      );
     },
 
     normalize(input: SocialNormalizeInput): SocialNormalizationResult {
-      const instructions = readPath(input.body, [
-        'data',
-        'search_by_raw_query',
-        'search_timeline',
-        'timeline',
-        'instructions',
-      ]);
-
-      if (!Array.isArray(instructions)) {
-        return unknownShape(
-          'missing data.search_by_raw_query.search_timeline.timeline.instructions',
-        );
-      }
-
-      const posts: SocialCaptureRecord[] = [];
       const warnings: string[] = [];
 
-      for (const instruction of instructions) {
-        const entries = readPath(instruction, ['entries']);
-        if (!Array.isArray(entries)) {
-          continue;
+      try {
+        if (!matchesXHost(input.url.hostname) || input.url.protocol !== 'https:') {
+          warn(warnings, `Unrecognized X response host "${input.url.hostname}"; skipped it.`);
+          return { posts: [], comments: [], warnings };
         }
 
-        for (const entry of entries) {
-          const tweet = readPath(entry, ['content', 'itemContent', 'tweet_results', 'result']);
-
-          // Cursor and module entries have no tweet result and are expected
-          // traffic, not an unknown shape.
-          if (!isRecord(tweet)) {
-            continue;
-          }
-
-          const candidate = toRecord(tweet, input);
-          if (candidate === undefined) {
-            continue;
-          }
-
-          const parsed = SocialCaptureRecordSchema.safeParse(candidate);
-          if (!parsed.success) {
-            warnings.push(
-              `Dropped an invalid X post "${candidate.externalId}": ${issueSummary(parsed.error.issues)}.`,
+        switch (operationForPath(input.url.pathname)) {
+          case 'search':
+            return normalizeSearch(input, warnings);
+          case 'detail':
+            return normalizeDetail(input, warnings);
+          case 'comments':
+            return normalizeComments(input, warnings);
+          default:
+            warn(
+              warnings,
+              'Unrecognized X response operation; expected SearchTimeline, TweetDetail or TweetResultByRestId.',
             );
-            continue;
-          }
-
-          posts.push(parsed.data);
+            return { posts: [], comments: [], warnings };
         }
+      } catch (error) {
+        warn(warnings, `Failed to normalize the X response: ${errorMessage(error)}.`);
+        return { posts: [], comments: [], warnings };
       }
-
-      return { posts, comments: [], warnings };
     },
   };
 }

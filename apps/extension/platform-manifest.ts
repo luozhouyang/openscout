@@ -66,7 +66,7 @@ const ETSY_MANIFEST: PlatformManifest = {
   matches: ['https://www.etsy.com/*'],
   hostPermissions: ['https://www.etsy.com/*'],
   readiness: {
-    search: [etsySelectors.searchResult.item],
+    search: [etsySelectors.searchResult.item, '[data-search-results] [data-listing-id]'],
     listing: [
       'h1[data-buy-box-listing-title]',
       'h1.wt-text-body-01',
@@ -80,6 +80,7 @@ const ETSY_MANIFEST: PlatformManifest = {
       '[data-listing-count]',
     ],
     reviews: [
+      '[data-reviews] .review-card[data-review-region]',
       '[data-reviews-list] li[data-review-id]',
       'ul.reviews-list li.review',
       '[data-review-id]',
@@ -115,9 +116,9 @@ const TEMU_MANIFEST: PlatformManifest = {
 };
 
 /**
- * Amazon v1 covers search results and product detail on `amazon.com` /
- * `www.amazon.com`. Seller storefronts, reviews and ccTLDs are deliberately
- * out of scope, so their pages detect as `unknown`.
+ * Amazon v1 covers search results, product detail and customer-review pages on
+ * `amazon.com` / `www.amazon.com`. Seller storefronts and ccTLDs remain out of
+ * scope, so their pages detect as `unknown`.
  *
  * The signed-out nav was observed live on 2026-12-13 and renders
  * `a[data-nav-role="signin"]`. The signed-in account link points at
@@ -133,6 +134,7 @@ const AMAZON_MANIFEST: PlatformManifest = {
   readiness: {
     search: [...AMAZON_READINESS.search],
     listing: [...AMAZON_READINESS.listing],
+    reviews: [...AMAZON_READINESS.reviews],
   },
   auth: {
     authenticated: [

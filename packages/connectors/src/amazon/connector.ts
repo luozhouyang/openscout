@@ -13,8 +13,8 @@ export type AmazonConnectorOptions = MarketplaceConnectorRuntimeOptions;
  * Amazon marketplace connector.
  *
  * Detection and DOM extraction live in the browser extension adapter; this
- * class only requests search and product-detail collection tasks and validates
- * the resulting records. Seller storefronts and reviews are outside the v1 page
+ * class only requests search, product-detail and review collection tasks and
+ * validates the resulting records. Seller storefronts are outside the v1 page
  * types, so the shared base rejects those requests as `unsupported`.
  *
  * The URL shapes are restricted to `amazon.com` and `www.amazon.com`; ccTLDs

@@ -5,7 +5,12 @@ import { join } from 'node:path';
 import { JSDOM } from 'jsdom';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { readCapturedManifest, sha256, validateCapturedManifest } from './manifest.ts';
+import {
+  readCapturedManifest,
+  SANITIZER_VERSION,
+  sha256,
+  validateCapturedManifest,
+} from './manifest.ts';
 import { sanitizeBody, sanitizeCapture, sanitizeRedditPartialHtml } from './sanitize.ts';
 
 const tempDirectories: string[] = [];
@@ -173,6 +178,45 @@ describe('sanitizeBody', () => {
     expect(sanitized.ids[0]).not.toBe(sanitized.ids[1]);
     expect(typeof sanitized.nested.comments[0]?.id).toBe('number');
     expect(sanitized.nested.comments[0]?.text).toMatch(/^text:/);
+  });
+
+  it('canonicalizes Instagram media ids so detail and comments join', () => {
+    const body = {
+      items: [{ pk: '3920145957228192328', id: '3920145957228192328_69781744051' }],
+      comments_media: { id: 'POLARIS_3920145957228192328' },
+    };
+
+    const sanitized = sanitizeBody(body, 'instagram') as typeof body;
+
+    expect(sanitized.items[0]?.pk).toMatch(/^id:[a-f0-9]{12}$/);
+    expect(sanitized.items[0]?.id).toBe(sanitized.items[0]?.pk);
+    expect(sanitized.comments_media.id).toBe(sanitized.items[0]?.pk);
+  });
+
+  it('keeps public counters and timestamps replayable', () => {
+    const body = {
+      viewCount: '1234567',
+      like_count: '42',
+      commentCount: '7',
+      mystery_value: '99',
+      created_at: 'Sat Jul 11 00:52:58 +0000 2026',
+      createTime: '1781538082',
+      publishDate: '2026-07-11T00:52:58.000Z',
+      published_time: '1 year ago (edited)',
+      rest_id: '1888888888888888888',
+    };
+
+    const sanitized = sanitizeBody(body, 'x') as typeof body;
+
+    expect(sanitized.viewCount).toBe(1_234_567);
+    expect(sanitized.like_count).toBe(42);
+    expect(sanitized.commentCount).toBe(7);
+    expect(sanitized.mystery_value).toMatch(/^str:[a-f0-9]{12}$/);
+    expect(sanitized.created_at).toBe('2026-07-11T00:52:58.000Z');
+    expect(sanitized.createTime).toBe(1_781_538_082);
+    expect(sanitized.publishDate).toBe('2026-07-11T00:52:58.000Z');
+    expect(sanitized.published_time).toMatch(/^str:[a-f0-9]{12}$/);
+    expect(sanitized.rest_id).toMatch(/^id:[a-f0-9]{12}$/);
   });
 
   it('maps the same raw id to one pseudonym regardless of the id key', () => {
@@ -443,7 +487,7 @@ describe('sanitizeCapture', () => {
       kind: 'detail',
       platform: 'reddit',
       contentType: 'application/json',
-      sanitizerVersion: '2',
+      sanitizerVersion: SANITIZER_VERSION,
     });
     expect(result.entry.sourceUrl).toBe('https://www.reddit.com/r/webdev/comments/abc/slug/');
     expect(result.entry.byteLength).toBe(bytes.byteLength);
@@ -639,7 +683,7 @@ describe('sanitizeCapture', () => {
       kind: 'search',
       platform: 'reddit',
       contentType: 'text/vnd.reddit.partial+html',
-      sanitizerVersion: '2',
+      sanitizerVersion: SANITIZER_VERSION,
     });
     expect(result.entry.byteLength).toBe(bytes.byteLength);
     expect(result.entry.sha256).toBe(sha256(bytes));

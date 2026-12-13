@@ -253,6 +253,14 @@ function isEtsyHost(hostname: string): boolean {
 }
 
 /**
+ * Etsy regionalizes paths with a locale prefix (`/uk/listing/...`,
+ * `/de/shop/...`, `/en-gb/...`). The prefix is presentation, not identity, so
+ * canonicalizers accept one prefix and strip it.
+ */
+const LISTING_PATH_PATTERN = /^(?:\/[a-z]{2}(?:[-_][a-z]{2})?)?\/listing\/(\d+)/i;
+const SHOP_PATH_PATTERN = /^(?:\/[a-z]{2}(?:[-_][a-z]{2})?)?\/shop\/([^/]+)/i;
+
+/**
  * Canonicalizes a listing reference to the stable `/listing/<id>` form so card
  * tracking parameters, slugs and review anchors do not create duplicates.
  */
@@ -276,7 +284,7 @@ export function normalizeListingUrl(
     return undefined;
   }
 
-  const match = /^\/listing\/(\d+)/.exec(url.pathname);
+  const match = LISTING_PATH_PATTERN.exec(url.pathname);
   return match?.[1] === undefined ? undefined : `https://www.etsy.com/listing/${match[1]}`;
 }
 
@@ -301,7 +309,7 @@ export function normalizeShopUrl(
     return undefined;
   }
 
-  const match = /^\/shop\/([^/]+)/.exec(url.pathname);
+  const match = SHOP_PATH_PATTERN.exec(url.pathname);
   const slug = match?.[1];
   return slug === undefined ? undefined : `https://www.etsy.com/shop/${slug}`;
 }
@@ -361,12 +369,85 @@ export function shopExternalIdFromUrl(raw: string | null | undefined): string | 
   }
 }
 
+const MONTHS: Readonly<Record<string, number>> = {
+  jan: 0,
+  feb: 1,
+  mar: 2,
+  apr: 3,
+  may: 4,
+  jun: 5,
+  jul: 6,
+  aug: 7,
+  sep: 8,
+  oct: 9,
+  nov: 10,
+  dec: 11,
+};
+
+const DAY_MONTH_YEAR = /^(\d{1,2})\s+([A-Za-z]+),?\s+(\d{4})$/;
+const MONTH_DAY_YEAR = /^([A-Za-z]+)\s+(\d{1,2}),?\s+(\d{4})$/;
+
+function monthIndex(name: string): number | undefined {
+  return MONTHS[name.slice(0, 3).toLowerCase()];
+}
+
+/**
+ * Date-only text has no timezone. Reading it through `Date.parse` interprets
+ * it as local midnight, so the UTC date can drift a day for users east of UTC.
+ * Anchor these forms at 12:00 UTC instead: it keeps the calendar day stable in
+ * every timezone band Etsy renders.
+ */
+function parseDateOnlyUtc(value: string): string | null | undefined {
+  const dayFirst = DAY_MONTH_YEAR.exec(value);
+  const monthFirst = dayFirst === null ? MONTH_DAY_YEAR.exec(value) : null;
+
+  // `undefined` means "not a date-only form"; `null` means the form matched but
+  // the calendar date is invalid and must not fall through to Date.parse.
+  if (dayFirst === null && monthFirst === null) {
+    return undefined;
+  }
+
+  let year: number;
+  let month: number | undefined;
+  let day: number;
+
+  if (dayFirst !== null) {
+    day = Number(dayFirst[1]);
+    month = monthIndex(dayFirst[2] ?? '');
+    year = Number(dayFirst[3]);
+  } else {
+    month = monthIndex(monthFirst?.[1] ?? '');
+    day = Number(monthFirst?.[2]);
+    year = Number(monthFirst?.[3]);
+  }
+
+  if (month === undefined) {
+    return null;
+  }
+
+  const timestamp = Date.UTC(year, month, day, 12);
+  const date = new Date(timestamp);
+  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month || date.getUTCDate() !== day) {
+    return null;
+  }
+  return date.toISOString();
+}
+
 /** Parses a visible or machine-readable date and normalizes it to ISO-8601. */
 export function parseIsoDate(raw: string | null | undefined): string | undefined {
   const value = raw?.trim();
   if (value === undefined || value.length === 0) {
     return undefined;
   }
+
+  const dateOnly = parseDateOnlyUtc(value);
+  if (dateOnly === null) {
+    return undefined;
+  }
+  if (dateOnly !== undefined) {
+    return dateOnly;
+  }
+
   const timestamp = Date.parse(value);
   if (Number.isNaN(timestamp)) {
     return undefined;

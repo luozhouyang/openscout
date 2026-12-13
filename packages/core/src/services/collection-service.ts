@@ -15,6 +15,7 @@ import {
   COLLECT_PLATFORMS,
   CollectResultPayloadSchema,
   ResearchTaskInputSchema,
+  SellerDetailSchema,
   buildSearchUrl,
   validateQuickCollectConsistency,
 } from '@product-scout/contracts';
@@ -24,6 +25,7 @@ import {
   type PipelineDeps,
   type PipelineRawReview,
   type PipelineResult,
+  type PipelineSellerDetail,
 } from '@product-scout/data-engine';
 import {
   CollectionChunkRepository,
@@ -200,6 +202,15 @@ function toAdapterListing(
 
   const url =
     typeof record.url === 'string' && record.url.length > 0 ? record.url : payload.pageUrl;
+  const externalId = typeof record.externalId === 'string' ? record.externalId.trim() : '';
+  const title = typeof record.title === 'string' ? record.title.trim() : '';
+  // A listing row must have identity and a title. Seller-detail records carry
+  // neither (action-less older clients) and must never fall through into a
+  // fake product with an empty title.
+  if (externalId.length === 0 || title.length === 0) {
+    return undefined;
+  }
+
   const images = stringArray(record.images) ?? stringArray(record.imageUrls);
   const seller = sellerRef(record.seller);
   const attributes = asRecord(record.attributes);
@@ -226,8 +237,8 @@ function toAdapterListing(
 
   return {
     platform: payload.platform,
-    externalId: typeof record.externalId === 'string' ? record.externalId : '',
-    title: typeof record.title === 'string' ? record.title : '',
+    externalId,
+    title,
     url,
     ...(typeof record.description === 'string' ? { description: record.description } : {}),
     ...priceFields,
@@ -312,6 +323,93 @@ function toRawReview(value: unknown, index: number): PipelineRawReview {
     ...(typeof record?.language === 'string' ? { language: record.language } : {}),
     ...(typeof record?.country === 'string' ? { country: record.country } : {}),
   };
+}
+
+interface SellerDetailMapping {
+  readonly detail?: PipelineSellerDetail;
+  readonly warning?: string;
+}
+
+/**
+ * Stable fallback id for an id-less seller record.
+ *
+ * Mirrors the extension's `buildEntityId` convention so a record minted here
+ * and one extracted later receive the same id; the repository still dedupes by
+ * platform + external id, so this only keeps the primary key deterministic.
+ */
+function sellerRecordId(value: unknown, platform: string, externalId: string): string | undefined {
+  if (typeof value === 'string' && value.trim().length > 0) {
+    return value.trim();
+  }
+  return externalId.length > 0 ? `${platform}-seller-${externalId}` : undefined;
+}
+
+/**
+ * Maps one extension seller record to the pipeline's seller input.
+ *
+ * Seller records are not listings: passing them through `toAdapterListing`
+ * would persist the shop URL/name as a fake product and drop country, listing
+ * count and rating. Invalid records are skipped with a warning so one broken
+ * record cannot fail the chunk or leak into `platform_listings`.
+ */
+function toSellerDetail(value: unknown, payload: CollectResultPayload): SellerDetailMapping {
+  const record = asRecord(value);
+  if (record === undefined) {
+    return { warning: 'record is not an object' };
+  }
+
+  const platform = payload.platform;
+  const externalId = typeof record.externalId === 'string' ? record.externalId.trim() : '';
+  const id = sellerRecordId(record.id, platform, externalId);
+
+  const parsed = SellerDetailSchema.safeParse({
+    platform,
+    externalId,
+    metadata: asRecord(record.metadata) ?? {},
+    ...(id === undefined ? {} : { id }),
+    ...(typeof record.name === 'string' ? { name: record.name } : {}),
+    ...(typeof record.country === 'string' ? { country: record.country } : {}),
+    ...(typeof record.shopUrl === 'string' ? { shopUrl: record.shopUrl } : {}),
+    ...(typeof record.listingCount === 'number' ? { listingCount: record.listingCount } : {}),
+    ...(typeof record.rating === 'number' ? { rating: record.rating } : {}),
+  });
+
+  if (!parsed.success) {
+    const reason = parsed.error.issues
+      .map((issue) =>
+        issue.path.length === 0 ? issue.message : `${issue.path.join('.')}: ${issue.message}`,
+      )
+      .join('; ');
+    return { warning: reason };
+  }
+
+  const detail = parsed.data;
+  return {
+    detail: {
+      id: detail.id,
+      platform: detail.platform,
+      externalId: detail.externalId,
+      metadata: detail.metadata,
+      ...(detail.name === undefined ? {} : { name: detail.name }),
+      ...(detail.country === undefined ? {} : { country: detail.country }),
+      ...(detail.shopUrl === undefined ? {} : { shopUrl: detail.shopUrl }),
+      ...(detail.listingCount === undefined ? {} : { listingCount: detail.listingCount }),
+      ...(detail.rating === undefined ? {} : { rating: detail.rating }),
+    },
+  };
+}
+
+function collectedMessage(
+  action: CollectAction | undefined,
+  count: number,
+  warnings: readonly string[],
+): string {
+  const label = action === 'seller_detail' ? (count === 1 ? 'seller' : 'sellers') : 'records';
+  const summary = `Collected ${count} ${label}`;
+  if (warnings.length === 0) {
+    return summary;
+  }
+  return `${summary}; ${warnings.length} warning${warnings.length === 1 ? '' : 's'}: ${warnings.join('; ')}`;
 }
 
 function escapeLike(value: string): string {
@@ -1067,11 +1165,29 @@ export class CollectionService {
     // adapter. Mapping them as listings would create fake products, so they
     // take the pipeline's review path and join an earlier listing by external id.
     const isReviewChunk = result.action === 'reviews';
-    const items = isReviewChunk
-      ? []
-      : result.records
-          .map((record) => toAdapterListing(record, result))
-          .filter((listing): listing is AdapterListing => listing !== undefined);
+    // Seller-detail chunks are produced by `extractSellerDetail`. They are
+    // seller rows, never products: the shop URL/name must not become a listing.
+    const isSellerChunk = result.action === 'seller_detail';
+    const sellerWarnings: string[] = [];
+    const sellersOrUndefined = isSellerChunk
+      ? result.records.flatMap((record, index) => {
+          const mapped = toSellerDetail(record, result);
+          if (mapped.detail === undefined) {
+            sellerWarnings.push(
+              `seller record ${index} skipped: ${mapped.warning ?? 'invalid seller detail'}`,
+            );
+            return [];
+          }
+          return [mapped.detail];
+        })
+      : undefined;
+
+    const items =
+      isReviewChunk || isSellerChunk
+        ? []
+        : result.records
+            .map((record) => toAdapterListing(record, result))
+            .filter((listing): listing is AdapterListing => listing !== undefined);
     const reviews = isReviewChunk
       ? result.records.map((record, index) => toRawReview(record, index))
       : undefined;
@@ -1094,7 +1210,12 @@ export class CollectionService {
       }
     }
 
-    await this.ingestInTransaction(result, items, reviews);
+    const pipelineResult = await this.ingestInTransaction(
+      result,
+      items,
+      reviews,
+      sellersOrUndefined,
+    );
 
     if (lateSessionChunk) {
       // Persisted, but a completed/failed/cancelled session keeps its terminal
@@ -1107,11 +1228,20 @@ export class CollectionService {
       return;
     }
 
-    const collected = isReviewChunk ? (reviews?.length ?? 0) : items.length;
+    const collected = isSellerChunk
+      ? pipelineResult.counts.sellers
+      : isReviewChunk
+        ? (reviews?.length ?? 0)
+        : items.length;
+    const warnings = isSellerChunk ? [...sellerWarnings, ...pipelineResult.warnings] : [];
     const progress = this.progressFor(task, result);
     const updated = this.updateTask(researchTaskId, { progress });
     this.emitTaskUpdated(updated);
-    this.emitProgress(researchTaskId, progress, `Collected ${collected} records`);
+    this.emitProgress(
+      researchTaskId,
+      progress,
+      collectedMessage(result.action, collected, warnings),
+    );
   }
 
   /**
@@ -1146,7 +1276,8 @@ export class CollectionService {
     result: CollectResultPayload,
     items: AdapterListing[],
     reviews?: PipelineRawReview[],
-  ): Promise<void> {
+    sellers?: PipelineSellerDetail[],
+  ): Promise<PipelineResult> {
     const pageIndex = result.pageIndex ?? 0;
     const chunkIndex = result.chunkIndex ?? 0;
     const extensionTask = result.taskId;
@@ -1154,10 +1285,11 @@ export class CollectionService {
 
     sqlite.exec('BEGIN IMMEDIATE');
     try {
-      await this.runPipeline(
+      const pipelineResult = await this.runPipeline(
         {
           items,
           ...(reviews === undefined ? {} : { reviews }),
+          ...(sellers === undefined ? {} : { sellers }),
           chunkId: `${extensionTask}:${pageIndex}:${chunkIndex}`,
           sourceId: result.platform,
           collectedAt: result.extractedAt,
@@ -1166,6 +1298,7 @@ export class CollectionService {
       );
       this.chunks.markProcessed(extensionTask, pageIndex, chunkIndex, this.timestamp());
       sqlite.exec('COMMIT');
+      return pipelineResult;
     } catch (error) {
       if (sqlite.inTransaction) {
         sqlite.exec('ROLLBACK');
@@ -1593,6 +1726,9 @@ export class CollectionService {
             platform: input.platform,
             externalId: input.externalId,
             ...(input.name === undefined ? {} : { name: input.name }),
+            ...(input.country === undefined ? {} : { country: input.country }),
+            ...(input.shopUrl === undefined ? {} : { shopUrl: input.shopUrl }),
+            ...(input.metadata === undefined ? {} : { metadata: input.metadata }),
           }),
         stats: (sellerId) => {
           const { listingCount, totalReviewCount, averageRating } =

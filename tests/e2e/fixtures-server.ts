@@ -14,16 +14,18 @@ import type { BrowserContext, Route } from '@playwright/test';
  *
  * The Playwright collection spec routes `www.etsy.com` / `www.temu.com`
  * requests to this local origin, so the extension never reaches the real
- * marketplaces. Every response is injected with `data-fixture-version` when the
- * captured page does not already declare it, which lets the E2E assert it read
- * the fixture rather than a live page.
+ * marketplaces. Amazon review URLs are routed to the sanitized reviews capture
+ * even though the full Amazon chain is not enabled yet. Every response is
+ * injected with `data-fixture-version` when the captured page does not already
+ * declare it, which lets the E2E assert it read the fixture rather than a live
+ * page.
  */
 
 export const FIXTURE_ROOT = fileURLToPath(new URL('../fixtures/marketplace/', import.meta.url));
 
 const MANIFEST_PATH = join(FIXTURE_ROOT, 'manifest.json');
 
-export type FixturePlatform = 'etsy' | 'temu';
+export type FixturePlatform = 'etsy' | 'temu' | 'amazon';
 
 export interface FixtureManifest {
   version: string;
@@ -64,7 +66,7 @@ export function loadFixtureManifest(path = MANIFEST_PATH): FixtureManifest {
   }
 
   const manifest = parsed as FixtureManifest;
-  for (const platform of ['etsy', 'temu'] as const) {
+  for (const platform of ['etsy', 'temu', 'amazon'] as const) {
     const entry = manifest.platforms?.[platform];
     if (entry === undefined || typeof entry.origin !== 'string') {
       throw new Error(`Fixture manifest is missing platform "${platform}": ${path}`);
@@ -138,7 +140,7 @@ async function handleRequest(
     return;
   }
 
-  const match = /^\/fixtures\/(etsy|temu)\/([a-z0-9-]+\.html)$/i.exec(requestUrl.pathname);
+  const match = /^\/fixtures\/(etsy|temu|amazon)\/([a-z0-9-]+\.html)$/i.exec(requestUrl.pathname);
   if (match === null) {
     writeHtmlResponse(response, 404, 'Not Found');
     return;
@@ -218,6 +220,14 @@ export function resolveMarketplaceFixtureRoute(url: URL): FixtureRoute | undefin
     // grid whose container is not the search-results wrapper.
     if (path.includes('/r/curated/')) {
       return { platform: 'etsy', name: 'search' };
+    }
+  }
+
+  if (host === 'www.amazon.com' || host === 'amazon.com') {
+    // Dedicated review pages render the same `#cm_cr-review_list` DOM for
+    // `/product-reviews/<ASIN>` and `/gp/customer-reviews/<ASIN>`.
+    if (path.includes('/product-reviews') || path.includes('/customer-reviews')) {
+      return { platform: 'amazon', name: 'reviews' };
     }
   }
 

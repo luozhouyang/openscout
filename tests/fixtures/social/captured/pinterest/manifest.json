@@ -13,6 +13,42 @@
       "byteLength": 164321,
       "sha256": "d5bcd43d7e79f358403369f091c700b086793172d7740ab742bfebbd3f2208fb",
       "sanitizerVersion": "2"
+    },
+    {
+      "name": "detail-comment-pin",
+      "path": "detail-comment-pin.json",
+      "kind": "detail",
+      "platform": "pinterest",
+      "sourceUrl": "https://www.pinterest.com/resource/PinResource/get/",
+      "capturedAt": "2026-12-13T07:49:27.116Z",
+      "contentType": "application/json",
+      "byteLength": 13032,
+      "sha256": "ac724b4f6ebd29a2860c3495f7046127071f86ac93057c4e2b34279f0f993b72",
+      "sanitizerVersion": "4"
+    },
+    {
+      "name": "detail",
+      "path": "detail.json",
+      "kind": "detail",
+      "platform": "pinterest",
+      "sourceUrl": "https://www.pinterest.com/resource/PinResource/get/",
+      "capturedAt": "2026-12-13T05:59:01.130Z",
+      "contentType": "application/json",
+      "byteLength": 19550,
+      "sha256": "4491c7f56ac2078f228d4c211f43ddb87f1af0ba98e30bf0cb015e81e8996681",
+      "sanitizerVersion": "3"
+    },
+    {
+      "name": "comments",
+      "path": "comments.json",
+      "kind": "comments",
+      "platform": "pinterest",
+      "sourceUrl": "https://www.pinterest.com/resource/UnifiedCommentsResource/get/",
+      "capturedAt": "2026-12-13T07:49:27.116Z",
+      "contentType": "application/json",
+      "byteLength": 11909,
+      "sha256": "feca86f129ef70aa62c6a9ac570e91a742e0cffe76ef534090e71ceb5381a3ae",
+      "sanitizerVersion": "4"
     }
   ]
 }

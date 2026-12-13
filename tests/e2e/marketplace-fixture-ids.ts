@@ -12,11 +12,18 @@ import type { FixturePlatform } from './fixtures-server.ts';
 const LISTING_ID_ATTRIBUTE: Record<FixturePlatform, string> = {
   etsy: 'data-listing-id',
   temu: 'data-goods-id',
+  // The Amazon review fixture carries its ASIN in the URL/product link rather
+  // than on each card; the full Amazon chain is not enabled yet.
+  amazon: 'data-asin',
 };
 
 const REVIEW_BLOCK_PATTERN: Record<FixturePlatform, RegExp> = {
   etsy: /<li\b[^>]*\bdata-review-id="([^"]+)"[^>]*>([\s\S]*?)<\/li>/gi,
   temu: /<article\b[^>]*\bdata-review-id="([^"]+)"[^>]*>([\s\S]*?)<\/article>/gi,
+  // Amazon review cards are nested `<div>`s, so a tag-boundary regex cannot
+  // extract them safely. The Amazon chain is deliberately not in
+  // PLATFORM_CASES yet; this placeholder keeps the shared map total.
+  amazon: /(?!)/g,
 };
 
 export interface FixtureReviewIds {
@@ -61,6 +68,39 @@ export function fixtureCanonicalUrl(html: string): string | undefined {
     /<link\b[^>]*\brel="canonical"[^>]*\bhref="([^"]+)"/i.exec(html) ??
     /<link\b[^>]*\bhref="([^"]+)"[^>]*\brel="canonical"/i.exec(html);
   return canonical?.[1];
+}
+
+export interface FixtureSellerDetail {
+  externalId: string;
+  country?: string;
+  listingCount?: number;
+  rating?: number;
+}
+
+/**
+ * Seller identity and counters rendered by a shop fixture.
+ *
+ * The shop URL is the identity source, mirroring the adapter, so a fixture
+ * rename changes the expectation instead of hard-coding a shop name.
+ */
+export function fixtureSellerDetail(html: string): FixtureSellerDetail | undefined {
+  const href = fixtureCanonicalUrl(html);
+  const externalId =
+    href === undefined ? undefined : /\/(?:shop|store|mall|people)\/([^/?#]+)/i.exec(href)?.[1];
+  if (externalId === undefined) {
+    return undefined;
+  }
+
+  const country = /\bdata-shop-country="([^"]+)"/i.exec(html)?.[1];
+  const listingCount = /\bdata-listing-count="(\d+)"/i.exec(html)?.[1];
+  const rating = /\baria-label="([0-5](?:\.\d+)?) out of 5 stars"/i.exec(html)?.[1];
+
+  return {
+    externalId,
+    ...(country === undefined ? {} : { country }),
+    ...(listingCount === undefined ? {} : { listingCount: Number(listingCount) }),
+    ...(rating === undefined ? {} : { rating: Number(rating) }),
+  };
 }
 
 /** The listing a reviews fixture belongs to, from its marker or canonical URL. */

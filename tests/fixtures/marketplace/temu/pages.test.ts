@@ -16,7 +16,9 @@ import type { ExtractionResult } from '../../../../apps/extension/adapters/base/
 import {
   TEMU_CAPABILITIES,
   TemuAdapter,
+  detectTemuBlockReason,
   detectTemuPageType,
+  parseTemuGoodsId,
   parseTemuPrice,
   temuAdapter,
 } from '../../../../apps/extension/adapters/temu/index.ts';
@@ -30,7 +32,11 @@ const PRODUCT_URL = 'https://www.temu.com/goods/601099500002.html';
 const REVIEWS_URL = 'https://www.temu.com/reviews/601099500002.html';
 const CAPTCHA_URL = 'https://www.temu.com/goods/601099500003.html';
 const FORBIDDEN_URL = 'https://www.temu.com/search_result.html?search_key=blocked';
+const LOGIN_URL = 'https://www.temu.com/login.html?from=reviews';
+const RATE_LIMITED_URL = 'https://www.temu.com/search_result.html?search_key=rate-limited';
 const EMPTY_URL = 'https://www.temu.com/search_result.html?search_key=no-such-product';
+const SEARCH_V2_URL = 'https://www.temu.com/search_result.html?search_key=ceramic%20mug';
+const DETAIL_EMPTY_URL = 'https://www.temu.com/sg/test-ceramic-cup-g-9100000009.html';
 
 function fixture(name: string, url: string): Document {
   // The suite runs both from the repo root (`vp test --project node`) and from
@@ -106,6 +112,58 @@ describe('TemuAdapter page detection', () => {
     const forbidden = adapter.detectPage(FORBIDDEN_URL, fixture('forbidden.html', FORBIDDEN_URL));
     expect(forbidden.pageType).toBe('unknown');
     expect(forbidden.blockedReason).toBe('forbidden');
+  });
+
+  it('still blocks a login wall instead of treating it as an empty product', () => {
+    const adapter = new TemuAdapter();
+    const login = fixture('login.html', LOGIN_URL);
+
+    expect(detectTemuBlockReason(login)).toBe('login');
+    expect(adapter.detectPage(LOGIN_URL, login)).toMatchObject({
+      pageType: 'unknown',
+      blockedReason: 'login',
+      blocked: { code: 'BLOCKED' },
+    });
+  });
+
+  it('classifies a 429 page as rate limiting', () => {
+    const adapter = new TemuAdapter();
+    const document = fixture('forbidden.html', RATE_LIMITED_URL);
+    document.title = '429 Too Many Requests | Temu';
+    document.querySelector('h1')?.replaceChildren('Too Many Requests');
+
+    expect(detectTemuBlockReason(document)).toBe('rate_limited');
+    expect(adapter.detectPage(RATE_LIMITED_URL, document)).toMatchObject({
+      blockedReason: 'rate_limited',
+      blocked: { code: 'RATE_LIMITED' },
+    });
+  });
+
+  it('does not block a valid product whose title reads like a block message', async () => {
+    const document = productFixture();
+    document.title = 'Access Denied | Temu';
+    const heading = document.querySelector('h1');
+    if (heading !== null) {
+      heading.textContent = 'Access Denied';
+    }
+
+    expect(detectTemuBlockReason(document)).toBeUndefined();
+    expect(temuAdapter.detectPage(PRODUCT_URL, document).blockedReason).toBeUndefined();
+
+    const result = await temuAdapter.extractListingDetail(document);
+    expect(result.data).toHaveLength(1);
+    expect(result.data[0]?.title).toBe('Access Denied');
+  });
+
+  it('does not block a valid search page whose cards say "Rate Limit"', async () => {
+    const document = searchFixture();
+    const title = document.querySelector('[data-testid="goods-title"]');
+    title?.replaceChildren('Rate Limit Ceramic Mug');
+    document.title = 'Too Many Requests | Temu';
+
+    expect(detectTemuBlockReason(document)).toBeUndefined();
+    const result = await temuAdapter.extractSearchResults(document);
+    expect(result.data.length).toBeGreaterThanOrEqual(4);
   });
 });
 
@@ -216,6 +274,77 @@ describe('TemuAdapter search extraction', () => {
   });
 });
 
+describe('TemuAdapter live search markup', () => {
+  it('parses the locale -g- URL shape into a goods id', () => {
+    expect(parseTemuGoodsId('https://www.temu.com/sg/test-ceramic-mug-g-9100000001.html')).toBe(
+      '9100000001',
+    );
+    expect(parseTemuGoodsId('/sg/test-ceramic-mug-g-9100000001.html')).toBe('9100000001');
+    expect(parseTemuGoodsId('test-ceramic-mug-g-9100000001')).toBe('9100000001');
+    // The slug itself contains an earlier `-g-` fragment; only the last
+    // `-g-<digits>` marker is the goods id.
+    expect(parseTemuGoodsId('dog-g-toy-set-g-605687358823238.html')).toBe('605687358823238');
+    expect(parseTemuGoodsId('/sg/dog-g-toy-set-g-605687358823238.html')).toBe('605687358823238');
+    expect(parseTemuGoodsId('https://www.temu.com/sg/dog-g-toy-set-g-605687358823238.html')).toBe(
+      '605687358823238',
+    );
+    expect(parseTemuGoodsId('dog-g-toy-set-g-abc.html')).toBeUndefined();
+    expect(parseTemuGoodsId('https://www.temu.com/sg/dog-g-toy-set-g-abc.html')).toBeUndefined();
+    expect(parseTemuGoodsId('https://www.temu.com/goods/9100000002.html')).toBe('9100000002');
+    expect(parseTemuGoodsId('https://www.temu.com/goods.html?goods_id=9100000003')).toBe(
+      '9100000003',
+    );
+    expect(
+      parseTemuGoodsId('https://www.temu.com/search_result.html?search_key=ceramic%20mug'),
+    ).toBeUndefined();
+    expect(
+      parseTemuGoodsId('https://www.temu.com/search_result.html?search_key=mug-g-123'),
+    ).toBeUndefined();
+  });
+
+  it('extracts cards from the live container, h2 and data-sales hooks', async () => {
+    const result: SearchResult = await temuAdapter.extractSearchResults(
+      fixture('search-v2.html', SEARCH_V2_URL),
+    );
+
+    expect(result.data).toHaveLength(2);
+    expect(result.data[0]).toMatchObject({
+      platform: 'temu',
+      externalId: '9100000001',
+      title: 'Ceramic Mug',
+      url: 'https://www.temu.com/sg/ceramic-mug-g-9100000001.html',
+      price: { amount: 8.15, currency: 'SGD' },
+    });
+    expect(result.data[0]?.images).toEqual([
+      'https://img.kwcdn.com/product/fancy/test-mug-main.jpg',
+    ]);
+    expect(result.data[1]?.externalId).toBe('9100000002');
+    expect(result.data[1]?.price).toEqual({ amount: 12.99, currency: 'SGD' });
+    expect(result.data.every((listing) => NormalizedListingSchema.safeParse(listing).success)).toBe(
+      true,
+    );
+  });
+
+  it('uses #main as the scroll container on the live shell', () => {
+    const pagination = temuAdapter.searchPagination?.(fixture('search-v2.html', SEARCH_V2_URL));
+
+    expect(pagination).toMatchObject({ mode: 'scroll' });
+    expect(pagination?.scrollTarget?.id).toBe('main');
+  });
+});
+
+describe('TemuAdapter empty detail shell', () => {
+  it('fails with a typed extraction error instead of a metadata-only record', async () => {
+    await expect(
+      temuAdapter.extractListingDetail(fixture('detail-empty.html', DETAIL_EMPTY_URL)),
+    ).rejects.toMatchObject({
+      code: 'EXTRACTION_FAILED',
+      retryable: false,
+      context: { reason: 'empty_spa_shell' },
+    });
+  });
+});
+
 describe('TemuAdapter product detail extraction', () => {
   it('extracts title, price, images, rating and review count', async () => {
     const result: DetailResult = await temuAdapter.extractListingDetail(productFixture());
@@ -288,23 +417,92 @@ describe('TemuAdapter review extraction', () => {
     expect(result.data.every((review) => review.rating >= 0 && review.rating <= 5)).toBe(true);
     expect(result.completeness).toBeLessThan(1);
   });
+
+  it('derives the listing id from the canonical product URL', async () => {
+    const document = reviewsFixture();
+    document.querySelector('[data-listing-id]')?.removeAttribute('data-listing-id');
+
+    const result: ReviewResult = await temuAdapter.extractReviews(document);
+
+    expect(result.data).toHaveLength(3);
+    expect(result.data.every((review) => review.listingId === '601099500002')).toBe(true);
+    expect(result.data.every((review) => !review.listingId.includes('http'))).toBe(true);
+  });
+
+  it('derives the listing id from a canonical -g- product URL', async () => {
+    const document = reviewsFixture();
+    document.querySelector('[data-listing-id]')?.removeAttribute('data-listing-id');
+    document
+      .querySelector('link[rel="canonical"]')
+      ?.setAttribute('href', 'https://www.temu.com/sg/test-mug-g-9100000002.html');
+
+    const result: ReviewResult = await temuAdapter.extractReviews(document);
+
+    expect(result.data).toHaveLength(3);
+    expect(result.data.every((review) => review.listingId === '9100000002')).toBe(true);
+  });
+
+  it('skips unjoinable reviews when no real product id can be proven', async () => {
+    const document = reviewsFixture();
+    document.querySelector('[data-listing-id]')?.removeAttribute('data-listing-id');
+    document.querySelector('link[rel="canonical"]')?.remove();
+
+    const result: ReviewResult = await temuAdapter.extractReviews(document);
+
+    expect(result.data).toEqual([]);
+    expect(result.completeness).toBe(0);
+    expect(result.warnings.join(' ')).toMatch(/listing id/i);
+    expect(result.warnings.join(' ')).toMatch(/skipping/i);
+  });
+
+  it('never emits a page URL as listingId even when the attribute is a URL', async () => {
+    const document = reviewsFixture();
+    document.querySelector('[data-listing-id]')?.setAttribute('data-listing-id', REVIEWS_URL);
+    document.querySelector('link[rel="canonical"]')?.remove();
+
+    const result: ReviewResult = await temuAdapter.extractReviews(document);
+
+    expect(result.data).toEqual([]);
+    expect(result.data.some((review) => review.listingId === REVIEWS_URL)).toBe(false);
+    expect(result.warnings.join(' ')).toMatch(/listing id/i);
+  });
 });
 
 describe('TemuAdapter error pages', () => {
-  it('rejects a captcha page with EXTRACTION_FAILED', async () => {
+  it('rejects a captcha page with a retryable CAPTCHA error', async () => {
     const captured = fixture('captcha.html', CAPTCHA_URL);
 
     await expect(temuAdapter.extractListingDetail(captured)).rejects.toMatchObject({
-      code: 'EXTRACTION_FAILED',
+      code: 'CAPTCHA',
       retryable: true,
     });
   });
 
-  it('rejects a forbidden page with EXTRACTION_FAILED', async () => {
+  it('rejects a forbidden page with a non-retryable FORBIDDEN error', async () => {
     const forbidden = fixture('forbidden.html', FORBIDDEN_URL);
 
     await expect(temuAdapter.extractSearchResults(forbidden)).rejects.toMatchObject({
-      code: 'EXTRACTION_FAILED',
+      code: 'FORBIDDEN',
+      retryable: false,
+    });
+  });
+
+  it('rejects a login wall with a non-retryable BLOCKED error', async () => {
+    const login = fixture('login.html', LOGIN_URL);
+
+    await expect(temuAdapter.extractSearchResults(login)).rejects.toMatchObject({
+      code: 'BLOCKED',
+      retryable: false,
+    });
+  });
+
+  it('rejects a rate-limited page with a non-retryable RATE_LIMITED error', async () => {
+    const document = fixture('forbidden.html', RATE_LIMITED_URL);
+    document.title = '429 Too Many Requests | Temu';
+    document.querySelector('h1')?.replaceChildren('Too Many Requests');
+
+    await expect(temuAdapter.extractSearchResults(document)).rejects.toMatchObject({
+      code: 'RATE_LIMITED',
       retryable: false,
     });
   });
@@ -313,7 +511,7 @@ describe('TemuAdapter error pages', () => {
     const captured = fixture('captcha.html', CAPTCHA_URL);
 
     await expect(temuAdapter.extractReviews(captured)).rejects.toMatchObject({
-      code: 'EXTRACTION_FAILED',
+      code: 'CAPTCHA',
     });
   });
 });

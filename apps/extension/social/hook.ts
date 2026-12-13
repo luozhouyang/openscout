@@ -193,7 +193,7 @@ function isInstagramGraphqlResponse(url: URL, contentType: string): boolean {
   if (url.protocol !== 'https:' || contentTypeBase(contentType) !== 'text/javascript') {
     return false;
   }
-  const host = url.hostname.toLowerCase();
+  const host = url.hostname.toLowerCase().replace(/\.$/, '');
   if (host !== 'instagram.com' && !host.endsWith('.instagram.com')) {
     return false;
   }

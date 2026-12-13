@@ -1,4 +1,9 @@
-import type { JsonObject, ListingDetail, NormalizedListing } from '@product-scout/contracts';
+import type {
+  JsonObject,
+  ListingDetail,
+  NormalizedListing,
+  NormalizedReview,
+} from '@product-scout/contracts';
 import { AppError, canonicalizeUrl } from '@product-scout/shared';
 
 import { completeness, mergeTallies, tally, type FieldTally } from '../../extractors/completeness';
@@ -10,7 +15,7 @@ import {
   queryFirst,
   text,
 } from '../../extractors/dom';
-import { buildEntityId, parsePrice, type ParsedPrice } from '../../extractors/fields';
+import { buildEntityId, parsePrice, stableHash, type ParsedPrice } from '../../extractors/fields';
 import type {
   ExtractionResult,
   PageBlock,
@@ -35,12 +40,41 @@ export const AMAZON_MAX_DESCRIPTION_LENGTH = 20_000;
 
 const ASIN_PATTERN = /^[A-Za-z0-9]{10}$/;
 const LISTING_PATH_PATTERN = /\/(?:dp|gp\/product|gp\/aw\/d)\/([A-Za-z0-9]{10})(?:\/|$)/i;
+const REVIEW_PATH_PATTERN = /\/(?:product-reviews|customer-reviews)(?:\/|$)/i;
+const REVIEW_ASIN_PATTERN = /\/(?:product-reviews|customer-reviews)\/([A-Za-z0-9]{10})(?:\/|$)/i;
 const LOCALE_PREFIX_PATTERN = /^\/-\/[a-z]{2}(?:[_-][a-z]{2})?\//i;
 const SHORT_LOCALE_PREFIX_PATTERN = /^\/[a-z]{2}(?:-[a-z]{2})?\/(?=(?:s|dp|gp)(?:\/|$))/i;
 
 export const AMAZON_URL_PATTERN = 'https://www.amazon.com/*';
 
-export type AmazonBlockReason = 'captcha' | 'access_denied' | 'challenge' | 'rate_limited';
+/**
+ * Mirror of the connector capability matrix, kept in the adapter for parity.
+ * Review extraction requires a signed-in Amazon session.
+ */
+export interface AmazonCapabilities {
+  searchProducts: boolean;
+  getProductDetail: boolean;
+  getSellerDetail: boolean;
+  getReviews: boolean;
+  getSearchMetrics: boolean;
+  getSalesMetrics: boolean;
+}
+
+export const AMAZON_CAPABILITIES = {
+  searchProducts: true,
+  getProductDetail: true,
+  getSellerDetail: false,
+  getReviews: true,
+  getSearchMetrics: false,
+  getSalesMetrics: false,
+} as const satisfies AmazonCapabilities;
+
+export type AmazonBlockReason =
+  | 'captcha'
+  | 'access_denied'
+  | 'challenge'
+  | 'rate_limited'
+  | 'login_required';
 
 export interface AmazonPageContext extends PageContext {
   /** Present when the page is an anti-bot or access-denied interstitial. */
@@ -65,6 +99,12 @@ function pageTypeFromDocument(document: Document): PageType {
   ) {
     return 'listing';
   }
+  if (
+    queryFirst(document, AMAZON_SELECTORS.reviews.container) !== null ||
+    queryAllPriority(document, AMAZON_SELECTORS.reviews.item).length > 0
+  ) {
+    return 'reviews';
+  }
   return 'unknown';
 }
 
@@ -75,9 +115,9 @@ function stripLocalePrefix(path: string): string {
 /**
  * Classifies an Amazon URL without reading the page.
  *
- * v1 supports `amazon.com` and `www.amazon.com` only. Seller storefronts,
- * reviews and ccTLDs stay `unknown` so no collect task targets a page type
- * the adapter cannot read.
+ * v1 supports `amazon.com` and `www.amazon.com` only. Search, product detail
+ * and customer-review pages are collected; seller storefronts and ccTLDs stay
+ * `unknown` so no collect task targets a page type the adapter cannot read.
  */
 export function detectAmazonPageType(url: string, document?: Document): PageType {
   let parsed: URL;
@@ -92,11 +132,12 @@ export function detectAmazonPageType(url: string, document?: Document): PageType
   }
 
   const path = parsed.pathname;
-  if (
-    /^\/(?:product-reviews|gp\/customer-reviews|customer-reviews|sp|stores|seller)(?:\/|$)/i.test(
-      path,
-    )
-  ) {
+  // Dedicated review pages share the ASIN identity with their listing, but
+  // have their own DOM and must never be extracted as search or detail.
+  if (REVIEW_PATH_PATTERN.test(path)) {
+    return 'reviews';
+  }
+  if (/^\/(?:sp|stores|seller)(?:\/|$)/i.test(path)) {
     return 'unknown';
   }
 
@@ -123,6 +164,8 @@ const AUTOMATED_ACCESS_TEXT =
 const RATE_LIMIT_TEXT = /too many requests|service unavailable|rate limit/i;
 const ACCESS_DENIED_TEXT =
   /access denied|403 forbidden|request blocked|sorry! something went wrong/i;
+const LOGIN_TEXT =
+  /sign in to continue|log in to continue|please (sign|log) in|you (must|need to) (sign|log) in|login required/i;
 
 /**
  * Page-level text only.
@@ -140,7 +183,9 @@ function hasCollectableContent(document: Document): boolean {
   return (
     queryAllPriority(document, AMAZON_SELECTORS.search.resultCard).length > 0 ||
     (queryFirst(document, AMAZON_SELECTORS.listing.title) !== null &&
-      queryFirst(document, AMAZON_SELECTORS.listing.asin) !== null)
+      queryFirst(document, AMAZON_SELECTORS.listing.asin) !== null) ||
+    queryFirst(document, AMAZON_SELECTORS.reviews.container) !== null ||
+    queryAllPriority(document, AMAZON_SELECTORS.reviews.item).length > 0
   );
 }
 
@@ -173,6 +218,12 @@ function pathBlockReason(document: Document): AmazonBlockReason | undefined {
   } catch {
     return undefined;
   }
+  // Amazon sends signed-out review-page requests to /ap/signin and some
+  // account flows to /gp/sign-in. Treat those as a typed login wall instead of
+  // an unknown page so the UI can say "sign in required".
+  if (path.includes('/ap/signin') || path.startsWith('/gp/sign-in')) {
+    return 'login_required';
+  }
   if (path.includes('/errors/validatecaptcha')) {
     return 'captcha';
   }
@@ -183,12 +234,15 @@ function pathBlockReason(document: Document): AmazonBlockReason | undefined {
 }
 
 /**
- * Classifies a captcha, automated-access or rate-limit page.
+ * Classifies a captcha, sign-in, automated-access or rate-limit page.
  *
  * Amazon sometimes serves a challenge page with HTTP 200, so the DOM and title
  * are checked as well as the URL. Text matching is restricted to page-level
  * copy and skipped entirely when the page has collectable content; a product
  * titled "Access Denied" or "Are You a Robot? Book" must extract normally.
+ * The sign-in form markers are checked only after that collectable-content
+ * guard, so a signed-in product page with a hidden account input cannot be
+ * mistaken for a login wall.
  */
 export function detectAmazonBlockReason(document: Document): AmazonBlockReason | undefined {
   const byPath = pathBlockReason(document);
@@ -207,7 +261,14 @@ export function detectAmazonBlockReason(document: Document): AmazonBlockReason |
     return undefined;
   }
 
+  if (queryFirst(document, AMAZON_SELECTORS.block.login) !== null) {
+    return 'login_required';
+  }
+
   const pageText = pageLevelBlockText(document);
+  if (LOGIN_TEXT.test(pageText)) {
+    return 'login_required';
+  }
   if (CHALLENGE_TEXT.test(pageText)) {
     return 'challenge';
   }
@@ -234,6 +295,18 @@ const BLOCK_CODES: Readonly<Record<AmazonBlockReason, PageBlock['code']>> = {
   challenge: 'CAPTCHA',
   access_denied: 'FORBIDDEN',
   rate_limited: 'RATE_LIMITED',
+  login_required: 'BLOCKED',
+};
+
+const BLOCK_REASONS: Readonly<Record<AmazonBlockReason, PageBlock['reason']>> = {
+  captcha: 'captcha',
+  challenge: 'challenge',
+  access_denied: 'access_denied',
+  rate_limited: 'rate_limited',
+  // The shared page-block reason union has no login variant; the BLOCKED code
+  // still tells pacing/UI that this needs a human, while the adapter-specific
+  // `blockedReason` retains `login_required`.
+  login_required: 'access_denied',
 };
 
 const BLOCK_MESSAGES: Readonly<Record<AmazonBlockReason, string>> = {
@@ -241,11 +314,16 @@ const BLOCK_MESSAGES: Readonly<Record<AmazonBlockReason, string>> = {
   challenge: 'Amazon is checking the browser before it can be extracted',
   access_denied: 'Amazon blocked access to the page',
   rate_limited: 'Amazon is rate limiting the request',
+  login_required: 'Amazon sign-in is required before this page can be collected',
 };
 
 /** Structured block info shared by detection, extraction and the probe. */
 export function amazonBlockInfo(reason: AmazonBlockReason): PageBlock {
-  return { code: BLOCK_CODES[reason], reason, message: BLOCK_MESSAGES[reason] };
+  return {
+    code: BLOCK_CODES[reason],
+    reason: BLOCK_REASONS[reason],
+    message: BLOCK_MESSAGES[reason],
+  };
 }
 
 function detectPage(url: string, document: Document): AmazonPageContext {
@@ -350,6 +428,35 @@ function nextSearchUrl(document: Document): string | undefined {
   try {
     const url = new URL(resolved);
     if (url.protocol !== 'https:' || !isAmazonHost(url.hostname)) {
+      return undefined;
+    }
+    return url.toString();
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Resolves the next review page inside the supported Amazon host.
+ *
+ * The real 2022 reviews page renders the next link in
+ * `#cm_cr-pagination_bar li.a-last a`; newer pages moved the same anchor under
+ * `[data-hook="cr-pagination"]`. An off-host or self-referential link is
+ * dropped so a reviews task cannot wander off Amazon or loop forever.
+ */
+function nextReviewUrl(document: Document): string | undefined {
+  const raw = attr(queryFirst(document, AMAZON_SELECTORS.reviews.nextPage), 'href');
+  const resolved = absoluteUrl(raw, document.baseURI || BASE_URL);
+  if (resolved === undefined) {
+    return undefined;
+  }
+
+  try {
+    const url = new URL(resolved);
+    if (url.protocol !== 'https:' || !isAmazonHost(url.hostname)) {
+      return undefined;
+    }
+    if (canonicalizeUrl(url.toString()) === canonicalizeUrl(document.URL)) {
       return undefined;
     }
     return url.toString();
@@ -519,9 +626,179 @@ export function parseAmazonReviewCount(raw: string | undefined): number | undefi
   return parseCount(value);
 }
 
+export interface AmazonReviewDate {
+  createdAt: string;
+  /** Country/region copied from `Reviewed in <place> on <date>` when present. */
+  country?: string;
+}
+
+const REVIEW_DATE_PREFIX = /^Reviewed in (?:the )?(.+?)\s+on\s+(.+)$/i;
+const MONTH_NAMES = [
+  'january',
+  'february',
+  'march',
+  'april',
+  'may',
+  'june',
+  'july',
+  'august',
+  'september',
+  'october',
+  'november',
+  'december',
+] as const;
+const ENGLISH_DATE = /([A-Za-z]+)\s+(\d{1,2}),\s+(\d{4})/;
+const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
+const CHINESE_DATE =
+  /(\d{4})年(\d{1,2})月(\d{1,2})日\s*(?:[在於于]\s*([^评評]+?)(?:评论|評論|评价|評價))?/;
+
+function stripRegionFlag(value: string): string {
+  return value
+    .replace(/[\u{1F1E6}-\u{1F1FF}]{2}/gu, '')
+    .replace(/\uFE0F/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function utcNoon(year: number, month: number, day: number): string | undefined {
+  if (!Number.isInteger(year) || !Number.isInteger(month) || !Number.isInteger(day)) {
+    return undefined;
+  }
+  const parsed = new Date(Date.UTC(year, month, day, 12, 0, 0, 0));
+  // Reject impossible dates such as February 31 instead of letting them roll
+  // over into March.
+  if (
+    parsed.getUTCFullYear() !== year ||
+    parsed.getUTCMonth() !== month ||
+    parsed.getUTCDate() !== day
+  ) {
+    return undefined;
+  }
+  return parsed.toISOString();
+}
+
+function countryOrUndefined(value: string | undefined): string | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+  const cleaned = stripRegionFlag(value);
+  return cleaned.length === 0 ? undefined : cleaned;
+}
+
+/**
+ * Parses Amazon's review date line.
+ *
+ * English lines look like `Reviewed in the United States 🇺🇸 on December 13,
+ * 2022` or a bare `December 13, 2022`. Chinese pages render
+ * `2022年12月13日在美国评论` without the "Reviewed in" prefix. Both are
+ * normalized to UTC noon so results do not depend on the machine timezone.
+ * ISO date-only values are accepted too; a missing or impossible date is never
+ * invented.
+ */
+export function parseAmazonReviewDate(raw: string | undefined): AmazonReviewDate | undefined {
+  if (raw === undefined) {
+    return undefined;
+  }
+  const value = raw
+    .replace(/[\u00a0\u202f]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (value.length === 0) {
+    return undefined;
+  }
+
+  const prefixed = REVIEW_DATE_PREFIX.exec(value);
+  const dateText = (prefixed?.[2] ?? value).trim();
+  // The English "Reviewed in" prefix is the strongest country signal. The
+  // Chinese suffix (`在美国评论`) is used when that prefix is absent.
+  const prefixedCountry = countryOrUndefined(prefixed?.[1]);
+
+  const chinese = CHINESE_DATE.exec(dateText);
+  if (chinese !== null) {
+    const createdAt = utcNoon(Number(chinese[1]), Number(chinese[2]) - 1, Number(chinese[3]));
+    if (createdAt === undefined) {
+      return undefined;
+    }
+    const country = prefixedCountry ?? countryOrUndefined(chinese[4]);
+    return { createdAt, ...(country === undefined ? {} : { country }) };
+  }
+
+  const english = ENGLISH_DATE.exec(dateText);
+  if (english !== null) {
+    const month = MONTH_NAMES.indexOf(
+      (english[1] ?? '').toLowerCase() as (typeof MONTH_NAMES)[number],
+    );
+    if (month === -1) {
+      return undefined;
+    }
+    const createdAt = utcNoon(Number(english[3]), month, Number(english[2]));
+    if (createdAt === undefined) {
+      return undefined;
+    }
+    return {
+      createdAt,
+      ...(prefixedCountry === undefined ? {} : { country: prefixedCountry }),
+    };
+  }
+
+  const iso = ISO_DATE.exec(dateText);
+  if (iso !== null) {
+    const createdAt = utcNoon(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]));
+    if (createdAt === undefined) {
+      return undefined;
+    }
+    return {
+      createdAt,
+      ...(prefixedCountry === undefined ? {} : { country: prefixedCountry }),
+    };
+  }
+
+  const timestamp = Date.parse(dateText);
+  if (Number.isNaN(timestamp)) {
+    return undefined;
+  }
+  return {
+    createdAt: new Date(timestamp).toISOString(),
+    ...(prefixedCountry === undefined ? {} : { country: prefixedCountry }),
+  };
+}
+
 function readTextElement(root: ParentNode, selector: string): string | undefined {
   const value = text(queryFirst(root, selector));
   return value.length > 0 ? value : undefined;
+}
+
+const STAR_CLASS_PATTERN = /\ba-star-([1-5])(?:-([05]))?\b/;
+
+/**
+ * Locale-independent rating fallback.
+ *
+ * Amazon renders the same star widget in every locale; the visible copy may be
+ * Chinese, Japanese or absent from the captured DOM. The stable class carries
+ * the score (`a-star-4`, `a-star-4-5` for a half star), so it is used only
+ * when the aria/title/text candidates cannot be parsed.
+ */
+function ratingFromStarClass(element: Element): number | undefined {
+  const candidates: Array<Element | null | undefined> = [
+    element,
+    element.querySelector('i[class*="a-star-"], .a-icon-star[class*="a-star-"]'),
+  ];
+  for (const candidate of candidates) {
+    const className = candidate?.getAttribute('class') ?? '';
+    const match = STAR_CLASS_PATTERN.exec(className);
+    if (match === null) {
+      continue;
+    }
+    const base = Number(match[1]);
+    if (!Number.isFinite(base)) {
+      continue;
+    }
+    const rating = match[2] === '5' ? base + 0.5 : base;
+    if (rating >= 0 && rating <= 5) {
+      return Math.round(rating * 10) / 10;
+    }
+  }
+  return undefined;
 }
 
 function readRating(root: ParentNode, selector: string): number | undefined {
@@ -537,6 +814,10 @@ function readRating(root: ParentNode, selector: string): number | undefined {
       if (rating !== undefined) {
         return rating;
       }
+    }
+    const classRating = ratingFromStarClass(element);
+    if (classRating !== undefined) {
+      return classRating;
     }
   }
   return undefined;
@@ -723,6 +1004,50 @@ function readAsin(document: Document): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+/**
+ * Resolves the review page's listing ASIN without ever using the page URL as
+ * an id.
+ *
+ * Priority: review path ASIN, explicit `asin` query parameter (Amazon review
+ * permalinks carry it), a data-asin marker on a card/container, then the
+ * product link's `/dp/<ASIN>` path. `listingId` must stay a real ASIN so the
+ * pipeline can join reviews to the listing row written by the detail task.
+ */
+function readReviewAsin(document: Document): string | undefined {
+  try {
+    const url = new URL(document.URL);
+    if (isAmazonHost(url.hostname)) {
+      const fromPath = url.pathname.match(REVIEW_ASIN_PATTERN)?.[1];
+      if (fromPath !== undefined && ASIN_PATTERN.test(fromPath)) {
+        return fromPath.toUpperCase();
+      }
+      const fromQuery = url.searchParams.get('asin') ?? url.searchParams.get('ASIN') ?? undefined;
+      if (fromQuery !== undefined && ASIN_PATTERN.test(fromQuery)) {
+        return fromQuery.toUpperCase();
+      }
+    }
+  } catch {
+    // A malformed document URL falls through to the rendered markers.
+  }
+
+  for (const card of queryAllPriority(document, AMAZON_SELECTORS.reviews.item)) {
+    const value = attr(card, 'data-asin');
+    if (value !== undefined && ASIN_PATTERN.test(value)) {
+      return value.toUpperCase();
+    }
+  }
+
+  for (const link of queryAllPriority(document, AMAZON_SELECTORS.reviews.productLink)) {
+    const href = attr(link, 'href');
+    const fromHref = href?.match(LISTING_PATH_PATTERN)?.[1];
+    if (fromHref !== undefined && ASIN_PATTERN.test(fromHref)) {
+      return fromHref.toUpperCase();
+    }
+  }
+
+  return undefined;
 }
 
 function currencyOfPreference(document: Document): string | undefined {
@@ -939,6 +1264,134 @@ function buildListingDetail(
   return { detail, completeness: completeness(total.required, total.present) };
 }
 
+const AMAZON_MAX_REVIEW_WARNINGS = 20;
+const NO_REVIEWS_TEXT =
+  /no customer reviews|be the first to review|there are no customer reviews yet|还没有客户评论/i;
+
+/**
+ * Adds at most one warning per incomplete review plus a single suppression
+ * notice for unusually broken markup. Review pages can render hundreds of
+ * cards, so warnings must stay bounded.
+ */
+function addReviewWarning(warnings: string[], message: string): void {
+  if (warnings.length < AMAZON_MAX_REVIEW_WARNINGS) {
+    warnings.push(message);
+  } else if (warnings.length === AMAZON_MAX_REVIEW_WARNINGS) {
+    warnings.push('reviews: further incomplete-review warnings suppressed');
+  }
+}
+
+/**
+ * Reads the review title without the star-rating copy newer Amazon markup
+ * nests inside `[data-hook="review-title"]`.
+ */
+function cleanReviewTitle(card: Element): string | undefined {
+  const element = queryFirst(card, AMAZON_SELECTORS.reviews.title);
+  if (element === null) {
+    return undefined;
+  }
+  const clone = element.cloneNode(true) as Element;
+  for (const nested of clone.querySelectorAll(
+    'script, style, noscript, [data-hook^="review-star-rating"], i.a-icon-star, .a-icon-alt',
+  )) {
+    nested.remove();
+  }
+  const value = text(clone);
+  return value.length > 0 ? value : undefined;
+}
+
+function reviewAuthor(card: Element): string | undefined {
+  return readTextElement(card, AMAZON_SELECTORS.reviews.author);
+}
+
+interface BuiltReview {
+  review?: NormalizedReview;
+  /** Identity/content checks used for result completeness. */
+  checks: boolean[];
+  /** Human-readable missing fields when the record was skipped. */
+  missing?: string;
+}
+
+function buildReview(card: Element, listingId: string, collectedAt: string): BuiltReview {
+  const rating = readRating(card, AMAZON_SELECTORS.reviews.rating);
+  const title = cleanReviewTitle(card);
+  const body = cleanContainerText(queryFirst(card, AMAZON_SELECTORS.reviews.body));
+  const dateRaw = readTextElement(card, AMAZON_SELECTORS.reviews.date);
+  const date = parseAmazonReviewDate(dateRaw);
+  const author = reviewAuthor(card);
+
+  // Review permalinks expose the review id as `data-review-id`; the captured
+  // dedicated-review page instead puts it on the card's `id`. Both are stable
+  // platform identities. The fallback is a hash of listing, date and author
+  // text only; a URL never becomes a review id.
+  const directId = attr(card, 'data-review-id') ?? attr(card, 'id');
+  const externalId =
+    directId ??
+    (date === undefined
+      ? undefined
+      : `review-${stableHash([listingId, date.createdAt, author ?? ''].join('\u0001'))}`);
+
+  const missing: string[] = [];
+  if (rating === undefined) {
+    missing.push('rating');
+  }
+  if (body === undefined) {
+    missing.push('content');
+  }
+  if (date === undefined) {
+    missing.push('date');
+  }
+  if (externalId === undefined) {
+    missing.push('review id');
+  }
+
+  const checks = [
+    rating !== undefined,
+    body !== undefined,
+    date !== undefined,
+    externalId !== undefined,
+    listingId.length > 0,
+  ];
+  if (
+    rating === undefined ||
+    body === undefined ||
+    date === undefined ||
+    externalId === undefined
+  ) {
+    return { checks, missing: missing.join(', ') };
+  }
+
+  // The review contract has no title field. Prepend it to `content` so the
+  // rendered title is not silently dropped; the body remains the substantive
+  // text and an empty body still skips the record.
+  const content = title === undefined ? body : `${title}\n\n${body}`;
+
+  // The date line names a place, not a language. `language` stays absent
+  // instead of being inferred from the country or the page locale.
+
+  return {
+    review: {
+      id: buildEntityId(PLATFORM, 'review', externalId),
+      listingId,
+      externalId,
+      rating,
+      content,
+      createdAt: date.createdAt,
+      collectedAt,
+      ...(date.country === undefined ? {} : { country: date.country }),
+    },
+    checks,
+  };
+}
+
+function hasExplicitNoReviews(document: Document): boolean {
+  if (queryFirst(document, AMAZON_SELECTORS.reviews.noReviews) !== null) {
+    return true;
+  }
+  const container = queryFirst(document, AMAZON_SELECTORS.reviews.container);
+  return container !== null && NO_REVIEWS_TEXT.test(text(container));
+}
+
 function hasEmptySearchState(document: Document): boolean {
   if (queryFirst(document, AMAZON_SELECTORS.search.empty) !== null) {
     return true;
@@ -948,14 +1401,17 @@ function hasEmptySearchState(document: Document): boolean {
 }
 
 /**
- * Amazon adapter for search results and product detail pages.
+ * Amazon adapter for search results, product detail and customer reviews.
  *
- * v1 intentionally omits seller storefronts and reviews. Sponsored cards are
- * skipped, prices/ratings are localized-safe, and a captcha/rate-limit page
- * fails non-retryably instead of returning an empty success.
+ * Seller storefronts remain out of scope. Sponsored search cards are skipped,
+ * prices/ratings are localized-safe, review records require rating, body and
+ * date, and a captcha/rate-limit page fails non-retryably instead of returning
+ * an empty success.
  */
 export class AmazonAdapter implements PlatformAdapter {
   readonly platform = PLATFORM;
+
+  readonly capabilities = AMAZON_CAPABILITIES;
 
   detectPage(url: string, document: Document): AmazonPageContext {
     return detectPage(url, document);
@@ -1057,6 +1513,82 @@ export class AmazonAdapter implements PlatformAdapter {
       extractedAt,
       completeness: score,
       warnings,
+    };
+  }
+
+  async extractReviews(document: Document): Promise<ExtractionResult<NormalizedReview>> {
+    assertReadablePage(document, 'reviews');
+    assertSupportedAmazonHost(document);
+
+    const extractedAt = new Date().toISOString();
+    const sourceUrl = amazonPageUrl(document) ?? BASE_URL;
+    const listingId = readReviewAsin(document);
+    const cards = queryAllPriority(document, AMAZON_SELECTORS.reviews.item);
+
+    if (listingId === undefined) {
+      return {
+        data: [],
+        sourceUrl,
+        extractedAt,
+        completeness: 0,
+        warnings: ['reviews: cannot determine the listing ASIN for these reviews'],
+        done: true,
+      };
+    }
+
+    if (cards.length === 0) {
+      return {
+        data: [],
+        sourceUrl,
+        extractedAt,
+        completeness: 0,
+        warnings: hasExplicitNoReviews(document)
+          ? []
+          : ['reviews: no review cards found; Amazon markup may have changed'],
+        done: true,
+      };
+    }
+
+    const data: NormalizedReview[] = [];
+    const warnings: string[] = [];
+    const tallies: FieldTally[] = [];
+    const seen = new Set<string>();
+    let skipped = 0;
+
+    cards.forEach((card, index) => {
+      const built = buildReview(card, listingId, extractedAt);
+      if (built.review === undefined) {
+        skipped += 1;
+        addReviewWarning(
+          warnings,
+          `review ${index + 1}: skipped incomplete review (missing ${built.missing ?? 'required fields'})`,
+        );
+        return;
+      }
+      if (seen.has(built.review.externalId)) {
+        return;
+      }
+      seen.add(built.review.externalId);
+      tallies.push(tally(built.checks));
+      data.push(built.review);
+    });
+
+    if (skipped > 0) {
+      addReviewWarning(warnings, `reviews: skipped ${skipped} incomplete review(s)`);
+    }
+    if (data.length === 0) {
+      warnings.push('reviews: no complete review records could be built from the page');
+    }
+
+    const total = mergeTallies(tallies);
+    const nextUrl = nextReviewUrl(document);
+    return {
+      data,
+      sourceUrl,
+      extractedAt,
+      completeness: data.length === 0 ? 0 : completeness(total.required, total.present),
+      warnings,
+      ...(nextUrl === undefined ? { done: true } : { nextUrl }),
     };
   }
 }

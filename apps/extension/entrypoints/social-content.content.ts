@@ -16,6 +16,10 @@ import {
 } from '../platforms/status';
 import { socialAdapterRegistry } from '../social/adapters/registry';
 import { SOCIAL_CAPTURE_MATCHES } from '../social/allowlists';
+import {
+  SOCIAL_SNAPSHOT_REQUEST_ACTION,
+  SOCIAL_SNAPSHOT_REQUEST_CHANNEL,
+} from '../social/snapshot';
 import { detectSocialAntiBot } from '../social/anti-bot';
 import {
   buildSocialDebugExport,
@@ -159,10 +163,18 @@ export default defineContentScript({
         if (run !== hookSyncGeneration || invalidated) {
           return;
         }
-        postSocialHookControl(
-          window,
-          isPlatformEnabled(table, adapter.platform) ? 'install' : 'dispose',
-        );
+        const enabled = isPlatformEnabled(table, adapter.platform);
+        postSocialHookControl(window, enabled ? 'install' : 'dispose');
+        if (!enabled && armed !== undefined && running) {
+          // Disabling the platform must stop DOM/embedded snapshots too; the
+          // MAIN-world dispose only stops network observation.
+          handleCaptureBlock({
+            code: 'PLATFORM_DISABLED',
+            message: 'the platform was disabled during capture',
+            stop: true,
+            fatal: true,
+          });
+        }
         if (run === hookSyncGeneration) {
           hookSynced = true;
         }
@@ -309,6 +321,8 @@ export default defineContentScript({
       registry: socialAdapterRegistry,
       queue: queuePort,
       pageUrl,
+      // Social sites navigate in place; responses must join the live URL.
+      getPageUrl: () => new URL(window.location.href),
     });
 
     const sendPlatformStatusReport = (report: PlatformStatusReportMessage): void => {
@@ -356,6 +370,46 @@ export default defineContentScript({
       }
     }
 
+    /**
+     * Asks the MAIN-world hook for known embedded detail JSON and, when the
+     * adapter supports it, feeds a structured DOM snapshot into the normalizer.
+     * Both paths are platform-scoped and still validated by the adapter.
+     */
+    function capturePageSnapshots(): void {
+      try {
+        window.postMessage(
+          {
+            channel: SOCIAL_SNAPSHOT_REQUEST_CHANNEL,
+            action: SOCIAL_SNAPSHOT_REQUEST_ACTION,
+          },
+          window.location.origin,
+        );
+      } catch {
+        // A torn-down page has no snapshot to offer.
+      }
+
+      if (adapter?.extractDomSnapshot === undefined) {
+        return;
+      }
+      try {
+        const body = adapter.extractDomSnapshot(document);
+        if (body === undefined) {
+          return;
+        }
+        const observation = {
+          url: new URL(window.location.href),
+          status: 200,
+          contentType: 'application/json',
+          body,
+          capturedAt: new Date().toISOString(),
+          source: 'dom' as const,
+        };
+        queueObservation(observation);
+      } catch {
+        // DOM extraction is best-effort; a malformed page yields no snapshot.
+      }
+    }
+
     function takeBufferedPosts(): SocialCaptureRecord[] {
       return bufferedPosts.splice(0, bufferedPosts.length);
     }
@@ -371,8 +425,14 @@ export default defineContentScript({
     function budgetForCapture(config: SocialArmConfig): { posts: number; comments: number } {
       const key = captureBudgetKey(config);
       const previous = taskBudgets.get(key);
+      // Detail pages re-observe focal posts for enrichment. That observation is
+      // capped by the detail plan, not by the remaining search item budget.
+      const previousPosts =
+        config.phase === 'detail'
+          ? Number.POSITIVE_INFINITY
+          : (previous?.posts ?? Number.POSITIVE_INFINITY);
       const budget = {
-        posts: Math.min(previous?.posts ?? Number.POSITIVE_INFINITY, config.caps.maxItems),
+        posts: Math.min(previousPosts, config.caps.maxItems),
         comments: Math.min(previous?.comments ?? Number.POSITIVE_INFINITY, config.caps.maxComments),
       };
       taskBudgets.delete(key);
@@ -465,10 +525,15 @@ export default defineContentScript({
       // A server/auth/rate-limit failure is a stop signal, not an empty page.
       // Reporting and stopping happen once per capture; the failed response is
       // never normalized.
-      const blocked = classifySocialResponseStatus(message.status);
-      if (blocked !== undefined) {
-        handleCaptureBlock(blocked);
-        return;
+      // Only a real network response can prove a 401/403/429/5xx stop. An
+      // embedded/DOM snapshot always carries status 200; a page-forged
+      // snapshot must not be able to fail an otherwise healthy task.
+      if (message.source === 'network') {
+        const blocked = classifySocialResponseStatus(message.status);
+        if (blocked !== undefined) {
+          handleCaptureBlock(blocked);
+          return;
+        }
       }
       // The normalizer validates and dedupes, and never rejects.
       queueObservation(message);
@@ -695,6 +760,10 @@ export default defineContentScript({
       // The first platform responses may already be queued before the arm
       // arrives; forward them before the first jittered scroll wait.
       await currentSender.flush();
+      if (detailPhase) {
+        capturePageSnapshots();
+        await settle(SEARCH_STEP_SETTLE_MS);
+      }
 
       let emptySteps = 0;
       const initialTotals = bookkeeping.totals();
@@ -732,6 +801,8 @@ export default defineContentScript({
           if (clicks > 0) {
             await settle(COMMENT_EXPAND_SETTLE_MS);
           }
+          capturePageSnapshots();
+          await settle(COMMENT_EXPAND_SETTLE_MS);
         }
         if (token !== generation) {
           return;
@@ -787,6 +858,10 @@ export default defineContentScript({
       }
 
       await currentSender.flush();
+      if (readPageKind() === 'detail') {
+        capturePageSnapshots();
+        await settle(SEARCH_STEP_SETTLE_MS);
+      }
       const paced = createJitteredScroller({ step: () => scrollPageOnce() });
 
       const idleStep = (): SocialSessionStepResult => ({
@@ -854,6 +929,8 @@ export default defineContentScript({
         if (clicks > 0) {
           await settle(COMMENT_EXPAND_SETTLE_MS);
         }
+        capturePageSnapshots();
+        await settle(COMMENT_EXPAND_SETTLE_MS);
         return {
           comments: takeBufferedComments(),
           pageUrl: window.location.href,
@@ -963,6 +1040,11 @@ export default defineContentScript({
       // A previous page phase may still have a scheduled ack retry; dispose
       // it before the queue reset so it cannot resend old records.
       const previousSender = sender;
+      // The first task arm on a freshly opened tab must adopt the responses the
+      // page issued while it was loading (player, TweetDetail, PinResource,
+      // GraphQL). Those observations are already in the local queue; clearing
+      // them would leave detail/comments capture with nothing to normalize.
+      const isInitialTaskArm = config.mode === 'task' && generation === 0 && armed === undefined;
       stopActiveCapture();
       captureAbort = new AbortController();
       const signal = captureAbort.signal;
@@ -974,13 +1056,16 @@ export default defineContentScript({
       armed = config;
       bufferedPosts.length = 0;
       bufferedComments.length = 0;
-      // Disable notifications from pre-arm normalizer results until the queue
-      // reset finishes and the new sender is explicitly enabled.
+      // Disable notifications from pre-arm normalizer results until the new
+      // sender is explicitly enabled. A first task arm adopts them instead of
+      // resetting; every later arm still starts from a clean queue.
       sender = undefined;
-      resetGate.abort();
-      resetGate.begin();
-      postResetChain = Promise.resolve();
-      bookkeeping.beginReset();
+      if (!isInitialTaskArm) {
+        resetGate.abort();
+        resetGate.begin();
+        postResetChain = Promise.resolve();
+        bookkeeping.beginReset();
+      }
       activeCaptureKey = captureBudgetKey(config);
       taskSeen.seed(activeCaptureKey, config.seenPostIds, config.seenCommentIds);
       const budget = budgetForCapture(config);
@@ -1018,23 +1103,27 @@ export default defineContentScript({
           // A new arm starts from a clean queue: entries left by a previous
           // phase/page must not be attributed to this task or session. Resets
           // are serialized per page: a new capture never starts its reset while
-          // an older generation is still clearing the shared queue.
-          const reset = await resetSequencer.run(() =>
-            resetCaptureQueue({
-              waitForAcceptChain: () => acceptChain,
-              clearQueue: () => currentSender.clearQueue(),
-              forceClear: () => currentSender.forceClearQueue(),
-              pendingCount: () => queue.pendingCount(),
-              isCurrent: () => token === generation,
-              onCleared: () => {
-                if (token === generation) {
-                  // The queue is drained: drop every pre-arm counter/URL and
-                  // only now enable the new capture (session buffering too).
-                  bookkeeping.reset(config.mode);
-                }
-              },
-            }),
-          );
+          // an older generation is still clearing the shared queue. The first
+          // task arm on a fresh document keeps the observations its own page
+          // already produced.
+          const reset = isInitialTaskArm
+            ? { removed: 0, pending: 0, ok: true, stale: false }
+            : await resetSequencer.run(() =>
+                resetCaptureQueue({
+                  waitForAcceptChain: () => acceptChain,
+                  clearQueue: () => currentSender.clearQueue(),
+                  forceClear: () => currentSender.forceClearQueue(),
+                  pendingCount: () => queue.pendingCount(),
+                  isCurrent: () => token === generation,
+                  onCleared: () => {
+                    if (token === generation) {
+                      // The queue is drained: drop every pre-arm counter/URL and
+                      // only now enable the new capture (session buffering too).
+                      bookkeeping.reset(config.mode);
+                    }
+                  },
+                }),
+              );
           // A stale reset must not touch the gate, bookkeeping or armed state
           // owned by the newer capture.
           if (reset.stale || token !== generation) {

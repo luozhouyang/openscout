@@ -5,6 +5,7 @@ import {
   CollectionChunkRepository,
   EvidenceRepository,
   ListingRepository,
+  SellerRepository,
   type DatabaseHandle,
 } from '@product-scout/database';
 import { AppError } from '@product-scout/shared';
@@ -577,6 +578,197 @@ describe('CollectionService', () => {
     ).rejects.toMatchObject({ code: 'TASK_TERMINAL', retryable: false });
 
     expect(new CollectionChunkRepository(handle.db).isProcessed(extensionTask, 0, 0)).toBe(false);
+  });
+
+  it('persists a seller detail as a seller without requiring or creating a listing', async () => {
+    const progress: string[] = [];
+    events.on('research.task.progress', (event) => progress.push(event.message ?? ''));
+    const task = await service.createTask({ goal: 'shop research', platforms: ['etsy'] });
+    const extensionTask = `${task.id}::etsy`;
+
+    await service.handleResult(
+      payload({
+        taskId: extensionTask,
+        action: 'seller_detail',
+        pageUrl: 'https://www.etsy.com/shop/FernAndInkStudio',
+        records: [
+          {
+            id: 'etsy-seller-FernAndInkStudio',
+            platform: 'etsy',
+            externalId: 'FernAndInkStudio',
+            name: 'Fern & Ink Studio',
+            country: 'United States',
+            shopUrl: 'https://www.etsy.com/shop/FernAndInkStudio',
+            listingCount: 128,
+            rating: 4.9,
+            metadata: { joined: '2019' },
+          },
+        ],
+      }),
+    );
+
+    const seller = new SellerRepository(handle.db).findByPlatformExternalId(
+      'etsy',
+      'FernAndInkStudio',
+    );
+    expect(seller).toMatchObject({
+      name: 'Fern & Ink Studio',
+      country: 'United States',
+      shopUrl: 'https://www.etsy.com/shop/FernAndInkStudio',
+      metadata: { joined: '2019', listingCount: 128, rating: 4.9 },
+    });
+
+    // A seller-only chunk is valid and must not invent a product row.
+    const listings = handle.sqlite
+      .prepare('SELECT COUNT(*) AS count FROM platform_listings')
+      .get() as { count: number };
+    expect(listings.count).toBe(0);
+
+    expect(progress.at(-1)).toBe('Collected 1 seller');
+    expect(new CollectionChunkRepository(handle.db).isProcessed(extensionTask, 0, 0)).toBe(true);
+  });
+
+  it('skips a malformed seller record with a warning instead of ingesting a listing', async () => {
+    const progress: string[] = [];
+    events.on('research.task.progress', (event) => progress.push(event.message ?? ''));
+    const task = await service.createTask({ goal: 'shop research', platforms: ['etsy'] });
+    const extensionTask = `${task.id}::etsy`;
+
+    await service.handleResult(
+      payload({
+        taskId: extensionTask,
+        action: 'seller_detail',
+        pageUrl: 'https://www.etsy.com/shop/BrokenShop',
+        records: [
+          {
+            id: 'etsy-seller-BrokenShop',
+            platform: 'etsy',
+            externalId: 'BrokenShop',
+            name: 'Broken Shop',
+            shopUrl: 'https://www.etsy.com/shop/BrokenShop',
+            listingCount: -1,
+            rating: 9.9,
+            metadata: {},
+          },
+        ],
+      }),
+    );
+
+    expect(
+      new SellerRepository(handle.db).findByPlatformExternalId('etsy', 'BrokenShop'),
+    ).toBeUndefined();
+    const listings = handle.sqlite
+      .prepare('SELECT COUNT(*) AS count FROM platform_listings')
+      .get() as { count: number };
+    expect(listings.count).toBe(0);
+
+    const message = progress.at(-1) ?? '';
+    expect(message).toContain('Collected 0 sellers');
+    expect(message).toContain('seller record 0 skipped');
+    expect(message).toContain('1 warning');
+    expect(new CollectionChunkRepository(handle.db).isProcessed(extensionTask, 0, 0)).toBe(true);
+  });
+
+  it('merges seller metadata across successive seller detail chunks', async () => {
+    const task = await service.createTask({ goal: 'shop research', platforms: ['etsy'] });
+    const extensionTask = `${task.id}::etsy`;
+
+    await service.handleResult(
+      payload({
+        taskId: extensionTask,
+        action: 'seller_detail',
+        pageIndex: 0,
+        pageUrl: 'https://www.etsy.com/shop/FernAndInkStudio',
+        records: [
+          {
+            id: 'etsy-seller-FernAndInkStudio',
+            platform: 'etsy',
+            externalId: 'FernAndInkStudio',
+            name: 'Fern & Ink Studio',
+            country: 'United States',
+            shopUrl: 'https://www.etsy.com/shop/FernAndInkStudio',
+            listingCount: 128,
+            rating: 4.9,
+            metadata: { joined: '2019' },
+          },
+        ],
+      }),
+    );
+
+    // A later observation carries only the counters it measured; the earlier
+    // identity and metadata keys must survive the merge.
+    await service.handleResult(
+      payload({
+        taskId: extensionTask,
+        action: 'seller_detail',
+        pageIndex: 1,
+        pageUrl: 'https://www.etsy.com/shop/FernAndInkStudio',
+        records: [
+          {
+            platform: 'etsy',
+            externalId: 'FernAndInkStudio',
+            listingCount: 130,
+            rating: 4.8,
+            metadata: {},
+          },
+        ],
+      }),
+    );
+
+    const seller = new SellerRepository(handle.db).findByPlatformExternalId(
+      'etsy',
+      'FernAndInkStudio',
+    );
+    expect(seller).toMatchObject({
+      name: 'Fern & Ink Studio',
+      country: 'United States',
+      shopUrl: 'https://www.etsy.com/shop/FernAndInkStudio',
+      metadata: { joined: '2019', listingCount: 130, rating: 4.8 },
+    });
+  });
+
+  it('mints an id for an id-less seller and skips an unidentifiable record', async () => {
+    const progress: string[] = [];
+    events.on('research.task.progress', (event) => progress.push(event.message ?? ''));
+    const task = await service.createTask({ goal: 'shop research', platforms: ['etsy'] });
+    const extensionTask = `${task.id}::etsy`;
+
+    await service.handleResult(
+      payload({
+        taskId: extensionTask,
+        action: 'seller_detail',
+        pageUrl: 'https://www.etsy.com/shop/NoIdShop',
+        records: [
+          {
+            platform: 'etsy',
+            externalId: 'NoIdShop',
+            name: 'No Id Shop',
+            country: 'Canada',
+            metadata: {},
+          },
+          { platform: 'etsy', name: 'Anonymous', listingCount: 3, metadata: {} },
+        ],
+      }),
+    );
+
+    const sellers = new SellerRepository(handle.db);
+    expect(sellers.findByPlatformExternalId('etsy', 'NoIdShop')).toMatchObject({
+      id: 'etsy-seller-NoIdShop',
+      name: 'No Id Shop',
+      country: 'Canada',
+    });
+    expect(sellers.list()).toHaveLength(1);
+
+    // Neither seller record may leak into the listing table.
+    const listings = handle.sqlite
+      .prepare('SELECT COUNT(*) AS count FROM platform_listings')
+      .get() as { count: number };
+    expect(listings.count).toBe(0);
+
+    const message = progress.at(-1) ?? '';
+    expect(message).toContain('Collected 1 seller');
+    expect(message).toContain('seller record 1 skipped');
+    expect(message).toContain('externalId');
   });
 
   it('upper-cases a lowercase nested price currency from the extension', async () => {

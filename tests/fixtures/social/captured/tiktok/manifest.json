@@ -13,6 +13,30 @@
       "byteLength": 131339,
       "sha256": "f756c36071c129fc2abeadda09c5cd4d8ed6da6480084c474312cc73a0806da4",
       "sanitizerVersion": "2"
+    },
+    {
+      "name": "detail",
+      "path": "detail.json",
+      "kind": "detail",
+      "platform": "tiktok",
+      "sourceUrl": "https://www.tiktok.com/",
+      "capturedAt": "2026-12-13T06:01:19.257Z",
+      "contentType": "application/json",
+      "byteLength": 16582,
+      "sha256": "c65164515d0b7d55d37237ad82a33c2499bd36e8532a72bae7103adba2205db2",
+      "sanitizerVersion": "3"
+    },
+    {
+      "name": "comments",
+      "path": "comments.json",
+      "kind": "comments",
+      "platform": "tiktok",
+      "sourceUrl": "https://www.tiktok.com/api/comment/list/",
+      "capturedAt": "2026-12-13T06:03:34.910Z",
+      "contentType": "application/json",
+      "byteLength": 74215,
+      "sha256": "fb47e51f34dce82d5a9df5b45e28805c2f0115d3d106d97cf0aad4f7b73c657a",
+      "sanitizerVersion": "3"
     }
   ]
 }

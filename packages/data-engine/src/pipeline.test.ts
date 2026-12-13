@@ -5,7 +5,7 @@ import { deduplicateListings } from './deduplication/deduplicator.ts';
 import { matchProducts } from './entity-resolution/product-matcher.ts';
 import { generateEvidence } from './evidence/evidence-generator.ts';
 import { normalizeListing, type AdapterListing } from './normalization/listing-normalizer.ts';
-import { runDataPipeline, type PipelineDeps } from './pipeline.ts';
+import { runDataPipeline, type PipelineDeps, type PipelineSellerUpsert } from './pipeline.ts';
 
 const baseRaw: AdapterListing = {
   platform: 'etsy',
@@ -262,6 +262,104 @@ describe('runDataPipeline', () => {
         entry.fieldPath === 'title' && entry.metadata.externalId === result.listings[0]?.externalId,
     );
     expect(rawTitle?.rawValue).toBe('  Botanical   Wall Art ');
+  });
+
+  it('persists a seller-detail-only batch without writing a listing', async () => {
+    const sellerUpserts: PipelineSellerUpsert[] = [];
+    const listingUpserts: unknown[] = [];
+    const deps: PipelineDeps = {
+      listings: {
+        upsert: (input) => {
+          listingUpserts.push(input);
+          return { id: input.id };
+        },
+      },
+      sellers: {
+        upsert: (input) => {
+          sellerUpserts.push(input);
+          return { id: input.id };
+        },
+      },
+      now: '2026-12-07T00:00:00.000Z',
+    };
+
+    const result = await runDataPipeline(
+      {
+        items: [],
+        sellers: [
+          {
+            id: 'etsy:seller:FernAndInkStudio',
+            platform: 'etsy',
+            externalId: 'FernAndInkStudio',
+            name: 'Fern & Ink Studio',
+            country: 'United States',
+            shopUrl: 'https://www.etsy.com/shop/FernAndInkStudio',
+            listingCount: 128,
+            rating: 4.9,
+            metadata: { joined: '2019' },
+          },
+          // A duplicate record in the same chunk must not double-count.
+          { platform: 'etsy', externalId: 'FernAndInkStudio', listingCount: 129 },
+        ],
+      },
+      deps,
+    );
+
+    expect(result.counts.listings).toBe(0);
+    expect(result.counts.sellers).toBe(1);
+    expect(result.warnings).toEqual([]);
+    expect(listingUpserts).toHaveLength(0);
+    expect(sellerUpserts).toEqual([
+      {
+        id: 'etsy:seller:FernAndInkStudio',
+        platform: 'etsy',
+        externalId: 'FernAndInkStudio',
+        name: 'Fern & Ink Studio',
+        country: 'United States',
+        shopUrl: 'https://www.etsy.com/shop/FernAndInkStudio',
+        metadata: { joined: '2019', listingCount: 128, rating: 4.9 },
+      },
+    ]);
+  });
+
+  it('warns and skips malformed seller details instead of listing them', async () => {
+    const sellerUpserts: PipelineSellerUpsert[] = [];
+    const listingUpserts: unknown[] = [];
+    const deps: PipelineDeps = {
+      listings: {
+        upsert: (input) => {
+          listingUpserts.push(input);
+          return { id: input.id };
+        },
+      },
+      sellers: {
+        upsert: (input) => {
+          sellerUpserts.push(input);
+          return { id: input.id };
+        },
+      },
+      now: '2026-12-07T00:00:00.000Z',
+    };
+
+    const result = await runDataPipeline(
+      {
+        items: [],
+        sellers: [
+          { platform: 'etsy', externalId: 'BrokenShop', listingCount: -1 },
+          { platform: 'etsy', externalId: '', name: 'No id' },
+        ],
+      },
+      deps,
+    );
+
+    expect(result.counts.sellers).toBe(0);
+    expect(result.counts.listings).toBe(0);
+    expect(listingUpserts).toHaveLength(0);
+    expect(sellerUpserts).toHaveLength(0);
+    expect(result.warnings).toEqual([
+      'seller detail skipped: invalid listingCount (etsy:BrokenShop)',
+      'seller detail skipped: missing externalId (etsy:unknown)',
+    ]);
   });
 
   it('deduplicates sellers and writes match proposals through injected ports', async () => {

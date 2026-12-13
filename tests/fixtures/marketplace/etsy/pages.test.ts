@@ -18,6 +18,8 @@ import { EtsyAdapter } from '../../../../apps/extension/adapters/etsy/index.ts';
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SEARCH_URL = 'https://www.etsy.com/search?q=wall+art+print';
 const LISTING_URL = 'https://www.etsy.com/listing/8123456001/botanical-wall-art-print';
+const V2_SEARCH_URL = 'https://www.etsy.com/sg-en/search?q=ceramic+mug';
+const V2_LISTING_URL = 'https://www.etsy.com/sg-en/listing/9100000001/handmade-ceramic-mug';
 
 function fixture(name: string, url: string): Document {
   return new JSDOM(readFileSync(join(HERE, name), 'utf8'), { url }).window.document;
@@ -25,12 +27,6 @@ function fixture(name: string, url: string): Document {
 
 function fixtureDocument(name: string, url = SEARCH_URL): Document {
   return fixture(name, url);
-}
-
-function errorCode(error: unknown): string | undefined {
-  return typeof error === 'object' && error !== null && 'code' in error
-    ? String((error as { code: unknown }).code)
-    : undefined;
 }
 
 describe('EtsyAdapter page detection', () => {
@@ -104,6 +100,125 @@ describe('EtsyAdapter page detection', () => {
         fixtureDocument('reviews.html'),
       ).pageType,
     ).toBe('reviews');
+  });
+});
+
+describe('EtsyAdapter block detection', () => {
+  const adapter = new EtsyAdapter();
+
+  it('classifies a genuine 403 page as a non-retryable FORBIDDEN block', async () => {
+    const document = fixtureDocument('forbidden.html');
+
+    expect(adapter.detectBlock?.(document)).toEqual({
+      code: 'FORBIDDEN',
+      reason: 'access_denied',
+      message: 'Etsy blocked access to the page',
+    });
+    expect(adapter.detectPage(SEARCH_URL, document)).toMatchObject({
+      pageType: 'unknown',
+      blockedReason: 'access_denied',
+      blocked: { code: 'FORBIDDEN', reason: 'access_denied' },
+    });
+    await expect(adapter.extractSearchResults(document)).rejects.toMatchObject({
+      code: 'FORBIDDEN',
+      retryable: false,
+    });
+  });
+
+  it('classifies a 429 page as RATE_LIMITED and non-retryable', async () => {
+    const document = fixtureDocument('rate-limited.html');
+
+    expect(adapter.detectBlock?.(document)).toMatchObject({
+      code: 'RATE_LIMITED',
+      reason: 'rate_limited',
+    });
+    await expect(adapter.extractSearchResults(document)).rejects.toMatchObject({
+      code: 'RATE_LIMITED',
+      retryable: false,
+    });
+  });
+
+  it('classifies a captcha page as CAPTCHA and non-retryable', async () => {
+    const document = fixtureDocument('captcha.html');
+
+    expect(adapter.detectBlock?.(document)).toMatchObject({
+      code: 'CAPTCHA',
+      reason: 'captcha',
+    });
+    await expect(adapter.extractSearchResults(document)).rejects.toMatchObject({
+      code: 'CAPTCHA',
+      retryable: false,
+    });
+  });
+
+  it('classifies a login wall as a non-retryable BLOCKED page', async () => {
+    const document = fixture('login.html', 'https://www.etsy.com/signin');
+
+    expect(adapter.detectBlock?.(document)).toMatchObject({ code: 'BLOCKED' });
+    expect(adapter.detectPage('https://www.etsy.com/signin', document)).toMatchObject({
+      pageType: 'unknown',
+      blocked: { code: 'BLOCKED' },
+    });
+    await expect(adapter.extractSearchResults(document)).rejects.toMatchObject({
+      code: 'BLOCKED',
+      retryable: false,
+    });
+  });
+
+  it('does not block a collectable listing titled "Access Denied"', async () => {
+    const document = fixture('listing.html', LISTING_URL);
+    document.title = 'Access Denied | Etsy';
+    const heading = document.querySelector('h1');
+    if (heading !== null) {
+      heading.textContent = 'Access Denied';
+    }
+
+    expect(adapter.detectBlock?.(document)).toBeUndefined();
+    expect(adapter.detectPage(LISTING_URL, document).blockedReason).toBeUndefined();
+
+    const result = await adapter.extractListingDetail(document);
+    expect(result.data).toHaveLength(1);
+    expect(result.data[0]?.title).toBe('Access Denied');
+  });
+
+  it('recognizes a listing from detail fields when canonical tags are absent', async () => {
+    const document = fixture('listing.html', LISTING_URL);
+    document.querySelector('link[rel="canonical"]')?.remove();
+    document.querySelector('[data-listing-id]')?.removeAttribute('data-listing-id');
+    document.title = 'Access Denied | Etsy';
+    const heading = document.querySelector('h1');
+    if (heading !== null) {
+      heading.textContent = 'Access Denied';
+    }
+
+    expect(adapter.detectBlock?.(document)).toBeUndefined();
+    const result = await adapter.extractListingDetail(document);
+    expect(result.data).toHaveLength(1);
+  });
+
+  it('does not block a collectable search page whose title says "Too Many Requests"', async () => {
+    const document = fixtureDocument('search.html');
+    document.title = 'Too Many Requests - Etsy';
+
+    expect(adapter.detectBlock?.(document)).toBeUndefined();
+    const result = await adapter.extractSearchResults(document);
+    expect(result.data).toHaveLength(6);
+  });
+
+  it('still detects a challenge form when stale result markup remains', () => {
+    const document = fixtureDocument('search.html');
+    document.body.insertAdjacentHTML('afterbegin', '<form action="/captcha/verify"></form>');
+
+    expect(adapter.detectBlock?.(document)).toMatchObject({ code: 'CAPTCHA' });
+  });
+
+  it('treats a normal empty search page as collectable, not blocked', async () => {
+    const document = fixtureDocument('empty.html');
+
+    expect(adapter.detectBlock?.(document)).toBeUndefined();
+    const result = await adapter.extractSearchResults(document);
+    expect(result.data).toEqual([]);
+    expect(result.warnings.length).toBeGreaterThan(0);
   });
 });
 
@@ -245,14 +360,100 @@ describe('EtsyAdapter search extraction', () => {
     expect(result.warnings.length).toBeGreaterThan(0);
   });
 
-  it('raises EXTRACTION_FAILED for captcha and 403 interstitials', async () => {
-    await expect(adapter.extractSearchResults(fixtureDocument('captcha.html'))).rejects.toSatisfy(
-      (error: unknown) => errorCode(error) === 'EXTRACTION_FAILED',
-    );
+  it('raises typed CAPTCHA and FORBIDDEN errors for interstitials', async () => {
+    await expect(
+      adapter.extractSearchResults(fixtureDocument('captcha.html')),
+    ).rejects.toMatchObject({ code: 'CAPTCHA', retryable: false });
 
-    await expect(adapter.extractSearchResults(fixtureDocument('forbidden.html'))).rejects.toSatisfy(
-      (error: unknown) => errorCode(error) === 'EXTRACTION_FAILED',
-    );
+    await expect(
+      adapter.extractSearchResults(fixtureDocument('forbidden.html')),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN', retryable: false });
+  });
+});
+
+describe('EtsyAdapter live search markup', () => {
+  const adapter = new EtsyAdapter();
+
+  it('extracts [data-listing-card-v2] cards without counting nested preload nodes', async () => {
+    const result = await adapter.extractSearchResults(fixture('search-v2.html', V2_SEARCH_URL));
+
+    expect(result.data).toHaveLength(3);
+    expect(result.data[0]).toMatchObject({
+      platform: 'etsy',
+      externalId: '9100000001',
+      title: 'Handmade Ceramic Mug',
+      url: 'https://www.etsy.com/listing/9100000001',
+      price: { amount: 52, currency: 'SGD' },
+      rating: 4.9,
+      reviewCount: 1600,
+      seller: { externalId: 'TestShop', name: 'TestShop' },
+    });
+    expect(result.data[0]?.images).toEqual([
+      'https://i.etsystatic.com/000/r/il/aa01/9100000001/il_794xN.9100000001_aa01.jpg',
+    ]);
+    expect(result.data.map((listing: { externalId: string }) => listing.externalId)).toEqual([
+      '9100000001',
+      '9100000002',
+      '9100000003',
+    ]);
+  });
+
+  it('reads the next page from [data-search-pagination]', () => {
+    expect(adapter.searchPagination?.(fixture('search-v2.html', V2_SEARCH_URL))).toEqual({
+      mode: 'next',
+      nextUrl: 'https://www.etsy.com/sg-en/search?q=ceramic+mug&ref=pagination&page=2',
+    });
+  });
+});
+
+describe('EtsyAdapter live detail markup', () => {
+  const adapter = new EtsyAdapter();
+
+  it('extracts the real title, price, seller, rating, count and breadcrumb hooks', async () => {
+    const result = await adapter.extractListingDetail(fixture('detail-v2.html', V2_LISTING_URL));
+
+    expect(result.data).toHaveLength(1);
+    expect(result.completeness).toBe(1);
+    const listing = result.data[0];
+    expect(listing).toMatchObject({
+      platform: 'etsy',
+      externalId: '9100000001',
+      title: 'Handmade Ceramic Mug',
+      url: 'https://www.etsy.com/listing/9100000001',
+      price: 52,
+      currency: 'SGD',
+      rating: 4.9,
+      reviewCount: 259,
+      seller: { externalId: 'TestShop', name: 'TestShop' },
+      category: 'Mugs',
+    });
+    expect(listing?.description).toContain('speckled glaze');
+    expect(listing?.images).toHaveLength(3);
+    expect(ListingDetailSchema.safeParse(listing).success).toBe(true);
+  });
+
+  it('extracts inline reviews keyed to the listing id', async () => {
+    const result = await adapter.extractReviews?.(fixture('reviews-inline.html', V2_LISTING_URL));
+
+    expect(result?.data).toHaveLength(2);
+    expect(result?.completeness).toBe(1);
+    expect(result?.data[0]).toMatchObject({
+      id: 'etsy-review-9200000101',
+      listingId: '9100000001',
+      externalId: '9200000101',
+      rating: 5,
+      content: 'Lovely mug, exactly as pictured.',
+    });
+    expect(result?.data[0]?.createdAt).toBe('2025-12-02T12:00:00.000Z');
+    expect(result?.data[1]).toMatchObject({
+      externalId: '9200000102',
+      rating: 4,
+      content: 'Nice weight and a good size.',
+    });
+    expect(result?.data[1]?.createdAt).toBe('2025-11-28T12:00:00.000Z');
+    for (const review of result?.data ?? []) {
+      expect(NormalizedReviewSchema.safeParse(review).success).toBe(true);
+    }
   });
 });
 
@@ -359,10 +560,10 @@ describe('EtsyAdapter listing extraction', () => {
     expect(result.warnings.length).toBeGreaterThan(0);
   });
 
-  it('raises EXTRACTION_FAILED instead of fabricating data on a blocked page', async () => {
+  it('raises the typed CAPTCHA block instead of fabricating data', async () => {
     await expect(
       adapter.extractListingDetail(fixtureDocument('captcha.html', LISTING_URL)),
-    ).rejects.toSatisfy((error: unknown) => errorCode(error) === 'EXTRACTION_FAILED');
+    ).rejects.toMatchObject({ code: 'CAPTCHA', retryable: false });
   });
 });
 

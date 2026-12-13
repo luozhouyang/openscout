@@ -33,6 +33,9 @@ const LIVE_QUERY = process.env['PI_LIVE_QUERY']?.trim();
 const DEFAULT_QUERIES: Record<FixturePlatform, string> = {
   etsy: 'wall art print',
   temu: 'ceramic mug',
+  // Amazon is not selectable in this live smoke yet; the key keeps the map
+  // total until the reviews login gate is lifted.
+  amazon: 'ceramic mug',
 };
 
 interface PlatformSelection {

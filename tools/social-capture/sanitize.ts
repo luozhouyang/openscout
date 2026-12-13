@@ -74,6 +74,20 @@ const CURSOR_KEY =
   /(^|_)(cursor|cursors|continuation|next|prev|previous|before|after|end_cursor|start_cursor|page_token|next_page_token|scroll|offset_token|pagination)(_|$)/;
 const TOKEN_KEY =
   /(^|_)(token|access_token|refresh_token|auth|authorization|session|cookie|cookies|csrf|bearer|secret|signature|sig|credential|credentials|api_key|apikey|private_key|client_secret)(_|$)/;
+/**
+ * Public engagement counters are not personal data. Numeric strings under
+ * these keys are emitted as numbers so fixture replay can validate the metric
+ * the adapter maps; every other string still becomes a pseudonym.
+ */
+const COUNTER_KEY =
+  /(^|_)(view_count|views_count|like_count|likes_count|comment_count|comments_count|reply_count|replies_count|repost_count|retweet_count|quote_count|bookmark_count|favorite_count|digg_count|share_count|collect_count|play_count|save_count|follower_count|following_count|subscriber_count|reaction_count|score|total|count|child_comment_count|reply_comment_total|length_seconds|duration)(_|$)/;
+/**
+ * Timestamps describe when public content was published, not who captured it.
+ * Parseable timestamps are normalized to ISO-8601 and numeric epoch strings to
+ * numbers so detail adapters can prove their publishedAt mapping.
+ */
+const TIMESTAMP_KEY =
+  /(^|_)(created_at|created|creation_time|create_time|created_timestamp|published_at|published|publish_date|published_time|upload_date|taken_at|timestamp|date)(_|$)/;
 
 type IdEntity = 'post' | 'comment';
 
@@ -182,9 +196,30 @@ function numericIdPseudonym(platform: SocialPlatform, value: number): number {
   return 100_000_000_000 + (Number.parseInt(hash, 16) % 900_000_000_000);
 }
 
+/**
+ * Instagram identifies the same media object three ways: bare pk
+ * (`392014...`), composite id (`392014..._697817...`) and the comments
+ * endpoint's `POLARIS_392014...`. Canonicalizing before hashing keeps detail
+ * and comment fixtures pointing at the same pseudonymous post.
+ */
+function canonicalInstagramMediaId(value: string): string | undefined {
+  if (/^POLARIS_\d+$/.test(value)) {
+    return value.slice('POLARIS_'.length);
+  }
+  const composite = /^(\d+)_(\d+)$/.exec(value);
+  return composite?.[1];
+}
+
 function sanitizeString(value: string, key: string, platform: SocialPlatform): string {
   if (value.length === 0) {
     return value;
+  }
+
+  if (platform === 'instagram') {
+    const canonical = canonicalInstagramMediaId(value);
+    if (canonical !== undefined) {
+      value = canonical;
+    }
   }
 
   // Reddit fullnames appear under keys like `name`, `parent_id` and `after`.
@@ -249,6 +284,35 @@ function stripRedacted(value: unknown): unknown {
   return value;
 }
 
+/** Numeric-string engagement counter, or undefined when it is not one. */
+function numericCounter(value: string, key: string): number | undefined {
+  if (!COUNTER_KEY.test(normalizeKey(key)) || !/^\d+$/.test(value)) {
+    return undefined;
+  }
+  const numeric = Number(value);
+  return Number.isSafeInteger(numeric) && numeric >= 0 ? numeric : undefined;
+}
+
+/**
+ * Public timestamp value in its fixture-safe form: ISO-8601 for parseable date
+ * text and a number for epoch-second/millisecond strings.
+ */
+function safeTimestamp(value: string, key: string): string | number | undefined {
+  const normalizedKey = normalizeKey(key);
+  if (!TIMESTAMP_KEY.test(normalizedKey) || ID_KEY.test(normalizedKey)) {
+    return undefined;
+  }
+  if (/^\d{9,13}$/.test(value)) {
+    const numeric = Number(value);
+    return Number.isSafeInteger(numeric) ? numeric : undefined;
+  }
+  if (!/[A-Za-z]/.test(value)) {
+    return undefined;
+  }
+  const timestamp = Date.parse(value);
+  return Number.isNaN(timestamp) ? undefined : new Date(timestamp).toISOString();
+}
+
 function sanitizeNode(value: unknown, keyHint: string, platform: SocialPlatform): unknown {
   if (value === REDACTED) {
     return 'redacted';
@@ -267,6 +331,14 @@ function sanitizeNode(value: unknown, keyHint: string, platform: SocialPlatform)
   }
 
   if (typeof value === 'string') {
+    const counter = numericCounter(value, keyHint);
+    if (counter !== undefined) {
+      return counter;
+    }
+    const timestamp = safeTimestamp(value, keyHint);
+    if (timestamp !== undefined) {
+      return timestamp;
+    }
     return sanitizeString(value, keyHint, platform);
   }
 
@@ -946,6 +1018,13 @@ export function sanitizeRedditPartialHtml(html: string, platform: SocialPlatform
     }
 
     node.nodeValue = redditTextPseudonym(platform, text);
+  }
+
+  // Inline bootstrap scripts can carry opaque module ids or page state. The
+  // adapter never reads them, so drop them instead of committing a text
+  // pass-through the privacy gate cannot inspect.
+  for (const element of document.querySelectorAll('script, style, noscript')) {
+    element.remove();
   }
 
   return document.body.innerHTML;

@@ -197,7 +197,7 @@ describe('marketplace connector capabilities', () => {
       searchProducts: true,
       getProductDetail: true,
       getSellerDetail: false,
-      getReviews: false,
+      getReviews: true,
       getSearchMetrics: false,
       getSalesMetrics: false,
     });
@@ -368,11 +368,11 @@ describe('EtsyConnector', () => {
     expect(result.data?.externalId).toBe('shop-1');
   });
 
-  it('delegates reviews and parses normalized reviews', async () => {
+  it('requests the listing URL for inline reviews and parses normalized reviews', async () => {
     const { gateway, calls } = gatewayReturning(
       collectPayload({
         records: [review()],
-        pageUrl: 'https://www.etsy.com/listing/listing-1/reviews',
+        pageUrl: 'https://www.etsy.com/listing/listing-1',
       }),
     );
 
@@ -380,10 +380,12 @@ describe('EtsyConnector', () => {
       listingExternalId: 'listing-1',
     });
 
+    // A dedicated /reviews URL 302s back to the listing and the navigation
+    // gate rejects the path change; reviews render inline on the detail page.
     expect(calls[0]).toEqual({
       platform: 'etsy',
       action: 'reviews',
-      url: 'https://www.etsy.com/listing/listing-1/reviews',
+      url: 'https://www.etsy.com/listing/listing-1',
     });
     expect(result.status).toBe('success');
     expect(result.data).toEqual([review()]);
@@ -477,18 +479,43 @@ describe('AmazonConnector', () => {
     expect(result.data).toEqual(detail);
   });
 
-  it('returns unsupported for seller detail and reviews without calling the gateway', async () => {
+  it('returns unsupported for seller detail without calling the gateway', async () => {
     const { gateway, calls } = gatewayReturning(collectPayload({ platform: 'amazon' }));
     const connector = new AmazonConnector({ gateway });
 
     const seller = await connector.getSellerDetail?.({ externalId: 'seller-1' });
-    const reviews = await connector.getReviews?.({
-      listingExternalId: AMAZON_ASIN,
-    });
 
     expect(seller?.status).toBe('unsupported');
-    expect(reviews?.status).toBe('unsupported');
     expect(calls).toHaveLength(0);
+  });
+
+  it('delegates reviews using the canonical /product-reviews/ASIN URL', async () => {
+    const record = review({
+      id: 'amazon-review-1',
+      listingId: AMAZON_ASIN,
+      externalId: 'R1AMZTEST001',
+    });
+    const { gateway, calls } = gatewayReturning(
+      collectPayload({
+        platform: 'amazon',
+        pageUrl: `https://www.amazon.com/product-reviews/${AMAZON_ASIN}`,
+        records: [record],
+      }),
+    );
+
+    const result = await new AmazonConnector({ gateway }).getReviews({
+      listingExternalId: AMAZON_ASIN,
+      limit: 10,
+    });
+
+    expect(calls[0]).toEqual({
+      platform: 'amazon',
+      action: 'reviews',
+      url: `https://www.amazon.com/product-reviews/${AMAZON_ASIN}`,
+      maxItems: 10,
+    });
+    expect(result.status).toBe('success');
+    expect(result.data).toEqual([record]);
   });
 });
 
@@ -661,7 +688,7 @@ describe('marketplace connector registration', () => {
       searchProducts: true,
       getProductDetail: true,
       getSellerDetail: false,
-      getReviews: false,
+      getReviews: true,
       getSearchMetrics: false,
       getSalesMetrics: false,
     });

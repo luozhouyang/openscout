@@ -100,7 +100,7 @@ const EXPECTED_SEARCH_KEYS: Record<(typeof COMMITTED_SEARCH_PLATFORMS)[number], 
 
 /** Only sanitizer output, an empty string, or the redacted array sentinel is allowed. */
 const SANITIZED_STRING_PATTERN =
-  /^(?:https:\/\/example\.invalid\/[a-f0-9]{12}|(?:id|cursor|token|name|text|url|str):[a-f0-9]{12}|(?:youtube|tiktok|pinterest|reddit|instagram|x):(?:post|comment):[a-f0-9]{12}|redacted)$/;
+  /^(?:https:\/\/example\.invalid\/[a-f0-9]{12}|(?:id|cursor|token|name|text|url|str):[a-f0-9]{12}|(?:youtube|tiktok|pinterest|reddit|instagram|x):(?:post|comment):[a-f0-9]{12}|redacted|\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z)$/;
 
 /** Original-looking hostnames, URL schemes and browser markers that must not survive. */
 const ORIGINAL_LOOKING_DENY_LIST = [
@@ -198,23 +198,24 @@ describe('committed social fixtures', () => {
 
         if (manifest.platform === 'reddit') {
           const wrapper = fixture.body as { body?: unknown; contentType?: unknown };
-          expect(wrapper.contentType, label).toBe('text/vnd.reddit.partial+html');
-          expect(typeof wrapper.body, label).toBe('string');
-          const html = wrapper.body as string;
+          if (wrapper.contentType === 'text/vnd.reddit.partial+html') {
+            expect(typeof wrapper.body, label).toBe('string');
+            const html = wrapper.body as string;
 
-          for (const denied of REDDIT_HTML_DENY_LIST) {
-            expect(serialized, label).not.toContain(denied);
-          }
+            for (const denied of REDDIT_HTML_DENY_LIST) {
+              expect(serialized, label).not.toContain(denied);
+            }
 
-          for (const token of html.match(/t[1235]_[A-Za-z0-9]+/g) ?? []) {
-            expect(token, label).toMatch(/^t[1235]_[a-f0-9]{12}$/);
-          }
-          for (const match of html.matchAll(/\/r\/([^/"'\s]+)/g)) {
-            expect(match[1], label).toMatch(/^subreddit_[a-f0-9]{12}$/);
-          }
+            for (const token of html.match(/t[1235]_[A-Za-z0-9]+/g) ?? []) {
+              expect(token, label).toMatch(/^t[1235]_[a-f0-9]{12}$/);
+            }
+            for (const match of html.matchAll(/\/r\/([^/"'\s]+)/g)) {
+              expect(match[1], label).toMatch(/^subreddit_[a-f0-9]{12}$/);
+            }
 
-          expect(html, label).toContain('data-testid="search-post-with-content-preview"');
-          continue;
+            expect(html, label).toContain('data-testid="search-post-with-content-preview"');
+            continue;
+          }
         }
 
         for (const value of collectStringLeaves(fixture.body)) {
@@ -222,6 +223,44 @@ describe('committed social fixtures', () => {
             continue;
           }
           expect(value, `${label}: ${value.slice(0, 40)}`).toMatch(SANITIZED_STRING_PATTERN);
+        }
+      }
+    }
+  });
+});
+
+const EXPECTED_DETAIL_KEYS: Partial<
+  Record<SocialPlatform, { detail?: readonly string[]; comments?: readonly string[] }>
+> = {
+  youtube: {
+    detail: ['responseContext', 'videoDetails'],
+    comments: ['onResponseReceivedEndpoints'],
+  },
+  tiktok: { detail: ['itemInfo'], comments: ['comments'] },
+  pinterest: { detail: ['resource_response'], comments: ['resource_response'] },
+  x: { detail: ['data'], comments: ['data'] },
+  reddit: { detail: ['post', 'comments'], comments: ['post', 'comments'] },
+  instagram: {
+    detail: ['data'],
+    comments: ['data'],
+  },
+};
+
+describe('committed detail and comment fixtures', () => {
+  it('loads every detail/comments fixture with its captured top-level shape', async () => {
+    const manifests = await validateCapturedFixtures();
+    expect(manifests.ok).toBe(true);
+    expect(manifests.manifests.length).toBeGreaterThan(0);
+
+    for (const manifest of manifests.manifests) {
+      for (const fixture of await loadSocialFixtures<FixtureBody>(manifest.platform)) {
+        if (fixture.entry.kind !== 'detail' && fixture.entry.kind !== 'comments') {
+          continue;
+        }
+        const expected = EXPECTED_DETAIL_KEYS[manifest.platform]?.[fixture.entry.kind];
+        expect(expected, `${manifest.platform}/${fixture.entry.path}`).toBeDefined();
+        for (const key of expected ?? []) {
+          expect(fixture.body, `${manifest.platform}/${fixture.entry.path}`).toHaveProperty(key);
         }
       }
     }

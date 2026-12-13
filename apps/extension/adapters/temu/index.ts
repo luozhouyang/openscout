@@ -54,14 +54,14 @@ export const TEMU_CAPABILITIES = {
   getSalesMetrics: false,
 } as const satisfies TemuCapabilities;
 
-export type TemuBlockReason = 'captcha' | 'forbidden';
+export type TemuBlockReason = 'captcha' | 'forbidden' | 'rate_limited' | 'login';
 
 export interface TemuPageContext extends PageContext {
   platform: string;
   url: string;
   pageType: PageType;
   detectedAt: string;
-  /** Present when the page is an anti-bot or access-denied interstitial. */
+  /** Present when the page is an anti-bot, access-denied or login interstitial. */
   blockedReason?: TemuBlockReason;
 }
 
@@ -149,9 +149,45 @@ export function detectTemuPageType(url: string, document?: Document): PageType {
 
 const CAPTCHA_TEXT =
   /(captcha|verify (that )?you are (a )?human|are you a robot|security verification|slide to verify|complete the (slider|captcha)|unusual traffic)/i;
-const FORBIDDEN_TEXT =
-  /(forbidden|access denied|request blocked|too many requests|page (is )?blocked)/i;
-const FORBIDDEN_STATUS_TITLE = /^\s*(403|429)\b/i;
+const FORBIDDEN_TEXT = /(forbidden|access denied|request blocked|page (is )?blocked)/i;
+const RATE_LIMIT_TEXT = /(too many requests|rate limit)/i;
+const LOGIN_TEXT =
+  /(log ?in to continue|sign ?in to continue|please (log|sign) ?in|you (must|need to) (log|sign) ?in|login required|session (has )?expired)/i;
+const STATUS_TITLE = /^\s*(403|429)\b/i;
+
+const LOGIN_SELECTORS = [
+  'form[action*="/login"]',
+  'form[action*="/signin"]',
+  '[data-testid*="login-form"]',
+  '[data-testid*="login-modal"]',
+  '[data-testid*="login-dialog"]',
+  '[class*="login-modal"]',
+  '[class*="login-dialog"]',
+  'input[autocomplete^="current-"]',
+].join(', ');
+
+/**
+ * True when a real card, product detail or review rendered. Block words in a
+ * title or heading are ignored on such pages: Temu products may legitimately
+ * be titled "Access Denied" or "Rate Limit".
+ */
+function hasCollectableContent(document: Document): boolean {
+  if (queryAll(document, TEMU_SELECTORS.search.resultCards).length > 0) {
+    return true;
+  }
+  if (queryFirst(document, TEMU_SELECTORS.reviews.cards) !== undefined) {
+    return true;
+  }
+  if (queryFirst(document, TEMU_SELECTORS.product.title) === undefined) {
+    return false;
+  }
+  return (
+    queryFirst(document, TEMU_SELECTORS.product.price) !== undefined ||
+    queryFirst(document, TEMU_SELECTORS.product.images) !== undefined ||
+    document.querySelector('[data-goods-id]') !== null ||
+    parseGoodsId(readHref(document, TEMU_SELECTORS.product.canonical)) !== undefined
+  );
+}
 
 function landmarkBlockReason(element: Element): TemuBlockReason | undefined {
   const marker = collapseWhitespace(
@@ -167,7 +203,10 @@ function landmarkBlockReason(element: Element): TemuBlockReason | undefined {
   if (CAPTCHA_TEXT.test(marker)) {
     return 'captcha';
   }
-  if (FORBIDDEN_TEXT.test(marker) || /\b(403|429)\b/.test(marker)) {
+  if (RATE_LIMIT_TEXT.test(marker) || /\b429\b/.test(marker)) {
+    return 'rate_limited';
+  }
+  if (FORBIDDEN_TEXT.test(marker) || /\b403\b/.test(marker)) {
     return 'forbidden';
   }
   return undefined;
@@ -175,37 +214,74 @@ function landmarkBlockReason(element: Element): TemuBlockReason | undefined {
 
 /**
  * Reads title/heading and dedicated error landmarks from the rendered page.
- * Body text is not scanned: a product model number or marketing phrase must
- * not turn a legitimate page into a blocked page.
+ * Body text is never scanned, and text matching is skipped entirely once a
+ * collectable card/detail/review renders, so a product title cannot block the
+ * page. A login wall is only claimed when no collectable content exists.
  */
 export function detectTemuBlockReason(document: Document): TemuBlockReason | undefined {
-  const title = collapseWhitespace(document.title ?? '');
-  const heading = collapseWhitespace(queryFirst(document, 'h1')?.textContent ?? '');
-
-  if (CAPTCHA_TEXT.test(title) || CAPTCHA_TEXT.test(heading)) {
-    return 'captcha';
-  }
-  if (
-    FORBIDDEN_TEXT.test(title) ||
-    FORBIDDEN_STATUS_TITLE.test(title) ||
-    FORBIDDEN_TEXT.test(heading)
-  ) {
-    return 'forbidden';
-  }
-
+  // Strong challenge controls are unambiguous even if a stale shell remains.
   if (queryFirst(document, TEMU_SELECTORS.block.elements) !== undefined) {
     return 'captcha';
   }
 
+  if (hasCollectableContent(document)) {
+    return undefined;
+  }
+
+  const title = collapseWhitespace(document.title ?? '');
+  const heading = collapseWhitespace(queryFirst(document, 'h1')?.textContent ?? '');
+  const pageText = collapseWhitespace(`${title} ${heading}`);
+
+  if (LOGIN_TEXT.test(pageText) || queryFirst(document, LOGIN_SELECTORS) !== undefined) {
+    return 'login';
+  }
+  if (CAPTCHA_TEXT.test(pageText)) {
+    return 'captcha';
+  }
+
   const errorLandmark = queryFirst(document, TEMU_SELECTORS.block.errorElements);
-  return errorLandmark === undefined ? undefined : landmarkBlockReason(errorLandmark);
+  const landmark = errorLandmark === undefined ? undefined : landmarkBlockReason(errorLandmark);
+  if (landmark !== undefined) {
+    return landmark;
+  }
+
+  if (RATE_LIMIT_TEXT.test(pageText) || /^\s*429\b/i.test(title)) {
+    return 'rate_limited';
+  }
+  if (FORBIDDEN_TEXT.test(pageText) || STATUS_TITLE.test(title)) {
+    return 'forbidden';
+  }
+  return undefined;
 }
+
+const TEMU_BLOCK_CODES: Readonly<Record<TemuBlockReason, PageBlock['code']>> = {
+  captcha: 'CAPTCHA',
+  forbidden: 'FORBIDDEN',
+  rate_limited: 'RATE_LIMITED',
+  login: 'BLOCKED',
+};
+
+const TEMU_BLOCK_REASONS: Readonly<Record<TemuBlockReason, PageBlock['reason']>> = {
+  captcha: 'captcha',
+  forbidden: 'forbidden',
+  rate_limited: 'rate_limited',
+  // The shared reason union has no login variant; the BLOCKED code still tells
+  // pacing that this page needs a human.
+  login: 'access_denied',
+};
+
+const TEMU_BLOCK_MESSAGES: Readonly<Record<TemuBlockReason, string>> = {
+  captcha: 'Temu requires human verification before it can be extracted',
+  forbidden: 'Temu blocked access to the page',
+  rate_limited: 'Temu is rate limiting the request',
+  login: 'Temu requires the user to sign in before it can be extracted',
+};
 
 function temuBlockInfo(reason: TemuBlockReason): PageBlock {
   return {
-    code: reason === 'captcha' ? 'CAPTCHA' : 'FORBIDDEN',
-    reason,
-    message: `Temu page is blocked (${reason})`,
+    code: TEMU_BLOCK_CODES[reason],
+    reason: TEMU_BLOCK_REASONS[reason],
+    message: TEMU_BLOCK_MESSAGES[reason],
   };
 }
 
@@ -242,8 +318,9 @@ function pageContext(url: string, document: Document): TemuPageContext {
 
 /**
  * Extraction-time gate. `detectPage` reports blocked pages as `unknown` so the
- * registry skips them; direct extractor callers get `EXTRACTION_FAILED`
- * instead of empty or fabricated data. Captcha is treated as transient.
+ * registry skips them; direct extractor callers get the stable block code
+ * instead of empty or fabricated data. A captcha can clear itself after the
+ * user interacts, so it stays retryable; a 403/429 or login wall does not.
  */
 function assertNotBlocked(document: Document): void {
   const reason = detectTemuBlockReason(document);
@@ -251,7 +328,8 @@ function assertNotBlocked(document: Document): void {
     return;
   }
 
-  throw new AppError('EXTRACTION_FAILED', `Temu page is blocked (${reason})`, {
+  const block = temuBlockInfo(reason);
+  throw new AppError(block.code, block.message, {
     retryable: reason === 'captcha',
     context: { reason },
   });
@@ -322,6 +400,27 @@ function parseIdentifierFromUrl(
     return undefined;
   }
 
+  if (kind === 'goods') {
+    // Live Temu URLs are `/<locale>/<slug>-g-<id>.html`. Accept the bare
+    // slug/path too: a full URL, a path and a `data-goods-id`-style value must
+    // all resolve to the same id instead of the whole slug being used as an id.
+    // Full URLs are parsed below so a `-g-` inside a query never looks like an
+    // id.
+    const isUrl = /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed);
+    // Parse only the last `-g-<digits>` marker, anchored at the end, so a slug
+    // like `dog-g-toy-set-g-605...html` yields the digits and a non-digit tail
+    // is rejected instead of becoming an opaque id.
+    const legacy = /(?:^|-)g-(\d+)(?:\.html?)?$/i.exec(trimmed);
+    if (!isUrl) {
+      if (legacy?.[1] !== undefined) {
+        return legacy[1];
+      }
+      if (/-g-/i.test(trimmed)) {
+        return undefined;
+      }
+    }
+  }
+
   const direct = /^[A-Za-z0-9_-]+$/.test(trimmed) ? trimmed : undefined;
   if (direct !== undefined) {
     return direct;
@@ -330,13 +429,18 @@ function parseIdentifierFromUrl(
   try {
     const url = new URL(trimmed, BASE_URL);
     if (kind === 'goods') {
+      const liveMatch = url.pathname.match(/-g-(\d+)(?:\.html?)?$/i);
+      if (liveMatch?.[1] !== undefined) {
+        return liveMatch[1];
+      }
+      // A path that advertises a `-g-` suffix but does not end in digits is
+      // not a product id; do not fall through to the query-string fallback.
+      if (/-g-/i.test(url.pathname)) {
+        return undefined;
+      }
       const pathMatch = url.pathname.match(/\/(?:goods|product)\/([^/?#]+)/i);
       if (pathMatch?.[1] !== undefined) {
         return stripHtmlSuffix(decodeURIComponent(pathMatch[1]));
-      }
-      const legacyMatch = url.pathname.match(/-g-([^/?#]+)/i);
-      if (legacyMatch?.[1] !== undefined) {
-        return stripHtmlSuffix(decodeURIComponent(legacyMatch[1]));
       }
       const parameter =
         url.searchParams.get('goods_id') ??
@@ -361,6 +465,39 @@ function parseIdentifierFromUrl(
 
 function parseGoodsId(value: string | undefined): string | undefined {
   return parseIdentifierFromUrl(value, 'goods');
+}
+
+/**
+ * Extracts the goods id from any Temu product reference, including the live
+ * `/<locale>/<slug>-g-<id>.html` shape, `/goods/<id>.html`, and the
+ * `goods_id` query parameter. Returns `undefined` for search/review/home
+ * URLs so a page URL can never be mistaken for an id.
+ */
+export function parseTemuGoodsId(value: string | undefined): string | undefined {
+  return parseGoodsId(value);
+}
+
+/**
+ * Resolves the product id that review records join on.
+ *
+ * Only an explicit id attribute or the canonical product URL may mint it. A
+ * page URL is never accepted: emitting a URL in `listingId` silently breaks
+ * the review-join key, so an unprovable id must skip the reviews instead.
+ */
+function reviewListingId(document: Document): string | undefined {
+  const explicit =
+    readAttribute(document, TEMU_SELECTORS.reviews.listingId, 'data-listing-id') ??
+    readAttribute(document, '[data-goods-id]', 'data-goods-id') ??
+    readAttribute(document, '[data-product-id]', 'data-product-id');
+  const fromAttribute = parseGoodsId(explicit);
+  if (fromAttribute !== undefined) {
+    return fromAttribute;
+  }
+
+  const canonical =
+    readHref(document, TEMU_SELECTORS.reviews.canonical) ??
+    readMeta(document, ['meta[property="og:url"]']);
+  return parseGoodsId(canonical);
 }
 
 function cleanTitle(raw: string | undefined): string | undefined {
@@ -818,6 +955,20 @@ function listingLabel(externalId: string, title: string | undefined, index: numb
   return title ?? externalId ?? `result ${index + 1}`;
 }
 
+/**
+ * Live search titles live in `h2[aria-label]`; the h2 text can include a
+ * preceding badge ("Top pick"). The aria-label is the clean product title, so
+ * it wins over text content and the trailing "Open in new tab." hint is
+ * removed.
+ */
+function searchCardTitle(card: Element): string | undefined {
+  const aria = queryFirst(card, 'h2[aria-label]')?.getAttribute('aria-label') ?? undefined;
+  if (aria !== undefined && aria.trim().length > 0) {
+    return aria.replace(/\s*,?\s*open in new tab\.?\s*$/i, '');
+  }
+  return readText(card, TEMU_SELECTORS.search.title);
+}
+
 function cardLink(card: Element): string | undefined {
   const nested = queryFirst(card, TEMU_SELECTORS.search.link);
   const nestedHref = nested?.getAttribute('href') ?? undefined;
@@ -832,7 +983,7 @@ function buildSearchListing(
   sourceUrl: string,
   warnings: string[],
 ): { listing?: NormalizedListing; checks: boolean[] } {
-  const title = cleanTitle(readText(card, TEMU_SELECTORS.search.title));
+  const title = cleanTitle(searchCardTitle(card));
   const url = resolveUrl(cardLink(card), sourceUrl);
   const externalId = card.getAttribute('data-goods-id')?.trim() ?? parseGoodsId(url) ?? undefined;
 
@@ -904,6 +1055,28 @@ function buildSearchListing(
   };
 
   return { listing, checks };
+}
+
+/**
+ * Product-specific nodes only. A metadata-only SPA shell still has a title,
+ * canonical URL and social images, but none of these hooks; treating it as a
+ * product would emit a record with a real id and no actual detail data.
+ */
+const TEMU_PRODUCT_CONTENT_SELECTOR = [
+  '[data-goods-id]',
+  '[data-testid="product-title"]',
+  '[data-testid="product-name"]',
+  '[class*="product-title"]',
+  '[class*="product-name"]',
+  '[data-price]',
+  '[data-testid="product-price"]',
+  '[class*="product-price"]',
+  '[data-testid="product-description"]',
+  '[class*="product-description"]',
+].join(', ');
+
+function hasProductDetailContent(document: Document): boolean {
+  return queryFirst(document, TEMU_PRODUCT_CONTENT_SELECTOR) !== undefined;
 }
 
 function buildListingDetail(
@@ -1138,6 +1311,20 @@ export class TemuAdapter implements PlatformAdapter {
 
   async extractListingDetail(document: Document): Promise<ExtractionResult<ListingDetail>> {
     assertNotBlocked(document);
+
+    if (!hasProductDetailContent(document)) {
+      // The live capture can serve only an app shell. Failing explicitly is
+      // safer than emitting a metadata-only record that looks collectable.
+      throw new AppError(
+        'EXTRACTION_FAILED',
+        'Temu product detail did not render (empty SPA shell)',
+        {
+          retryable: false,
+          context: { platform: PLATFORM, pageType: 'listing', reason: 'empty_spa_shell' },
+        },
+      );
+    }
+
     const sourceUrl = resolvePageUrl(document);
     const warnings: string[] = [];
     const { detail, completeness } = buildListingDetail(document, sourceUrl, warnings);
@@ -1154,15 +1341,17 @@ export class TemuAdapter implements PlatformAdapter {
       return buildResult([], sourceUrl, ['No review cards found on the page'], 0);
     }
 
-    const listingId =
-      readAttribute(document, TEMU_SELECTORS.reviews.listingId, 'data-listing-id') ??
-      parseGoodsId(
-        readHref(document, TEMU_SELECTORS.reviews.canonical) ??
-          (queryFirst(document, TEMU_SELECTORS.reviews.listingId) !== undefined
-            ? undefined
-            : sourceUrl),
-      ) ??
-      sourceUrl;
+    const listingId = reviewListingId(document);
+    if (listingId === undefined) {
+      // Never emit a page URL here: reviews without a proven product id cannot
+      // be joined and would pollute the detail-page signal bucket.
+      return buildResult(
+        [],
+        sourceUrl,
+        ['review cards found but no listing id; skipping unjoinable reviews'],
+        0,
+      );
+    }
 
     const warnings: string[] = [];
     const checks: boolean[] = [];
