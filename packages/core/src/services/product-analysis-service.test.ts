@@ -7,11 +7,13 @@ import {
   ProductRepository,
   ReviewRepository,
 } from '@product-scout/database';
+import { validateMarket } from '@product-scout/intelligence';
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
 import {
   ProductAnalysisService,
   type ProductAnalysisIntelligence,
+  type ProductAnalysisKeywordPort,
 } from './product-analysis-service.ts';
 
 let handle: ReturnType<typeof createDatabase>;
@@ -35,6 +37,28 @@ const KEYWORDS: Record<string, Keyword> = {
   k1: { id: 'k1', term: 'linen tote', normalizedTerm: 'linen tote', marketId: 'US' },
   k2: { id: 'k2', term: 'canvas bag', normalizedTerm: 'canvas bag', marketId: 'US' },
 };
+
+/**
+ * Keyword reads backed by the mutable fixtures above, so a test can seed
+ * observations after the service is constructed.
+ */
+function keywordPort(): ProductAnalysisKeywordPort {
+  return {
+    findById: (id: string) => KEYWORDS[id],
+    listObservations: (keywordIds?: readonly string[], limit?: number) =>
+      keywordObservations
+        .filter(
+          (observation) => keywordIds === undefined || keywordIds.includes(observation.keywordId),
+        )
+        .slice(0, limit),
+    listTrends: (query) =>
+      trendObservations
+        .filter(
+          (trend) => query?.keywordIds === undefined || query.keywordIds.includes(trend.keywordId),
+        )
+        .slice(0, query?.limit),
+  };
+}
 
 function marketMetric(value: number, unit: string, evidenceIds: string[]) {
   return {
@@ -208,22 +232,7 @@ beforeEach(() => {
     links,
     listings,
     reviews: new ReviewRepository(handle.db),
-    keywords: {
-      findById: (id: string) => KEYWORDS[id],
-      listObservations: (keywordIds?: readonly string[], limit?: number) =>
-        keywordObservations
-          .filter(
-            (observation) => keywordIds === undefined || keywordIds.includes(observation.keywordId),
-          )
-          .slice(0, limit),
-      listTrends: (query) =>
-        trendObservations
-          .filter(
-            (trend) =>
-              query?.keywordIds === undefined || query.keywordIds.includes(trend.keywordId),
-          )
-          .slice(0, query?.limit),
-    },
+    keywords: keywordPort(),
     observations,
     intelligence,
   });
@@ -316,6 +325,47 @@ describe('ProductAnalysisService demand analysis', () => {
     expect(result.searchDemand).toBeUndefined();
     expect(result.trendPoints).toEqual([]);
     expect(intelligence.validateMarket).not.toHaveBeenCalled();
+  });
+
+  it('never fabricates a demand metric when keyword observations are missing', async () => {
+    // The keyword is confirmed, but no observation was ever persisted. Running
+    // the real market engine proves the service reports the gap instead of
+    // borrowing another keyword's demand or emitting a zero.
+    const realMarketService = new ProductAnalysisService({
+      products: new ProductRepository(handle.db),
+      links,
+      listings,
+      reviews: new ReviewRepository(handle.db),
+      keywords: keywordPort(),
+      observations,
+      intelligence: {
+        validateMarket,
+        analyzeCompetition: vi.fn(),
+        extractReviewThemes: vi.fn(() => []),
+        analyzeCustomerSegmentsDetailed: vi.fn(() => ({ segments: [], warnings: [] })),
+      },
+    });
+
+    const result = await realMarketService.getDemandAnalysis({
+      productId: 'p1',
+      market: MARKET,
+      period: PERIOD,
+    });
+
+    expect(result.searchDemand).toBeUndefined();
+    expect(result.growthRate).toBeUndefined();
+    expect(result.trendPoints).toEqual([]);
+    expect(result.warnings).toContain(
+      'search demand unavailable: no keyword search volume observations',
+    );
+    expect(result.warnings).toContain(
+      'growth rate unavailable: no observations with a usable value',
+    );
+    // Keywords are confirmed, so the missing-demand warning is not mislabelled
+    // as missing keywords.
+    expect(result.warnings).not.toContain('product.keywordsMissing');
+    // The only metric that survives is the one backed by an observed listing.
+    expect(result.listingCount).toMatchObject({ value: 1, unit: 'listings' });
   });
 
   it('passes keyword observations and listing facts into the market engine', async () => {
@@ -496,6 +546,20 @@ describe('ProductAnalysisService customer analysis', () => {
     expect(result.warnings).toContain('product.reviewsMissing');
     expect(result.segments).toEqual([]);
     expect(result.confidence).toBe(0);
+  });
+
+  it('never includes competitor reviews in customer analysis', async () => {
+    addCompetitorListing('l2', { title: 'Rival tote', currency: 'USD' });
+    addReview({ id: 'r2', listingId: 'l2', country: 'DE', evidenceId: 'ev-r2' });
+
+    const result = await service.getCustomerAnalysis({ productId: 'p1', market: MARKET });
+
+    expect(result.status).toBe('insufficient_data');
+    expect(result.segments).toEqual([]);
+    expect(result.evidenceIds).toEqual([]);
+    expect(result.warnings).toContain('product.reviewsMissing');
+    expect(intelligence.extractReviewThemes).not.toHaveBeenCalled();
+    expect(intelligence.analyzeCustomerSegmentsDetailed).not.toHaveBeenCalled();
   });
 
   it('does not use competitor reviews for customer segments', async () => {

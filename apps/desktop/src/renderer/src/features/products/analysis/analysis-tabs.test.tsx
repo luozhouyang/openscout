@@ -2,6 +2,8 @@ import { render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { I18nProvider } from '../../../i18n';
+import { CompetitionTab } from './competition-tab';
+import { CustomerTab } from './customer-tab';
 import { DemandTab } from './demand-tab';
 
 const { useIpcQueryMock } = vi.hoisted(() => ({ useIpcQueryMock: vi.fn() }));
@@ -95,5 +97,58 @@ describe('DemandTab', () => {
       </I18nProvider>,
     );
     expect(screen.getByText('确认产品关键词后才能进行需求分析')).toBeInTheDocument();
+  });
+});
+
+describe('CompetitionTab', () => {
+  it('renders the missing-competitor warning instead of zero metrics', () => {
+    mockDemand({
+      status: 'insufficient_data',
+      marketId: 'US',
+      competitorSource: 'none',
+      competitorCount: 0,
+      topProducts: [],
+      topSellers: [],
+      differentiationOpportunities: [],
+      confidence: 0,
+      warnings: ['product.competitorsMissing'],
+      evidenceIds: [],
+    });
+    render(
+      <I18nProvider initialLocale="en">
+        <CompetitionTab productId="p1" marketId="US" />
+      </I18nProvider>,
+    );
+    expect(
+      screen.getByText('Confirm competitor listings to enable competition analysis'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('0')).not.toBeInTheDocument();
+  });
+});
+
+describe('CustomerTab', () => {
+  it('renders the missing-review warning instead of an empty persona', () => {
+    mockDemand({
+      status: 'insufficient_data',
+      marketId: 'US',
+      segments: [],
+      painPoints: [],
+      motivations: [],
+      confidence: 0,
+      warnings: ['product.reviewsMissing', 'product.reviewsWithoutEvidence'],
+      evidenceIds: [],
+    });
+    render(
+      <I18nProvider initialLocale="en">
+        <CustomerTab productId="p1" marketId="US" />
+      </I18nProvider>,
+    );
+    expect(screen.getByText('Collect own reviews to enable customer analysis')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Some reviews carry no evidence id and cannot ground a theme; they were excluded.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('0')).not.toBeInTheDocument();
   });
 });
