@@ -15,7 +15,7 @@ export interface RunStopController {
  */
 export function useRunStop(
   sessionId: string | undefined,
-  onStopped?: (() => void) | undefined,
+  onStopped?: () => void,
 ): RunStopController {
   const [stopping, setStopping] = useState(false);
   const [stopError, setStopError] = useState(false);
