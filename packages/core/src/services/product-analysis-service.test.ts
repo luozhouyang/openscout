@@ -1,22 +1,140 @@
+import type { Keyword, KeywordObservation, TrendObservation } from '@product-scout/contracts';
 import {
   createDatabase,
   ListingRepository,
+  ObservationRepository,
   ProductLinkRepository,
   ProductRepository,
   ReviewRepository,
 } from '@product-scout/database';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
-import { ProductAnalysisService } from './product-analysis-service.ts';
+import {
+  ProductAnalysisService,
+  type ProductAnalysisIntelligence,
+} from './product-analysis-service.ts';
 
 let handle: ReturnType<typeof createDatabase>;
 let service: ProductAnalysisService;
 let links: ProductLinkRepository;
+let listings: ListingRepository;
+let observations: ObservationRepository;
+let keywordObservations: KeywordObservation[];
+let trendObservations: TrendObservation[];
+let intelligence: {
+  [K in keyof ProductAnalysisIntelligence]: Mock<ProductAnalysisIntelligence[K]>;
+};
+
+const MARKET = { id: 'US', countryCode: 'US', name: 'United States', currency: 'USD' } as const;
+const PERIOD = {
+  start: '2026-09-01T00:00:00.000Z',
+  end: '2026-12-01T00:00:00.000Z',
+};
+
+const KEYWORDS: Record<string, Keyword> = {
+  k1: { id: 'k1', term: 'linen tote', normalizedTerm: 'linen tote', marketId: 'US' },
+  k2: { id: 'k2', term: 'canvas bag', normalizedTerm: 'canvas bag', marketId: 'US' },
+};
+
+function marketMetric(value: number, unit: string, evidenceIds: string[]) {
+  return {
+    value,
+    unit,
+    sourceType: 'marketplace',
+    methodology: 'fixture metric',
+    confidence: 0.7,
+    evidenceIds,
+  };
+}
+
+function addListing(
+  id: string,
+  overrides: { price?: number; currency?: string; title?: string; sellerId?: string } = {},
+): void {
+  listings.upsert({
+    id,
+    productId: 'p1',
+    platformId: 'etsy',
+    externalId: `e-${id}`,
+    url: `https://e.test/${id}`,
+    title: overrides.title ?? `Listing ${id}`,
+    ...(overrides.price === undefined ? {} : { price: overrides.price }),
+    ...(overrides.currency === undefined ? {} : { currency: overrides.currency }),
+    ...(overrides.sellerId === undefined ? {} : { sellerId: overrides.sellerId }),
+    imageUrls: [],
+    attributes: {},
+    firstSeenAt: '2026-12-01T00:00:00.000Z',
+    lastSeenAt: '2026-12-02T00:00:00.000Z',
+  });
+}
+
+function addObservation(
+  listingId: string,
+  input: { reviewCount?: number; price?: number; evidenceId?: string },
+): void {
+  observations.insert({
+    id: `obs-${listingId}`,
+    listingId,
+    observedAt: '2026-10-01T00:00:00.000Z',
+    ...(input.reviewCount === undefined ? {} : { reviewCount: input.reviewCount }),
+    ...(input.price === undefined ? {} : { price: input.price }),
+    ...(input.evidenceId === undefined ? {} : { evidenceId: input.evidenceId }),
+    sourceId: 'fixture-source',
+  });
+}
+
+function addReview(input: {
+  id: string;
+  listingId: string;
+  country?: string;
+  evidenceId?: string;
+  content?: string;
+  rating?: number;
+}): void {
+  handle.sqlite
+    .prepare(
+      `INSERT INTO reviews
+        (id, listing_id, external_id, rating, content, language, country, created_at, collected_at, evidence_id)
+       VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)`,
+    )
+    .run(
+      input.id,
+      input.listingId,
+      input.id,
+      input.rating ?? 5,
+      input.content ?? 'Lovely soft linen tote',
+      input.country ?? null,
+      '2026-10-01T00:00:00.000Z',
+      '2026-10-02T00:00:00.000Z',
+      input.evidenceId ?? null,
+    );
+}
+
+function addCompetitorListing(
+  id: string,
+  overrides: { price?: number; currency?: string; title?: string; sellerId?: string } = {},
+): void {
+  listings.upsert({
+    id,
+    platformId: 'etsy',
+    externalId: `e-${id}`,
+    url: `https://e.test/${id}`,
+    title: overrides.title ?? `Listing ${id}`,
+    ...(overrides.price === undefined ? {} : { price: overrides.price }),
+    ...(overrides.currency === undefined ? {} : { currency: overrides.currency }),
+    ...(overrides.sellerId === undefined ? {} : { sellerId: overrides.sellerId }),
+    imageUrls: [],
+    attributes: {},
+    firstSeenAt: '2026-12-01T00:00:00.000Z',
+    lastSeenAt: '2026-12-02T00:00:00.000Z',
+  });
+}
 
 beforeEach(() => {
   handle = createDatabase({ path: ':memory:', runMigrations: true });
   const products = new ProductRepository(handle.db);
-  const listings = new ListingRepository(handle.db);
+  listings = new ListingRepository(handle.db);
+  observations = new ObservationRepository(handle.db);
   products.create({
     id: 'p1',
     canonicalName: 'Linen tote',
@@ -25,20 +143,7 @@ beforeEach(() => {
     status: 'confirmed',
     decision: 'undecided',
   });
-  listings.upsert({
-    id: 'l1',
-    productId: 'p1',
-    platformId: 'etsy',
-    externalId: 'e1',
-    url: 'https://e.test/1',
-    title: 'Linen tote',
-    price: 20,
-    currency: 'USD',
-    imageUrls: [],
-    attributes: {},
-    firstSeenAt: '2026-12-01T00:00:00.000Z',
-    lastSeenAt: '2026-12-02T00:00:00.000Z',
-  });
+  addListing('l1', { price: 20, currency: 'USD', title: 'Linen tote' });
   links = new ProductLinkRepository(handle.db);
   links.upsertKeyword({ productId: 'p1', keywordId: 'k1', origin: 'manual', status: 'confirmed' });
   links.upsertCompetitor({
@@ -47,28 +152,84 @@ beforeEach(() => {
     origin: 'manual',
     status: 'confirmed',
   });
+  keywordObservations = [];
+  trendObservations = [];
+  intelligence = {
+    validateMarket: vi.fn(() => ({
+      nicheId: 'p1',
+      market: 'US',
+      period: PERIOD,
+      searchDemand: marketMetric(1200, 'searches', ['ev-k1']),
+      listingCount: marketMetric(1, 'listings', ['ev-l1']),
+      confidence: 0.7,
+      status: 'partial' as const,
+      warnings: ['market warning'],
+    })),
+    analyzeCompetition: vi.fn(() => ({
+      nicheId: 'p1',
+      listingCount: 1,
+      sellerCount: 1,
+      priceDistribution: {
+        values: [25],
+        count: 1,
+        min: 25,
+        max: 25,
+        p25: 25,
+        median: 25,
+        p75: 25,
+        currency: 'USD',
+      },
+      topProducts: ['l2'],
+      topSellers: ['etsy:s1'],
+      concentration: {
+        basis: 'review_concentration' as const,
+        volumeBasis: 'declared_review_count' as const,
+        hhi: 10_000,
+        topN: 1,
+        topShare: 1,
+        reviewCount: 40,
+        listingCount: 1,
+        observedListingCount: 1,
+        reviewCoverage: 1,
+        normalized: false,
+        warnings: [],
+      },
+      productSimilarity: 0.8,
+      differentiationOpportunities: ['Price band gap'],
+      confidence: 0.75,
+      evidenceIds: ['ev-l2'],
+      warnings: [],
+    })),
+    extractReviewThemes: vi.fn(() => []),
+    analyzeCustomerSegmentsDetailed: vi.fn(() => ({ segments: [], warnings: [] })),
+  };
   service = new ProductAnalysisService({
     products,
     links,
     listings,
     reviews: new ReviewRepository(handle.db),
-    keywords: { listObservations: () => [], listTrends: () => [] } as never,
-    intelligence: {
-      validateMarket: vi.fn(),
-      analyzeCompetition: vi.fn(),
-      extractReviewThemes: vi.fn(() => []),
-      analyzeCustomerSegmentsDetailed: vi.fn(() => ({ segments: [], warnings: [] })),
-    } as never,
+    keywords: {
+      findById: (id: string) => KEYWORDS[id],
+      listObservations: (keywordIds?: readonly string[], limit?: number) =>
+        keywordObservations
+          .filter(
+            (observation) => keywordIds === undefined || keywordIds.includes(observation.keywordId),
+          )
+          .slice(0, limit),
+      listTrends: (query) =>
+        trendObservations
+          .filter(
+            (trend) =>
+              query?.keywordIds === undefined || query.keywordIds.includes(trend.keywordId),
+          )
+          .slice(0, query?.limit),
+    },
+    observations,
+    intelligence,
   });
 });
 
 afterEach(() => handle.close());
-
-const MARKET = { id: 'US', countryCode: 'US', name: 'United States', currency: 'USD' } as const;
-const PERIOD = {
-  start: '2026-09-01T00:00:00.000Z',
-  end: '2026-12-01T00:00:00.000Z',
-};
 
 describe('ProductAnalysisService scope', () => {
   it('keeps only confirmed links and excludes own listings from competitors', async () => {
@@ -137,5 +298,291 @@ describe('ProductAnalysisService scope', () => {
     await expect(
       service.resolveScope({ productId: 'missing', market: MARKET, period: PERIOD }),
     ).rejects.toThrow(/PRODUCT_NOT_FOUND/);
+  });
+});
+
+describe('ProductAnalysisService demand analysis', () => {
+  it('returns insufficient_data without confirmed keywords', async () => {
+    links.removeKeyword('p1', 'k1');
+
+    const result = await service.getDemandAnalysis({
+      productId: 'p1',
+      market: MARKET,
+      period: PERIOD,
+    });
+
+    expect(result.status).toBe('insufficient_data');
+    expect(result.warnings).toContain('product.keywordsMissing');
+    expect(result.searchDemand).toBeUndefined();
+    expect(result.trendPoints).toEqual([]);
+    expect(intelligence.validateMarket).not.toHaveBeenCalled();
+  });
+
+  it('passes keyword observations and listing facts into the market engine', async () => {
+    addObservation('l1', { reviewCount: 12, evidenceId: 'ev-l1' });
+    keywordObservations = [
+      {
+        id: 'ko1',
+        keywordId: 'k1',
+        observedAt: '2026-10-01T00:00:00.000Z',
+        searchVolume: 1200,
+        trendIndex: 52,
+        sourceId: 'fixture-source',
+        evidenceId: 'ev-k1',
+      },
+    ];
+    trendObservations = [
+      {
+        id: 't1',
+        keywordId: 'k1',
+        periodStart: '2026-09-01T00:00:00.000Z',
+        periodEnd: '2026-10-01T00:00:00.000Z',
+        value: 60,
+        sourceId: 'fixture-source',
+        evidenceId: 'ev-t1',
+      },
+    ];
+
+    const result = await service.getDemandAnalysis({
+      productId: 'p1',
+      market: MARKET,
+      period: PERIOD,
+    });
+
+    expect(['ok', 'partial', 'insufficient_data']).toContain(result.status);
+    expect(result.status).toBe('partial');
+    expect(result.evidenceIds.length).toBeGreaterThan(0);
+
+    const call = intelligence.validateMarket.mock.calls.at(0)?.[0];
+    expect(call).toBeDefined();
+    if (call === undefined) {
+      throw new Error('expected the analysis engine to be called');
+    }
+    expect(call.currency).toBe('USD');
+    expect(call.period).toEqual(PERIOD);
+    expect(call.salesEstimates).toEqual([]);
+    expect(call.evidenceIds).toEqual(['ev-l1']);
+    expect(call.listings).toEqual([{ reviewCount: 12, price: 20, evidenceIds: ['ev-l1'] }]);
+    expect(call.keywordObservations).toEqual([
+      {
+        keywordId: 'k1',
+        observedAt: '2026-10-01T00:00:00.000Z',
+        searchVolume: 1200,
+        trendIndex: 52,
+        evidenceIds: ['ev-k1'],
+      },
+    ]);
+
+    expect(result.searchDemand).toMatchObject({ value: 1200, unit: 'searches' });
+    expect(result.trendPoints).toEqual([
+      {
+        keywordId: 'k1',
+        periodStart: '2026-09-01T00:00:00.000Z',
+        periodEnd: '2026-10-01T00:00:00.000Z',
+        value: 60,
+        evidenceId: 'ev-t1',
+      },
+    ]);
+  });
+
+  it('keeps other-currency listings out of price metrics but in the evidence', async () => {
+    addListing('l3', { price: 18, currency: 'EUR' });
+    addObservation('l1', { reviewCount: 12, evidenceId: 'ev-l1' });
+    addObservation('l3', { reviewCount: 5, evidenceId: 'ev-l3' });
+
+    const result = await service.getDemandAnalysis({
+      productId: 'p1',
+      market: MARKET,
+      period: PERIOD,
+    });
+
+    const call = intelligence.validateMarket.mock.calls.at(0)?.[0];
+    expect(call).toBeDefined();
+    if (call === undefined) {
+      throw new Error('expected the analysis engine to be called');
+    }
+    expect(call.listings).toEqual([
+      { reviewCount: 12, price: 20, evidenceIds: ['ev-l1'] },
+      { reviewCount: 5, evidenceIds: ['ev-l3'] },
+    ]);
+    expect(result.evidenceIds).toContain('ev-l3');
+  });
+});
+
+describe('ProductAnalysisService competition analysis', () => {
+  it('returns insufficient_data when no competitor is confirmed', async () => {
+    links.removeCompetitor('p1', 'l2');
+
+    const result = await service.getCompetitionAnalysis({ productId: 'p1', market: MARKET });
+
+    expect(result.status).toBe('insufficient_data');
+    expect(result.warnings).toContain('product.competitorsMissing');
+    expect(result.competitorCount).toBe(0);
+    expect(result.competitorSource).toBe('none');
+    expect(intelligence.analyzeCompetition).not.toHaveBeenCalled();
+  });
+
+  it('never includes own listings in the competitor set', async () => {
+    addObservation('l1', { reviewCount: 12, evidenceId: 'ev-l1' });
+
+    const result = await service.getCompetitionAnalysis({ productId: 'p1', market: MARKET });
+
+    expect(result.competitorCount).toBe(0);
+    expect(result.topProducts).not.toContain('l1');
+  });
+
+  it('analyzes confirmed competitors and labels concentration as review concentration', async () => {
+    addCompetitorListing('l2', {
+      price: 25,
+      currency: 'USD',
+      title: 'Rival linen tote',
+      sellerId: 's1',
+    });
+    addObservation('l2', { reviewCount: 40, evidenceId: 'ev-l2' });
+    addReview({
+      id: 'r2',
+      listingId: 'l2',
+      content: 'Nice sturdy tote',
+      evidenceId: 'ev-r2',
+      rating: 4,
+    });
+
+    const result = await service.getCompetitionAnalysis({ productId: 'p1', market: MARKET });
+
+    expect(result.status).toBe('ok');
+    expect(result.competitorSource).toBe('manual');
+    expect(result.competitorCount).toBe(1);
+    expect(result.sellerCount).toBe(1);
+    expect(result.concentrationBasis).toBe('review_concentration');
+    expect(result.concentrationHhi).toBe(10_000);
+    expect(result.topShare).toBe(1);
+    expect(result.reviewVolumeBasis).toBe('declared_review_count');
+    expect(result.productSimilarity).toBe(0.8);
+    expect(result.differentiationOpportunities).toEqual(['Price band gap']);
+    expect(result.priceDistribution).toMatchObject({
+      currency: 'USD',
+      sampleSize: 1,
+      min: 25,
+      max: 25,
+      median: 25,
+    });
+
+    const call = intelligence.analyzeCompetition.mock.calls.at(0)?.[0];
+    expect(call).toBeDefined();
+    if (call === undefined) {
+      throw new Error('expected the analysis engine to be called');
+    }
+    expect(call.listings).toEqual([
+      {
+        id: 'l2',
+        platform: 'etsy',
+        externalId: 'e-l2',
+        title: 'Rival linen tote',
+        price: { amount: 25, currency: 'USD' },
+        reviewCount: 40,
+        seller: { externalId: 's1' },
+        attributes: {},
+      },
+    ]);
+    expect(call.reviews).toEqual([{ id: 'r2', listingId: 'l2', content: 'Nice sturdy tote' }]);
+    expect(call.evidenceIds).toEqual(['ev-l2', 'ev-r2']);
+  });
+});
+describe('ProductAnalysisService customer analysis', () => {
+  it('returns insufficient_data when the product has no own reviews', async () => {
+    const result = await service.getCustomerAnalysis({ productId: 'p1', market: MARKET });
+
+    expect(result.status).toBe('insufficient_data');
+    expect(result.warnings).toContain('product.reviewsMissing');
+    expect(result.segments).toEqual([]);
+    expect(result.confidence).toBe(0);
+  });
+
+  it('does not use competitor reviews for customer segments', async () => {
+    addCompetitorListing('l2', { title: 'Rival tote', currency: 'USD' });
+    addReview({ id: 'r2', listingId: 'l2', country: 'DE', evidenceId: 'ev-r2' });
+
+    const result = await service.getCustomerAnalysis({ productId: 'p1', market: MARKET });
+
+    expect(result.segments).toEqual([]);
+    expect(result.evidenceIds).toEqual([]);
+    expect(intelligence.extractReviewThemes).not.toHaveBeenCalled();
+  });
+
+  it('derives segments from own reviews and confirmed keyword observations', async () => {
+    addReview({
+      id: 'r1',
+      listingId: 'l1',
+      country: 'US',
+      evidenceId: 'ev-r1',
+      content: 'Love this soft linen tote',
+    });
+    keywordObservations = [
+      {
+        id: 'ko1',
+        keywordId: 'k1',
+        observedAt: '2026-10-01T00:00:00.000Z',
+        searchVolume: 1200,
+        sourceId: 'fixture-source',
+        evidenceId: 'ev-k1',
+      },
+    ];
+    intelligence.extractReviewThemes.mockReturnValue([
+      { theme: 'linen', sentiment: 'positive', count: 1, evidenceIds: ['ev-r1'] },
+    ]);
+    intelligence.analyzeCustomerSegmentsDetailed.mockReturnValue({
+      segments: [
+        {
+          id: 'segment-1',
+          name: 'Customers in US',
+          targetCountries: ['US'],
+          interests: ['linen'],
+          purchaseScenarios: [],
+          purchaseMotivations: ['gift giving'],
+          painPoints: ['flimsy straps'],
+          priceSensitivity: 'unknown',
+          evidenceIds: ['ev-r1', 'ev-k1'],
+          confidence: 0.5,
+        },
+      ],
+      warnings: [],
+    });
+
+    const result = await service.getCustomerAnalysis({ productId: 'p1', market: MARKET });
+
+    expect(result.status).toBe('partial');
+    expect(result.segments).toEqual([{ name: 'Customers in US' }]);
+    expect(result.painPoints).toEqual(['flimsy straps']);
+    expect(result.motivations).toEqual(['gift giving']);
+    expect(result.confidence).toBe(0.5);
+    expect(result.evidenceIds).toEqual(['ev-r1', 'ev-k1']);
+    expect(result.warnings).toContain('product.priceSignalsMissing');
+
+    const themesCall = intelligence.extractReviewThemes.mock.calls.at(0)?.[0];
+    expect(themesCall).toEqual([
+      { id: 'r1', content: 'Love this soft linen tote', rating: 5, evidenceId: 'ev-r1' },
+    ]);
+
+    const call = intelligence.analyzeCustomerSegmentsDetailed.mock.calls.at(0)?.[0];
+    expect(call).toBeDefined();
+    if (call === undefined) {
+      throw new Error('expected the analysis engine to be called');
+    }
+    expect(call.countrySignals).toEqual([{ country: 'US', count: 1, evidenceIds: ['ev-r1'] }]);
+    expect(call.keywordSignals).toEqual([
+      { keyword: 'linen tote', count: 1, evidenceIds: ['ev-k1'], kind: 'interest' },
+    ]);
+    expect(call.priceSignals).toEqual([]);
+  });
+
+  it('warns instead of borrowing unsourced reviews', async () => {
+    addReview({ id: 'r1', listingId: 'l1', country: 'US' });
+
+    const result = await service.getCustomerAnalysis({ productId: 'p1', market: MARKET });
+
+    expect(result.status).toBe('insufficient_data');
+    expect(result.warnings).toContain('product.reviewsWithoutEvidence');
+    expect(result.segments).toEqual([]);
+    expect(intelligence.extractReviewThemes).not.toHaveBeenCalled();
   });
 });
