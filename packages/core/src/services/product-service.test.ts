@@ -4,6 +4,7 @@ import {
   KeywordRepository,
   ListingRepository,
   MatchRepository,
+  NicheRepository,
   ObservationRepository,
   OpportunityRepository,
   ProductLinkRepository,
@@ -22,6 +23,7 @@ let products: ProductRepository;
 let links: ProductLinkRepository;
 let matches: MatchRepository;
 let keywords: KeywordRepository;
+let niches: NicheRepository;
 let opportunities: OpportunityRepository;
 let observations: ObservationRepository;
 let evidence: EvidenceRepository;
@@ -35,6 +37,7 @@ beforeEach(() => {
   links = new ProductLinkRepository(handle.db);
   matches = new MatchRepository(handle.db);
   keywords = new KeywordRepository(handle.db);
+  niches = new NicheRepository(handle.db);
   opportunities = new OpportunityRepository(handle.db);
   observations = new ObservationRepository(handle.db);
   evidence = new EvidenceRepository(handle.db);
@@ -50,6 +53,7 @@ beforeEach(() => {
     evidence,
     opportunities,
     keywords,
+    niches,
     observations,
     socialLinks,
   });
@@ -59,13 +63,13 @@ afterEach(() => {
   handle.close();
 });
 
-function seedListing(id: string) {
+function seedListing(id: string, title = `Linen tote ${id}`) {
   return listings.upsert({
     id,
     platformId: 'etsy',
     externalId: `ext-${id}`,
     url: `https://www.etsy.com/listing/${id}`,
-    title: `Linen tote ${id}`,
+    title,
     price: 20,
     currency: 'USD',
     imageUrls: [],
@@ -75,10 +79,11 @@ function seedListing(id: string) {
   });
 }
 
-function seedOpportunity(id: string, name: string) {
+function seedOpportunity(id: string, name: string, nicheId?: string) {
   return opportunities.upsert({
     id,
     name,
+    ...(nicheId === undefined ? {} : { nicheId }),
     targetMarkets: ['US'],
     platforms: ['etsy'],
     status: 'candidate',
@@ -227,11 +232,27 @@ describe('ProductService links', () => {
     expect(service.updateKeywords({ productId: product.id, remove: [keyword.id] })).toEqual([]);
   });
 
-  it('defers free-text keyword terms to the later upsert seam', () => {
+  it('upserts free-text keyword terms and links them confirmed', () => {
     const product = service.ensureProductForListing(seedListing('l1'));
-    expect(() =>
-      service.updateKeywords({ productId: product.id, add: [{ term: 'linen tote' }] }),
-    ).toThrow(/PRODUCT_KEYWORD_TERM_DEFERRED/);
+
+    const added = service.updateKeywords({
+      productId: product.id,
+      add: [{ term: '  Linen   Tote ', marketId: 'US' }],
+    });
+    expect(added).toHaveLength(1);
+    expect(added[0]).toMatchObject({
+      term: 'Linen   Tote',
+      origin: 'manual',
+      status: 'confirmed',
+    });
+    expect(keywords.listKeywords('US')).toHaveLength(1);
+
+    const replayed = service.updateKeywords({
+      productId: product.id,
+      add: [{ term: 'linen tote', marketId: 'US' }],
+    });
+    expect(replayed).toHaveLength(1);
+    expect(keywords.listKeywords('US')).toHaveLength(1);
   });
 
   it('excludes the product own listings from competitors', () => {
@@ -254,6 +275,51 @@ describe('ProductService links', () => {
     expect(() => service.updateCompetitors({ productId: product.id, add: ['l1'] })).toThrow(
       /PRODUCT_COMPETITOR_OWN_LISTING/,
     );
+  });
+
+  it('suggests keywords found in its own titles, scoped by market', () => {
+    const product = service.ensureProductForListing(seedListing('l1'));
+    const us = keywords.ensureKeyword('linen tote', 'US');
+    const de = keywords.ensureKeyword('linen', 'DE');
+    keywords.ensureKeyword('ceramic mug', 'US');
+
+    expect(service.suggestKeywords(product.id, 'US').map((s) => s.id)).toEqual([us.id]);
+    expect(service.suggestKeywords(product.id).map((s) => s.id).sort()).toEqual(
+      [us.id, de.id].sort(),
+    );
+
+    links.upsertKeyword({
+      productId: product.id,
+      keywordId: us.id,
+      origin: 'manual',
+      status: 'confirmed',
+    });
+    expect(service.suggestKeywords(product.id, 'US')).toEqual([]);
+  });
+
+  it('returns no keyword suggestions for a product without listings', () => {
+    products.create({ id: 'empty', canonicalName: 'Empty product' });
+    keywords.ensureKeyword('linen tote', 'US');
+    expect(service.suggestKeywords('empty')).toEqual([]);
+  });
+
+  it('suggests similar competitor listings and excludes own or linked ones', () => {
+    const product = service.ensureProductForListing(seedListing('l1'));
+    seedListing('l2');
+    seedListing('l3', 'Ceramic mug');
+
+    const suggestions = service.suggestCompetitors(product.id, 'US');
+    expect(suggestions.map((suggestion) => suggestion.id)).toEqual(['l2']);
+    expect(suggestions[0]?.label).toBe('Linen tote l2');
+    expect(suggestions[0]?.confidence).toBe(0.5);
+
+    service.updateCompetitors({ productId: product.id, add: ['l2'] });
+    expect(service.suggestCompetitors(product.id, 'US')).toEqual([]);
+  });
+
+  it('returns no competitor suggestions without other listings', () => {
+    const product = service.ensureProductForListing(seedListing('l1'));
+    expect(service.suggestCompetitors(product.id, 'US')).toEqual([]);
   });
 
   it('adds and removes opportunity links', () => {
@@ -421,6 +487,54 @@ describe('ProductService split', () => {
 });
 
 describe('ProductService promotion', () => {
+  it('inherits niche keywords and listings once when promoting', () => {
+    const niche = niches.upsert({ id: 'niche-1', name: 'Botanical', marketId: 'US' });
+    const keyword = keywords.ensureKeyword('botanical wall art', 'US');
+    const competitor = seedListing('l9');
+    niches.replaceKeywords(niche.id, [keyword.id]);
+    niches.replaceListings(niche.id, [competitor.id]);
+    const opportunity = seedOpportunity('op-niche', 'Botanical wall art', niche.id);
+
+    const product = service.promoteOpportunity(opportunity.id);
+    const detail = detailOf(product.id);
+
+    expect(detail.keywords).toEqual([
+      {
+        productId: product.id,
+        keywordId: keyword.id,
+        term: 'botanical wall art',
+        origin: 'inherited',
+        status: 'confirmed',
+      },
+    ]);
+    expect(detail.competitors).toEqual([
+      {
+        productId: product.id,
+        listingId: competitor.id,
+        title: competitor.title,
+        platform: 'etsy',
+        url: competitor.url,
+        origin: 'inherited',
+        status: 'confirmed',
+      },
+    ]);
+
+    expect(service.promoteOpportunity(opportunity.id).id).toBe(product.id);
+    expect(detailOf(product.id).keywords).toHaveLength(1);
+    expect(detailOf(product.id).competitors).toHaveLength(1);
+  });
+
+  it('promotes an opportunity whose niche no longer exists without inventing links', () => {
+    const product = service.promoteOpportunity(
+      seedOpportunity('op-ghost-niche', 'Ghost niche idea', 'niche-missing').id,
+    );
+    const detail = detailOf(product.id);
+
+    expect(detail.keywords).toEqual([]);
+    expect(detail.competitors).toEqual([]);
+    expect(detail.opportunities).toHaveLength(1);
+  });
+
   it('promotes an opportunity idempotently', () => {
     const opportunity = seedOpportunity('op-1', 'Botanical wall art');
 

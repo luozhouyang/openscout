@@ -13,6 +13,7 @@ import type {
   ProductRecord,
   ProductResolveMatchInput,
   ProductStatus,
+  ProductSuggestion,
   ProductSummary,
   ProductType,
   ProductUpdateCompetitorsInput,
@@ -25,6 +26,7 @@ import {
   KeywordRepository,
   ListingRepository,
   MatchRepository,
+  NicheRepository,
   ObservationRepository,
   OpportunityRepository,
   ProductLinkRepository,
@@ -39,6 +41,12 @@ import {
   type ProductRecord as StoredProductRecord,
 } from '@product-scout/database';
 import { AppError, newId } from '@product-scout/shared';
+
+import {
+  suggestCompetitorLinks,
+  suggestKeywordLinks,
+  type CompetitorSuggestionCandidate,
+} from './product-link-suggestions.ts';
 
 /** Stable product id derived from the listing that first grouped it. */
 export function deriveProductId(platformId: string, externalId: string): string {
@@ -57,6 +65,7 @@ export interface ProductServiceDeps {
   evidence: EvidenceRepository;
   opportunities: OpportunityRepository;
   keywords?: KeywordRepository;
+  niches?: NicheRepository;
   observations?: ObservationRepository;
   reviews?: ReviewRepository;
   socialLinks?: SocialPostListingRepository;
@@ -88,6 +97,12 @@ const LIST_MATCHES_SCAN_LIMIT = 1000;
 /** Default product detail evidence id budget, matching the evidence endpoint. */
 const PRODUCT_EVIDENCE_LIMIT = 200;
 
+/** Maximum number of keyword or competitor suggestions returned in one call. */
+const PRODUCT_SUGGESTION_LIMIT = 10;
+
+/** Per-listing bound on the match-candidate scan behind competitor suggestions. */
+const PRODUCT_MATCH_CANDIDATE_LIMIT = 50;
+
 const PRODUCT_TYPES: readonly ProductType[] = ['physical', 'digital', 'handmade', 'pod', 'unknown'];
 
 /**
@@ -115,6 +130,7 @@ export class ProductService {
   private readonly evidence: EvidenceRepository;
   private readonly opportunities: OpportunityRepository;
   private readonly keywords: KeywordRepository;
+  private readonly niches: NicheRepository;
   private readonly observations: ObservationRepository;
   private readonly reviews: ReviewRepository;
   private readonly socialLinks: SocialPostListingRepository;
@@ -131,6 +147,7 @@ export class ProductService {
     this.evidence = deps.evidence;
     this.opportunities = deps.opportunities;
     this.keywords = deps.keywords ?? new KeywordRepository(deps.db);
+    this.niches = deps.niches ?? new NicheRepository(deps.db);
     this.observations = deps.observations ?? new ObservationRepository(deps.db);
     this.reviews = deps.reviews ?? new ReviewRepository(deps.db);
     this.socialLinks = deps.socialLinks ?? new SocialPostListingRepository(deps.db);
@@ -367,8 +384,10 @@ export class ProductService {
    * Promotes an opportunity into a confirmed product exactly once.
    *
    * A promoted link whose product is still live is reused, so replaying the
-   * action returns the same product. Niche inheritance is a later milestone;
-   * only the product and its promoted opportunity link are written here.
+   * action returns the same product and never re-runs inheritance. When the
+   * opportunity belongs to a persisted niche, the niche's keywords and listings
+   * are copied in as inherited, confirmed links; the upserts keep the copy
+   * idempotent and nothing is invented for a missing niche or listing.
    */
   promoteOpportunity(opportunityId: string): ProductRecord {
     const opportunity = this.opportunities.findById(opportunityId);
@@ -400,6 +419,7 @@ export class ProductService {
           opportunityId,
           origin: 'promoted',
         });
+        this.inheritNicheLinks(created.id, opportunity.nicheId);
         return created;
       }),
     );
@@ -542,18 +562,23 @@ export class ProductService {
   /**
    * Adds, confirms and removes keyword links.
    *
-   * Free-text terms are deliberately deferred: a term needs the later keyword
-   * upsert seam, so this method accepts keyword ids only for now.
+   * A keyword id must already exist and is linked as a proposal; a free-text
+   * term is upserted through the keyword repository first and linked confirmed,
+   * because the user typed it deliberately.
    */
   updateKeywords(input: ProductUpdateKeywordsInput): ProductKeywordLink[] {
     this.requireActiveProduct(input.productId);
 
     for (const item of input.add ?? []) {
       if ('term' in item) {
-        throw new AppError(
-          'NOT_IMPLEMENTED',
-          'PRODUCT_KEYWORD_TERM_DEFERRED: free-text keyword terms arrive in a later milestone; pass keywordId',
-        );
+        const keyword = this.keywords.ensureKeyword(item.term, item.marketId);
+        this.links.upsertKeyword({
+          productId: input.productId,
+          keywordId: keyword.id,
+          origin: 'manual',
+          status: 'confirmed',
+        });
+        continue;
       }
       if (this.keywords.findById(item.keywordId) === undefined) {
         throw new AppError('INVALID_INPUT', `PRODUCT_KEYWORD_NOT_FOUND: keyword ${item.keywordId}`);
@@ -574,6 +599,60 @@ export class ProductService {
     }
 
     return this.keywordLinks(input.productId, []);
+  }
+
+  /**
+   * Suggests persisted keywords that the product's own listing titles contain.
+   *
+   * Only stored data is matched: with no titles or no keywords the result is
+   * empty, and already linked keywords are omitted. Passing a market narrows
+   * the keyword corpus to that market; omitting it considers every keyword.
+   */
+  suggestKeywords(productId: string, marketId?: string): ProductSuggestion[] {
+    this.requireProduct(productId);
+    const titles = this.listings.listByProduct(productId).map((listing) => listing.title);
+
+    return suggestKeywordLinks({
+      titles,
+      keywords: this.keywords.listKeywords(marketId),
+      existingKeywordIds: this.links.listKeywords(productId).map((link) => link.keywordId),
+      limit: PRODUCT_SUGGESTION_LIMIT,
+    });
+  }
+
+  /**
+   * Suggests competitor listings by title similarity to the product's titles.
+   *
+   * Candidates come from the listing repository's match-candidate query, own
+   * and already linked listings are excluded, and no candidates means no
+   * suggestions. The market id is part of the IPC contract; listings carry no
+   * market column yet, so it does not narrow the candidate corpus.
+   */
+  suggestCompetitors(productId: string, marketId: string): ProductSuggestion[] {
+    this.requireProduct(productId);
+    const own = this.listings.listByProduct(productId);
+    const candidates = new Map<string, CompetitorSuggestionCandidate>();
+
+    for (const listing of own) {
+      const matches = this.listings.findMatchCandidates({
+        listingId: listing.id,
+        ...(listing.category === undefined ? {} : { category: listing.category }),
+        limit: PRODUCT_MATCH_CANDIDATE_LIMIT,
+      });
+      for (const candidate of matches) {
+        if (!candidates.has(candidate.id)) {
+          candidates.set(candidate.id, { id: candidate.id, title: candidate.title });
+        }
+      }
+    }
+
+    return suggestCompetitorLinks({
+      ownListingIds: own.map((listing) => listing.id),
+      ownTitles: own.map((listing) => listing.title),
+      candidates: [...candidates.values()],
+      existingListingIds: this.links.listCompetitors(productId).map((link) => link.listingId),
+      limit: PRODUCT_SUGGESTION_LIMIT,
+    });
   }
 
   /**
@@ -787,6 +866,48 @@ export class ProductService {
             AND target_listing_id IN (${placeholders})`,
       )
       .run(reviewedAt, ...ids, ...ids);
+  }
+
+  /**
+   * Copies a niche's keywords and listings onto a freshly promoted product.
+   *
+   * Called inside the promotion transaction. Links are written as inherited
+   * and confirmed, and the repository upserts make a repeat a no-op. Missing
+   * keywords or listings are skipped instead of being invented.
+   */
+  private inheritNicheLinks(productId: string, nicheId: string | undefined): void {
+    if (nicheId === undefined) {
+      return;
+    }
+    const niche = this.niches.findById(nicheId);
+    if (niche === undefined) {
+      return;
+    }
+
+    for (const keywordId of niche.keywordIds) {
+      if (this.keywords.findById(keywordId) === undefined) {
+        continue;
+      }
+      this.links.upsertKeyword({
+        productId,
+        keywordId,
+        origin: 'inherited',
+        status: 'confirmed',
+      });
+    }
+
+    for (const listingId of this.niches.listListings(niche.id)) {
+      const listing = this.listings.findById(listingId);
+      if (listing === undefined || listing.productId === productId) {
+        continue;
+      }
+      this.links.upsertCompetitor({
+        productId,
+        listingId,
+        origin: 'inherited',
+        status: 'confirmed',
+      });
+    }
   }
 
   private promotedProductId(opportunityId: string): string | undefined {
