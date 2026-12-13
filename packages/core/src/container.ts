@@ -36,7 +36,9 @@ import {
 import {
   analyzeCompetition,
   analyzeCustomerSegments,
+  analyzeCustomerSegmentsDetailed,
   discoverProductOpportunities,
+  extractReviewThemes,
   validateMarket,
 } from '@product-scout/intelligence';
 import {
@@ -71,6 +73,7 @@ import {
   type CollectionTransport,
 } from './services/collection-service.ts';
 import { syncPlatformCatalogue } from './services/platform-catalogue.ts';
+import { ProductAnalysisService } from './services/product-analysis-service.ts';
 import { ProductService } from './services/product-service.ts';
 import { ResearchService } from './services/research-service.ts';
 import { createOpportunityWriter } from './services/opportunity-writer.ts';
@@ -205,6 +208,8 @@ export interface CoreContainer {
   socialIngestService: SocialIngestService;
   socialCaptureService: SocialCaptureService;
   products: ProductService;
+  /** Demand, competition and customer analysis over the product scope. */
+  productAnalysis: ProductAnalysisService;
   dataEngine: {
     runPipeline: typeof runDataPipeline;
     normalizeListing: typeof normalizeListing;
@@ -371,6 +376,28 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
     // product workspace is populated on first open. Failures propagate.
     productService.backfillFromListings();
 
+    // Product analysis reuses the same deterministic engines as the market
+    // pages; the scope keeps only confirmed links and persisted evidence.
+    const productAnalysis = new ProductAnalysisService({
+      products: repositories.products,
+      links: repositories.productLinks,
+      listings: repositories.listings,
+      reviews: repositories.reviews,
+      keywords: repositories.keywords,
+      observations: repositories.observations,
+      socialPostListings: repositories.socialPostListings,
+      socialPosts: repositories.socialPosts,
+      socialComments: repositories.socialComments,
+      opportunities: repositories.opportunities,
+      niches: repositories.niches,
+      intelligence: {
+        validateMarket,
+        analyzeCompetition,
+        extractReviewThemes,
+        analyzeCustomerSegmentsDetailed,
+      },
+    });
+
     return {
       database,
       ownsDatabase,
@@ -386,6 +413,7 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
       socialIngestService,
       socialCaptureService,
       products: productService,
+      productAnalysis,
       dataEngine: {
         runPipeline: runDataPipeline,
         normalizeListing,

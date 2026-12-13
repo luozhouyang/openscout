@@ -214,3 +214,112 @@ export const ProductMatchListResultSchema = z.object({
   total: NonNegativeIntSchema,
 });
 export type ProductMatchListResult = z.infer<typeof ProductMatchListResultSchema>;
+
+/** Dashboard share summary; distinct from the §11.2 `CustomerSegment`. */
+export const CustomerAnalysisSegmentSchema = z.object({
+  name: z.string().min(1),
+  description: z.string().optional(),
+  share: ConfidenceSchema.optional(),
+});
+export type CustomerAnalysisSegment = z.infer<typeof CustomerAnalysisSegmentSchema>;
+
+/** A single sourced metric; optional fields stay absent instead of defaulting. */
+export const ProductMetricSchema = z.object({
+  value: z.number(),
+  unit: z.string().optional(),
+  confidence: ConfidenceSchema,
+  evidenceIds: z.array(IdSchema),
+  method: z.string().optional(),
+});
+export type ProductMetric = z.infer<typeof ProductMetricSchema>;
+
+export const ProductSeasonalitySchema = z.object({
+  monthlyIndex: z.array(
+    z.object({
+      month: z.number().int().min(1).max(12),
+      average: z.number(),
+      index: z.number(),
+      sampleCount: NonNegativeIntSchema,
+    }),
+  ),
+  peakMonth: z.number().int().min(1).max(12),
+  troughMonth: z.number().int().min(1).max(12),
+  amplitude: z.number().optional(),
+  sampleSize: NonNegativeIntSchema,
+  monthsObserved: NonNegativeIntSchema,
+  methodology: z.string(),
+  confidence: ConfidenceSchema,
+  evidenceIds: z.array(IdSchema),
+});
+export type ProductSeasonality = z.infer<typeof ProductSeasonalitySchema>;
+
+export const ProductPriceDistributionSchema = z.object({
+  currency: z.string(),
+  sampleSize: NonNegativeIntSchema,
+  min: z.number(),
+  max: z.number(),
+  median: z.number(),
+  p25: z.number(),
+  p75: z.number(),
+  confidence: ConfidenceSchema,
+  evidenceIds: z.array(IdSchema),
+});
+export type ProductPriceDistribution = z.infer<typeof ProductPriceDistributionSchema>;
+
+export const ProductDemandAnalysisSchema = z.object({
+  status: z.enum(['ok', 'partial', 'insufficient_data']),
+  marketId: IdSchema,
+  period: z.object({ start: IsoDateSchema, end: IsoDateSchema }),
+  searchDemand: ProductMetricSchema.optional(),
+  listingCount: ProductMetricSchema.optional(),
+  reviewCount: ProductMetricSchema.optional(),
+  growthRate: ProductMetricSchema.optional(),
+  medianPrice: ProductMetricSchema.optional(),
+  priceDistribution: ProductPriceDistributionSchema.optional(),
+  seasonality: ProductSeasonalitySchema.optional(),
+  trendPoints: z.array(
+    z.object({
+      keywordId: IdSchema,
+      periodStart: IsoDateSchema,
+      periodEnd: IsoDateSchema,
+      value: z.number(),
+      evidenceId: IdSchema.optional(),
+    }),
+  ),
+  warnings: z.array(z.string()),
+  evidenceIds: z.array(IdSchema),
+});
+export type ProductDemandAnalysis = z.infer<typeof ProductDemandAnalysisSchema>;
+
+export const ProductCompetitionAnalysisSchema = z.object({
+  status: z.enum(['ok', 'partial', 'insufficient_data']),
+  marketId: IdSchema,
+  competitorSource: z.enum(['inherited', 'derived', 'manual', 'none']),
+  competitorCount: NonNegativeIntSchema,
+  sellerCount: NonNegativeIntSchema.optional(),
+  priceDistribution: ProductPriceDistributionSchema.optional(),
+  topProducts: z.array(z.string()),
+  topSellers: z.array(z.string()),
+  concentrationBasis: z.literal('review_concentration').optional(),
+  concentrationHhi: z.number().optional(),
+  topShare: z.number().optional(),
+  reviewVolumeBasis: z.enum(['declared_review_count', 'supplied_review_rows']).optional(),
+  productSimilarity: z.number().optional(),
+  differentiationOpportunities: z.array(z.string()),
+  confidence: ConfidenceSchema,
+  warnings: z.array(z.string()),
+  evidenceIds: z.array(IdSchema),
+});
+export type ProductCompetitionAnalysis = z.infer<typeof ProductCompetitionAnalysisSchema>;
+
+export const ProductCustomerAnalysisSchema = z.object({
+  status: z.enum(['ok', 'partial', 'insufficient_data']),
+  marketId: IdSchema,
+  segments: z.array(CustomerAnalysisSegmentSchema),
+  painPoints: z.array(z.string()),
+  motivations: z.array(z.string()),
+  confidence: ConfidenceSchema,
+  warnings: z.array(z.string()),
+  evidenceIds: z.array(IdSchema),
+});
+export type ProductCustomerAnalysis = z.infer<typeof ProductCustomerAnalysisSchema>;

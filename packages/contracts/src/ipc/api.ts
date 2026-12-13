@@ -30,7 +30,11 @@ import {
 } from '../domain/research.ts';
 import { PlatformListingSchema } from '../domain/product.ts';
 import {
+  CustomerAnalysisSegmentSchema,
+  ProductCompetitionAnalysisSchema,
   ProductCompetitorLinkSchema,
+  ProductCustomerAnalysisSchema,
+  ProductDemandAnalysisSchema,
   ProductDetailSchema,
   ProductKeywordLinkSchema,
   ProductListInputSchema,
@@ -421,15 +425,6 @@ export const CustomerAnalysisInputSchema = z.object({
 
 export type CustomerAnalysisInput = z.infer<typeof CustomerAnalysisInputSchema>;
 
-/** Dashboard share summary; distinct from the §11.2 `CustomerSegment`. */
-export const CustomerAnalysisSegmentSchema = z.object({
-  name: z.string().min(1),
-  description: z.string().optional(),
-  share: ConfidenceSchema.optional(),
-});
-
-export type CustomerAnalysisSegment = z.infer<typeof CustomerAnalysisSegmentSchema>;
-
 export const CustomerAnalysisSchema = z.object({
   segments: z.array(CustomerAnalysisSegmentSchema),
   painPoints: z.array(z.string()),
@@ -777,6 +772,22 @@ export const IpcMap = {
       limit: z.number().int().positive().max(200).optional(),
     }),
     output: z.array(EvidenceSchema),
+  },
+  'products.getDemandAnalysis': {
+    input: z.object({
+      productId: IdSchema,
+      marketId: IdSchema,
+      period: z.object({ start: IsoDateSchema, end: IsoDateSchema }),
+    }),
+    output: ProductDemandAnalysisSchema,
+  },
+  'products.getCompetitionAnalysis': {
+    input: z.object({ productId: IdSchema, marketId: IdSchema }),
+    output: ProductCompetitionAnalysisSchema,
+  },
+  'products.getCustomerAnalysis': {
+    input: z.object({ productId: IdSchema, marketId: IdSchema }),
+    output: ProductCustomerAnalysisSchema,
   },
   'social.listPosts': { input: SocialPostsListInputSchema, output: SocialPostsListResultSchema },
   'social.startCapture': {

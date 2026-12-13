@@ -5,6 +5,7 @@ export * from './events/event-bus.ts';
 export * from './services/collection-service.ts';
 export * from './services/research-service.ts';
 export * from './services/opportunity-writer.ts';
+export * from './services/product-analysis-service.ts';
 export * from './services/product-service.ts';
 export * from './services/research-run-service.ts';
 export * from './services/social-capture-service.ts';
