@@ -45,6 +45,7 @@ import { createEvidenceIpcHandlers } from './ipc/handlers/evidence';
 import { createListingsIpcHandlers } from './ipc/handlers/listings';
 import { createMarketIpcHandlers } from './ipc/handlers/market';
 import { createOpportunitiesIpcHandlers } from './ipc/handlers/opportunities';
+import { createProductsIpcHandlers } from './ipc/handlers/products';
 import { createProfitIpcHandlers } from './ipc/handlers/profit';
 import { createReportsIpcHandlers } from './ipc/handlers/reports';
 import { createResearchIpcHandlers } from './ipc/handlers/research';
@@ -599,6 +600,7 @@ async function bootstrap(): Promise<void> {
       }),
       opportunities: createOpportunitiesIpcHandlers({
         opportunities: container.core.repositories.opportunities,
+        links: container.core.repositories.productLinks,
       }),
       market: createMarketIpcHandlers({
         listings: container.core.repositories.listings,
@@ -607,6 +609,9 @@ async function bootstrap(): Promise<void> {
       }),
       listings: createListingsIpcHandlers({
         listings: container.core.repositories.listings,
+      }),
+      products: createProductsIpcHandlers({
+        products: container.core.products,
       }),
       social: createSocialIpcHandlers({
         posts: container.core.repositories.socialPosts,
