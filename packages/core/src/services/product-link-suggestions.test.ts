@@ -63,7 +63,9 @@ describe('product link suggestions', () => {
     expect(
       suggestKeywordLinks({ titles: [], keywords: [keyword], existingKeywordIds: [] }),
     ).toEqual([]);
-    expect(suggestKeywordLinks({ titles: ['Botanical wall art'], keywords: [], existingKeywordIds: [] })).toEqual([]);
+    expect(
+      suggestKeywordLinks({ titles: ['Botanical wall art'], keywords: [], existingKeywordIds: [] }),
+    ).toEqual([]);
   });
 
   it('sorts competitors by confidence then id and honours the limit', () => {

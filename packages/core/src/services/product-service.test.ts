@@ -284,9 +284,12 @@ describe('ProductService links', () => {
     keywords.ensureKeyword('ceramic mug', 'US');
 
     expect(service.suggestKeywords(product.id, 'US').map((s) => s.id)).toEqual([us.id]);
-    expect(service.suggestKeywords(product.id).map((s) => s.id).sort()).toEqual(
-      [us.id, de.id].sort(),
-    );
+    expect(
+      service
+        .suggestKeywords(product.id)
+        .map((s) => s.id)
+        .sort(),
+    ).toEqual([us.id, de.id].sort());
 
     links.upsertKeyword({
       productId: product.id,

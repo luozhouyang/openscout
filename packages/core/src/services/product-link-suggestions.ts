@@ -97,10 +97,7 @@ export function suggestKeywordLinks(input: KeywordSuggestionInput): ProductSugge
   }
 
   return suggestions
-    .sort(
-      (left, right) =>
-        right.confidence - left.confidence || compareText(left.id, right.id),
-    )
+    .sort((left, right) => right.confidence - left.confidence || compareText(left.id, right.id))
     .slice(0, limitOf(input.limit))
     .map((suggestion) => ({
       id: suggestion.id,
@@ -157,10 +154,7 @@ export function suggestCompetitorLinks(input: CompetitorSuggestionInput): Produc
   }
 
   return suggestions
-    .sort(
-      (left, right) =>
-        right.confidence - left.confidence || compareText(left.id, right.id),
-    )
+    .sort((left, right) => right.confidence - left.confidence || compareText(left.id, right.id))
     .slice(0, limitOf(input.limit))
     .map((suggestion) => ({
       id: suggestion.id,
