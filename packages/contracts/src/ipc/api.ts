@@ -29,6 +29,24 @@ import {
   TaskStatusSchema,
 } from '../domain/research.ts';
 import { PlatformListingSchema } from '../domain/product.ts';
+import {
+  ProductCompetitorLinkSchema,
+  ProductDetailSchema,
+  ProductKeywordLinkSchema,
+  ProductListInputSchema,
+  ProductListResultSchema,
+  ProductMatchListResultSchema,
+  ProductMergeInputSchema,
+  ProductOpportunityLinkSchema,
+  ProductRecordSchema,
+  ProductResolveMatchInputSchema,
+  ProductSplitInputSchema,
+  ProductSuggestionsSchema,
+  ProductUpdateCompetitorsInputSchema,
+  ProductUpdateInputSchema,
+  ProductUpdateKeywordsInputSchema,
+  ProductUpdateOpportunitiesInputSchema,
+} from '../domain/product-workspace.ts';
 import { ResearchContextSchema, ResearchRunSchema } from '../domain/research-run.ts';
 import { ReportFormatSchema, ResearchReportSchema } from '../domain/report.ts';
 import {
@@ -242,6 +260,11 @@ export const DashboardCountsSchema = z.object({
   reviews: NonNegativeIntSchema,
   opportunities: NonNegativeIntSchema,
   researchTasks: NonNegativeIntSchema,
+  products: NonNegativeIntSchema.optional(),
+  provisionalProducts: NonNegativeIntSchema.optional(),
+  pendingMerges: NonNegativeIntSchema.optional(),
+  watchProducts: NonNegativeIntSchema.optional(),
+  pursueProducts: NonNegativeIntSchema.optional(),
 });
 
 export type DashboardCounts = z.infer<typeof DashboardCountsSchema>;
@@ -436,6 +459,7 @@ export const ProfitSimulationResultSchema = z.object({
 export type ProfitSimulationResult = z.infer<typeof ProfitSimulationResultSchema>;
 
 export const ProfitSaveScenarioInputSchema = z.object({
+  productId: IdSchema.optional(),
   name: z.string().min(1),
   input: ProfitCalculationInputSchema,
   pricingStrategy: PricingStrategySchema.optional(),
@@ -481,6 +505,7 @@ export type SupplierQuoteUpsert = z.infer<typeof SupplierQuoteUpsertSchema>;
 export const ReportsListInputSchema = PaginationSchema.extend({
   taskId: IdSchema.optional(),
   opportunityId: IdSchema.optional(),
+  productId: IdSchema.optional(),
   format: ReportFormatSchema.optional(),
 });
 
@@ -488,6 +513,7 @@ export type ReportsListInput = z.infer<typeof ReportsListInputSchema>;
 
 export const ReportsExportInputSchema = z.object({
   reportId: IdSchema,
+  productIds: z.array(IdSchema).optional(),
   format: ReportFormatSchema,
 });
 
@@ -703,6 +729,54 @@ export const IpcMap = {
   },
   'dashboard.getSummary': { input: z.undefined(), output: DashboardSummarySchema },
   'listings.list': { input: ListingsListInputSchema, output: ListingsListResultSchema },
+  'products.list': { input: ProductListInputSchema, output: ProductListResultSchema },
+  'products.get': { input: z.object({ id: IdSchema }), output: ProductDetailSchema },
+  'products.update': { input: ProductUpdateInputSchema, output: ProductRecordSchema },
+  'products.merge': { input: ProductMergeInputSchema, output: ProductRecordSchema },
+  'products.split': { input: ProductSplitInputSchema, output: ProductRecordSchema },
+  'products.archive': { input: z.object({ id: IdSchema }), output: ProductRecordSchema },
+  'products.listMatches': {
+    input: z.object({
+      limit: z.number().int().positive().max(100).optional(),
+      offset: z.number().int().nonnegative().optional(),
+    }),
+    output: ProductMatchListResultSchema,
+  },
+  'products.resolveMatch': {
+    input: ProductResolveMatchInputSchema,
+    output: z.object({ merged: z.boolean() }),
+  },
+  'products.promoteOpportunity': {
+    input: z.object({ opportunityId: IdSchema }),
+    output: ProductRecordSchema,
+  },
+  'products.updateKeywords': {
+    input: ProductUpdateKeywordsInputSchema,
+    output: z.array(ProductKeywordLinkSchema),
+  },
+  'products.updateCompetitors': {
+    input: ProductUpdateCompetitorsInputSchema,
+    output: z.array(ProductCompetitorLinkSchema),
+  },
+  'products.updateOpportunities': {
+    input: ProductUpdateOpportunitiesInputSchema,
+    output: z.array(ProductOpportunityLinkSchema),
+  },
+  'products.suggestKeywords': {
+    input: z.object({ productId: IdSchema }),
+    output: ProductSuggestionsSchema,
+  },
+  'products.suggestCompetitors': {
+    input: z.object({ productId: IdSchema, marketId: IdSchema }),
+    output: ProductSuggestionsSchema,
+  },
+  'products.getEvidence': {
+    input: z.object({
+      productId: IdSchema,
+      limit: z.number().int().positive().max(200).optional(),
+    }),
+    output: z.array(EvidenceSchema),
+  },
   'social.listPosts': { input: SocialPostsListInputSchema, output: SocialPostsListResultSchema },
   'social.startCapture': {
     input: SocialStartCaptureInputSchema,
@@ -800,7 +874,7 @@ export const IpcMap = {
     output: ProfitScenarioSchema,
   },
   'profit.listScenarios': {
-    input: PaginationSchema,
+    input: PaginationSchema.extend({ productId: IdSchema.optional() }),
     output: z.array(ProfitScenarioSchema),
   },
   'profit.deleteScenario': {
