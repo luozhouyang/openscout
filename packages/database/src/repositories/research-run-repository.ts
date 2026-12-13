@@ -83,6 +83,7 @@ export interface SaveRunReportInput {
   generatedAt: string;
   evidenceIds: string[];
   opportunityIds?: string[] | undefined;
+  productIds?: string[] | undefined;
 }
 
 type ResearchRunRow = typeof researchRuns.$inferSelect;
@@ -310,6 +311,7 @@ export class ResearchRunRepository {
         runId: input.researchId,
         taskId: input.researchId,
         opportunityIdsJson: JSON.stringify(input.opportunityIds ?? []),
+        productIdsJson: JSON.stringify(input.productIds ?? []),
         format: input.format,
         filePath: input.filePath,
         generatedAt: input.generatedAt,
@@ -391,6 +393,7 @@ function toReport(row: ResearchReportRow): ResearchReport {
     id: row.id,
     taskId: row.taskId,
     opportunityIds: parseJson<string[]>(row.opportunityIdsJson, []),
+    productIds: parseJson<string[]>(row.productIdsJson, []),
     format: row.format as ResearchReport['format'],
     filePath: row.filePath,
     generatedAt: row.generatedAt,

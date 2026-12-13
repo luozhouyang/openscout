@@ -189,6 +189,7 @@ describe('database', () => {
       id: 'report-a',
       taskId: 'task-1',
       opportunityIds: ['opp-1'],
+      productIds: ['product-1'],
       format: 'markdown',
       filePath: '/tmp/report-a.md',
       generatedAt: '2026-12-01T00:00:00.000Z',
@@ -198,6 +199,7 @@ describe('database', () => {
       id: 'report-b',
       taskId: 'task-1',
       opportunityIds: ['opp-2'],
+      productIds: ['product-2'],
       format: 'pdf',
       filePath: '/tmp/report-b.pdf',
       generatedAt: '2026-12-03T00:00:00.000Z',
@@ -207,6 +209,7 @@ describe('database', () => {
       id: 'report-c',
       taskId: 'task-2',
       opportunityIds: ['opp-1', 'opp-2'],
+      productIds: ['product-1', 'product-2'],
       format: 'markdown',
       filePath: '/tmp/report-c.md',
       generatedAt: '2026-12-03T00:00:00.000Z',
@@ -241,6 +244,14 @@ describe('database', () => {
       'report-b',
       'report-d',
     ]);
+    expect(
+      research.listReportRecords({ productId: 'product-1' }).map((record) => record.id),
+    ).toEqual(['report-c', 'report-a']);
+    expect(
+      research.listReportRecords({ productId: 'product-2' }).map((record) => record.id),
+    ).toEqual(['report-c', 'report-b']);
+    expect(research.findReport('report-c')?.productIds).toEqual(['product-1', 'product-2']);
+    expect(research.findReport('report-d')?.productIds).toEqual([]);
 
     // The task-scoped MCP helper keeps its previous behavior.
     expect(research.listReports('task-1').map((record) => record.id)).toEqual([
@@ -418,6 +429,7 @@ describe('database', () => {
     ].entries()) {
       profit.saveScenario({
         id: `scenario-${index + 1}`,
+        ...(index === 1 ? {} : { productId: 'product-1' }),
         name: `Scenario ${index + 1}`,
         input,
         result,
@@ -429,6 +441,12 @@ describe('database', () => {
       'scenario-2',
       'scenario-1',
     ]);
+    expect(profit.listScenarios(50, 0, 'product-1').map((scenario) => scenario.id)).toEqual([
+      'scenario-3',
+      'scenario-1',
+    ]);
+    expect(profit.findScenario('scenario-1')?.productId).toBe('product-1');
+    expect(profit.findScenario('scenario-2')?.productId).toBeUndefined();
     expect(profit.deleteScenario('scenario-2')).toBe(true);
     expect(profit.findScenario('scenario-2')).toBeUndefined();
     expect(profit.deleteScenario('scenario-2')).toBe(false);

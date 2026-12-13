@@ -52,6 +52,7 @@ export type ReportsIpcHandlers = {
 
 export interface ReportListQuery {
   taskId?: string | undefined;
+  productId?: string | undefined;
   format?: ReportFormat | undefined;
   limit?: number | undefined;
   offset?: number | undefined;
@@ -169,6 +170,7 @@ export function buildPersistedReportDocument(
       description: opportunity.description,
     })),
     opportunityIds: report.opportunityIds,
+    productIds: report.productIds ?? [],
     evidenceIds: report.evidenceIds,
   };
 }
@@ -237,6 +239,7 @@ export function createReportsIpcHandlers(dependencies: ReportsIpcDependencies): 
       // `limit` always counts matching rows rather than pre-filter rows.
       const query: ReportListQuery = {
         ...(input.taskId === undefined ? {} : { taskId: input.taskId }),
+        ...(input.productId === undefined ? {} : { productId: input.productId }),
         ...(input.format === undefined ? {} : { format: input.format }),
         ...(opportunityId === undefined ? { limit, offset } : {}),
       };
@@ -259,10 +262,11 @@ export function createReportsIpcHandlers(dependencies: ReportsIpcDependencies): 
       }
 
       try {
-        return await service.export(
-          input.format,
-          buildPersistedReportDocument(report, loadSources(report, dependencies)),
-        );
+        const document = buildPersistedReportDocument(report, loadSources(report, dependencies));
+        return await service.export(input.format, {
+          ...document,
+          ...(input.productIds === undefined ? {} : { productIds: input.productIds }),
+        });
       } catch (error) {
         throw asAppError(error);
       }
