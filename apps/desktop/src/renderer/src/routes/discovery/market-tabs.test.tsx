@@ -30,7 +30,7 @@ describe('MarketTab', () => {
   it('queries only the market sub-tab selected in the hash, with the full trend window', () => {
     renderMarketTab('#/discovery/market?tab=trend');
 
-    expect(screen.getByRole('tab', { name: 'Demand trends', exact: true })).toHaveAttribute(
+    expect(screen.getByRole('tab', { name: 'Demand trends' })).toHaveAttribute(
       'aria-selected',
       'true',
     );
@@ -46,7 +46,7 @@ describe('MarketTab', () => {
   it('uses the market selected in the MarketSelector for the active sub-tab query', async () => {
     renderMarketTab('#/discovery/market?tab=trend');
 
-    const selector = screen.getByRole('group', { name: 'Select market', exact: true });
+    const selector = screen.getByRole('group', { name: 'Select market' });
     const germany = within(selector).getByRole('button', { name: /Germany/ });
 
     await userEvent.click(germany);
@@ -57,7 +57,7 @@ describe('MarketTab', () => {
       limit: 200,
     });
 
-    await userEvent.click(screen.getByRole('tab', { name: 'Customers', exact: true }));
+    await userEvent.click(screen.getByRole('tab', { name: 'Customers' }));
 
     expect(useIpcQueryMock).toHaveBeenCalledWith('market.getCustomer', {
       marketId: 'DE',
