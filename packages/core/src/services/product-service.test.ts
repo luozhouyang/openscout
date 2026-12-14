@@ -10,6 +10,7 @@ import {
   ProductLinkRepository,
   ProductRepository,
   ProfitRepository,
+  SellerRepository,
   SocialPostListingRepository,
 } from '@product-scout/database';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -28,6 +29,7 @@ let opportunities: OpportunityRepository;
 let observations: ObservationRepository;
 let evidence: EvidenceRepository;
 let profits: ProfitRepository;
+let sellers: SellerRepository;
 let socialLinks: SocialPostListingRepository;
 
 beforeEach(() => {
@@ -42,6 +44,7 @@ beforeEach(() => {
   observations = new ObservationRepository(handle.db);
   evidence = new EvidenceRepository(handle.db);
   profits = new ProfitRepository(handle.db);
+  sellers = new SellerRepository(handle.db);
   socialLinks = new SocialPostListingRepository(handle.db);
   service = new ProductService({
     db: handle.db,
@@ -55,6 +58,7 @@ beforeEach(() => {
     keywords,
     niches,
     observations,
+    sellers,
     socialLinks,
   });
 });
@@ -63,7 +67,7 @@ afterEach(() => {
   handle.close();
 });
 
-function seedListing(id: string, title = `Linen tote ${id}`) {
+function seedListing(id: string, title = `Linen tote ${id}`, sellerId?: string) {
   return listings.upsert({
     id,
     platformId: 'etsy',
@@ -74,6 +78,7 @@ function seedListing(id: string, title = `Linen tote ${id}`) {
     currency: 'USD',
     imageUrls: [],
     attributes: {},
+    ...(sellerId === undefined ? {} : { sellerId }),
     firstSeenAt: '2026-12-01T00:00:00.000Z',
     lastSeenAt: '2026-12-09T00:00:00.000Z',
   });
@@ -203,6 +208,47 @@ describe('ProductService detail', () => {
 
     expect(service.getEvidence(product.id).map((row) => row.id)).toEqual(['ev-2', 'ev-1']);
     expect(detailOf(product.id).evidenceIds).toEqual(['ev-1', 'ev-2']);
+  });
+});
+
+describe('ProductService seller enrichment', () => {
+  it('enriches product rows and detail listings with seller display names', () => {
+    sellers.upsert({ id: 's1', platform: 'etsy', externalId: 'shop-1', name: 'Linen Lab' });
+    seedListing('l1', 'Linen tote l1', 's1');
+    const product = products.create({
+      id: 'p1',
+      canonicalName: 'Linen tote',
+      productType: 'unknown',
+      attributes: {},
+      status: 'provisional',
+      decision: 'undecided',
+    });
+    listings.upsert({ ...listings.findById('l1')!, productId: product.id });
+
+    const rows = service.list({ limit: 10, offset: 0 });
+    expect(rows.items.find((row) => row.id === product.id)?.sellers).toEqual([
+      { id: 's1', platform: 'etsy', name: 'Linen Lab' },
+    ]);
+
+    const detail = service.get(product.id);
+    expect(detail?.listings[0]?.seller).toEqual({ id: 's1', platform: 'etsy', name: 'Linen Lab' });
+    expect(detail?.listings[0]?.sellerId).toBe('s1');
+  });
+
+  it('omits seller summaries when a product has none', () => {
+    seedListing('l1');
+    const product = products.create({
+      id: 'p1',
+      canonicalName: 'Linen tote',
+      productType: 'unknown',
+      attributes: {},
+      status: 'provisional',
+      decision: 'undecided',
+    });
+    listings.upsert({ ...listings.findById('l1')!, productId: product.id });
+
+    expect(service.list({ limit: 10, offset: 0 }).items[0]?.sellers).toBeUndefined();
+    expect(service.get(product.id)?.listings[0]?.seller).toBeUndefined();
   });
 });
 

@@ -375,6 +375,7 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
       opportunities: repositories.opportunities,
       keywords: repositories.keywords,
       niches: repositories.niches,
+      sellers: repositories.sellers,
     });
     // Startup backfill: existing listings get a provisional product so the
     // product workspace is populated on first open. Failures propagate.

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 
 import type {
   Evidence,
+  ListingSellerSummary,
   PlatformListing,
   ProductCompetitorLink,
   ProductDetail,
@@ -33,12 +34,14 @@ import {
   ProductRepository,
   ProfitRepository,
   ReviewRepository,
+  SellerRepository,
   SocialPostListingRepository,
   type DatabaseClient,
   type ListingRecord,
   type ProductListQuery,
   type ProductListRowRecord,
   type ProductRecord as StoredProductRecord,
+  type SellerRecord,
 } from '@product-scout/database';
 import { AppError, newId } from '@product-scout/shared';
 
@@ -68,6 +71,7 @@ export interface ProductServiceDeps {
   niches?: NicheRepository;
   observations?: ObservationRepository;
   reviews?: ReviewRepository;
+  sellers?: SellerRepository | undefined;
   socialLinks?: SocialPostListingRepository;
   now?: () => string;
   createId?: () => string;
@@ -133,6 +137,7 @@ export class ProductService {
   private readonly niches: NicheRepository;
   private readonly observations: ObservationRepository;
   private readonly reviews: ReviewRepository;
+  private readonly sellers: SellerRepository;
   private readonly socialLinks: SocialPostListingRepository;
   private readonly now: () => string;
   private readonly createId: () => string;
@@ -150,6 +155,7 @@ export class ProductService {
     this.niches = deps.niches ?? new NicheRepository(deps.db);
     this.observations = deps.observations ?? new ObservationRepository(deps.db);
     this.reviews = deps.reviews ?? new ReviewRepository(deps.db);
+    this.sellers = deps.sellers ?? new SellerRepository(deps.db);
     this.socialLinks = deps.socialLinks ?? new SocialPostListingRepository(deps.db);
     this.now = deps.now ?? (() => new Date().toISOString());
     this.createId = deps.createId ?? newId;
@@ -163,7 +169,28 @@ export class ProductService {
       offset: options.offset ?? 0,
     });
 
-    return { items: result.items.map(toSummary), total: result.total };
+    const sellersByProduct = new Map<string, ListingSellerSummary[]>();
+    for (const row of this.listings.listSellerSummariesByProductIds(
+      result.items.map((item) => item.id),
+    )) {
+      const current = sellersByProduct.get(row.productId);
+      if (current === undefined) {
+        sellersByProduct.set(row.productId, [row.seller]);
+      } else {
+        current.push(row.seller);
+      }
+    }
+
+    return {
+      items: result.items.map((row) => {
+        const sellers = sellersByProduct.get(row.id);
+        return {
+          ...toSummary(row),
+          ...(sellers === undefined ? {} : { sellers }),
+        };
+      }),
+      total: result.total,
+    };
   }
 
   /** Detail view, or undefined when the product does not exist. */
@@ -176,9 +203,28 @@ export class ProductService {
     const warnings: string[] = [];
     const listings = this.listings.listByProduct(id);
 
+    const sellerIds = [
+      ...new Set(
+        listings
+          .map((listing) => listing.sellerId)
+          .filter((sellerId): sellerId is string => sellerId !== undefined),
+      ),
+    ];
+    const sellerSummaries = new Map(
+      this.sellers
+        .findByIds(sellerIds)
+        .map((seller) => [seller.id, toListingSellerSummary(seller)]),
+    );
+    const enrichedListings = listings.map((listing) =>
+      toPlatformListing(
+        listing,
+        listing.sellerId === undefined ? undefined : sellerSummaries.get(listing.sellerId),
+      ),
+    );
+
     return {
       product: toProductRecord(product),
-      listings: listings.map(toPlatformListing),
+      listings: enrichedListings,
       keywords: this.keywordLinks(id, warnings),
       competitors: this.competitorLinks(id, warnings),
       opportunities: this.opportunityLinks(id, warnings),
@@ -1166,7 +1212,7 @@ function toProductRecord(product: StoredProductRecord): ProductRecord {
   };
 }
 
-function toPlatformListing(listing: ListingRecord): PlatformListing {
+function toPlatformListing(listing: ListingRecord, seller?: ListingSellerSummary): PlatformListing {
   return {
     id: listing.id,
     ...(listing.productId === undefined ? {} : { productId: listing.productId }),
@@ -1178,6 +1224,7 @@ function toPlatformListing(listing: ListingRecord): PlatformListing {
     ...(listing.price === undefined ? {} : { price: listing.price }),
     ...(listing.currency === undefined ? {} : { currency: listing.currency }),
     ...(listing.sellerId === undefined ? {} : { sellerId: listing.sellerId }),
+    ...(seller === undefined ? {} : { seller }),
     ...(listing.category === undefined ? {} : { category: listing.category }),
     imageUrls: listing.imageUrls,
     attributes: listing.attributes,
@@ -1201,5 +1248,16 @@ function toSummary(row: ProductListRowRecord): ProductSummary {
     ...(row.profitMargin === undefined ? {} : { profitMargin: row.profitMargin }),
     ...(row.firstSeenAt === undefined ? {} : { firstSeenAt: row.firstSeenAt }),
     ...(row.lastSeenAt === undefined ? {} : { lastSeenAt: row.lastSeenAt }),
+  };
+}
+
+/** Display projection of a persisted seller, absent fields staying absent. */
+function toListingSellerSummary(seller: SellerRecord): ListingSellerSummary {
+  return {
+    id: seller.id,
+    ...(seller.platform === undefined ? {} : { platform: seller.platform }),
+    ...(seller.name === undefined ? {} : { name: seller.name }),
+    ...(seller.shopUrl === undefined ? {} : { shopUrl: seller.shopUrl }),
+    ...(seller.logoUrl === undefined ? {} : { logoUrl: seller.logoUrl }),
   };
 }
