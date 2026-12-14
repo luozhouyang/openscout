@@ -1,9 +1,9 @@
-import { and, asc, desc, eq, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, ne, sql } from 'drizzle-orm';
 
-import type { JsonObject } from '@product-scout/contracts';
+import type { JsonObject, ListingSellerSummary } from '@product-scout/contracts';
 
 import type { DatabaseClient } from '../client.ts';
-import { platformListings } from '../schema/index.ts';
+import { platformListings, sellers } from '../schema/index.ts';
 import { escapeFtsQuery } from '../schema/fts.ts';
 import { parseJson, stringifyJson } from './json.ts';
 
@@ -56,6 +56,11 @@ export interface ListListingsPageResult {
   items: ListingRecord[];
   /** Rows matching the filters before pagination. */
   total: number;
+}
+
+export interface ProductSellerRecord {
+  productId: string;
+  seller: ListingSellerSummary;
 }
 
 export interface MatchCandidateQuery {
@@ -183,6 +188,42 @@ export class ListingRepository {
       .limit(limit)
       .all()
       .map(toRecord);
+  }
+
+  /** Distinct seller summaries for a page of products; one query, no N+1. */
+  listSellerSummariesByProductIds(productIds: readonly string[]): ProductSellerRecord[] {
+    const ids = [...new Set(productIds.map((id) => id.trim()).filter((id) => id.length > 0))];
+    if (ids.length === 0) {
+      return [];
+    }
+
+    const rows = this.db
+      .selectDistinct({
+        productId: platformListings.productId,
+        id: sellers.id,
+        platform: sellers.platform,
+        name: sellers.name,
+        shopUrl: sellers.shopUrl,
+        logoUrl: sellers.logoUrl,
+      })
+      .from(platformListings)
+      .innerJoin(sellers, eq(sellers.id, platformListings.sellerId))
+      .where(inArray(platformListings.productId, ids))
+      .orderBy(asc(platformListings.productId), asc(sellers.id))
+      .all();
+
+    return rows
+      .filter((row): row is typeof row & { productId: string } => row.productId !== null)
+      .map((row) => ({
+        productId: row.productId,
+        seller: {
+          id: row.id,
+          ...(row.platform === null ? {} : { platform: row.platform }),
+          ...(row.name === null ? {} : { name: row.name }),
+          ...(row.shopUrl === null ? {} : { shopUrl: row.shopUrl }),
+          ...(row.logoUrl === null ? {} : { logoUrl: row.logoUrl }),
+        },
+      }));
   }
 
   /**

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createDatabase } from '../client.ts';
 import { ListingRepository } from './listing-repository.ts';
+import { SellerRepository } from './seller-repository.ts';
 
 let handle: ReturnType<typeof createDatabase>;
 let repository: ListingRepository;
@@ -21,6 +22,7 @@ function seed(input: {
   platformId?: string;
   externalId?: string;
   title: string;
+  sellerId?: string;
   lastSeenAt: string;
 }): void {
   repository.upsert({
@@ -32,6 +34,7 @@ function seed(input: {
     title: input.title,
     price: 12.5,
     currency: 'USD',
+    ...(input.sellerId === undefined ? {} : { sellerId: input.sellerId }),
     imageUrls: [],
     attributes: {},
     firstSeenAt: '2026-12-01T00:00:00.000Z',
@@ -146,5 +149,25 @@ describe('ListingRepository.listPage', () => {
       items: [],
       total: 0,
     });
+  });
+});
+
+describe('ListingRepository.listSellerSummariesByProductIds', () => {
+  it('returns distinct seller summaries per product and ignores missing sellers', () => {
+    const sellers = new SellerRepository(handle.db);
+    sellers.upsert({ id: 's1', platform: 'etsy', externalId: 'shop-1', name: 'Linen Lab' });
+    sellers.upsert({ id: 's2', platform: 'temu', externalId: 'shop-2', name: 'Temu Home' });
+    seed({ id: 'l1', productId: 'p1', title: 'Linen tote', sellerId: 's1', lastSeenAt: '2026-12-01T00:00:00.000Z' });
+    seed({ id: 'l2', productId: 'p1', title: 'Linen bag', sellerId: 's1', lastSeenAt: '2026-12-01T00:00:00.000Z' });
+    seed({ id: 'l3', productId: 'p1', title: 'Temu tote', sellerId: 's2', lastSeenAt: '2026-12-01T00:00:00.000Z' });
+    seed({ id: 'l4', productId: 'p2', title: 'Other', sellerId: 's2', lastSeenAt: '2026-12-01T00:00:00.000Z' });
+    seed({ id: 'l5', productId: 'p1', title: 'No seller', lastSeenAt: '2026-12-01T00:00:00.000Z' });
+    seed({ id: 'l6', productId: 'p1', title: 'Dangling seller', sellerId: 'missing', lastSeenAt: '2026-12-01T00:00:00.000Z' });
+
+    expect(repository.listSellerSummariesByProductIds(['p1'])).toEqual([
+      { productId: 'p1', seller: { id: 's1', platform: 'etsy', name: 'Linen Lab' } },
+      { productId: 'p1', seller: { id: 's2', platform: 'temu', name: 'Temu Home' } },
+    ]);
+    expect(repository.listSellerSummariesByProductIds([])).toEqual([]);
   });
 });
