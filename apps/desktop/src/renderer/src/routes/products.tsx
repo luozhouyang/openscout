@@ -26,6 +26,7 @@ import {
   type ProductView,
 } from '../features/products/product-filters';
 import { ProductTable } from '../features/products/product-table';
+import { EntityDrawer, type EntityDrawerTarget } from '../features/products/entity-drawer';
 import { useIpcQuery } from '../hooks/use-ipc-query';
 import { useT } from '../i18n';
 import { invokeIpc } from '../lib/ipc';
@@ -94,6 +95,7 @@ export function ProductsPage() {
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
   const [mergeSelection, setMergeSelection] = useState<ProductSummary[] | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [drawerTarget, setDrawerTarget] = useState<EntityDrawerTarget | null>(null);
 
   const platformsQuery = useIpcQuery('platforms.list');
   const platforms: readonly Platform[] = Array.isArray(platformsQuery.data)
@@ -483,10 +485,12 @@ export function ProductsPage() {
               selectedIds={selectedIds}
               onToggleRow={toggleRow}
               onToggleAll={toggleAll}
+              onOpenDrawer={setDrawerTarget}
             />
           )}
         </>
       )}
+      <EntityDrawer target={drawerTarget} onClose={() => setDrawerTarget(null)} />
     </PageShell>
   );
 }

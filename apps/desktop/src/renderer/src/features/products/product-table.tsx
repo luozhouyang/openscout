@@ -1,5 +1,6 @@
 import type { Platform, ProductDecision, ProductSummary } from '@product-scout/contracts';
 import { Badge } from '@product-scout/ui/components/badge';
+import { Button } from '@product-scout/ui/components/button';
 import {
   Table,
   TableBody,
@@ -11,6 +12,7 @@ import {
 
 import { useT } from '../../i18n';
 import { MISSING_VALUE, formatDate, formatMargin, formatPriceRanges } from './format';
+import type { EntityDrawerTarget } from './entity-drawer';
 
 type BadgeVariant = 'default' | 'secondary' | 'destructive' | 'outline' | 'ghost';
 
@@ -27,6 +29,7 @@ interface ProductTableProps {
   selectedIds: ReadonlySet<string>;
   onToggleRow: (id: string) => void;
   onToggleAll: (selected: boolean) => void;
+  onOpenDrawer: (target: EntityDrawerTarget) => void;
 }
 
 /**
@@ -39,6 +42,7 @@ export function ProductTable({
   selectedIds,
   onToggleRow,
   onToggleAll,
+  onOpenDrawer,
 }: ProductTableProps) {
   const t = useT();
   const allSelected = rows.length > 0 && rows.every((row) => selectedIds.has(row.id));
@@ -91,7 +95,8 @@ export function ProductTable({
                 <TableCell className="max-w-72">
                   <a
                     href={`#/products/${row.id}`}
-                    className="line-clamp-2 font-medium underline-offset-3 hover:underline"
+                    title={row.canonicalName}
+                    className="block max-w-[22rem] truncate font-medium underline-offset-3 hover:underline"
                   >
                     {row.canonicalName}
                   </a>
@@ -124,21 +129,25 @@ export function ProductTable({
                   })}
                 </TableCell>
                 <TableCell className="tabular-nums">
-                  {row.reviewCount === undefined ? (
-                    MISSING_VALUE
-                  ) : (
-                    <span
-                      title={
-                        row.reviewCoverage < 1
-                          ? t('products.reviews.coverage', {
-                              percent: Math.round(row.reviewCoverage * 100),
-                            })
-                          : undefined
-                      }
-                    >
-                      {row.reviewCount}
-                    </span>
-                  )}
+                  <Button
+                    type="button"
+                    variant="link"
+                    size="sm"
+                    className="h-auto p-0 tabular-nums"
+                    aria-label={t('products.drawer.reviews.openAria', { name: row.canonicalName })}
+                    title={
+                      row.reviewCount === undefined || row.reviewCoverage >= 1
+                        ? undefined
+                        : t('products.reviews.coverage', {
+                            percent: Math.round(row.reviewCoverage * 100),
+                          })
+                    }
+                    onClick={() => {
+                      onOpenDrawer({ kind: 'reviews', productId: row.id, productName: row.canonicalName });
+                    }}
+                  >
+                    {row.reviewCount ?? MISSING_VALUE}
+                  </Button>
                 </TableCell>
                 <TableCell className="tabular-nums">
                   {row.opportunityScore ?? MISSING_VALUE}

@@ -53,6 +53,22 @@ beforeEach(() => {
     if (channel === 'products.list') return queryResult({ items: [row], total: 1 });
     if (channel === 'products.listMatches') return queryResult({ groups: [], total: 0 });
     if (channel === 'platforms.list') return queryResult([]);
+    if (channel === 'products.getReviewSummary') {
+      return queryResult({
+        status: 'ok',
+        collectedReviewCount: 12,
+        declaredReviewCount: 40,
+        reviewCoverage: 0.8,
+        averageRating: 4.5,
+        ratingDistribution: [
+          { rating: 5, count: 7 },
+          { rating: 4, count: 5 },
+        ],
+        themes: [{ name: 'soft linen', sentiment: 'positive', count: 2, evidenceIds: ['ev1'] }],
+        warnings: [],
+        evidenceIds: ['ev1'],
+      });
+    }
     return queryResult(undefined);
   });
 });
@@ -174,5 +190,22 @@ describe('ProductsPage', () => {
     });
     // The failed batch keeps the selection so the user can retry.
     expect(screen.getByRole('checkbox', { name: 'Select Linen tote' })).toBeChecked();
+  });
+
+  it('opens the review summary drawer from the reviews cell and truncates the title', async () => {
+    render(
+      <I18nProvider initialLocale="en">
+        <ProductsPage />
+      </I18nProvider>,
+    );
+
+    const title = screen.getByRole('link', { name: 'Linen tote' });
+    expect(title).toHaveAttribute('href', '#/products/p1');
+    expect(title.className).toContain('truncate');
+
+    await userEvent.click(screen.getByRole('button', { name: 'View reviews for Linen tote' }));
+    expect(await screen.findByText('4.5')).toBeInTheDocument();
+    expect(screen.getByText(/soft linen/)).toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: 'Details' })).not.toBeInTheDocument();
   });
 });
