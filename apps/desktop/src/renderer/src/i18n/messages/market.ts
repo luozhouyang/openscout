@@ -46,8 +46,6 @@ export const zh: Record<string, string> = {
   'metric.confidence': '置信度',
   'metric.averagePrice': '平均价格',
 
-  'overview.page.title': '市场概览',
-  'overview.page.description': '{market} 的刊登、卖家、价格和关键词覆盖情况。',
   'overview.subject': '市场概览',
   'overview.loading': '正在加载市场概览…',
   'overview.empty.title': '暂无市场概览',
@@ -72,8 +70,6 @@ export const zh: Record<string, string> = {
   'overview.source':
     '来源：{market} 的 {channel}。计数反映已采集的刊登；关键词反映已采集的观察记录。数值不是销量预估。',
 
-  'customer.page.title': '客户分析',
-  'customer.page.description': '{market} 基于评论的细分人群、痛点和购买动机。',
   'customer.subject': '客户分析',
   'customer.loading': '正在加载客户分析…',
   'customer.empty.title': '暂无客户分析',
@@ -94,8 +90,6 @@ export const zh: Record<string, string> = {
   'customer.motivations.description': '客户购买或拒绝产品的原因。',
   'customer.motivations.empty': '未报告购买动机。',
 
-  'competition.page.title': '竞争分析',
-  'competition.page.description': '{market} 的竞争对手数量、价格区间以及评论/刊登集中度。',
   'competition.subject': '竞争分析',
   'competition.loading': '正在加载竞争分析…',
   'competition.empty.title': '暂无竞争分析',
@@ -124,8 +118,6 @@ export const zh: Record<string, string> = {
   'competition.caveat.description':
     '集中度根据评论数量和刊登数量计算，而非按件数或收入的销量。数值高意味着少数竞争对手主导了已采集的评论/刊登活动；这并不能证明他们主导了销售。',
 
-  'trend.page.title': '趋势分析',
-  'trend.page.description': '{market} 的关键词随时间变化的观察记录。',
   'trend.subject': '趋势分析',
   'trend.loading': '正在加载趋势观察记录…',
   'trend.empty.title': '暂无趋势观察记录',
@@ -207,8 +199,6 @@ export const en: Record<string, string> = {
   'metric.confidence': 'Confidence',
   'metric.averagePrice': 'Average price',
 
-  'overview.page.title': 'Market Overview',
-  'overview.page.description': 'Listing, seller, price and keyword coverage for {market}.',
   'overview.subject': 'Market overview',
   'overview.loading': 'Loading market overview…',
   'overview.empty.title': 'No market overview yet',
@@ -236,8 +226,6 @@ export const en: Record<string, string> = {
   'overview.source':
     'Source: {channel} for {market}. Counts reflect collected listings; keywords reflect collected observations. Values are not sales estimates.',
 
-  'customer.page.title': 'Customer Analysis',
-  'customer.page.description': 'Review-backed segments, pain points and motivations for {market}.',
   'customer.subject': 'Customer analysis',
   'customer.loading': 'Loading customer analysis…',
   'customer.empty.title': 'No customer analysis yet',
@@ -259,9 +247,6 @@ export const en: Record<string, string> = {
   'customer.motivations.description': 'Reasons customers give for buying or rejecting products.',
   'customer.motivations.empty': 'No motivations reported.',
 
-  'competition.page.title': 'Competition Analysis',
-  'competition.page.description':
-    'Competitor counts, price bands and review/listing concentration for {market}.',
   'competition.subject': 'Competition analysis',
   'competition.loading': 'Loading competition analysis…',
   'competition.empty.title': 'No competition analysis yet',
@@ -294,8 +279,6 @@ export const en: Record<string, string> = {
   'competition.caveat.description':
     'Concentration is calculated from review counts and listing counts, not from unit or revenue sales. A high value means a few competitors dominate collected review/listing activity; it does not prove they dominate sales.',
 
-  'trend.page.title': 'Trend Analysis',
-  'trend.page.description': 'Keyword observations over time for {market}.',
   'trend.subject': 'Trend analysis',
   'trend.loading': 'Loading trend observations…',
   'trend.empty.title': 'No trend observations yet',

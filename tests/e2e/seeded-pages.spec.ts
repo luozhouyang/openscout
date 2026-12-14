@@ -271,8 +271,17 @@ test('seeded reports, opportunity and market pages render persisted data', async
 
     // Market overview: counts come from the seeded USD listing and US keyword.
     // The sales card must stay unavailable instead of showing a fabricated 0.
-    await goTo(page, '#/market/overview');
-    await expect(page.getByRole('heading', { name: 'Market Overview', exact: true })).toBeVisible();
+    // The overview is a sub-tab of discovery's "Market & trends" tab now; the
+    // old standalone `#/market/overview` route is gone.
+    await goTo(page, '#/discovery/market?tab=overview');
+    await expect(page.getByRole('heading', { name: 'Discovery', exact: true })).toBeVisible();
+    await expect(
+      page.getByRole('tab', { name: 'Market & trends', exact: true }),
+    ).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('tab', { name: 'Overview', exact: true })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
     await expect(marketCard(page, 'Listings').locator('[data-slot="card-content"] p')).toHaveText(
       '1',
     );
@@ -288,8 +297,15 @@ test('seeded reports, opportunity and market pages render persisted data', async
 
     // Trend: four persisted observations plot as a real chart; an empty state
     // would be the only honest alternative, never a flat zero line.
-    await goTo(page, '#/market/trend');
-    await expect(page.getByRole('heading', { name: 'Trend Analysis', exact: true })).toBeVisible();
+    await goTo(page, '#/discovery/market?tab=trend');
+    await expect(page.getByRole('heading', { name: 'Discovery', exact: true })).toBeVisible();
+    await expect(
+      page.getByRole('tab', { name: 'Market & trends', exact: true }),
+    ).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('tab', { name: 'Demand trends', exact: true })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
     await expect(page.getByText('4 observations', { exact: true })).toBeVisible();
     await expect(page.getByText('1 keyword', { exact: true })).toBeVisible();
     await expect(page.getByRole('img', { name: 'Keyword trend line chart' })).toBeVisible();

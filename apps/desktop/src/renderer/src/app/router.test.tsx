@@ -38,7 +38,14 @@ describe('navigation/route parity', () => {
   it('does not register legacy discovery and market paths', () => {
     expect(resolveRoute('/discovery/trending')).toBe(NotFoundPage);
     expect(resolveRoute('/discovery')).toBe(NotFoundPage);
-    expect(resolveRoute('/market/customer')).toBe(NotFoundPage);
+    for (const path of [
+      '/market/overview',
+      '/market/customer',
+      '/market/competition',
+      '/market/trend',
+    ]) {
+      expect(resolveRoute(path), path).toBe(NotFoundPage);
+    }
   });
 
   it('normalizes hash paths to canonical routes', () => {

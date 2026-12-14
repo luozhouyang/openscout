@@ -51,9 +51,6 @@ export const zh: Record<string, string> = {
   'niches.title': '新兴细分市场',
   'niches.description': '需求增长快于竞争的新兴细分市场集群。',
 
-  'trending.title': '趋势产品',
-  'trending.description': '在已连接市场中需求信号上升的产品。',
-
   'filters.aria': '机会筛选',
   'filters.platform': '平台',
   'filters.allPlatforms': '全部平台',
@@ -219,9 +216,6 @@ export const en: Record<string, string> = {
 
   'niches.title': 'Emerging Niches',
   'niches.description': 'Niche clusters whose demand is growing faster than their competition.',
-
-  'trending.title': 'Trending Products',
-  'trending.description': 'Products with rising demand signals across the connected marketplaces.',
 
   'filters.aria': 'Opportunity filters',
   'filters.platform': 'Platform',

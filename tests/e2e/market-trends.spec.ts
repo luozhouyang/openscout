@@ -11,11 +11,14 @@ import { seedDesktopUserData } from './seed-desktop.ts';
 /**
  * Market trend scoping E2E.
  *
- * `market.getTrends` must plot only the selected market's tagged keywords.
- * The seed helper writes a US keyword with four trend points and a DE keyword
- * with two, so switching the market selector from US to DE must replace the
- * series (4 observations → 2) instead of relabelling the other market's data.
- * Every number asserted here comes from the seed helper; nothing is invented.
+ * The demand trends view lives in the discovery page's "Market & trends" tab
+ * (`#/discovery/market?tab=trend`); the old standalone `#/market/trend` route
+ * is gone. `market.getTrends` must plot only the selected market's tagged
+ * keywords. The seed helper writes a US keyword with four trend points and a DE
+ * keyword with two, so switching the market selector from US to DE must replace
+ * the series (4 observations → 2) instead of relabelling the other market's
+ * data. Every number asserted here comes from the seed helper; nothing is
+ * invented.
  */
 
 const PROJECT_ROOT = process.cwd();
@@ -164,8 +167,15 @@ test('market trend data is scoped to the selected market', async () => {
     await expect(page).toHaveTitle('Product Intelligence', { timeout: 30_000 });
     await switchToEnglish(page);
 
-    await goTo(page, '#/market/trend');
-    await expect(page.getByRole('heading', { name: 'Trend Analysis', exact: true })).toBeVisible();
+    await goTo(page, '#/discovery/market?tab=trend');
+    await expect(page.getByRole('heading', { name: 'Discovery', exact: true })).toBeVisible();
+    await expect(
+      page.getByRole('tab', { name: 'Market & trends', exact: true }),
+    ).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('tab', { name: 'Demand trends', exact: true })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
 
     const selector = page.getByRole('group', { name: 'Select market', exact: true });
     const usButton = selector.getByRole('button').filter({ hasText: 'United States' });
@@ -186,9 +196,9 @@ test('market trend data is scoped to the selected market', async () => {
       timeout: 30_000,
     });
     await expect(page.getByText('1 keyword', { exact: true })).toBeVisible();
-    await expect(
-      page.getByText('Keyword observations over time for Germany.', { exact: true }),
-    ).toBeVisible();
+    // Exactly one market stays selected; the merged tab has no per-route header,
+    // so the pressed selector is the market-scoping signal to assert.
+    await expect(usButton).toHaveAttribute('aria-pressed', 'false');
     await expect(page.getByText(US_OBSERVATIONS, { exact: true })).toHaveCount(0);
     await expect(page.getByText('No trend observations yet', { exact: true })).toHaveCount(0);
 
