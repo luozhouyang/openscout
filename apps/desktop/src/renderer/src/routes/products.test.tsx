@@ -164,8 +164,33 @@ describe('ProductsPage', () => {
       </I18nProvider>,
     );
     expect(screen.queryByRole('columnheader', { name: 'Status' })).not.toBeInTheDocument();
-    expect(screen.getAllByText('Watch').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('Needs verification').length).toBeGreaterThan(0);
+    // Scope to the product row: the same labels also appear in the view navigation.
+    const productRow = screen.getByRole('link', { name: 'Linen tote' }).closest('tr');
+    if (productRow === null) throw new Error('product row not found');
+    expect(within(productRow).getByText('Watch')).toBeInTheDocument();
+    expect(within(productRow).getByText('Needs verification')).toBeInTheDocument();
+  });
+
+  it('shows only the decision badge for a confirmed product', () => {
+    useIpcQueryMock.mockImplementation((channel: string) => {
+      if (channel === 'products.list') {
+        return queryResult({ items: [{ ...row, status: 'confirmed' }], total: 1 });
+      }
+      if (channel === 'products.listMatches') return queryResult({ groups: [], total: 0 });
+      if (channel === 'platforms.list') return queryResult([]);
+      return queryResult(undefined);
+    });
+
+    render(
+      <I18nProvider initialLocale="en">
+        <ProductsPage />
+      </I18nProvider>,
+    );
+
+    const productRow = screen.getByRole('link', { name: 'Linen tote' }).closest('tr');
+    if (productRow === null) throw new Error('product row not found');
+    expect(within(productRow).getByText('Watch')).toBeInTheDocument();
+    expect(within(productRow).queryByText('Needs verification')).not.toBeInTheDocument();
   });
 
   it('links to the collected-listings page from the product header', () => {
