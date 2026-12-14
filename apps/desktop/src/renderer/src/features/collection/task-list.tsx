@@ -17,13 +17,14 @@ import { formatCollectionDate } from './format';
 /** Recent collection tasks shown in the workspace panel. */
 export const COLLECTION_TASK_LIMIT = 50;
 
-type TaskAction = 'start' | 'pause' | 'resume' | 'cancel';
+type TaskAction = 'start' | 'pause' | 'resume' | 'cancel' | 'retry';
 
 const ACTION_LABEL_KEYS: Record<TaskAction, string> = {
   start: 'collection.tasks.start',
   pause: 'collection.tasks.pause',
   resume: 'collection.tasks.resume',
   cancel: 'collection.tasks.cancel',
+  retry: 'collection.tasks.retryHandled',
 };
 
 const ACTION_PENDING_KEYS: Record<TaskAction, string> = {
@@ -31,6 +32,7 @@ const ACTION_PENDING_KEYS: Record<TaskAction, string> = {
   pause: 'collection.tasks.pausing',
   resume: 'collection.tasks.resuming',
   cancel: 'collection.tasks.cancelling',
+  retry: 'collection.tasks.retrying',
 };
 
 function statusVariant(status: TaskStatus): 'destructive' | 'secondary' | 'outline' | 'default' {
@@ -59,6 +61,10 @@ function availableActions(status: TaskStatus): readonly TaskAction[] {
       return ['pause', 'cancel'];
     case 'paused':
       return ['resume', 'cancel'];
+    case 'failed':
+      // The user confirms they handled the captcha/access block; the retry
+      // clears the extension's persisted pause for the task's platforms.
+      return ['retry'];
     default:
       return [];
   }
@@ -78,6 +84,9 @@ async function runTaskAction(action: TaskAction, taskId: string): Promise<void> 
       return;
     case 'cancel':
       await invokeIpc('research.cancel', input);
+      return;
+    case 'retry':
+      await invokeIpc('research.retry', input);
   }
 }
 

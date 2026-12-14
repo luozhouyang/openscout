@@ -319,6 +319,86 @@ describe('CollectionService', () => {
     });
   });
 
+  it('retries a failed collection step and asks the extension to clear the pause', async () => {
+    const sends: CollectionTransportRequest[] = [];
+    const sendTask = vi.fn(async (request: CollectionTransportRequest) => {
+      sends.push(request);
+      if (sends.length === 1) {
+        throw new AppError(
+          'EXTRACTION_FAILED',
+          'The platform requires user attention before collection can continue',
+          { retryable: false },
+        );
+      }
+      return { taskId: request.taskId ?? 'ext-etsy', chunkCount: 0 };
+    });
+    const retrying = new CollectionService({
+      database: handle,
+      transport: { sendTask },
+      now: () => new Date(NOW),
+      createId: createIds('retry'),
+    });
+    const task = await retrying.createTask({ goal: 'ceramic mug', platforms: ['etsy'] });
+
+    await retrying.start(task.id);
+    await retrying.whenIdle(task.id);
+    expect(retrying.status(task.id)?.status).toBe('failed');
+
+    const retried = await retrying.retry(task.id);
+    expect(retried.status).toBe('running');
+    await retrying.whenIdle(task.id);
+
+    expect(sendTask).toHaveBeenCalledTimes(2);
+    expect(sends[1]).toMatchObject({
+      platform: 'etsy',
+      rerun: true,
+      clearAttention: true,
+    });
+    expect(
+      retrying.steps(task.id).find((step) => step.name === 'collect_marketplace:etsy'),
+    ).toMatchObject({ status: 'completed', retryCount: 1 });
+  });
+
+  it('retries only the failed platform of a multi-platform task', async () => {
+    const platforms: string[] = [];
+    const sendTask = vi.fn(async (request: CollectionTransportRequest) => {
+      platforms.push(request.platform);
+      if (request.platform === 'temu') {
+        throw new AppError(
+          'EXTRACTION_FAILED',
+          'The platform requires user attention before collection can continue',
+          { retryable: false },
+        );
+      }
+      return { taskId: request.taskId ?? 'ext', chunkCount: 0 };
+    });
+    const retrying = new CollectionService({
+      database: handle,
+      transport: { sendTask },
+      now: () => new Date(NOW),
+      createId: createIds('multi-retry'),
+    });
+    const task = await retrying.createTask({
+      goal: 'ceramic mug',
+      platforms: ['etsy', 'temu'],
+    });
+
+    await retrying.start(task.id);
+    await retrying.whenIdle(task.id);
+    expect(retrying.status(task.id)?.status).toBe('failed');
+    expect(
+      retrying.steps(task.id).find((step) => step.name === 'collect_marketplace:etsy'),
+    ).toMatchObject({ status: 'completed' });
+
+    await retrying.retry(task.id);
+    await retrying.whenIdle(task.id);
+
+    expect(platforms).toEqual(['etsy', 'temu', 'temu']);
+    expect(sendTask).toHaveBeenLastCalledWith(
+      expect.objectContaining({ platform: 'temu', clearAttention: true }),
+    );
+  });
+
   it('stores raw chunks after cancellation without writing marketplace rows', async () => {
     const task = await service.createTask({ goal: 'wall art', platforms: ['etsy'] });
     await service.cancel(task.id);

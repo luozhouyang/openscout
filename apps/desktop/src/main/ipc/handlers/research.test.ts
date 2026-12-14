@@ -113,6 +113,7 @@ describe('research IPC handlers', () => {
       'research.pause',
       'research.resume',
       'research.cancel',
+      'research.retry',
       'research.rerunStep',
     ]);
   });

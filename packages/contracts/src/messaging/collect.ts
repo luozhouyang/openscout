@@ -24,6 +24,12 @@ export const CollectTaskPayloadSchema = z.object({
   /** Expected page login state; a mismatch fails the task without retrying. */
   expectedAuthState: AuthStateSchema.optional(),
   checkpoint: z.string().optional(),
+  /**
+   * Set only by an explicit desktop retry after the user handled a captcha or
+   * access block. The extension clears its persisted attention pause for this
+   * platform before opening the first page.
+   */
+  clearAttention: z.boolean().optional(),
 });
 
 export type CollectTaskPayload = z.infer<typeof CollectTaskPayloadSchema>;

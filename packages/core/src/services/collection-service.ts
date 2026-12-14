@@ -93,6 +93,11 @@ export interface CollectionTransportRequest {
   checkpoint?: string;
   /** Set only by `rerunStep`; terminal extension tasks reject unmarked re-accepts. */
   rerun?: boolean;
+  /**
+   * Set only by `retry` after the user handled a platform block; the
+   * extension clears its persisted captcha/403 pause before collecting.
+   */
+  clearAttention?: boolean;
 }
 
 export interface CollectionTransportResult {
@@ -485,6 +490,8 @@ export class CollectionService {
   private readonly now: () => Date;
   private readonly createId: () => string;
   private readonly chunks: CollectionChunkRepository;
+  /** Steps whose next dispatch must also clear the extension's platform pause. */
+  private readonly attentionRetries = new Set<string>();
   private readonly inFlight = new Map<string, Promise<void>>();
   private readonly inFlightChunks = new Map<string, Promise<void>>();
   private ingestionQueue: Promise<unknown> = Promise.resolve();
@@ -866,6 +873,82 @@ export class CollectionService {
       throw new AppError('INTERNAL_ERROR', `research step disappeared after rerun: ${stepId}`);
     }
     return rerun;
+  }
+
+  /**
+   * Restarts the failed collection steps of a failed task after the user
+   * handled a captcha or access block in the browser.
+   *
+   * The next `collect.task` carries `clearAttention`, so the extension clears
+   * its persisted pause for that platform before opening a page. Completed
+   * steps are preserved; raw chunks for the retried platforms are purged so a
+   * replay cannot mix runs. A failed task with no failed collection step (for
+   * example a normalize failure) is not retryable here.
+   */
+  async retry(taskId: string): Promise<ResearchTask> {
+    const task = this.requireTask(taskId);
+    if (isSessionTaskId(taskId)) {
+      throw new AppError(
+        'INVALID_INPUT',
+        'session captures cannot be retried; start a new capture instead',
+      );
+    }
+    if (task.status !== 'failed') {
+      throw new AppError('INVALID_INPUT', `cannot retry a ${task.status} research task`);
+    }
+    if (this.inFlight.has(taskId)) {
+      throw new AppError(
+        'INVALID_INPUT',
+        'cannot retry a task while it is still collecting; pause or cancel it first',
+      );
+    }
+
+    const failedCollectSteps = this.taskStore
+      .listSteps(taskId)
+      .filter((step) => step.name.startsWith(COLLECT_STEP_PREFIX) && step.status === 'failed');
+    if (failedCollectSteps.length === 0) {
+      throw new AppError('INVALID_INPUT', 'the task has no failed collection step to retry');
+    }
+
+    const now = this.timestamp();
+    // The task state machine deliberately has no terminal -> running edge, so
+    // the same administrative SQL path as `rerunStep` is used.
+    this.database.sqlite
+      .prepare(
+        `UPDATE research_tasks
+            SET status = 'running',
+                completed_at = NULL,
+                started_at = COALESCE(started_at, ?)
+          WHERE id = ?`,
+      )
+      .run(now, taskId);
+
+    for (const step of failedCollectSteps) {
+      this.database.sqlite
+        .prepare(
+          `UPDATE research_task_steps
+              SET status = 'pending',
+                  started_at = NULL,
+                  completed_at = NULL,
+                  error = NULL,
+                  output_json = NULL,
+                  retry_count = retry_count + 1
+            WHERE id = ? AND status = 'failed'`,
+        )
+        .run(step.id);
+      this.attentionRetries.add(step.id);
+      const platform = step.name.slice(COLLECT_STEP_PREFIX.length);
+      this.chunks.purgeByTask(extensionTaskId(taskId, platform));
+    }
+
+    const updated = this.taskStore.getTask(taskId);
+    if (updated === undefined) {
+      throw new AppError('INTERNAL_ERROR', `research task disappeared after retry: ${taskId}`);
+    }
+    this.emitTaskUpdated(updated);
+    this.emitProgress(taskId, updated.progress, 'Retrying after the platform block was handled');
+    this.ensureDispatch(taskId);
+    return updated;
   }
 
   status(taskId: string): ResearchTask | undefined {
@@ -1505,6 +1588,9 @@ export class CollectionService {
 
         try {
           const isLink = task.input.mode === 'link';
+          // Consume the marker before sending so an extension re-dispatch
+          // cannot silently clear a pause the user did not acknowledge again.
+          const clearAttention = this.attentionRetries.delete(current.id);
           await transport.sendTask({
             taskId: extensionTaskId(taskId, platform),
             platform: platform as CollectPlatform,
@@ -1512,6 +1598,7 @@ export class CollectionService {
             ...(isLink ? {} : { query: task.input.goal }),
             url: isLink ? (task.input.url as string) : searchUrlFor(platform, task.input.goal),
             ...(current.retryCount > 0 ? { rerun: true } : {}),
+            ...(clearAttention ? { clearAttention: true } : {}),
           });
         } catch (error) {
           this.failStep(taskId, current.id, error);

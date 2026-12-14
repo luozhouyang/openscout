@@ -1159,6 +1159,13 @@ export class ExtensionRuntime {
           }
           const raw = envelope.payload as Record<string, unknown>;
           const rerun = raw['rerun'] === true;
+          const clearAttention = raw['clearAttention'] === true;
+          if (clearAttention) {
+            // A desktop retry is an explicit "the user handled the block"
+            // signal, so the persisted captcha/403 pause (and its cooldown)
+            // is cleared before the task is accepted.
+            await this.pacing.clearRequiresUser(payload.data.platform);
+          }
           const maxPages =
             typeof raw['maxPages'] === 'number' && Number.isInteger(raw['maxPages'])
               ? raw['maxPages']

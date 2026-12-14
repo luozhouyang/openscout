@@ -859,6 +859,7 @@ export const IpcMap = {
   'research.pause': { input: ResearchIdInputSchema, output: ResearchTaskSchema },
   'research.resume': { input: ResearchIdInputSchema, output: ResearchTaskSchema },
   'research.cancel': { input: ResearchIdInputSchema, output: ResearchTaskSchema },
+  'research.retry': { input: ResearchIdInputSchema, output: ResearchTaskSchema },
   'research.rerunStep': {
     input: ResearchRerunStepInputSchema,
     output: ResearchTaskStepSchema,

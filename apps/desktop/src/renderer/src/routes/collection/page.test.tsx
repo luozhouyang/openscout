@@ -37,6 +37,18 @@ const COLLECTION_TASK: ResearchTask = {
   createdAt: '2026-12-13T00:00:00.000Z',
 };
 
+const FAILED_TASK: ResearchTask = {
+  id: 'task-3',
+  name: 'temu caddy',
+  status: 'failed',
+  input: { goal: 'garden caddy', platforms: ['temu'], mode: 'search' },
+  platforms: ['temu'],
+  progress: 0.2,
+  startedAt: '2026-12-14T09:00:00.000Z',
+  completedAt: '2026-12-14T09:00:01.000Z',
+  createdAt: '2026-12-14T09:00:00.000Z',
+};
+
 const RESEARCH_TASK: ResearchTask = {
   id: 'task-2',
   name: 'wall art research',
@@ -189,6 +201,20 @@ describe('CollectionPage', () => {
 
     await waitFor(() => {
       expect(invokeIpcMock).toHaveBeenCalledWith('research.pause', { id: 'task-1' });
+    });
+  });
+
+  it('retries a failed collection task after the user handled the block', async () => {
+    const user = userEvent.setup();
+    mockQueries([FAILED_TASK]);
+    invokeIpcMock.mockResolvedValue({ ...FAILED_TASK, status: 'running', completedAt: undefined });
+
+    renderPage();
+
+    await user.click(screen.getByRole('button', { name: 'Handled — retry task-3' }));
+
+    await waitFor(() => {
+      expect(invokeIpcMock).toHaveBeenCalledWith('research.retry', { id: 'task-3' });
     });
   });
 

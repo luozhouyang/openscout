@@ -27,6 +27,7 @@ function fakeService() {
     pause: vi.fn(async () => ({ ...TASK, status: 'paused' as const })),
     resume: vi.fn(async () => TASK),
     cancel: vi.fn(async () => ({ ...TASK, status: 'cancelled' as const })),
+    retry: vi.fn(async () => TASK),
     rerunStep: vi.fn(() => STEP),
   };
 }
@@ -37,6 +38,7 @@ describe('research control IPC handlers', () => {
       'research.pause',
       'research.resume',
       'research.cancel',
+      'research.retry',
       'research.rerunStep',
     ]);
   });
@@ -54,6 +56,9 @@ describe('research control IPC handlers', () => {
     await expect(handlers['research.cancel']({ id: 'task-1' })).resolves.toMatchObject({
       status: 'cancelled',
     });
+    await expect(handlers['research.retry']({ id: 'task-1' })).resolves.toMatchObject({
+      status: 'running',
+    });
     await expect(
       handlers['research.rerunStep']({ taskId: 'task-1', stepId: 'step-1' }),
     ).resolves.toEqual(STEP);
@@ -61,6 +66,7 @@ describe('research control IPC handlers', () => {
     expect(service.pause).toHaveBeenCalledWith('task-1');
     expect(service.resume).toHaveBeenCalledWith('task-1');
     expect(service.cancel).toHaveBeenCalledWith('task-1');
+    expect(service.retry).toHaveBeenCalledWith('task-1');
     expect(service.rerunStep).toHaveBeenCalledWith('task-1', 'step-1');
   });
 });

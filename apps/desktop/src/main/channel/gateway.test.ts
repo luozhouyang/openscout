@@ -219,6 +219,37 @@ describe('ExtensionGateway', () => {
     expect(events.at(-1)).toEqual({ type: 'task.failed', taskId, error: 'captcha required' });
   });
 
+  it('forwards clearAttention only when set', () => {
+    const sent: MessageEnvelope[] = [];
+    const gateway = new ExtensionGateway({
+      send: (message) => {
+        sent.push(message);
+      },
+      acceptTimeoutMs: 200,
+    });
+    gateways.push(gateway);
+
+    void gateway
+      .sendTask({
+        platform: 'etsy',
+        action: 'search',
+        url: 'https://www.etsy.com/search?q=wallet',
+        rerun: true,
+        clearAttention: true,
+      })
+      .catch(() => undefined);
+    void gateway
+      .sendTask({
+        platform: 'etsy',
+        action: 'search',
+        url: 'https://www.etsy.com/search?q=wallet',
+      })
+      .catch(() => undefined);
+
+    expect(sent[0]?.payload).toMatchObject({ rerun: true, clearAttention: true });
+    expect(sent[1]?.payload).not.toHaveProperty('clearAttention');
+  });
+
   it('forwards errorCode and keeps anti-bot failures non-retryable', async () => {
     const sent: MessageEnvelope[] = [];
     const events: CollectionEvent[] = [];

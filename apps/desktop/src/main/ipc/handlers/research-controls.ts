@@ -12,6 +12,7 @@ export const RESEARCH_CONTROL_CHANNELS = [
   'research.pause',
   'research.resume',
   'research.cancel',
+  'research.retry',
   'research.rerunStep',
 ] as const;
 
@@ -28,6 +29,7 @@ export function createResearchControlIpcHandlers(
     'research.pause': async (input) => research.pause(input.id),
     'research.resume': async (input) => research.resume(input.id),
     'research.cancel': async (input) => research.cancel(input.id),
+    'research.retry': async (input) => research.retry(input.id),
     'research.rerunStep': async (input) => research.rerunStep(input.taskId, input.stepId),
   };
 }

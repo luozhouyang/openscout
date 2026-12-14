@@ -27,6 +27,8 @@ export interface CollectTaskRequest {
   checkpoint?: string;
   /** Explicitly re-run an extension task that already reached a terminal state. */
   rerun?: boolean;
+  /** Clear the extension's persisted captcha/403 pause before collecting. */
+  clearAttention?: boolean;
 }
 
 export interface CollectControlRequest {
@@ -178,6 +180,9 @@ export class ExtensionGateway {
     }
     if (request.rerun === true) {
       payload.rerun = true;
+    }
+    if (request.clearAttention === true) {
+      payload.clearAttention = true;
     }
 
     const envelope: MessageEnvelope<CollectTaskPayload & { rerun?: boolean }> = {
