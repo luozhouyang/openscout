@@ -1,7 +1,7 @@
 import type { ProductDecision, ProductRecord, ProductStatus } from '@product-scout/contracts';
 import { Alert, AlertDescription, AlertTitle } from '@product-scout/ui/components/alert';
 import { Button, buttonVariants } from '@product-scout/ui/components/button';
-import { CircleAlert } from 'lucide-react';
+import { ArrowLeft, CircleAlert } from 'lucide-react';
 import { useState } from 'react';
 
 import { PageHeader } from '../../components/page-header';
@@ -80,11 +80,17 @@ export function ProductDetailHeader({ product, onChanged }: ProductDetailHeaderP
         title={product.canonicalName}
         titleClassName="line-clamp-2 break-words"
         eyebrow={t(`products.status.${product.status}`)}
+        leading={
+          <a
+            className={buttonVariants({ variant: 'ghost', size: 'icon-sm' })}
+            href="#/products"
+            aria-label={t('products.detail.back')}
+          >
+            <ArrowLeft aria-hidden="true" />
+          </a>
+        }
         actions={
           <>
-            <a className={buttonVariants({ variant: 'ghost', size: 'sm' })} href="#/products">
-              {t('products.detail.back')}
-            </a>
             {readOnly ? (
               <span
                 className={buttonVariants({ variant: 'outline', size: 'sm' })}

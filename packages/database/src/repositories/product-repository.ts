@@ -74,6 +74,7 @@ export interface ProductListRowRecord {
   platforms: string[];
   listingCount: number;
   priceRanges: ProductPriceRange[];
+  thumbnailUrl?: string | undefined;
   reviewCount?: number | undefined;
   reviewCoverage: number;
   opportunityScore?: number | undefined;
@@ -95,6 +96,7 @@ interface RawProductRow {
   platforms: string | null;
   listing_count: number;
   price_ranges_json: string | null;
+  thumbnail_url: string | null;
   review_count: number | null;
   reviews_covered: number;
   opportunity_score: number | null;
@@ -131,6 +133,13 @@ SELECT
        WHERE product_id = p.id AND price IS NOT NULL AND currency IS NOT NULL
        GROUP BY currency
      )) AS price_ranges_json,
+  (SELECT json_extract(l.image_urls_json, '$[0]')
+     FROM platform_listings l
+     WHERE l.product_id = p.id
+       AND json_array_length(l.image_urls_json) > 0
+       AND coalesce(json_extract(l.image_urls_json, '$[0]'), '') <> ''
+     ORDER BY l.last_seen_at DESC, l.id ASC
+     LIMIT 1) AS thumbnail_url,
   (SELECT SUM(o.review_count)
      FROM platform_listings l
      JOIN listing_observations o ON o.id = (
@@ -332,6 +341,7 @@ function toListRow(row: RawProductRow): ProductListRowRecord {
     platforms: row.platforms === null ? [] : row.platforms.split(',').sort(),
     listingCount,
     priceRanges: parseJson<ProductPriceRange[]>(row.price_ranges_json, []),
+    ...(row.thumbnail_url === null ? {} : { thumbnailUrl: row.thumbnail_url }),
     ...(row.review_count === null ? {} : { reviewCount: row.review_count }),
     reviewCoverage: listingCount === 0 ? 0 : row.reviews_covered / listingCount,
     ...(row.opportunity_score === null ? {} : { opportunityScore: row.opportunity_score }),

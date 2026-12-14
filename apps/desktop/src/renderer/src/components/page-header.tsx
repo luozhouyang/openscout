@@ -8,6 +8,11 @@ interface PageHeaderProps {
   description?: string;
   eyebrow?: string;
   actions?: ReactNode;
+  /**
+   * Rendered before the title block, typically a back affordance. It stays
+   * inside the header so its border and spacing match every route.
+   */
+  leading?: ReactNode;
   className?: string;
   /** Extra classes applied to the h1, e.g. a two-line clamp. */
   titleClassName?: string;
@@ -19,6 +24,7 @@ export function PageHeader({
   description,
   eyebrow,
   actions,
+  leading,
   className,
   titleClassName,
 }: PageHeaderProps) {
@@ -30,18 +36,23 @@ export function PageHeader({
         className,
       )}
     >
-      <div className="flex min-w-0 flex-col gap-1">
-        {eyebrow === undefined ? null : (
-          <span className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-            {eyebrow}
-          </span>
-        )}
-        <h1 className={cn('text-2xl font-semibold tracking-tight text-foreground', titleClassName)}>
-          {title ?? t('common.pageHeader.untitled')}
-        </h1>
-        {description === undefined ? null : (
-          <p className="max-w-3xl text-sm leading-6 text-muted-foreground">{description}</p>
-        )}
+      <div className="flex min-w-0 items-start gap-3">
+        {leading}
+        <div className="flex min-w-0 flex-col gap-1">
+          {eyebrow === undefined ? null : (
+            <span className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+              {eyebrow}
+            </span>
+          )}
+          <h1
+            className={cn('text-2xl font-semibold tracking-tight text-foreground', titleClassName)}
+          >
+            {title ?? t('common.pageHeader.untitled')}
+          </h1>
+          {description === undefined ? null : (
+            <p className="max-w-3xl text-sm leading-6 text-muted-foreground">{description}</p>
+          )}
+        </div>
       </div>
       {actions === undefined ? null : (
         <div className="flex shrink-0 items-center gap-2">{actions}</div>

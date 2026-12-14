@@ -26,7 +26,9 @@ export function buildContentSecurityPolicy({
     "default-src 'self'",
     `script-src ${scriptSources.join(' ')}`,
     "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data: blob:",
+    // Marketplace thumbnails are hosted on the platform CDNs. Only images
+    // are widened to HTTPS; scripts and frames stay locked to the app.
+    "img-src 'self' data: blob: https:",
     "font-src 'self' data:",
     `connect-src ${connectSources.join(' ')}`,
     "media-src 'self' blob:",

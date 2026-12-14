@@ -52,6 +52,8 @@ export const ProductSummarySchema = z.object({
   platforms: z.array(z.string().min(1)),
   listingCount: NonNegativeIntSchema,
   priceRanges: z.array(ProductPriceRangeSchema),
+  /** First image of the most recently seen listing; absent when none carries one. */
+  thumbnailUrl: z.string().min(1).optional(),
   reviewCount: NonNegativeIntSchema.optional(),
   reviewCoverage: ConfidenceSchema,
   opportunityScore: ScoreSchema.optional(),

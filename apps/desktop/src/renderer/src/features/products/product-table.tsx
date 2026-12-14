@@ -10,6 +10,9 @@ import {
   TableRow,
 } from '@product-scout/ui/components/table';
 
+import { ImageOff } from 'lucide-react';
+import { useState } from 'react';
+
 import { useT } from '../../i18n';
 import { MISSING_VALUE, formatDate, formatMargin, formatPriceRanges } from './format';
 import { sellerDisplayName } from './seller-display';
@@ -23,6 +26,39 @@ const DECISION_VARIANTS: Record<ProductDecision, BadgeVariant> = {
   pursue: 'default',
   reject: 'destructive',
 };
+
+/**
+ * One 40px product thumbnail. A missing or broken remote image falls back to
+ * a neutral placeholder instead of the browser's broken-image glyph.
+ */
+function ProductThumbnail({ url }: { url: string | undefined }) {
+  const [failed, setFailed] = useState(false);
+
+  if (url === undefined || failed) {
+    return (
+      <span
+        className="flex size-10 shrink-0 items-center justify-center rounded-md border border-border bg-muted text-muted-foreground"
+        aria-hidden="true"
+      >
+        <ImageOff className="size-4" />
+      </span>
+    );
+  }
+
+  return (
+    <img
+      src={url}
+      alt=""
+      loading="lazy"
+      decoding="async"
+      referrerPolicy="no-referrer"
+      className="size-10 shrink-0 rounded-md border border-border object-cover"
+      onError={() => {
+        setFailed(true);
+      }}
+    />
+  );
+}
 
 interface ProductTableProps {
   rows: readonly ProductSummary[];
@@ -93,21 +129,26 @@ export function ProductTable({
                     }}
                   />
                 </TableCell>
-                <TableCell className="max-w-72">
-                  <a
-                    href={`#/products/${row.id}`}
-                    title={row.canonicalName}
-                    className="block max-w-[22rem] truncate font-medium underline-offset-3 hover:underline"
-                  >
-                    {row.canonicalName}
-                  </a>
-                  <div className="mt-1 flex flex-wrap items-center gap-1">
-                    <Badge variant={DECISION_VARIANTS[row.decision]}>
-                      {t(`products.decision.${row.decision}`)}
-                    </Badge>
-                    {row.status === 'provisional' ? (
-                      <Badge variant="outline">{t('products.views.provisional')}</Badge>
-                    ) : null}
+                <TableCell className="max-w-80">
+                  <div className="flex items-start gap-3">
+                    <ProductThumbnail url={row.thumbnailUrl} />
+                    <div className="min-w-0 flex-1">
+                      <a
+                        href={`#/products/${row.id}`}
+                        title={row.canonicalName}
+                        className="block max-w-[22rem] truncate font-medium underline-offset-3 hover:underline"
+                      >
+                        {row.canonicalName}
+                      </a>
+                      <div className="mt-1 flex flex-wrap items-center gap-1">
+                        <Badge variant={DECISION_VARIANTS[row.decision]}>
+                          {t(`products.decision.${row.decision}`)}
+                        </Badge>
+                        {row.status === 'provisional' ? (
+                          <Badge variant="outline">{t('products.views.provisional')}</Badge>
+                        ) : null}
+                      </div>
+                    </div>
                   </div>
                 </TableCell>
                 <TableCell className="max-w-40">

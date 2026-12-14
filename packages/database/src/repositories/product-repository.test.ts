@@ -24,6 +24,7 @@ function seedListing(input: {
   platformId?: string;
   price?: number;
   currency?: string;
+  imageUrls?: string[];
 }) {
   listings.upsert({
     id: input.id,
@@ -34,7 +35,7 @@ function seedListing(input: {
     title: `Listing ${input.id}`,
     price: input.price ?? 20,
     currency: input.currency ?? 'USD',
-    imageUrls: [],
+    imageUrls: input.imageUrls ?? [],
     attributes: {},
     firstSeenAt: '2026-12-01T00:00:00.000Z',
     lastSeenAt: '2026-12-09T00:00:00.000Z',
@@ -65,7 +66,16 @@ describe('ProductRepository', () => {
       decision: 'undecided',
     });
     seedListing({ id: 'l-1', productId: 'product-1', platformId: 'etsy', price: 20 });
-    seedListing({ id: 'l-2', productId: 'product-1', platformId: 'temu', price: 30 });
+    seedListing({
+      id: 'l-2',
+      productId: 'product-1',
+      platformId: 'temu',
+      price: 30,
+      imageUrls: [
+        'https://img.example.com/tote-front.jpg',
+        'https://img.example.com/tote-side.jpg',
+      ],
+    });
 
     const page = products.list({ limit: 10, offset: 0 });
 
@@ -75,6 +85,7 @@ describe('ProductRepository', () => {
       listingCount: 2,
       platforms: ['etsy', 'temu'],
       priceRanges: [{ currency: 'USD', min: 20, max: 30, count: 2 }],
+      thumbnailUrl: 'https://img.example.com/tote-front.jpg',
     });
   });
 
