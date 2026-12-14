@@ -738,4 +738,53 @@ describe('ProductAnalysisService.getReviewSummary', () => {
   it('fails with PRODUCT_NOT_FOUND for an unknown product', async () => {
     await expect(service.getReviewSummary('missing')).rejects.toThrow(/PRODUCT_NOT_FOUND/);
   });
+
+  it('caps analyzed reviews at 500 and warns that the sample was truncated', async () => {
+    const total = 501;
+    const zeroPaddedId = (index: number): string => `r${String(index).padStart(4, '0')}`;
+    // All rows share one createdAt, so the repository orders them by id ascending
+    // and "the first 500" is deterministic: r0001 .. r0500.
+    for (let index = 1; index <= total; index += 1) {
+      const id = zeroPaddedId(index);
+      addReview({ id, listingId: 'l1', rating: 5, evidenceId: `ev-${id}`, content: 'Soft linen' });
+    }
+
+    const summary = await service.getReviewSummary('p1');
+
+    expect(summary.collectedReviewCount).toBe(total);
+    expect(summary.warnings).toContain('product.reviewSampleTruncated');
+    expect(summary.status).toBe('partial');
+    expect(summary.evidenceIds).toHaveLength(500);
+    expect(summary.evidenceIds).toContain('ev-r0001');
+    expect(summary.evidenceIds).toContain('ev-r0500');
+    expect(summary.evidenceIds).not.toContain('ev-r0501');
+
+    const themesCall = intelligence.extractReviewThemes.mock.calls.at(0)?.[0];
+    expect(themesCall).toHaveLength(500);
+    expect(themesCall?.[0]?.id).toBe('r0001');
+    expect(themesCall?.at(-1)?.id).toBe('r0500');
+    expect(themesCall?.some((review) => review.id === 'r0501')).toBe(false);
+  });
+
+  it('treats ratings outside 1-5 as unrated but still counts the reviews', async () => {
+    addReview({ id: 'r1', listingId: 'l1', rating: 5, evidenceId: 'ev-r1', content: 'Soft linen' });
+    addReview({ id: 'r2', listingId: 'l1', rating: 0, evidenceId: 'ev-r2', content: 'Unrated' });
+    addReview({
+      id: 'r3',
+      listingId: 'l1',
+      rating: 6,
+      evidenceId: 'ev-r3',
+      content: 'Out of range',
+    });
+
+    const summary = await service.getReviewSummary('p1');
+
+    expect(summary.collectedReviewCount).toBe(3);
+    expect(summary.averageRating).toBe(5);
+    expect(summary.ratingDistribution).toEqual([{ rating: 5, count: 1 }]);
+
+    // Unrated rows are still persisted reviews, so they keep feeding themes.
+    const themesCall = intelligence.extractReviewThemes.mock.calls.at(0)?.[0];
+    expect(themesCall?.map((review) => review.id)).toEqual(['r1', 'r2', 'r3']);
+  });
 });
