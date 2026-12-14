@@ -1,4 +1,3 @@
-import type { ExtensionStatus } from '@product-scout/contracts';
 import { Alert, AlertDescription, AlertTitle } from '@product-scout/ui/components/alert';
 import { Badge } from '@product-scout/ui/components/badge';
 import { Button } from '@product-scout/ui/components/button';
@@ -15,26 +14,7 @@ import { useIpcEvent } from '../../hooks/use-ipc-event';
 import { useIpcQuery } from '../../hooks/use-ipc-query';
 import { useT } from '../../i18n';
 import { formatCollectionDate } from './format';
-
-type ExtensionState = 'loading' | 'connected' | 'pending' | 'pairedOffline' | 'notPaired';
-
-/**
- * Map the channel status to copy that matches what the contract actually
- * reports: `installed` means "paired" (the pre-WebSocket field name), so the
- * card never claims whether the browser has the extension installed.
- */
-function extensionState(status: ExtensionStatus | undefined): ExtensionState {
-  if (status === undefined) {
-    return 'loading';
-  }
-  if (status.connected) {
-    return 'connected';
-  }
-  if (status.auth === 'pending') {
-    return 'pending';
-  }
-  return status.installed ? 'pairedOffline' : 'notPaired';
-}
+import { extensionState } from './extension-status';
 
 /**
  * Browser-extension state for the e-commerce tab.

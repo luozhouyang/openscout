@@ -1,0 +1,67 @@
+import { CircleAlert, Settings2 } from 'lucide-react';
+
+import { useIpcEvent } from '../../hooks/use-ipc-event';
+import { useIpcQuery } from '../../hooks/use-ipc-query';
+import { useT } from '../../i18n';
+import { formatCollectionDate } from './format';
+import { extensionState } from './extension-status';
+
+const TITLE_KEYS = {
+  pending: 'collection.extension.banner.pending',
+  pairedOffline: 'collection.extension.banner.hint',
+  notPaired: 'collection.extension.banner.notPaired',
+} as const;
+
+/**
+ * Page-level extension health. The connection is global, so this renders only
+ * while something needs the user's attention — a healthy channel takes no space.
+ */
+export function ExtensionBanner() {
+  const t = useT();
+  const query = useIpcQuery('extension.getStatus');
+  const { refetch } = query;
+
+  useIpcEvent('extension.statusChanged', () => {
+    void refetch();
+  });
+
+  const state = extensionState(query.data);
+  if (state === 'loading' || state === 'connected') {
+    return null;
+  }
+
+  const status = query.data;
+  const lastSeen = formatCollectionDate(status?.lastSeenAt);
+  const tone =
+    state === 'notPaired' ? 'border-border bg-muted/40' : 'border-amber-500/40 bg-amber-500/10';
+  const details = [
+    status?.extensionVersion === undefined
+      ? undefined
+      : t('collection.extension.version', { version: status.extensionVersion }),
+    lastSeen === undefined ? undefined : t('collection.extension.lastSeen', { date: lastSeen }),
+  ]
+    .filter((part) => part !== undefined)
+    .join(' · ');
+
+  return (
+    <div
+      role="status"
+      className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-sm ${tone}`}
+    >
+      <div className="flex min-w-0 flex-col gap-0.5">
+        <p className="flex items-center gap-2">
+          <CircleAlert className="size-4 shrink-0" aria-hidden="true" />
+          <span>{t(TITLE_KEYS[state])}</span>
+        </p>
+        {details === '' ? null : <p className="pl-6 text-xs text-muted-foreground">{details}</p>}
+      </div>
+      <a
+        href="#/settings/extension"
+        className="flex shrink-0 items-center gap-1 text-sm underline underline-offset-4"
+      >
+        <Settings2 className="size-4" aria-hidden="true" />
+        {t('collection.extension.manage')}
+      </a>
+    </div>
+  );
+}
