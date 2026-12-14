@@ -29,6 +29,7 @@ import {
   TaskStatusSchema,
 } from '../domain/research.ts';
 import { PlatformListingSchema } from '../domain/product.ts';
+import { SellerDetailSchema } from '../domain/seller.ts';
 import {
   CustomerAnalysisSegmentSchema,
   ProductCompetitionAnalysisSchema,
@@ -44,6 +45,7 @@ import {
   ProductOpportunityLinkSchema,
   ProductRecordSchema,
   ProductResolveMatchInputSchema,
+  ProductReviewSummarySchema,
   ProductSplitInputSchema,
   ProductSuggestionsSchema,
   ProductUpdateCompetitorsInputSchema,
@@ -795,6 +797,10 @@ export const IpcMap = {
     input: z.object({ productId: IdSchema, marketId: IdSchema }),
     output: ProductCustomerAnalysisSchema,
   },
+  'products.getReviewSummary': {
+    input: z.object({ productId: IdSchema }),
+    output: ProductReviewSummarySchema,
+  },
   'social.listPosts': { input: SocialPostsListInputSchema, output: SocialPostsListResultSchema },
   'social.startCapture': {
     input: SocialStartCaptureInputSchema,
@@ -898,6 +904,10 @@ export const IpcMap = {
   'profit.deleteScenario': {
     input: ProfitScenarioIdInputSchema,
     output: z.object({ deleted: z.boolean() }),
+  },
+  'sellers.get': {
+    input: z.object({ sellerId: IdSchema }),
+    output: SellerDetailSchema,
   },
   'sourcing.listSuppliers': {
     input: SourcingListSuppliersInputSchema,

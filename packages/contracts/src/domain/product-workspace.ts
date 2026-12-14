@@ -7,7 +7,12 @@ import {
   NonNegativeIntSchema,
   ScoreSchema,
 } from '../schemas/primitives.ts';
-import { PlatformListingSchema, ProductMatchSchema, ProductSchema } from './product.ts';
+import {
+  ListingSellerSummarySchema,
+  PlatformListingSchema,
+  ProductMatchSchema,
+  ProductSchema,
+} from './product.ts';
 
 export const ProductStatusSchema = z.enum(['provisional', 'confirmed', 'archived']);
 export type ProductStatus = z.infer<typeof ProductStatusSchema>;
@@ -53,6 +58,8 @@ export const ProductSummarySchema = z.object({
   profitMargin: z.number().optional(),
   firstSeenAt: IsoDateSchema.optional(),
   lastSeenAt: IsoDateSchema.optional(),
+  /** Absent means not loaded; an empty array means loaded with no sellers. */
+  sellers: z.array(ListingSellerSummarySchema).optional(),
 });
 export type ProductSummary = z.infer<typeof ProductSummarySchema>;
 
@@ -323,3 +330,28 @@ export const ProductCustomerAnalysisSchema = z.object({
   evidenceIds: z.array(IdSchema),
 });
 export type ProductCustomerAnalysis = z.infer<typeof ProductCustomerAnalysisSchema>;
+
+export const ProductReviewSummarySchema = z.object({
+  status: z.enum(['ok', 'partial', 'insufficient_data']),
+  collectedReviewCount: NonNegativeIntSchema,
+  declaredReviewCount: NonNegativeIntSchema.optional(),
+  reviewCoverage: ConfidenceSchema.optional(),
+  averageRating: z.number().min(0).max(5).optional(),
+  ratingDistribution: z.array(
+    z.object({
+      rating: z.number().int().min(1).max(5),
+      count: NonNegativeIntSchema,
+    }),
+  ),
+  themes: z.array(
+    z.object({
+      name: z.string().min(1),
+      sentiment: z.enum(['positive', 'negative', 'neutral', 'mixed']),
+      count: NonNegativeIntSchema,
+      evidenceIds: z.array(IdSchema),
+    }),
+  ),
+  warnings: z.array(z.string()),
+  evidenceIds: z.array(IdSchema),
+});
+export type ProductReviewSummary = z.infer<typeof ProductReviewSummarySchema>;

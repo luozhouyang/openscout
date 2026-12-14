@@ -43,7 +43,16 @@ export const SellerSchema = z.object({
 
 export type Seller = z.infer<typeof SellerSchema>;
 
-/** Full seller payload returned by a platform adapter's seller extraction. */
-export const SellerDetailSchema = SellerSchema;
+export const SellerStatsSchema = z.object({
+  listingCount: NonNegativeIntSchema,
+  totalReviewCount: NonNegativeIntSchema,
+  averageRating: z.number().min(0).max(5).optional(),
+});
+export type SellerStats = z.infer<typeof SellerStatsSchema>;
+
+/** Seller detail plus local, derived counts; never persisted as seller fields. */
+export const SellerDetailSchema = SellerSchema.extend({
+  stats: SellerStatsSchema.optional(),
+});
 
 export type SellerDetail = z.infer<typeof SellerDetailSchema>;

@@ -31,6 +31,7 @@ export type Product = z.infer<typeof ProductSchema>;
 /** Seller summary joined into a persisted listing for display. */
 export const ListingSellerSummarySchema = z.object({
   id: IdSchema,
+  platform: z.string().min(1).optional(),
   name: z.string().max(500).optional(),
   shopUrl: UrlSchema.optional(),
   logoUrl: UrlSchema.optional(),

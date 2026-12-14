@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
+import { SellerDetailSchema } from './seller.ts';
 import {
   ProductDetailSchema,
   ProductListInputSchema,
   ProductListResultSchema,
   ProductResolveMatchInputSchema,
+  ProductReviewSummarySchema,
+  ProductSummarySchema,
   ProductUpdateInputSchema,
 } from './product-workspace.ts';
 
@@ -89,5 +92,56 @@ describe('product workspace contracts', () => {
       evidenceIds: [],
     });
     expect(parsed.keywords).toEqual([]);
+  });
+
+  it('parses product sellers and a review summary without fabricating metrics', () => {
+    const summary = ProductSummarySchema.parse({
+      id: 'p1',
+      canonicalName: 'Linen tote',
+      status: 'provisional',
+      decision: 'undecided',
+      platforms: ['etsy'],
+      listingCount: 1,
+      priceRanges: [],
+      reviewCoverage: 0,
+      sellers: [
+        {
+          id: 's1',
+          platform: 'etsy',
+          name: 'Linen Lab',
+          shopUrl: 'https://www.etsy.com/shop/linen-lab',
+        },
+      ],
+    });
+    expect(summary.sellers?.[0]?.name).toBe('Linen Lab');
+    expect(summary.sellers?.[0]?.platform).toBe('etsy');
+
+    const review = ProductReviewSummarySchema.parse({
+      status: 'partial',
+      collectedReviewCount: 2,
+      reviewCoverage: 0.5,
+      averageRating: 4.5,
+      ratingDistribution: [
+        { rating: 5, count: 1 },
+        { rating: 4, count: 1 },
+      ],
+      themes: [{ name: 'soft linen', sentiment: 'positive', count: 2, evidenceIds: ['ev1'] }],
+      warnings: ['product.reviewsWithoutEvidence'],
+      evidenceIds: ['ev1'],
+    });
+    expect(review.averageRating).toBe(4.5);
+    expect(review.themes[0]?.sentiment).toBe('positive');
+  });
+
+  it('accepts optional seller stats', () => {
+    const seller = SellerDetailSchema.parse({
+      id: 's1',
+      platform: 'etsy',
+      externalId: 'shop-1',
+      name: 'Linen Lab',
+      metadata: {},
+      stats: { listingCount: 12, totalReviewCount: 80, averageRating: 4.7 },
+    });
+    expect(seller.stats?.averageRating).toBe(4.7);
   });
 });
