@@ -1,3 +1,4 @@
+import { Button } from '@product-scout/ui/components/button';
 import {
   CheckIcon,
   ChevronDownIcon,
@@ -135,16 +136,18 @@ function Payload({ label, value }: { label: string; value: unknown }) {
         {shown}
       </pre>
       {truncated && !expanded ? (
-        <button
+        <Button
           type="button"
-          className="inline-flex w-fit items-center gap-1 text-xs underline underline-offset-4"
+          variant="link"
+          size="xs"
+          className="h-auto w-fit justify-start p-0"
           onClick={() => {
             setExpanded(true);
           }}
         >
-          <ChevronDownIcon aria-hidden="true" className="size-3" />
+          <ChevronDownIcon aria-hidden="true" />
           {t('agent.tool.showAll')}
-        </button>
+        </Button>
       ) : null}
     </div>
   );

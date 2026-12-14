@@ -1,5 +1,6 @@
 import { Alert, AlertDescription, AlertTitle } from '@product-scout/ui/components/alert';
 import { Badge } from '@product-scout/ui/components/badge';
+import { Button } from '@product-scout/ui/components/button';
 import {
   Card,
   CardContent,
@@ -8,6 +9,7 @@ import {
   CardTitle,
 } from '@product-scout/ui/components/card';
 import { Skeleton } from '@product-scout/ui/components/skeleton';
+import { Switch } from '@product-scout/ui/components/switch';
 import { CircleAlert } from 'lucide-react';
 import { useState } from 'react';
 
@@ -59,15 +61,17 @@ export function AgentSettingsPage() {
           <AlertTitle>{t('settings.agent.error.title')}</AlertTitle>
           <AlertDescription>
             <p>{error.message}</p>
-            <button
+            <Button
               type="button"
-              className="mt-3 text-sm font-medium underline"
+              variant="link"
+              size="sm"
+              className="mt-3 h-auto p-0"
               onClick={() => {
                 void refetch();
               }}
             >
               {t('settings.agent.error.retry')}
-            </button>
+            </Button>
           </AlertDescription>
         </Alert>
       ) : null}
@@ -100,16 +104,14 @@ export function AgentSettingsPage() {
             <CardDescription>{t('settings.agent.toolset.description')}</CardDescription>
           </CardHeader>
           <CardContent>
-            <label className="flex items-start gap-3">
-              <input
-                type="checkbox"
-                role="switch"
+            <label className="flex cursor-pointer items-start gap-3">
+              <Switch
                 aria-label={t('settings.agent.toolset.full')}
                 checked={isFull}
                 disabled={pending}
-                className="mt-0.5 size-4 rounded border-input"
-                onChange={(event) => {
-                  void setFull(event.target.checked);
+                className="mt-0.5"
+                onCheckedChange={(checked) => {
+                  void setFull(checked);
                 }}
               />
               <span className="flex flex-col gap-1">

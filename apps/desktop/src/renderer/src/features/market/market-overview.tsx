@@ -3,6 +3,7 @@ import { Alert, AlertDescription, AlertTitle } from '@product-scout/ui/component
 import { CircleAlert } from 'lucide-react';
 
 import { EmptyState } from '../../components/empty-state';
+import { LoadingState } from '../../components/loading-state';
 import { useT } from '../../i18n';
 import {
   MarketMetricCard,
@@ -33,7 +34,7 @@ export function MarketOverview({ overview, isLoading, error }: MarketOverviewPro
   const t = useT();
 
   if (isLoading === true) {
-    return <EmptyState title={t('market.overview.loading')} />;
+    return <LoadingState label={t('market.overview.loading')} rows={2} />;
   }
 
   if (error !== undefined && error !== null) {

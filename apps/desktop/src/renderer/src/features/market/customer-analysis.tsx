@@ -9,6 +9,7 @@ import {
 import { Badge } from '@product-scout/ui/components/badge';
 
 import { EmptyState } from '../../components/empty-state';
+import { LoadingState } from '../../components/loading-state';
 import { useT } from '../../i18n';
 import {
   MarketMetricCard,
@@ -48,7 +49,7 @@ export function CustomerAnalysis({ analysis, isLoading, error }: CustomerAnalysi
   const t = useT();
 
   if (isLoading === true) {
-    return <EmptyState title={t('market.customer.loading')} />;
+    return <LoadingState label={t('market.customer.loading')} rows={2} />;
   }
 
   if (error !== undefined && error !== null) {

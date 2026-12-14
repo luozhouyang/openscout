@@ -6,6 +6,7 @@ import { CircleAlert, MessageSquare } from 'lucide-react';
 import { useState } from 'react';
 
 import { EmptyState } from '../../components/empty-state';
+import { LoadingState } from '../../components/loading-state';
 import { useIpcQuery } from '../../hooks/use-ipc-query';
 import { useT } from '../../i18n';
 import { EvidenceDrawer } from '../evidence/evidence-drawer';
@@ -162,7 +163,7 @@ function PostRow({
     <li className="rounded-lg border border-border p-3">
       <button
         type="button"
-        className="w-full text-left"
+        className="-m-1 w-[calc(100%+0.5rem)] cursor-pointer rounded-md p-1 text-left transition-colors hover:bg-muted/40 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
         aria-expanded={selected}
         aria-controls={commentsPanelId}
         onClick={onToggle}
@@ -275,7 +276,7 @@ export function SocialPostFeed() {
       ) : null}
 
       {query.isLoading && query.data === undefined ? (
-        <EmptyState title={t('social.posts.loading')} />
+        <LoadingState label={t('social.posts.loading')} rows={2} />
       ) : errorText !== undefined && query.data === undefined ? (
         <EmptyState
           icon={CircleAlert}

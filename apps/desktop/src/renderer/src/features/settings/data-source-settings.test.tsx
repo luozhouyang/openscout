@@ -5,6 +5,7 @@ import type { ReactElement } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { I18nProvider } from '../../i18n';
+import { chooseOption } from '../../test-support/select';
 import { DataSourceForm } from './data-source-settings';
 
 vi.mock('../../lib/ipc', () => ({
@@ -57,7 +58,7 @@ describe('DataSourceForm', () => {
 
     expect(screen.getByText('Edit Etsy collector')).toBeInTheDocument();
     expect(screen.getByLabelText('Name')).toHaveValue('Etsy collector');
-    expect(screen.getByLabelText('Source type')).toHaveValue('marketplace');
+    expect(screen.getByLabelText('Source type')).toHaveTextContent('Marketplace');
     expect(screen.getByLabelText('Config (JSON)')).toHaveValue(
       JSON.stringify(SOURCE.config, null, 2),
     );
@@ -70,7 +71,7 @@ describe('DataSourceForm', () => {
 
     renderForm(<DataSourceForm source={legacy} onSave={onSave} />);
 
-    expect(screen.getByLabelText('Source type')).toHaveValue('schedule');
+    expect(screen.getByLabelText('Source type')).toHaveTextContent('schedule');
     await userEvent.click(screen.getByRole('button', { name: 'Save source' }));
 
     await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
@@ -83,7 +84,7 @@ describe('DataSourceForm', () => {
     renderForm(<DataSourceForm onSave={onSave} />);
 
     await userEvent.type(screen.getByLabelText('Name'), '  New collector  ');
-    await userEvent.selectOptions(screen.getByLabelText('Source type'), 'marketplace');
+    await chooseOption(userEvent, screen.getByLabelText('Source type'), 'Marketplace');
     fireEvent.change(screen.getByLabelText('Config (JSON)'), {
       target: { value: '{"endpoint":"https://example.com"}' },
     });
@@ -104,7 +105,7 @@ describe('DataSourceForm', () => {
     renderForm(<DataSourceForm onSave={onSave} />);
 
     await userEvent.type(screen.getByLabelText('Name'), 'New collector');
-    await userEvent.selectOptions(screen.getByLabelText('Source type'), 'trend');
+    await chooseOption(userEvent, screen.getByLabelText('Source type'), 'Trend');
     await userEvent.click(screen.getByRole('button', { name: 'Save source' }));
 
     await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
@@ -139,7 +140,7 @@ describe('DataSourceForm', () => {
     renderForm(<DataSourceForm onSave={onSave} />);
 
     await userEvent.type(screen.getByLabelText('Name'), 'Collector');
-    await userEvent.selectOptions(screen.getByLabelText('Source type'), 'marketplace');
+    await chooseOption(userEvent, screen.getByLabelText('Source type'), 'Marketplace');
     fireEvent.change(screen.getByLabelText('Config (JSON)'), { target: { value: '{not json' } });
     await userEvent.click(screen.getByRole('button', { name: 'Save source' }));
 
@@ -153,7 +154,7 @@ describe('DataSourceForm', () => {
     renderForm(<DataSourceForm onSave={onSave} />);
 
     await userEvent.type(screen.getByLabelText('Name'), 'Collector');
-    await userEvent.selectOptions(screen.getByLabelText('Source type'), 'marketplace');
+    await chooseOption(userEvent, screen.getByLabelText('Source type'), 'Marketplace');
     fireEvent.change(screen.getByLabelText('Config (JSON)'), {
       target: { value: '["one", "two"]' },
     });

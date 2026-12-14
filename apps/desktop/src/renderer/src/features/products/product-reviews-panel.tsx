@@ -12,6 +12,8 @@ import { Star } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 import { EmptyState } from '../../components/empty-state';
+import { LoadingState } from '../../components/loading-state';
+import { SelectField } from '../../components/select-field';
 import { redactFailureReason } from '../../components/task-diagnostics';
 import { useIpcEvent } from '../../hooks/use-ipc-event';
 import { useIpcQuery } from '../../hooks/use-ipc-query';
@@ -122,7 +124,7 @@ export function ProductReviewsPanel({ productId, listings }: ProductReviewsPanel
       </div>
 
       {summaryQuery.isLoading ? (
-        <p className="text-sm text-muted-foreground">{t('products.drawer.loading')}</p>
+        <LoadingState label={t('products.drawer.loading')} rows={2} className="border-0 p-0" />
       ) : summaryQuery.error !== null && summaryQuery.error !== undefined ? (
         <Alert variant="destructive">
           <AlertTitle>{t('products.drawer.error')}</AlertTitle>
@@ -244,32 +246,21 @@ export function ProductReviewsPanel({ productId, listings }: ProductReviewsPanel
             <p className="text-sm text-muted-foreground">{t('products.reviews.noListings')}</p>
           ) : (
             <div className="flex flex-wrap items-end gap-2">
-              <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-                <label className="text-xs text-muted-foreground" htmlFor="reviews-listing">
-                  {t('products.reviews.collect.listing')}
-                </label>
-                <select
-                  id="reviews-listing"
-                  className="h-8 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
-                  value={selectedListingId}
-                  onChange={(event) => {
-                    setSelectedListingId(event.target.value);
-                    setTaskId(undefined);
-                  }}
-                >
-                  {listings.map((listing) => (
-                    <option key={listing.id} value={listing.id}>
-                      {listing.platform} · {listing.title}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <Button
-                type="button"
-                size="sm"
-                disabled={collecting || taskId !== undefined}
-                onClick={collect}
-              >
+              <SelectField
+                id="reviews-listing"
+                label={t('products.reviews.collect.listing')}
+                className="min-w-0 flex-1"
+                value={selectedListingId}
+                options={listings.map((listing) => ({
+                  value: listing.id,
+                  label: `${listing.platform} · ${listing.title}`,
+                }))}
+                onValueChange={(value) => {
+                  setSelectedListingId(value);
+                  setTaskId(undefined);
+                }}
+              />
+              <Button type="button" disabled={collecting || taskId !== undefined} onClick={collect}>
                 {collecting
                   ? t('products.reviews.collect.starting')
                   : t('products.reviews.collect.start')}
@@ -304,7 +295,11 @@ export function ProductReviewsPanel({ productId, listings }: ProductReviewsPanel
           )}
         </div>
         {reviewsQuery.isLoading ? (
-          <p className="text-sm text-muted-foreground">{t('products.reviews.list.loading')}</p>
+          <LoadingState
+            label={t('products.reviews.list.loading')}
+            rows={2}
+            className="border-0 p-0"
+          />
         ) : reviewsQuery.error !== null && reviewsQuery.error !== undefined ? (
           <p role="alert" className="text-sm text-destructive">
             {t('products.reviews.list.error')}

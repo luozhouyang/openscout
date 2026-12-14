@@ -11,6 +11,7 @@ import { Progress } from '@product-scout/ui/components/progress';
 import { Info } from 'lucide-react';
 
 import { EmptyState } from '../../components/empty-state';
+import { LoadingState } from '../../components/loading-state';
 import { useT } from '../../i18n';
 import {
   MarketMetricCard,
@@ -47,7 +48,7 @@ export function CompetitionAnalysis({
   const t = useT();
 
   if (isLoading === true) {
-    return <EmptyState title={t('market.competition.loading')} />;
+    return <LoadingState label={t('market.competition.loading')} rows={2} />;
   }
 
   if (error !== undefined && error !== null) {

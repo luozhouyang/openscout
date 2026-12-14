@@ -3,6 +3,7 @@ import { Badge } from '@product-scout/ui/components/badge';
 import { Button } from '@product-scout/ui/components/button';
 
 import { EmptyState } from '../../components/empty-state';
+import { LoadingState } from '../../components/loading-state';
 import { useT, type TranslateFunction } from '../../i18n';
 import { DeleteConfirmation } from './delete-confirmation';
 
@@ -81,7 +82,7 @@ export function SupplierList({
   const t = useT();
 
   if (isLoading === true) {
-    return <EmptyState title={t('sourcing.load.loadingSuppliers')} />;
+    return <LoadingState label={t('sourcing.load.loadingSuppliers')} rows={3} />;
   }
 
   if (error !== undefined && error !== null) {

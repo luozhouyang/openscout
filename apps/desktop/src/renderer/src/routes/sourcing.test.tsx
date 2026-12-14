@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { I18nProvider } from '../i18n';
+import { chooseOption } from '../test-support/select';
 import { SourcingPage } from './sourcing';
 
 const { useIpcQueryMock, invokeIpcMock } = vi.hoisted(() => ({
@@ -181,7 +182,7 @@ describe('SourcingPage', () => {
 
     await user.click(screen.getByRole('button', { name: 'Add supplier' }));
     await user.type(screen.getByLabelText('Name'), 'New Co.');
-    await user.selectOptions(screen.getByLabelText('Platform'), 'alibaba');
+    await chooseOption(user, screen.getByLabelText('Platform'), 'Alibaba');
     await user.type(screen.getByLabelText('MOQ'), '100');
     await user.click(screen.getByRole('button', { name: 'Save supplier' }));
 
@@ -301,14 +302,14 @@ describe('SourcingPage', () => {
     renderPage();
 
     expect(screen.getByRole('button', { name: 'Add quote' })).toBeDisabled();
-    await user.selectOptions(screen.getByLabelText('Filter by supplier'), 'supplier-1');
+    await chooseOption(user, screen.getByLabelText('Filter by supplier'), 'Shenzhen Example Co.');
     expect(useIpcQueryMock).toHaveBeenCalledWith('sourcing.getQuotes', {
       supplierId: 'supplier-1',
     });
     expect(screen.getByRole('button', { name: 'Add quote' })).toBeEnabled();
 
     await user.click(screen.getByRole('button', { name: 'Add quote' }));
-    expect(screen.getByLabelText('Supplier')).toHaveValue('supplier-1');
+    expect(screen.getByLabelText('Supplier')).toHaveTextContent('Shenzhen Example Co.');
     await user.type(screen.getByLabelText('Unit price'), '3.5');
     await user.type(screen.getByLabelText('MOQ'), '50');
     await user.click(screen.getByRole('button', { name: 'Save quote' }));

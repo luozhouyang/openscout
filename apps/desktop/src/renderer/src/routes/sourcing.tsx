@@ -11,6 +11,7 @@ import { useState } from 'react';
 
 import { PageHeader } from '../components/page-header';
 import { PageShell } from '../components/page-shell';
+import { SelectField } from '../components/select-field';
 import { redactFailureReason } from '../components/task-diagnostics';
 import { QuoteForm } from '../features/sourcing/quote-form';
 import { SupplierForm } from '../features/sourcing/supplier-form';
@@ -323,34 +324,25 @@ export function SourcingPage() {
               </h2>
               <div className="flex flex-wrap items-end gap-2">
                 {suppliers.length === 0 ? null : (
-                  <div className="flex flex-col gap-1">
-                    <label
-                      htmlFor="sourcing-supplier-filter"
-                      className="text-xs text-muted-foreground"
-                    >
-                      {t('sourcing.quote.form.filterLabel')}
-                    </label>
-                    <select
-                      id="sourcing-supplier-filter"
-                      value={selectedSupplierId ?? ''}
-                      className="h-8 rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
-                      onChange={(event) => {
-                        const value = event.target.value;
-                        setSelectedSupplierId(value === '' ? undefined : value);
-                        setQuoteFormMode(undefined);
-                      }}
-                    >
-                      <option value="">{t('sourcing.quote.form.allSuppliers')}</option>
-                      {suppliers.map((supplier) => (
-                        <option key={supplier.id} value={supplier.id}>
-                          {supplier.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                  <SelectField
+                    id="sourcing-supplier-filter"
+                    label={t('sourcing.quote.form.filterLabel')}
+                    className="w-52"
+                    value={selectedSupplierId ?? ''}
+                    options={[
+                      { value: '', label: t('sourcing.quote.form.allSuppliers') },
+                      ...suppliers.map((supplier) => ({
+                        value: supplier.id,
+                        label: supplier.name,
+                      })),
+                    ]}
+                    onValueChange={(value) => {
+                      setSelectedSupplierId(value === '' ? undefined : value);
+                      setQuoteFormMode(undefined);
+                    }}
+                  />
                 )}
                 <Button
-                  size="sm"
                   disabled={selectedSupplier === undefined || saving}
                   onClick={() => {
                     setNotice(undefined);

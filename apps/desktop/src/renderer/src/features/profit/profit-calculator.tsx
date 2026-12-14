@@ -21,6 +21,7 @@ import { Label } from '@product-scout/ui/components/label';
 import { CircleAlert, CircleCheck } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 
+import { SelectField } from '../../components/select-field';
 import { useT, type TranslateFunction } from '../../i18n';
 import { invokeIpc } from '../../lib/ipc';
 import { describeActionError, type ActionError } from './profit-errors';
@@ -537,9 +538,6 @@ interface FieldProps {
   options?: readonly { value: string; label: string }[] | undefined;
 }
 
-const selectClassName =
-  'h-8 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30';
-
 function Field({
   id,
   label,
@@ -552,39 +550,33 @@ function Field({
   hint,
   options,
 }: FieldProps) {
+  if (options !== undefined) {
+    return (
+      <SelectField
+        id={id}
+        label={label}
+        value={value}
+        options={options}
+        onValueChange={onChange}
+        {...(placeholder === undefined ? {} : { placeholder })}
+        {...(hint === undefined ? {} : { hint, hintId: `${id}-hint` })}
+      />
+    );
+  }
+
   return (
     <div className="flex flex-col gap-1.5">
       <Label htmlFor={id}>{label}</Label>
-      {options === undefined ? (
-        <Input
-          id={id}
-          type={type}
-          value={value}
-          placeholder={placeholder}
-          onChange={(event) => onChange(event.target.value)}
-          {...(step === undefined ? {} : { step })}
-          {...(min === undefined ? {} : { min })}
-          {...(type === 'number' ? { inputMode: 'decimal' as const } : {})}
-        />
-      ) : (
-        <select
-          id={id}
-          value={value}
-          className={selectClassName}
-          onChange={(event) => onChange(event.target.value)}
-        >
-          {value === '' ? (
-            <option value="" disabled>
-              {placeholder ?? ''}
-            </option>
-          ) : null}
-          {options.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
-        </select>
-      )}
+      <Input
+        id={id}
+        type={type}
+        value={value}
+        placeholder={placeholder}
+        onChange={(event) => onChange(event.target.value)}
+        {...(step === undefined ? {} : { step })}
+        {...(min === undefined ? {} : { min })}
+        {...(type === 'number' ? { inputMode: 'decimal' as const } : {})}
+      />
       {hint === undefined ? null : <p className="text-xs text-muted-foreground">{hint}</p>}
     </div>
   );

@@ -312,7 +312,7 @@ describe('ProductsPage', () => {
       </I18nProvider>,
     );
 
-    await user.click(screen.getByRole('button', { name: 'Archived' }));
+    await user.click(screen.getByRole('tab', { name: 'Archived' }));
     await user.click(screen.getByRole('checkbox', { name: 'Select Linen tote' }));
 
     const bulk = screen.getByRole('group', { name: 'Bulk actions' });
@@ -321,7 +321,7 @@ describe('ProductsPage', () => {
     expect(within(bulk).getByRole('button', { name: 'Pursue' })).toBeDisabled();
     expect(within(bulk).getByRole('button', { name: 'Reject' })).toBeDisabled();
     expect(within(bulk).getByRole('button', { name: 'Archive' })).toBeDisabled();
-    expect(within(bulk).getByRole('button', { name: 'Export CSV' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Export CSV' })).toBeEnabled();
   });
 
   it('surfaces batch action errors and keeps the selection', async () => {
@@ -358,13 +358,13 @@ describe('ProductsPage', () => {
       </I18nProvider>,
     );
 
-    expect(screen.getByRole('button', { name: 'linen tote' })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: 'Filter by keyword "linen tote"' })).toHaveAttribute(
       'title',
       'Confirmed keyword',
     );
     expect(screen.getByRole('button', { name: /4.6 ★/ })).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'linen tote' }));
+    await user.click(screen.getByRole('button', { name: 'Filter by keyword "linen tote"' }));
     await waitFor(() => {
       expect(useIpcQueryMock).toHaveBeenCalledWith(
         'products.list',

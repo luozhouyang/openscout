@@ -8,12 +8,15 @@ import {
   CardHeader,
   CardTitle,
 } from '@product-scout/ui/components/card';
+import { Checkbox } from '@product-scout/ui/components/checkbox';
 import { Input } from '@product-scout/ui/components/input';
 import { Label } from '@product-scout/ui/components/label';
+import { Textarea } from '@product-scout/ui/components/textarea';
 import type { DataSource, DataSourceUpsert, JsonObject } from '@product-scout/contracts';
 import { CircleAlert } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 
+import { SelectField } from '../../components/select-field';
 import { useT } from '../../i18n';
 import { isIpcClientError } from '../../lib/ipc';
 
@@ -21,9 +24,6 @@ import { isIpcClientError } from '../../lib/ipc';
 const SOURCE_TYPES = ['marketplace', 'trend', 'sourcing', 'consumer_research'] as const;
 
 const KNOWN_SOURCE_TYPES = new Set<string>(SOURCE_TYPES);
-
-const selectClassName =
-  'h-8 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30';
 
 /** Compact, untranslated JSON preview of a source's config payload. */
 export function summarizeConfig(config: JsonObject): string {
@@ -145,51 +145,49 @@ export function DataSourceForm({
               />
             </div>
 
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="data-source-source-type">
-                {t('settings.dataSources.form.sourceType')}
-              </Label>
-              <select
-                id="data-source-source-type"
-                value={sourceType}
-                className={`${selectClassName} font-mono`}
-                onChange={(event) => setSourceType(event.target.value)}
-              >
-                {SOURCE_TYPES.map((value) => (
-                  <option key={value} value={value}>
-                    {t(`settings.dataSources.sourceType.${value}`)}
-                  </option>
-                ))}
-                {sourceType.trim() !== '' && !KNOWN_SOURCE_TYPES.has(sourceType.trim()) ? (
-                  <option value={sourceType}>{sourceType}</option>
-                ) : null}
-              </select>
-            </div>
+            <SelectField
+              id="data-source-source-type"
+              label={t('settings.dataSources.form.sourceType')}
+              value={sourceType}
+              triggerClassName="font-mono"
+              onValueChange={(value) => {
+                setSourceType(value);
+              }}
+              options={[
+                ...SOURCE_TYPES.map((value) => ({
+                  value,
+                  label: t(`settings.dataSources.sourceType.${value}`),
+                })),
+                ...(sourceType.trim() !== '' && !KNOWN_SOURCE_TYPES.has(sourceType.trim())
+                  ? [{ value: sourceType, label: sourceType }]
+                  : []),
+              ]}
+            />
           </div>
 
           <label
-            className="flex items-center gap-2 text-sm font-medium"
+            className="flex cursor-pointer items-center gap-2 text-sm font-medium"
             htmlFor="data-source-enabled"
           >
-            <input
+            <Checkbox
               id="data-source-enabled"
-              type="checkbox"
               checked={enabled}
-              className="size-4 rounded border-input accent-primary"
-              onChange={(event) => setEnabled(event.target.checked)}
+              onCheckedChange={(checked) => {
+                setEnabled(checked);
+              }}
             />
             {t('settings.dataSources.form.enabled')}
           </label>
 
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="data-source-config">{t('settings.dataSources.form.config')}</Label>
-            <textarea
+            <Textarea
               id="data-source-config"
               value={configText}
               placeholder={t('settings.dataSources.form.configPlaceholder')}
               spellCheck={false}
               rows={6}
-              className="w-full resize-y rounded-lg border border-input bg-transparent px-2.5 py-2 font-mono text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
+              className="min-h-32 resize-y font-mono"
               onChange={(event) => setConfigText(event.target.value)}
             />
             <p className="text-xs text-muted-foreground">

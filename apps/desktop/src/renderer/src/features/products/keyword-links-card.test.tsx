@@ -5,6 +5,7 @@ import type { ComponentProps } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { I18nProvider } from '../../i18n';
+import { chooseOption } from '../../test-support/select';
 import { KeywordLinksCard } from './keyword-links-card';
 
 const { invokeIpcMock, useIpcQueryMock } = vi.hoisted(() => ({
@@ -118,7 +119,7 @@ describe('KeywordLinksCard', () => {
     renderCard();
 
     await user.type(screen.getByLabelText('Keyword'), 'canvas tote');
-    await user.selectOptions(screen.getByLabelText('Market'), 'DE');
+    await chooseOption(user, screen.getByLabelText('Market'), 'DE');
     await user.click(screen.getByRole('button', { name: 'Add keyword' }));
 
     expect(invokeIpcMock).toHaveBeenCalledWith('products.updateKeywords', {

@@ -9,6 +9,7 @@ import {
 } from '@product-scout/ui/components/table';
 
 import { EmptyState } from '../../components/empty-state';
+import { LoadingState } from '../../components/loading-state';
 import { useIpcQuery } from '../../hooks/use-ipc-query';
 import { useT } from '../../i18n';
 
@@ -20,7 +21,7 @@ function formatGeneratedAt(value: string): string {
 function ReportTable({ reports }: { reports: readonly ResearchReport[] }) {
   const t = useT();
   return (
-    <div className="overflow-x-auto rounded-lg border border-border">
+    <div className="overflow-hidden rounded-lg border border-border">
       <Table aria-label={t('products.detail.reports.title')}>
         <TableHeader>
           <TableRow>
@@ -87,7 +88,7 @@ export function ProductReportsPanel({ productId, opportunityIds = [] }: ProductR
       </div>
 
       {query.isLoading ? (
-        <EmptyState title={t('products.detail.reports.loading')} />
+        <LoadingState label={t('products.detail.reports.loading')} rows={2} />
       ) : query.error !== null && query.error !== undefined ? (
         <EmptyState
           title={t('products.detail.reports.loadError')}

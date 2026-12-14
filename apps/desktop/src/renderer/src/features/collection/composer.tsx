@@ -316,7 +316,9 @@ export function CollectionComposer({ onStarted, onViewTask }: CollectionComposer
       <form noValidate onSubmit={(event) => void handleSubmit(event)}>
         <Card>
           <CardHeader>
-            <CardTitle id="collection-composer-heading">{t('collection.form.cardTitle')}</CardTitle>
+            <CardTitle id="collection-composer-heading" role="heading" aria-level={2}>
+              {t('collection.form.cardTitle')}
+            </CardTitle>
             <CardDescription>{t('collection.form.description')}</CardDescription>
           </CardHeader>
 
@@ -338,10 +340,12 @@ export function CollectionComposer({ onStarted, onViewTask }: CollectionComposer
                   ),
                 )}
               </div>
-              <div className="my-1 h-px bg-border" />
-              <p className="text-xs font-medium text-muted-foreground">
+            </fieldset>
+
+            <fieldset className="flex flex-col gap-2">
+              <legend className="text-xs font-medium text-muted-foreground">
                 {t('collection.source.group.social')}
-              </p>
+              </legend>
               <div className="flex flex-wrap gap-2">
                 {SOURCES.filter((candidate) => candidate.family === 'social').map((candidate) => (
                   <SourceTile
@@ -585,13 +589,15 @@ export function CollectionComposer({ onStarted, onViewTask }: CollectionComposer
                     ? t('collection.form.started', { id: started.id })
                     : t('collection.form.startedPending', { id: started.id })}
                 </span>
-                <button
+                <Button
                   type="button"
-                  className="underline underline-offset-4 hover:text-foreground"
+                  variant="link"
+                  size="xs"
+                  className="h-auto p-0"
                   onClick={() => onViewTask?.(started.rowKey)}
                 >
                   {t('collection.form.viewTask')}
-                </button>
+                </Button>
               </div>
             )}
           </CardContent>
@@ -619,7 +625,7 @@ function SourceTile({ source, selected, label, onSelect }: SourceTileProps) {
     <button
       type="button"
       aria-pressed={selected}
-      className={`h-8 rounded-lg border px-3 text-sm transition-colors ${
+      className={`h-8 cursor-pointer rounded-lg border px-3 text-sm transition-colors focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none ${
         selected
           ? 'border-ring bg-accent font-medium text-accent-foreground'
           : 'border-border hover:bg-accent/50'

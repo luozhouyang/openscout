@@ -8,6 +8,8 @@ import { CircleAlert, RefreshCw, Sparkles } from 'lucide-react';
 import { useState } from 'react';
 
 import { EmptyState } from '../../components/empty-state';
+import { Switch } from '@product-scout/ui/components/switch';
+
 import { PageHeader } from '../../components/page-header';
 import { PageShell } from '../../components/page-shell';
 import { useIpcQuery } from '../../hooks/use-ipc-query';
@@ -48,15 +50,12 @@ function SkillRow({
           <Badge variant="outline">{sourceLabel}</Badge>
           {shadowed ? <Badge variant="secondary">{t('settings.skills.shadowed')}</Badge> : null}
           <div className="ml-auto flex items-center gap-2">
-            <input
-              type="checkbox"
-              role="switch"
+            <Switch
               aria-label={skill.name}
               checked={skill.enabled}
               disabled={shadowed || skill.id === undefined || pending}
-              className="size-4 rounded border-input"
-              onChange={(event) => {
-                onToggle(event.target.checked);
+              onCheckedChange={(checked) => {
+                onToggle(checked);
               }}
             />
           </div>

@@ -6,6 +6,13 @@ export const zh: Record<string, string> = {
 
   'empty.title': '还没有产品',
   'empty.description': '采集 listing 后会自动生成待确认产品。',
+  'empty.action': '去采集产品',
+  'empty.filteredTitle': '没有匹配的产品',
+  'empty.filteredDescription': '调整搜索或筛选条件后再试。',
+  'empty.clearFilters': '清除筛选',
+  'empty.viewTitle': '这个视图暂无产品',
+  'empty.viewDescription': '切换到「全部」查看所有产品，或调整筛选条件。',
+  'empty.viewAction': '查看全部产品',
 
   'columns.product': '产品',
   'columns.status': '状态',
@@ -46,6 +53,8 @@ export const zh: Record<string, string> = {
   'filters.searchChip': '搜索：{query}',
   'keywords.confirmed': '已确认关键词',
   'keywords.proposed': '待确认关键词',
+  'keywords.filterAria': '按关键词「{term}」筛选',
+  'sellers.moreAria': '显示全部 {count} 个卖家',
   'filters.sort': '排序',
   'filters.sort.lastSeen': '最近采集',
   'filters.sort.opportunityScore': '机会分',
@@ -150,6 +159,7 @@ export const zh: Record<string, string> = {
   'actions.label': '批量操作',
   'actions.error.decision': '无法更新所选产品的决策：{message}',
   'actions.error.archive': '无法归档所选产品：{message}',
+  'actions.error.title': '操作失败',
   'actions.error.fallback': '操作失败，请重试。',
 
   'merge.title': '合并审核',
@@ -415,6 +425,13 @@ export const en: Record<string, string> = {
 
   'empty.title': 'No products yet',
   'empty.description': 'Pending products appear automatically once listings are collected.',
+  'empty.action': 'Collect products',
+  'empty.filteredTitle': 'No matching products',
+  'empty.filteredDescription': 'Try a different search or filter.',
+  'empty.clearFilters': 'Clear filters',
+  'empty.viewTitle': 'No products in this view',
+  'empty.viewDescription': 'Switch to All products or change the filters.',
+  'empty.viewAction': 'View all products',
 
   'columns.product': 'Product',
   'columns.status': 'Status',
@@ -456,6 +473,8 @@ export const en: Record<string, string> = {
   'filters.searchChip': 'Search: {query}',
   'keywords.confirmed': 'Confirmed keyword',
   'keywords.proposed': 'Proposed keyword',
+  'keywords.filterAria': 'Filter by keyword "{term}"',
+  'sellers.moreAria': 'Show all {count} sellers',
   'filters.sort': 'Sort',
   'filters.sort.lastSeen': 'Last seen',
   'filters.sort.opportunityScore': 'Opportunity',
@@ -562,6 +581,7 @@ export const en: Record<string, string> = {
   'actions.label': 'Bulk actions',
   'actions.error.decision': 'Could not update the selected products: {message}',
   'actions.error.archive': 'Could not archive the selected products: {message}',
+  'actions.error.title': 'Action failed',
   'actions.error.fallback': 'The action failed. Try again.',
 
   'merge.title': 'Merge review',

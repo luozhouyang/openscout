@@ -6,6 +6,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { I18nProvider } from '../../i18n';
+import { chooseOption } from '../../test-support/select';
 import { SocialCapturePage } from './page';
 
 const { useIpcQueryMock, useIpcEventMock, invokeIpcMock } = vi.hoisted(() => ({
@@ -102,8 +103,8 @@ describe('SocialCapturePage', () => {
 
     renderPage();
 
-    await user.selectOptions(screen.getByLabelText('Platform'), 'reddit');
-    await user.selectOptions(screen.getByLabelText('Capture depth'), 'posts_metrics');
+    await chooseOption(user, screen.getByLabelText('Platform'), 'Reddit');
+    await chooseOption(user, screen.getByLabelText('Capture depth'), 'Posts + metrics');
     await user.type(screen.getByLabelText('Search keyword'), 'ceramic mug');
     await user.type(screen.getByLabelText('Subject ID'), 'keyword-1');
     await user.click(screen.getByRole('button', { name: 'Start capture' }));
@@ -132,7 +133,7 @@ describe('SocialCapturePage', () => {
     expect(screen.getByText('Enter a subject ID.')).toBeInTheDocument();
     expect(invokeIpcMock).not.toHaveBeenCalled();
 
-    await user.selectOptions(screen.getByLabelText('Target type'), 'url');
+    await chooseOption(user, screen.getByLabelText('Target type'), 'Specific URL');
     await user.type(screen.getByLabelText('Page URL'), 'not-a-url');
     await user.type(screen.getByLabelText('Subject ID'), 'listing-1');
     await user.click(screen.getByRole('button', { name: 'Start capture' }));

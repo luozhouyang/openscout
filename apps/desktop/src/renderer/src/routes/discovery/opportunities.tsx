@@ -5,7 +5,7 @@ import type { Opportunity, OpportunityDetail, OpportunityScore } from '@product-
 import { CircleAlert, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
-import { EmptyState } from '../../components/empty-state';
+import { LoadingState } from '../../components/loading-state';
 import { PageHeader } from '../../components/page-header';
 import { PageShell } from '../../components/page-shell';
 import { redactFailureReason } from '../../components/task-diagnostics';
@@ -116,7 +116,7 @@ function OpportunityDetailPanel({
       </header>
 
       {isLoading && detail === undefined ? (
-        <EmptyState title={t('discovery.opportunities.loadingDetail')} />
+        <LoadingState label={t('discovery.opportunities.loadingDetail')} rows={2} />
       ) : null}
 
       {error !== null && error !== undefined ? (
@@ -224,7 +224,7 @@ export function OpportunityExplorerBody() {
           </Alert>
         </div>
       ) : listQuery.isLoading && listQuery.data === undefined ? (
-        <EmptyState title={t('discovery.opportunities.loading')} />
+        <LoadingState label={t('discovery.opportunities.loading')} rows={5} />
       ) : (
         <>
           {opportunities.length === 0 ? null : (

@@ -11,6 +11,7 @@ import {
 import { useState } from 'react';
 
 import { EmptyState } from '../../components/empty-state';
+import { LoadingState } from '../../components/loading-state';
 import { useIpcQuery } from '../../hooks/use-ipc-query';
 import { useT } from '../../i18n';
 import { EvidenceDrawer } from '../evidence/evidence-drawer';
@@ -41,7 +42,7 @@ export function ProductEvidencePanel({ productId }: ProductEvidencePanelProps) {
       </div>
 
       {query.isLoading ? (
-        <EmptyState title={t('products.detail.evidence.loading')} />
+        <LoadingState label={t('products.detail.evidence.loading')} rows={2} />
       ) : query.error !== null && query.error !== undefined ? (
         <EmptyState
           title={t('products.detail.evidence.loadError')}
@@ -50,7 +51,7 @@ export function ProductEvidencePanel({ productId }: ProductEvidencePanelProps) {
       ) : rows.length === 0 ? (
         <EmptyState title={t('products.detail.evidence.empty')} />
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-border">
+        <div className="overflow-hidden rounded-lg border border-border">
           <Table aria-label={t('products.detail.evidence.title')}>
             <TableHeader>
               <TableRow>

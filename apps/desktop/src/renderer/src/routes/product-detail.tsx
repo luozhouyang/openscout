@@ -1,9 +1,10 @@
 import type { ProductDetail } from '@product-scout/contracts';
-import { Button } from '@product-scout/ui/components/button';
-import { Tabs, TabsList, TabsTrigger } from '@product-scout/ui/components/tabs';
+import { Button, buttonVariants } from '@product-scout/ui/components/button';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@product-scout/ui/components/tabs';
 import { useMemo, useState, type ReactNode } from 'react';
 
 import { EmptyState } from '../components/empty-state';
+import { LoadingState } from '../components/loading-state';
 import { PageShell } from '../components/page-shell';
 import { redactFailureReason } from '../components/task-diagnostics';
 import {
@@ -189,13 +190,23 @@ export function ProductDetailPage({ productId }: ProductDetailPageProps = {}) {
         <EmptyState
           title={t('products.detail.notFound')}
           description={t('products.detail.notFoundDescription')}
+          action={
+            <a className={buttonVariants({ variant: 'outline', size: 'sm' })} href="#/products">
+              {t('products.detail.back')}
+            </a>
+          }
         />
       ) : query.isLoading && detail === undefined ? (
-        <EmptyState title={t('products.detail.loading')} />
+        <LoadingState label={t('products.detail.loading')} rows={4} />
       ) : isNotFound(query.error) || (query.error === null && detail === undefined) ? (
         <EmptyState
           title={t('products.detail.notFound')}
           description={t('products.detail.notFoundDescription')}
+          action={
+            <a className={buttonVariants({ variant: 'outline', size: 'sm' })} href="#/products">
+              {t('products.detail.back')}
+            </a>
+          }
         />
       ) : query.error !== null && query.error !== undefined ? (
         <EmptyState
@@ -213,6 +224,11 @@ export function ProductDetailPage({ productId }: ProductDetailPageProps = {}) {
         <EmptyState
           title={t('products.detail.notFound')}
           description={t('products.detail.notFoundDescription')}
+          action={
+            <a className={buttonVariants({ variant: 'outline', size: 'sm' })} href="#/products">
+              {t('products.detail.back')}
+            </a>
+          }
         />
       ) : (
         <>
@@ -234,17 +250,19 @@ export function ProductDetailPage({ productId }: ProductDetailPageProps = {}) {
                 </TabsTrigger>
               ))}
             </TabsList>
+            <TabsContent value={tab} className="flex flex-col gap-4 pt-2">
+              {isAnalysisTab(tab) ? (
+                <AnalysisToolbar
+                  marketId={marketId}
+                  onMarketChange={setSelectedMarketId}
+                  days={analysisDays}
+                  onDaysChange={setAnalysisDays}
+                  showPeriod={tab === 'demand'}
+                />
+              ) : null}
+              {renderTab(detail)}
+            </TabsContent>
           </Tabs>
-          {isAnalysisTab(tab) ? (
-            <AnalysisToolbar
-              marketId={marketId}
-              onMarketChange={setSelectedMarketId}
-              days={analysisDays}
-              onDaysChange={setAnalysisDays}
-              showPeriod={tab === 'demand'}
-            />
-          ) : null}
-          <div className="pt-2">{renderTab(detail)}</div>
         </>
       )}
       <EntityDrawer target={drawerTarget} onClose={() => setDrawerTarget(null)} />

@@ -7,6 +7,7 @@ import { act } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { I18nProvider } from '../../i18n';
+import { chooseOption } from '../../test-support/select';
 import { CAP_LIMITS, SocialCaptureForm } from './capture-form';
 
 const { invokeIpcMock } = vi.hoisted(() => ({
@@ -56,16 +57,16 @@ describe('SocialCaptureForm', () => {
 
     renderForm();
 
-    await user.selectOptions(screen.getByLabelText('Platform'), 'youtube');
-    await user.selectOptions(screen.getByLabelText('Target type'), 'url');
+    await chooseOption(user, screen.getByLabelText('Platform'), 'YouTube');
+    await chooseOption(user, screen.getByLabelText('Target type'), 'Specific URL');
     await user.type(screen.getByLabelText('Page URL'), 'https://www.youtube.com/watch?v=abc');
-    await user.selectOptions(screen.getByLabelText('Capture depth'), 'posts_metrics_comments');
+    await chooseOption(user, screen.getByLabelText('Capture depth'), 'Posts + metrics + comments');
     await user.type(screen.getByLabelText('Maximum posts'), '25');
     await user.type(screen.getByLabelText('Maximum search pages'), '3');
     await user.type(screen.getByLabelText('Maximum detail pages'), '7');
     await user.type(screen.getByLabelText('Maximum comments per post'), '40');
     await user.type(screen.getByLabelText('Maximum comments in total'), '200');
-    await user.selectOptions(screen.getByLabelText('Subject type'), 'listing');
+    await chooseOption(user, screen.getByLabelText('Subject type'), 'Listing');
     await user.type(screen.getByLabelText('Subject ID'), 'listing-9');
 
     await user.click(screen.getByRole('button', { name: 'Start capture' }));
@@ -152,10 +153,15 @@ describe('SocialCaptureForm', () => {
     expect(invokeIpcMock).not.toHaveBeenCalled();
   });
 
-  it('disables product subjects and states why', () => {
+  it('disables product subjects and states why', async () => {
+    const user = userEvent.setup();
     renderForm();
 
-    expect(screen.getByRole('option', { name: 'Product (unavailable)' })).toBeDisabled();
+    await user.click(screen.getByLabelText('Subject type'));
+    expect(await screen.findByRole('option', { name: 'Product (unavailable)' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
     expect(
       screen.getByText(
         /Product subjects are unavailable until the data pipeline creates canonical products/,

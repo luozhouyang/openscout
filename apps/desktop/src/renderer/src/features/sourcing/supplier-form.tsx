@@ -15,6 +15,7 @@ import { Textarea } from '@product-scout/ui/components/textarea';
 import { CircleAlert } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 
+import { SelectField } from '../../components/select-field';
 import { useT } from '../../i18n';
 import {
   describeFormError,
@@ -50,9 +51,6 @@ function normalizePlatform(value: string): string {
   const lower = trimmed.toLowerCase();
   return KNOWN_SUPPLIER_PLATFORMS.has(lower) ? lower : trimmed;
 }
-
-const selectClassName =
-  'h-8 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30';
 
 function metadataNote(metadata: JsonObject | undefined): string {
   const note = metadata?.note;
@@ -189,25 +187,22 @@ export function SupplierForm({
               />
             </div>
 
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="supplier-platform">{t('sourcing.supplier.form.platform')}</Label>
-              <select
-                id="supplier-platform"
-                value={platform}
-                className={selectClassName}
-                onChange={(event) => setPlatform(event.target.value)}
-              >
-                <option value="">{t('sourcing.supplier.form.platformNone')}</option>
-                {SUPPLIER_PLATFORMS.map((value) => (
-                  <option key={value} value={value}>
-                    {SUPPLIER_PLATFORM_LABELS[value]}
-                  </option>
-                ))}
-                {platform.trim() !== '' && !KNOWN_SUPPLIER_PLATFORMS.has(platform.trim()) ? (
-                  <option value={platform}>{platform}</option>
-                ) : null}
-              </select>
-            </div>
+            <SelectField
+              id="supplier-platform"
+              label={t('sourcing.supplier.form.platform')}
+              value={platform}
+              options={[
+                { value: '', label: t('sourcing.supplier.form.platformNone') },
+                ...SUPPLIER_PLATFORMS.map((value) => ({
+                  value,
+                  label: SUPPLIER_PLATFORM_LABELS[value],
+                })),
+                ...(platform.trim() !== '' && !KNOWN_SUPPLIER_PLATFORMS.has(platform.trim())
+                  ? [{ value: platform, label: platform }]
+                  : []),
+              ]}
+              onValueChange={setPlatform}
+            />
 
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="supplier-url">{t('sourcing.supplier.form.url')}</Label>
@@ -267,25 +262,18 @@ export function SupplierForm({
               />
             </div>
 
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="supplier-verification">
-                {t('sourcing.supplier.form.verificationStatus')}
-              </Label>
-              <select
-                id="supplier-verification"
-                value={verificationStatus}
-                className={selectClassName}
-                onChange={(event) =>
-                  setVerificationStatus(event.target.value as SupplierVerificationStatus)
-                }
-              >
-                {VERIFICATION_OPTIONS.map((status) => (
-                  <option key={status} value={status}>
-                    {t(`sourcing.supplier.verification.${status}`)}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <SelectField
+              id="supplier-verification"
+              label={t('sourcing.supplier.form.verificationStatus')}
+              value={verificationStatus}
+              options={VERIFICATION_OPTIONS.map((status) => ({
+                value: status,
+                label: t(`sourcing.supplier.verification.${status}`),
+              }))}
+              onValueChange={(value) => {
+                setVerificationStatus(value as SupplierVerificationStatus);
+              }}
+            />
 
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="supplier-verified-at">{t('sourcing.supplier.form.verifiedAt')}</Label>

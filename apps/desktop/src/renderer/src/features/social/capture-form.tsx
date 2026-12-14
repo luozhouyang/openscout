@@ -20,6 +20,7 @@ import { Label } from '@product-scout/ui/components/label';
 import { CircleAlert } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 
+import { SelectField } from '../../components/select-field';
 import { useT } from '../../i18n';
 import { describeCaptureError } from './capture-errors';
 import { useStartCapture, useStartSession } from './use-social-capture';
@@ -131,9 +132,6 @@ function FieldError({ id, message }: { id: string; message: string | undefined }
     </p>
   );
 }
-
-const selectClassName =
-  'h-8 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30';
 
 export interface SocialCaptureFormProps {
   /** Called with the real run summary returned by the backend. */
@@ -306,37 +304,32 @@ export function SocialCaptureForm({ onStarted }: SocialCaptureFormProps) {
 
           <CardContent className="flex flex-col gap-4">
             <div className="grid gap-4 sm:grid-cols-2">
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="social-platform">{t('social.form.platform')}</Label>
-                <select
-                  id="social-platform"
-                  className={selectClassName}
-                  value={platform}
-                  onChange={(event) => setPlatform(event.target.value as SocialPlatform)}
-                >
-                  {PLATFORMS.map((value) => (
-                    <option key={value} value={value}>
-                      {t(`social.platform.${value}`)}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              <SelectField
+                id="social-platform"
+                label={t('social.form.platform')}
+                value={platform}
+                options={PLATFORMS.map((value) => ({
+                  value,
+                  label: t(`social.platform.${value}`),
+                }))}
+                onValueChange={(value) => {
+                  setPlatform(value as SocialPlatform);
+                }}
+              />
 
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="social-target-kind">{t('social.form.targetKind')}</Label>
-                <select
-                  id="social-target-kind"
-                  className={selectClassName}
-                  value={targetKind}
-                  onChange={(event) => {
-                    setTargetKind(event.target.value as TargetKind);
-                    setErrors((current) => withoutError(withoutError(current, 'query'), 'url'));
-                  }}
-                >
-                  <option value="search">{t('social.form.targetKind.search')}</option>
-                  <option value="url">{t('social.form.targetKind.url')}</option>
-                </select>
-              </div>
+              <SelectField
+                id="social-target-kind"
+                label={t('social.form.targetKind')}
+                value={targetKind}
+                options={[
+                  { value: 'search', label: t('social.form.targetKind.search') },
+                  { value: 'url', label: t('social.form.targetKind.url') },
+                ]}
+                onValueChange={(value) => {
+                  setTargetKind(value as TargetKind);
+                  setErrors((current) => withoutError(withoutError(current, 'query'), 'url'));
+                }}
+              />
             </div>
 
             {targetKind === 'search' ? (
@@ -378,22 +371,20 @@ export function SocialCaptureForm({ onStarted }: SocialCaptureFormProps) {
               </div>
             )}
 
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="social-depth">{t('social.form.depth')}</Label>
-              <select
-                id="social-depth"
-                className={selectClassName}
-                value={depth}
-                onChange={(event) => setDepth(event.target.value as SocialCaptureTaskDepth)}
-              >
-                {DEPTHS.map((value) => (
-                  <option key={value} value={value}>
-                    {t(`social.form.depth.${value}`)}
-                  </option>
-                ))}
-              </select>
-              <p className="text-xs text-muted-foreground">{t('social.form.depthHint')}</p>
-            </div>
+            <SelectField
+              id="social-depth"
+              label={t('social.form.depth')}
+              value={depth}
+              options={DEPTHS.map((value) => ({
+                value,
+                label: t(`social.form.depth.${value}`),
+              }))}
+              onValueChange={(value) => {
+                setDepth(value as SocialCaptureTaskDepth);
+              }}
+              hint={t('social.form.depthHint')}
+              hintId="social-depth-hint"
+            />
 
             <fieldset className="flex flex-col gap-2">
               <legend className="text-sm font-medium">{t('social.form.advanced')}</legend>
@@ -433,25 +424,27 @@ export function SocialCaptureForm({ onStarted }: SocialCaptureFormProps) {
             <fieldset className="flex flex-col gap-2">
               <legend className="text-sm font-medium">{t('social.form.subject.title')}</legend>
               <div className="grid gap-4 sm:grid-cols-2">
-                <div className="flex flex-col gap-1.5">
-                  <Label htmlFor="social-subject-type">{t('social.form.subject.type')}</Label>
-                  <select
-                    id="social-subject-type"
-                    className={selectClassName}
-                    value={subjectType}
-                    aria-describedby="social-subject-type-reason"
-                    onChange={(event) => setSubjectType(event.target.value as SubjectType)}
-                  >
-                    {SUBJECT_TYPES.map((value) => (
-                      <option key={value} value={value}>
-                        {t(`social.form.subject.${value}`)}
-                      </option>
-                    ))}
-                    <option value="product" disabled>
-                      {t('social.form.subject.product')}
-                    </option>
-                  </select>
-                </div>
+                <SelectField
+                  id="social-subject-type"
+                  label={t('social.form.subject.type')}
+                  value={subjectType}
+                  options={[
+                    ...SUBJECT_TYPES.map((value) => ({
+                      value,
+                      label: t(`social.form.subject.${value}`),
+                    })),
+                    {
+                      value: 'product',
+                      label: t('social.form.subject.product'),
+                      disabled: true,
+                    },
+                  ]}
+                  onValueChange={(value) => {
+                    setSubjectType(value as SubjectType);
+                  }}
+                  hint={t('social.form.subject.productReason')}
+                  hintId="social-subject-type-reason"
+                />
 
                 <div className="flex flex-col gap-1.5">
                   <Label htmlFor="social-subject-id">{t('social.form.subject.id')}</Label>
@@ -478,9 +471,6 @@ export function SocialCaptureForm({ onStarted }: SocialCaptureFormProps) {
                   <FieldError id="social-subject-id-error" message={errors.subjectId} />
                 </div>
               </div>
-              <p id="social-subject-type-reason" className="text-xs text-muted-foreground">
-                {t('social.form.subject.productReason')}
-              </p>
             </fieldset>
 
             <p className="text-xs text-muted-foreground">{t('social.form.extensionHint')}</p>

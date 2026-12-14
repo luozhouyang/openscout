@@ -1,10 +1,11 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { AiProvider, AiProviderUpsert } from '@product-scout/contracts';
 import type { ReactElement } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { I18nProvider } from '../../i18n';
+import { chooseOption } from '../../test-support/select';
 import { AiProviderForm } from './ai-provider-form';
 
 vi.mock('../../lib/ipc', () => ({
@@ -91,10 +92,7 @@ describe('AiProviderForm', () => {
   it('offers OpenCode and points at both gateway plans', async () => {
     renderForm(<AiProviderForm onSave={vi.fn()} />);
 
-    const kind = screen.getByLabelText('Kind');
-    expect(within(kind).getByRole('option', { name: 'OpenCode' })).toBeInTheDocument();
-
-    await userEvent.selectOptions(kind, 'opencode');
+    await chooseOption(userEvent, screen.getByLabelText('Kind'), 'OpenCode');
 
     expect(screen.getByText(/opencode\.ai\/inference\/go\/openai\/v1/)).toBeInTheDocument();
     expect(screen.getByText(/opencode\.ai\/inference\/openai\/v1/)).toBeInTheDocument();
@@ -136,7 +134,7 @@ describe('AiProviderForm', () => {
     renderForm(<AiProviderForm onSave={onSave} />);
 
     await userEvent.type(screen.getByLabelText('Name'), '  OpenAI production  ');
-    await userEvent.selectOptions(screen.getByLabelText('Kind'), 'anthropic');
+    await chooseOption(userEvent, screen.getByLabelText('Kind'), 'Anthropic');
     await userEvent.type(screen.getByLabelText('Base URL'), 'https://api.example.com/v1');
     await userEvent.type(screen.getByLabelText('Model'), ' claude-3-5-sonnet ');
     await userEvent.type(screen.getByLabelText('API key'), 'sk-new-secret');

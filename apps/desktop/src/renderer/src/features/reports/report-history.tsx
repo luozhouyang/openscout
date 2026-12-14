@@ -4,6 +4,7 @@ import { Button } from '@product-scout/ui/components/button';
 import { useState } from 'react';
 
 import { EmptyState } from '../../components/empty-state';
+import { LoadingState } from '../../components/loading-state';
 import { useT, type TranslateFunction } from '../../i18n';
 
 const FORMATS: readonly ReportFormat[] = ['markdown', 'pdf', 'csv', 'xlsx'];
@@ -208,7 +209,7 @@ export function ReportHistory({
   const opening = openingReportIds ?? new Set<string>();
 
   if (isLoading === true) {
-    return <EmptyState title={t('reports.loading')} />;
+    return <LoadingState label={t('reports.loading')} rows={4} />;
   }
 
   if (error !== undefined && error !== null) {

@@ -14,6 +14,7 @@ import { Label } from '@product-scout/ui/components/label';
 import { CircleAlert } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 
+import { SelectField } from '../../components/select-field';
 import { useT } from '../../i18n';
 import {
   describeFormError,
@@ -22,9 +23,6 @@ import {
   parseOptionalInteger,
   toDateTimeInputValue,
 } from './form-utils';
-
-const selectClassName =
-  'h-8 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30';
 
 export interface QuoteFormProps {
   /** Suppliers the quote can belong to; the selected supplier is preselected. */
@@ -153,22 +151,20 @@ export function QuoteForm({
       <form onSubmit={(event) => void handleSubmit(event)}>
         <CardContent className="flex flex-col gap-4">
           <div className="grid gap-4 sm:grid-cols-2">
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="quote-supplier">{t('sourcing.quote.form.supplier')}</Label>
-              <select
-                id="quote-supplier"
-                value={supplierId}
-                className={selectClassName}
-                onChange={(event) => setSupplierId(event.target.value)}
-              >
-                <option value="">{t('sourcing.quote.form.supplierRequired')}</option>
-                {suppliers.map((supplier) => (
-                  <option key={supplier.id} value={supplier.id}>
-                    {supplier.name}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <SelectField
+              id="quote-supplier"
+              label={t('sourcing.quote.form.supplier')}
+              value={supplierId}
+              options={[
+                { value: '', label: t('sourcing.quote.form.supplierRequired') },
+                ...suppliers.map((supplier) => ({
+                  value: supplier.id,
+                  label: supplier.name,
+                })),
+              ]}
+              onValueChange={setSupplierId}
+              placeholder={t('sourcing.quote.form.supplierRequired')}
+            />
 
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="quote-product">{t('sourcing.quote.form.product')}</Label>

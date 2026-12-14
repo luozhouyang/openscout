@@ -9,6 +9,7 @@ import {
 } from '@product-scout/ui/components/card';
 
 import { EmptyState } from '../../components/empty-state';
+import { LoadingState } from '../../components/loading-state';
 import { useT } from '../../i18n';
 import {
   TrendLineChart,
@@ -34,7 +35,7 @@ export function TrendAnalysis({ observations, isLoading, error }: TrendAnalysisP
   const t = useT();
 
   if (isLoading === true) {
-    return <EmptyState title={t('market.trend.loading')} />;
+    return <LoadingState label={t('market.trend.loading')} rows={2} />;
   }
 
   if (error !== undefined && error !== null) {

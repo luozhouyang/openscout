@@ -9,6 +9,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { I18nProvider, type Locale } from '../../i18n';
+import { chooseOption } from '../../test-support/select';
 import { ProfitCalculator } from './profit-calculator';
 
 const { invokeIpcMock, useIpcQueryMock } = vi.hoisted(() => ({
@@ -94,8 +95,8 @@ type User = ReturnType<typeof userEvent.setup>;
 async function fillRequiredBase(user: User): Promise<void> {
   await user.type(screen.getByLabelText('Selling price'), '24.99');
   await user.type(screen.getByLabelText('Purchase cost'), '8');
-  await user.selectOptions(screen.getByLabelText('Platform'), 'etsy');
-  await user.selectOptions(screen.getByLabelText('Market'), 'US');
+  await chooseOption(user, screen.getByLabelText('Platform'), 'Etsy');
+  await chooseOption(user, screen.getByLabelText('Market'), 'United States');
 }
 
 function mockScenarioList(data: unknown[]): void {
@@ -329,8 +330,8 @@ describe('ProfitCalculator', () => {
     expect(screen.getByLabelText('Quantity')).toHaveValue(1);
     expect(screen.getByLabelText('Currency')).toHaveValue('USD');
     expect(screen.getByLabelText('Purchase cost')).toHaveValue(8);
-    expect(screen.getByLabelText('Platform')).toHaveValue('etsy');
-    expect(screen.getByLabelText('Market')).toHaveValue('US');
+    expect(screen.getByLabelText('Platform')).toHaveTextContent('Etsy');
+    expect(screen.getByLabelText('Market')).toHaveTextContent('United States');
     expect(screen.getByLabelText('Transaction fee rate (%)')).toHaveValue(6.5);
     expect(await screen.findByText('Scenario loaded')).toBeInTheDocument();
     expect(screen.getByText('Loaded "Q4 plan".')).toBeInTheDocument();

@@ -75,9 +75,11 @@ export function RootLayout({ path, children }: RootLayoutProps) {
   return (
     <TooltipProvider>
       <PairingApprovalDialog />
-      <SidebarProvider>
+      {/* Constrain the shell to the viewport so the top bar stays put and
+          PageShell owns vertical scrolling, instead of the window scrolling. */}
+      <SidebarProvider className="h-svh overflow-hidden">
         <AppSidebar path={path} />
-        <SidebarInset>
+        <SidebarInset className="min-h-0">
           <header className="flex h-14 shrink-0 items-center gap-2 border-b border-border px-4">
             <SidebarTrigger aria-label={t('common.sidebar.toggle')} />
             <Separator orientation="vertical" className="mx-1 data-[orientation=vertical]:h-4" />

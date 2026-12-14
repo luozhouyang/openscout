@@ -5,6 +5,7 @@ import type { ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { I18nProvider } from '../../i18n';
+import { chooseOption } from '../../test-support/select';
 import { SupplierForm } from './supplier-form';
 
 vi.mock('../../lib/ipc', () => ({
@@ -72,13 +73,13 @@ describe('SupplierForm', () => {
     renderForm(<SupplierForm onSave={onSave} />);
 
     await user.type(screen.getByLabelText('Name'), '  Shenzhen Example Co.  ');
-    await user.selectOptions(screen.getByLabelText('Platform'), 'alibaba');
+    await chooseOption(user, screen.getByLabelText('Platform'), 'Alibaba');
     await user.type(screen.getByLabelText('URL'), 'https://example.com/supplier');
     await user.type(screen.getByLabelText('Country'), 'CN');
     await user.type(screen.getByLabelText('Contact'), 'sales@example.com');
     await user.type(screen.getByLabelText('MOQ'), '100');
     await user.type(screen.getByLabelText('Lead time (days)'), '21');
-    await user.selectOptions(screen.getByLabelText('Verification status'), 'verified');
+    await chooseOption(user, screen.getByLabelText('Verification status'), 'Verified');
     await user.type(screen.getByLabelText('Metadata note'), 'Requested a sample.');
     await user.click(screen.getByRole('button', { name: 'Save supplier' }));
 
@@ -103,9 +104,9 @@ describe('SupplierForm', () => {
 
     expect(screen.getByText('Edit Shenzhen Example Co.')).toBeInTheDocument();
     expect(screen.getByLabelText('Name')).toHaveValue('Shenzhen Example Co.');
-    expect(screen.getByLabelText('Platform')).toHaveValue('alibaba');
+    expect(screen.getByLabelText('Platform')).toHaveTextContent('Alibaba');
     expect(screen.getByLabelText('URL')).toHaveValue('https://example.com/supplier-1');
-    expect(screen.getByLabelText('Verification status')).toHaveValue('verified');
+    expect(screen.getByLabelText('Verification status')).toHaveTextContent('Verified');
     expect(screen.getByLabelText('Metadata note')).toHaveValue('Existing note');
 
     await user.clear(screen.getByLabelText('Name'));

@@ -1,6 +1,7 @@
 import type { Platform, ProductDecision, ProductSummary } from '@product-scout/contracts';
 import { Badge } from '@product-scout/ui/components/badge';
 import { Button } from '@product-scout/ui/components/button';
+import { Checkbox } from '@product-scout/ui/components/checkbox';
 import {
   Table,
   TableBody,
@@ -86,33 +87,33 @@ export function ProductTable({
 }: ProductTableProps) {
   const t = useT();
   const allSelected = rows.length > 0 && rows.every((row) => selectedIds.has(row.id));
+  const someSelected = rows.some((row) => selectedIds.has(row.id));
 
   const platformLabel = (id: string): string =>
     platforms.find((platform) => platform.id === id)?.displayName ?? id;
 
   return (
-    <div className="overflow-x-auto rounded-lg border border-border">
+    <div className="overflow-hidden rounded-lg border border-border">
       <Table aria-label={t('products.table.label')}>
         <TableHeader>
           <TableRow>
             <TableHead className="w-8">
-              <input
-                type="checkbox"
-                className="size-4 rounded border-input"
+              <Checkbox
                 aria-label={t('products.selection.selectAll')}
                 checked={allSelected}
-                onChange={(event) => {
-                  onToggleAll(event.target.checked);
+                indeterminate={!allSelected && someSelected}
+                onCheckedChange={(checked) => {
+                  onToggleAll(checked);
                 }}
               />
             </TableHead>
             <TableHead>{t('products.columns.product')}</TableHead>
             <TableHead>{t('products.columns.sellers')}</TableHead>
             <TableHead>{t('products.columns.platforms')}</TableHead>
-            <TableHead>{t('products.columns.price')}</TableHead>
-            <TableHead>{t('products.columns.reviews')}</TableHead>
-            <TableHead>{t('products.columns.opportunity')}</TableHead>
-            <TableHead>{t('products.columns.margin')}</TableHead>
+            <TableHead className="text-right">{t('products.columns.price')}</TableHead>
+            <TableHead className="text-right">{t('products.columns.reviews')}</TableHead>
+            <TableHead className="text-right">{t('products.columns.opportunity')}</TableHead>
+            <TableHead className="text-right">{t('products.columns.margin')}</TableHead>
             <TableHead>{t('products.columns.lastSeen')}</TableHead>
           </TableRow>
         </TableHeader>
@@ -122,12 +123,10 @@ export function ProductTable({
             return (
               <TableRow key={row.id} data-state={selected ? 'selected' : undefined}>
                 <TableCell>
-                  <input
-                    type="checkbox"
-                    className="size-4 rounded border-input"
+                  <Checkbox
                     aria-label={t('products.selection.selectRow', { name: row.canonicalName })}
                     checked={selected}
-                    onChange={() => {
+                    onCheckedChange={() => {
                       onToggleRow(row.id);
                     }}
                   />
@@ -154,25 +153,28 @@ export function ProductTable({
                       {row.keywords === undefined || row.keywords.length === 0 ? null : (
                         <div className="mt-1 flex flex-wrap items-center gap-1">
                           {row.keywords.slice(0, 2).map((keyword) => (
-                            <button
+                            <Button
                               key={keyword.keywordId}
                               type="button"
-                              className={`rounded-full border px-1.5 py-0.5 text-[11px] text-muted-foreground hover:text-foreground ${
-                                keyword.status === 'confirmed'
-                                  ? 'border-border'
-                                  : 'border-dashed border-border'
+                              variant="outline"
+                              size="xs"
+                              className={`h-5 rounded-full px-2 font-normal text-muted-foreground ${
+                                keyword.status === 'confirmed' ? '' : 'border-dashed'
                               }`}
                               title={t(
                                 keyword.status === 'confirmed'
                                   ? 'products.keywords.confirmed'
                                   : 'products.keywords.proposed',
                               )}
+                              aria-label={t('products.keywords.filterAria', {
+                                term: keyword.term,
+                              })}
                               onClick={() => {
                                 onKeywordSelect?.(keyword.keywordId);
                               }}
                             >
                               {keyword.term}
-                            </button>
+                            </Button>
                           ))}
                           {row.keywords.length > 2 ? (
                             <span className="text-[11px] text-muted-foreground">
@@ -192,10 +194,12 @@ export function ProductTable({
                       {row.sellers.slice(0, 2).map((seller) => {
                         const name = sellerDisplayName(seller, t('products.seller.unknown'));
                         return (
-                          <button
+                          <Button
                             key={seller.id}
                             type="button"
-                            className="truncate text-left underline-offset-3 hover:underline"
+                            variant="link"
+                            size="sm"
+                            className="h-auto max-w-full justify-start truncate p-0 text-left font-normal"
                             title={name}
                             aria-label={t('products.drawer.seller.openAria', { name })}
                             onClick={() => {
@@ -207,19 +211,24 @@ export function ProductTable({
                             }}
                           >
                             {name}
-                          </button>
+                          </Button>
                         );
                       })}
                       {row.sellers.length > 2 ? (
-                        <button
+                        <Button
                           type="button"
-                          className="text-xs text-muted-foreground hover:underline"
+                          variant="link"
+                          size="xs"
+                          className="h-auto justify-start p-0 text-xs text-muted-foreground"
+                          aria-label={t('products.sellers.moreAria', {
+                            count: row.sellers.length,
+                          })}
                           onClick={() => {
                             onOpenDrawer({ kind: 'sellers', product: row });
                           }}
                         >
                           +{row.sellers.length - 2}
-                        </button>
+                        </Button>
                       ) : null}
                     </div>
                   )}
@@ -229,7 +238,7 @@ export function ProductTable({
                     type="button"
                     variant="link"
                     size="sm"
-                    className="h-auto p-0"
+                    className="h-auto w-full justify-start p-0 whitespace-normal"
                     aria-label={t('products.drawer.listings.openAria', { name: row.canonicalName })}
                     onClick={() => {
                       onOpenDrawer({
@@ -255,7 +264,7 @@ export function ProductTable({
                     </span>
                   </Button>
                 </TableCell>
-                <TableCell className="whitespace-nowrap tabular-nums">
+                <TableCell className="text-right whitespace-nowrap tabular-nums">
                   <Button
                     type="button"
                     variant="link"
@@ -272,7 +281,7 @@ export function ProductTable({
                     })}
                   </Button>
                 </TableCell>
-                <TableCell className="tabular-nums">
+                <TableCell className="text-right tabular-nums">
                   <Button
                     type="button"
                     variant="link"
@@ -307,7 +316,7 @@ export function ProductTable({
                     )}
                   </Button>
                 </TableCell>
-                <TableCell className="tabular-nums">
+                <TableCell className="text-right tabular-nums">
                   <Button
                     type="button"
                     variant="link"
@@ -327,7 +336,7 @@ export function ProductTable({
                     {row.opportunityScore ?? MISSING_VALUE}
                   </Button>
                 </TableCell>
-                <TableCell className="tabular-nums">
+                <TableCell className="text-right tabular-nums">
                   <Button
                     type="button"
                     variant="link"

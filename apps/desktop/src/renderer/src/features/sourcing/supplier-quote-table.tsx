@@ -11,6 +11,7 @@ import {
 } from '@product-scout/ui/components/table';
 
 import { EmptyState } from '../../components/empty-state';
+import { LoadingState } from '../../components/loading-state';
 import { useT } from '../../i18n';
 import { DeleteConfirmation } from './delete-confirmation';
 
@@ -78,7 +79,7 @@ export function SupplierQuoteTable({
   const t = useT();
 
   if (isLoading === true) {
-    return <EmptyState title={t('sourcing.load.loadingQuotes')} />;
+    return <LoadingState label={t('sourcing.load.loadingQuotes')} rows={2} />;
   }
 
   if (error !== undefined && error !== null) {

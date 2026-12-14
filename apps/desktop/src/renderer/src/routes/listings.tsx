@@ -5,7 +5,7 @@ import type {
   PlatformListing,
 } from '@product-scout/contracts';
 import { Badge } from '@product-scout/ui/components/badge';
-import { Button } from '@product-scout/ui/components/button';
+import { Button, buttonVariants } from '@product-scout/ui/components/button';
 import { Input } from '@product-scout/ui/components/input';
 import { Label } from '@product-scout/ui/components/label';
 import {
@@ -27,6 +27,7 @@ import { ExternalLink, PackageSearch } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 
 import { EmptyState } from '../components/empty-state';
+import { LoadingState } from '../components/loading-state';
 import { PageHeader } from '../components/page-header';
 import { PageShell } from '../components/page-shell';
 import { EntityDrawer, type EntityDrawerTarget } from '../features/products/entity-drawer';
@@ -82,9 +83,11 @@ function SellerCell({
   const seller = listing.seller;
   const name = sellerDisplayName(seller, t('products.seller.unknown'));
   return (
-    <button
+    <Button
       type="button"
-      className="truncate underline-offset-3 hover:underline"
+      variant="link"
+      size="sm"
+      className="h-auto max-w-full justify-start truncate p-0 font-normal"
       title={name}
       aria-label={t('products.drawer.seller.openAria', { name })}
       onClick={() => {
@@ -92,7 +95,7 @@ function SellerCell({
       }}
     >
       {name}
-    </button>
+    </Button>
   );
 }
 
@@ -136,8 +139,8 @@ export function ListingsPage() {
         actions={
           <>
             <a
+              className={buttonVariants({ variant: 'outline', size: 'sm' })}
               href="#/settings/extension"
-              className="inline-flex h-8 items-center rounded-md border border-input px-3 text-sm font-medium hover:bg-muted"
             >
               {t('listings.extensionSettings')}
             </a>
@@ -196,19 +199,21 @@ export function ListingsPage() {
             }}
           />
         </div>
-        <Button type="submit" variant="secondary" size="sm">
+        <Button type="submit" variant="secondary">
           {t('listings.filters.apply')}
         </Button>
       </form>
 
-      <p className="text-xs text-muted-foreground">
-        {total > items.length
-          ? t('listings.countLimited', { count: total, shown: items.length })
-          : t('listings.count', { count: total })}
-      </p>
+      {result === undefined ? null : (
+        <p className="text-xs text-muted-foreground">
+          {total > items.length
+            ? t('listings.countLimited', { count: total, shown: items.length })
+            : t('listings.count', { count: total })}
+        </p>
+      )}
 
       {listQuery.isLoading && result === undefined ? (
-        <EmptyState title={t('listings.load.loading')} />
+        <LoadingState label={t('listings.load.loading')} rows={6} />
       ) : listQuery.error !== null ? (
         <EmptyState
           title={t('listings.load.error.title')}
@@ -227,13 +232,39 @@ export function ListingsPage() {
           }
         />
       ) : items.length === 0 ? (
-        <EmptyState
-          icon={PackageSearch}
-          title={t('listings.load.empty.title')}
-          description={t('listings.load.empty.description')}
-        />
+        platform !== ALL_PLATFORMS || query !== undefined ? (
+          <EmptyState
+            title={t('listings.load.empty.filteredTitle')}
+            description={t('listings.load.empty.filteredDescription')}
+            action={
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setPlatform(ALL_PLATFORMS);
+                  setDraftQuery('');
+                  setQuery(undefined);
+                }}
+              >
+                {t('listings.load.empty.clearFilters')}
+              </Button>
+            }
+          />
+        ) : (
+          <EmptyState
+            icon={PackageSearch}
+            title={t('listings.load.empty.title')}
+            description={t('listings.load.empty.description')}
+            action={
+              <a className={buttonVariants({ variant: 'outline', size: 'sm' })} href="#/collection">
+                {t('listings.load.empty.action')}
+              </a>
+            }
+          />
+        )
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-border">
+        <div className="overflow-hidden rounded-lg border border-border">
           <Table aria-label={t('listings.table.label')}>
             <TableHeader>
               <TableRow>
@@ -289,6 +320,7 @@ export function ListingsPage() {
                       href={listing.url}
                       target="_blank"
                       rel="noreferrer"
+                      aria-label={`${t('listings.table.open')} ${listing.title}`}
                     >
                       <ExternalLink aria-hidden="true" className="size-3.5" />
                       {t('listings.table.open')}

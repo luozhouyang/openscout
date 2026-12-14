@@ -129,20 +129,22 @@ export function ApprovalCard({
                 : inputPreview.text}
             </pre>
             {inputPreview.truncated ? (
-              <button
+              <Button
                 type="button"
-                className="mt-1 inline-flex w-fit items-center gap-1 underline underline-offset-4"
+                variant="link"
+                size="xs"
+                className="mt-1 h-auto w-fit justify-start p-0"
                 onClick={() => {
                   setShowFullInput(!showFullInput);
                 }}
               >
                 {showFullInput ? (
-                  <ChevronUpIcon aria-hidden="true" className="size-3" />
+                  <ChevronUpIcon aria-hidden="true" />
                 ) : (
-                  <ChevronDownIcon aria-hidden="true" className="size-3" />
+                  <ChevronDownIcon aria-hidden="true" />
                 )}
                 {showFullInput ? t('agent.tool.showLess') : t('agent.tool.showAll')}
-              </button>
+              </Button>
             ) : null}
           </details>
         )}

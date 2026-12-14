@@ -5,12 +5,15 @@ import type {
   ProductStatus,
   ProductSummary,
 } from '@product-scout/contracts';
+import { Alert, AlertDescription, AlertTitle } from '@product-scout/ui/components/alert';
 import { Badge } from '@product-scout/ui/components/badge';
-import { Button } from '@product-scout/ui/components/button';
-import { Archive, Download, GitMerge, RefreshCw } from 'lucide-react';
-import { useState } from 'react';
+import { Button, buttonVariants } from '@product-scout/ui/components/button';
+import { Tabs, TabsList, TabsTrigger } from '@product-scout/ui/components/tabs';
+import { Archive, CircleAlert, Download, GitMerge, RefreshCw } from 'lucide-react';
+import { useEffect, useState } from 'react';
 
 import { EmptyState } from '../components/empty-state';
+import { LoadingState } from '../components/loading-state';
 import { PageHeader } from '../components/page-header';
 import { PageShell } from '../components/page-shell';
 import { MISSING_VALUE } from '../features/products/format';
@@ -99,6 +102,12 @@ export function ProductsPage() {
   const [mergeSelection, setMergeSelection] = useState<ProductSummary[] | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [drawerTarget, setDrawerTarget] = useState<EntityDrawerTarget | null>(null);
+
+  // A new view or filter produces a different row set; keeping hidden ids in
+  // the selection would make the batch count disagree with the visible table.
+  useEffect(() => {
+    setSelectedIds(new Set());
+  }, [view, platformId, keywordId, query, sort]);
 
   const platformsQuery = useIpcQuery('platforms.list');
   const platforms: readonly Platform[] = Array.isArray(platformsQuery.data)
@@ -271,6 +280,7 @@ export function ProductsPage() {
     notAvailable: MISSING_VALUE,
   };
 
+  const hasFilters = platformId !== '' || keywordId !== '' || query !== undefined;
   const [mergeFirst, ...mergeRest] = mergeSelection ?? [];
   const manualGroups: MergeReviewGroup[] =
     mergeFirst === undefined
@@ -304,10 +314,7 @@ export function ProductsPage() {
                 <Badge variant="secondary">{pendingTotal}</Badge>
               </Button>
             )}
-            <a
-              href="#/listings"
-              className="inline-flex h-8 items-center rounded-md border border-input px-3 text-sm font-medium hover:bg-muted"
-            >
+            <a className={buttonVariants({ variant: 'outline', size: 'sm' })} href="#/listings">
               {t('products.header.collectedListings')}
             </a>
             <Button type="button" variant="outline" size="sm" onClick={refetchAll}>
@@ -318,24 +325,26 @@ export function ProductsPage() {
         }
       />
 
-      <nav aria-label={t('products.views.label')} className="flex flex-wrap gap-1">
-        {VIEWS.map((option) => (
-          <Button
-            key={option}
-            type="button"
-            size="sm"
-            variant={view === option ? 'secondary' : 'ghost'}
-            aria-pressed={view === option}
-            onClick={() => {
-              setView(option);
-              setMergeSelection(null);
-              setActionError(null);
-            }}
-          >
-            {t(`products.views.${option}`)}
-          </Button>
-        ))}
-      </nav>
+      <Tabs
+        value={view === MERGE_VIEW ? '' : view}
+        onValueChange={(value) => {
+          setView(value as ProductView);
+          setMergeSelection(null);
+          setActionError(null);
+        }}
+      >
+        <TabsList
+          variant="line"
+          aria-label={t('products.views.label')}
+          className="h-auto flex-wrap justify-start"
+        >
+          {VIEWS.map((option) => (
+            <TabsTrigger key={option} value={option} className="h-8">
+              {t(`products.views.${option}`)}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+      </Tabs>
 
       {view === 'pendingMerges' ? (
         <section className="flex flex-col gap-3">
@@ -378,23 +387,39 @@ export function ProductsPage() {
             onClearAll={clearFilters}
           />
 
-          <p className="text-xs text-muted-foreground">
-            {total > items.length
-              ? t('products.countLimited', { count: total, shown: items.length })
-              : t('products.count', { count: total })}
-          </p>
+          {listQuery.data === undefined ? null : (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs text-muted-foreground">
+                {total > items.length
+                  ? t('products.countLimited', { count: total, shown: items.length })
+                  : t('products.count', { count: total })}
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={items.length === 0}
+                onClick={exportCsv}
+              >
+                <Download aria-hidden="true" />
+                {t('products.actions.exportCsv')}
+              </Button>
+            </div>
+          )}
 
           {actionError === null ? null : (
-            <p role="alert" className="text-sm text-destructive">
-              {actionError}
-            </p>
+            <Alert variant="destructive">
+              <CircleAlert />
+              <AlertTitle>{t('products.actions.error.title')}</AlertTitle>
+              <AlertDescription>{actionError}</AlertDescription>
+            </Alert>
           )}
 
           {selectedRows.length === 0 ? null : (
             <div
               role="group"
               aria-label={t('products.actions.label')}
-              className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2"
+              className="sticky bottom-4 z-20 flex flex-wrap items-center gap-2 rounded-lg border border-border bg-background/95 px-3 py-2 shadow-sm backdrop-blur"
             >
               <span className="text-sm text-muted-foreground">
                 {t('products.selection.count', { count: selectedRows.length })}
@@ -438,10 +463,6 @@ export function ProductsPage() {
               >
                 <Archive aria-hidden="true" />
                 {t('products.actions.archive')}
-              </Button>
-              <Button type="button" size="sm" variant="outline" onClick={exportCsv}>
-                <Download aria-hidden="true" />
-                {t('products.actions.exportCsv')}
               </Button>
               <Button
                 type="button"
@@ -490,7 +511,7 @@ export function ProductsPage() {
           )}
 
           {listQuery.isLoading && listQuery.data === undefined ? (
-            <EmptyState title={t('products.load.loading')} />
+            <LoadingState label={t('products.load.loading')} rows={6} />
           ) : listQuery.error !== null ? (
             <EmptyState
               title={t('products.load.error.title')}
@@ -509,10 +530,47 @@ export function ProductsPage() {
               }
             />
           ) : items.length === 0 ? (
-            <EmptyState
-              title={t('products.empty.title')}
-              description={t('products.empty.description')}
-            />
+            hasFilters ? (
+              <EmptyState
+                title={t('products.empty.filteredTitle')}
+                description={t('products.empty.filteredDescription')}
+                action={
+                  <Button type="button" variant="outline" size="sm" onClick={clearFilters}>
+                    {t('products.empty.clearFilters')}
+                  </Button>
+                }
+              />
+            ) : view !== 'all' ? (
+              <EmptyState
+                title={t('products.empty.viewTitle')}
+                description={t('products.empty.viewDescription')}
+                action={
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setView('all');
+                    }}
+                  >
+                    {t('products.empty.viewAction')}
+                  </Button>
+                }
+              />
+            ) : (
+              <EmptyState
+                title={t('products.empty.title')}
+                description={t('products.empty.description')}
+                action={
+                  <a
+                    className={buttonVariants({ variant: 'outline', size: 'sm' })}
+                    href="#/collection"
+                  >
+                    {t('products.empty.action')}
+                  </a>
+                }
+              />
+            )
           ) : (
             <ProductTable
               rows={items}

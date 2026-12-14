@@ -5,6 +5,7 @@ import type { ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { I18nProvider } from '../../i18n';
+import { chooseOption } from '../../test-support/select';
 import { QuoteForm } from './quote-form';
 
 vi.mock('../../lib/ipc', () => ({
@@ -55,7 +56,7 @@ describe('QuoteForm', () => {
     expect(alert).not.toBeNull();
     expect(within(alert as HTMLElement).getByText('Select a supplier.')).toBeInTheDocument();
 
-    await user.selectOptions(screen.getByLabelText('Supplier'), 'supplier-1');
+    await chooseOption(user, screen.getByLabelText('Supplier'), 'Shenzhen Example Co.');
     await user.click(screen.getByRole('button', { name: 'Save quote' }));
     expect(screen.getByText('Unit price must be a number of 0 or more.')).toBeInTheDocument();
 
@@ -74,7 +75,7 @@ describe('QuoteForm', () => {
     const onSave = vi.fn<(input: SupplierQuoteUpsert) => Promise<void>>();
     renderForm(<QuoteForm suppliers={SUPPLIERS} onSave={onSave} />);
 
-    await user.selectOptions(screen.getByLabelText('Supplier'), 'supplier-1');
+    await chooseOption(user, screen.getByLabelText('Supplier'), 'Shenzhen Example Co.');
     await user.type(screen.getByLabelText('Unit price'), '4.25');
     await user.type(screen.getByLabelText('MOQ'), '100');
     await user.clear(screen.getByLabelText('Currency'));
@@ -97,7 +98,7 @@ describe('QuoteForm', () => {
       .mockResolvedValue(undefined);
     renderForm(<QuoteForm suppliers={SUPPLIERS} initialSupplierId="supplier-1" onSave={onSave} />);
 
-    expect(screen.getByLabelText('Supplier')).toHaveValue('supplier-1');
+    expect(screen.getByLabelText('Supplier')).toHaveTextContent('Shenzhen Example Co.');
     await user.type(screen.getByLabelText('Product ID'), 'product-9');
     await user.type(screen.getByLabelText('Unit price'), '3.5');
     await user.clear(screen.getByLabelText('Currency'));
@@ -129,7 +130,7 @@ describe('QuoteForm', () => {
     renderForm(<QuoteForm suppliers={SUPPLIERS} quote={QUOTE} onSave={onSave} />);
 
     expect(screen.getByText('Edit quote')).toBeInTheDocument();
-    expect(screen.getByLabelText('Supplier')).toHaveValue('supplier-1');
+    expect(screen.getByLabelText('Supplier')).toHaveTextContent('Shenzhen Example Co.');
     expect(screen.getByLabelText('Unit price')).toHaveValue('4.25');
     expect(screen.getByLabelText('MOQ')).toHaveValue('100');
     expect(screen.getByLabelText('Evidence ID')).toHaveValue('evidence-1');

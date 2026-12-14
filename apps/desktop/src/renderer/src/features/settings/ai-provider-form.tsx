@@ -9,12 +9,14 @@ import {
   CardHeader,
   CardTitle,
 } from '@product-scout/ui/components/card';
+import { Checkbox } from '@product-scout/ui/components/checkbox';
 import { Input } from '@product-scout/ui/components/input';
 import { Label } from '@product-scout/ui/components/label';
 import type { AiProvider, AiProviderKind, AiProviderUpsert } from '@product-scout/contracts';
 import { CircleAlert } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 
+import { SelectField } from '../../components/select-field';
 import { useT } from '../../i18n';
 import { isIpcClientError } from '../../lib/ipc';
 
@@ -146,21 +148,18 @@ export function AiProviderForm({
               />
             </div>
 
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="ai-provider-kind">{t('settingsProviders.form.kind')}</Label>
-              <select
-                id="ai-provider-kind"
-                value={kind}
-                className="h-8 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
-                onChange={(event) => setKind(event.target.value as AiProviderKind)}
-              >
-                {KIND_OPTIONS.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {t(option.labelKey)}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <SelectField
+              id="ai-provider-kind"
+              label={t('settingsProviders.form.kind')}
+              value={kind}
+              onValueChange={(value) => {
+                setKind(value as AiProviderKind);
+              }}
+              options={KIND_OPTIONS.map((option) => ({
+                value: option.value,
+                label: t(option.labelKey),
+              }))}
+            />
 
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="ai-provider-base-url">{t('settingsProviders.form.baseUrl')}</Label>
@@ -237,15 +236,15 @@ export function AiProviderForm({
           </div>
 
           <label
-            className="flex items-center gap-2 text-sm font-medium"
+            className="flex cursor-pointer items-center gap-2 text-sm font-medium"
             htmlFor="ai-provider-enabled"
           >
-            <input
+            <Checkbox
               id="ai-provider-enabled"
-              type="checkbox"
               checked={enabled}
-              className="size-4 rounded border-input accent-primary"
-              onChange={(event) => setEnabled(event.target.checked)}
+              onCheckedChange={(checked) => {
+                setEnabled(checked);
+              }}
             />
             {t('settingsProviders.form.enabled')}
           </label>

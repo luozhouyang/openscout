@@ -1,4 +1,6 @@
 import type { ListingSellerSummary } from '@product-scout/contracts';
+import { Store } from 'lucide-react';
+import { useState } from 'react';
 
 import { EmptyState } from '../../../components/empty-state';
 import { useIpcQuery } from '../../../hooks/use-ipc-query';
@@ -9,6 +11,36 @@ import { sellerDisplayName } from '../seller-display';
 export interface SellerSelection {
   sellerId: string;
   displayName?: string | undefined;
+}
+
+/** Seller logo with a neutral fallback for missing or broken remote images. */
+function SellerAvatar({ url }: { url: string | undefined }) {
+  const [failed, setFailed] = useState(false);
+
+  if (url === undefined || failed) {
+    return (
+      <span
+        className="flex size-10 shrink-0 items-center justify-center rounded-full border border-border bg-muted text-muted-foreground"
+        aria-hidden="true"
+      >
+        <Store className="size-4" />
+      </span>
+    );
+  }
+
+  return (
+    <img
+      src={url}
+      alt=""
+      loading="lazy"
+      decoding="async"
+      referrerPolicy="no-referrer"
+      className="size-10 shrink-0 rounded-full border border-border object-cover"
+      onError={() => {
+        setFailed(true);
+      }}
+    />
+  );
 }
 
 export function SellerListDrawer({
@@ -30,7 +62,7 @@ export function SellerListDrawer({
           <li key={seller.id}>
             <button
               type="button"
-              className="w-full rounded-md border border-border p-3 text-left hover:bg-muted"
+              className="w-full cursor-pointer rounded-md border border-border p-3 text-left transition-colors hover:bg-muted focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
               onClick={() => {
                 onSelect({ sellerId: seller.id, displayName: name });
               }}
@@ -87,9 +119,7 @@ export function SellerDetailDrawer({ sellerId }: { sellerId: string }) {
   return (
     <div className="flex flex-col gap-4">
       <div className="flex items-center gap-3">
-        {seller.logoUrl === undefined ? null : (
-          <img src={seller.logoUrl} alt="" className="size-10 rounded-full object-cover" />
-        )}
+        <SellerAvatar url={seller.logoUrl} />
         <div className="min-w-0">
           <p className="truncate text-lg font-semibold">
             {sellerDisplayName(seller, t('products.seller.unknown'))}

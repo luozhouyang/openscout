@@ -1,4 +1,5 @@
 import type { PlatformListing } from '@product-scout/contracts';
+import { Button } from '@product-scout/ui/components/button';
 
 import { EmptyState } from '../../../components/empty-state';
 import { useIpcQuery } from '../../../hooks/use-ipc-query';
@@ -71,9 +72,11 @@ export function ListingsDrawer({
                     : `${listing.currency} ${listing.price.toFixed(2)}`}
                 </p>
                 {listing.seller === undefined ? null : (
-                  <button
+                  <Button
                     type="button"
-                    className="underline-offset-3 hover:underline"
+                    variant="link"
+                    size="sm"
+                    className="h-auto justify-start p-0 font-normal"
                     onClick={() => {
                       onSelectSeller({
                         sellerId: listing.seller!.id,
@@ -85,7 +88,7 @@ export function ListingsDrawer({
                     }}
                   >
                     {sellerDisplayName(listing.seller, t('products.seller.unknown'))}
-                  </button>
+                  </Button>
                 )}
               </li>
             ))}

@@ -5,15 +5,13 @@ import { ArrowLeft, CircleAlert } from 'lucide-react';
 import { useState } from 'react';
 
 import { PageHeader } from '../../components/page-header';
+import { SelectField } from '../../components/select-field';
 import { redactFailureReason } from '../../components/task-diagnostics';
 import { useT } from '../../i18n';
 import { invokeIpc } from '../../lib/ipc';
 
 const STATUSES: readonly ProductStatus[] = ['provisional', 'confirmed', 'archived'];
 const DECISIONS: readonly ProductDecision[] = ['undecided', 'watch', 'pursue', 'reject'];
-
-const selectClassName =
-  'h-8 rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30';
 
 export interface ProductDetailHeaderProps {
   product: ProductRecord;
@@ -123,54 +121,40 @@ export function ProductDetailHeader({ product, onChanged }: ProductDetailHeaderP
         }
       />
 
-      <div className="flex flex-wrap items-end gap-4">
-        <div className="flex flex-col gap-1.5">
-          <label className="text-xs text-muted-foreground" htmlFor="product-status">
-            {t('products.detail.header.status')}
-          </label>
-          <select
-            id="product-status"
-            className={selectClassName}
-            value={product.status}
-            disabled={readOnly || pending === 'status'}
-            onChange={(event) => {
-              update('status', { status: event.target.value as ProductStatus });
-            }}
-          >
-            {STATUSES.map((status) => (
-              <option key={status} value={status}>
-                {t(`products.status.${status}`)}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="flex flex-col gap-1.5">
-          <label className="text-xs text-muted-foreground" htmlFor="product-decision">
-            {t('products.detail.header.decision')}
-          </label>
-          <select
-            id="product-decision"
-            className={selectClassName}
-            value={product.decision}
-            disabled={readOnly || pending === 'decision'}
-            onChange={(event) => {
-              update('decision', { decision: event.target.value as ProductDecision });
-            }}
-          >
-            {DECISIONS.map((decision) => (
-              <option key={decision} value={decision}>
-                {t(`products.decision.${decision}`)}
-              </option>
-            ))}
-          </select>
-        </div>
-        <p className="max-w-md text-xs text-muted-foreground">
-          {t('products.detail.header.statusHelp')}
-        </p>
-        <p className="max-w-md text-xs text-muted-foreground">
-          {t('products.detail.header.decisionHelp')}
-        </p>
-        <p className="max-w-md text-xs text-muted-foreground">
+      <div className="flex flex-wrap items-start gap-4">
+        <SelectField
+          id="product-status"
+          label={t('products.detail.header.status')}
+          value={product.status}
+          disabled={readOnly || pending === 'status'}
+          className="w-56"
+          options={STATUSES.map((status) => ({
+            value: status,
+            label: t(`products.status.${status}`),
+          }))}
+          onValueChange={(status) => {
+            update('status', { status: status as ProductStatus });
+          }}
+          hint={t('products.detail.header.statusHelp')}
+          hintId="product-status-help"
+        />
+        <SelectField
+          id="product-decision"
+          label={t('products.detail.header.decision')}
+          value={product.decision}
+          disabled={readOnly || pending === 'decision'}
+          className="w-56"
+          options={DECISIONS.map((decision) => ({
+            value: decision,
+            label: t(`products.decision.${decision}`),
+          }))}
+          onValueChange={(decision) => {
+            update('decision', { decision: decision as ProductDecision });
+          }}
+          hint={t('products.detail.header.decisionHelp')}
+          hintId="product-decision-help"
+        />
+        <p className="max-w-md pt-6 text-xs text-muted-foreground">
           {t('products.detail.header.mergeHint')}
         </p>
       </div>

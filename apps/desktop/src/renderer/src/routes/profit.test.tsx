@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { I18nProvider } from '../i18n';
+import { chooseOption } from '../test-support/select';
 import { ProfitCalculatorPage } from './profit';
 
 const { invokeIpcMock, useIpcQueryMock } = vi.hoisted(() => ({
@@ -82,8 +83,8 @@ describe('ProfitCalculatorPage', () => {
 
     await user.type(screen.getByLabelText('Selling price'), '24.99');
     await user.type(screen.getByLabelText('Purchase cost'), '8');
-    await user.selectOptions(screen.getByLabelText('Platform'), 'etsy');
-    await user.selectOptions(screen.getByLabelText('Market'), 'US');
+    await chooseOption(user, screen.getByLabelText('Platform'), 'Etsy');
+    await chooseOption(user, screen.getByLabelText('Market'), 'United States');
     await user.click(screen.getByRole('button', { name: 'Calculate profit' }));
 
     await waitFor(() =>

@@ -14,15 +14,13 @@ import { Label } from '@product-scout/ui/components/label';
 import { CircleAlert } from 'lucide-react';
 import { useState } from 'react';
 
+import { SelectField } from '../../components/select-field';
 import { redactFailureReason } from '../../components/task-diagnostics';
 import { useIpcQuery } from '../../hooks/use-ipc-query';
 import { useT } from '../../i18n';
 import { invokeIpc } from '../../lib/ipc';
 import { DEFAULT_MARKET_ID, MARKET_OPTIONS, type MarketCode } from '../market/market-charts';
 import { MISSING_VALUE, confidenceLabel } from './format';
-
-const selectClassName =
-  'h-9 rounded-md border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30';
 
 export interface KeywordLinksCardProps {
   productId: string;
@@ -162,27 +160,22 @@ export function KeywordLinksCard({
                   onChange={(event) => setTerm(event.target.value)}
                 />
               </div>
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="keyword-market-select">
-                  {t('products.detail.overview.keywords.market')}
-                </Label>
-                <select
-                  id="keyword-market-select"
-                  className={selectClassName}
-                  value={marketId}
-                  disabled={pending}
-                  onChange={(event) => setMarketId(event.target.value as MarketCode)}
-                >
-                  {MARKET_OPTIONS.map((option) => (
-                    <option key={option.id} value={option.id}>
-                      {option.id}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              <SelectField
+                id="keyword-market-select"
+                label={t('products.detail.overview.keywords.market')}
+                className="w-28"
+                value={marketId}
+                disabled={pending}
+                options={MARKET_OPTIONS.map((option) => ({
+                  value: option.id,
+                  label: option.id,
+                }))}
+                onValueChange={(value) => {
+                  setMarketId(value as MarketCode);
+                }}
+              />
               <Button
                 type="button"
-                size="sm"
                 disabled={pending || term.trim() === ''}
                 aria-label={t('products.detail.overview.keywords.addAria')}
                 onClick={addTerm}

@@ -91,7 +91,7 @@ export function ProductListingsTable({
       {listings.length === 0 ? (
         <EmptyState title={t('products.detail.overview.listings.empty')} />
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-border">
+        <div className="overflow-hidden rounded-lg border border-border">
           <Table aria-label={t('products.detail.overview.listings.title')}>
             <TableHeader>
               <TableRow>
@@ -123,16 +123,18 @@ export function ProductListingsTable({
                     {listing.seller === undefined ? (
                       MISSING_VALUE
                     ) : (
-                      <button
+                      <Button
                         type="button"
-                        className="truncate underline-offset-3 hover:underline"
+                        variant="link"
+                        size="sm"
+                        className="h-auto max-w-full justify-start truncate p-0 font-normal"
                         title={sellerDisplayName(listing.seller, t('products.seller.unknown'))}
                         onClick={() => {
                           onOpenSeller?.(listing.seller!);
                         }}
                       >
                         {sellerDisplayName(listing.seller, t('products.seller.unknown'))}
-                      </button>
+                      </Button>
                     )}
                   </TableCell>
                   <TableCell>{formatDate(listing.lastSeenAt)}</TableCell>

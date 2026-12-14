@@ -6,6 +6,7 @@ import { CircleAlert, ListChecks } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 import { EmptyState } from '../../components/empty-state';
+import { LoadingState } from '../../components/loading-state';
 import { useIpcEvent } from '../../hooks/use-ipc-event';
 import { useIpcQuery } from '../../hooks/use-ipc-query';
 import { useT } from '../../i18n';
@@ -118,7 +119,7 @@ export function SocialRunList({ refreshToken, limit = RUN_LIMIT }: SocialRunList
       )}
 
       {query.isLoading && !hasData ? (
-        <EmptyState title={t('social.runs.loading')} />
+        <LoadingState label={t('social.runs.loading')} rows={2} />
       ) : errorText !== undefined && !hasData ? (
         <EmptyState
           icon={CircleAlert}

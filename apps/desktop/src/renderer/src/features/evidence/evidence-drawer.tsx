@@ -13,6 +13,7 @@ import { CircleAlert } from 'lucide-react';
 import type { ReactNode } from 'react';
 
 import { EmptyState } from '../../components/empty-state';
+import { LoadingState } from '../../components/loading-state';
 import { redactFailureReason } from '../../components/task-diagnostics';
 import { useIpcQuery } from '../../hooks/use-ipc-query';
 import { useT } from '../../i18n';
@@ -137,7 +138,7 @@ function EvidenceBody({ evidenceId }: { evidenceId: string }) {
   const { data, error, isLoading } = useIpcQuery('evidence.get', { evidenceId });
 
   if (isLoading && data === undefined) {
-    return <EmptyState title={t('discovery.evidence.loading')} />;
+    return <LoadingState label={t('discovery.evidence.loading')} rows={2} />;
   }
 
   if (error !== null && error !== undefined) {

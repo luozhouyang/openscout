@@ -9,6 +9,7 @@ import {
 import type { ReactNode } from 'react';
 
 import { EmptyState } from '../../../components/empty-state';
+import { LoadingState } from '../../../components/loading-state';
 import { redactFailureReason } from '../../../components/task-diagnostics';
 import { useIpcQuery } from '../../../hooks/use-ipc-query';
 import { useT } from '../../../i18n';
@@ -53,7 +54,7 @@ export function CustomerTab({ productId, marketId }: CustomerTabProps) {
 
   const body = (): ReactNode => {
     if (query.isLoading && data === undefined) {
-      return <EmptyState title={t('products.detail.analysis.loading')} />;
+      return <LoadingState label={t('products.detail.analysis.loading')} rows={2} />;
     }
     if (query.error !== null && query.error !== undefined) {
       return (

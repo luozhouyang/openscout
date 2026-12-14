@@ -1,3 +1,5 @@
+import { buttonVariants } from '@product-scout/ui/components/button';
+
 import { EmptyState } from '../components/empty-state';
 import { PageHeader } from '../components/page-header';
 import { PageShell } from '../components/page-shell';
@@ -15,10 +17,7 @@ export function NotFoundPage() {
         title={t('common.notFound.emptyTitle')}
         description={t('common.notFound.emptyDescription')}
         action={
-          <a
-            href="#/dashboard"
-            className="text-sm font-medium text-primary underline-offset-4 hover:underline"
-          >
+          <a className={buttonVariants({ variant: 'outline', size: 'sm' })} href="#/dashboard">
             {t('common.notFound.goToDashboard')}
           </a>
         }

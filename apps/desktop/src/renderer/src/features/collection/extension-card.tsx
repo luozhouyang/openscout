@@ -1,6 +1,6 @@
 import { Alert, AlertDescription, AlertTitle } from '@product-scout/ui/components/alert';
 import { Badge } from '@product-scout/ui/components/badge';
-import { Button } from '@product-scout/ui/components/button';
+import { buttonVariants } from '@product-scout/ui/components/button';
 import {
   Card,
   CardContent,
@@ -78,15 +78,13 @@ export function ExtensionStatusCard() {
         <p className="text-xs text-muted-foreground">{t('collection.extension.hint')}</p>
 
         <div>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            render={<a href="#/settings/extension" />}
+          <a
+            className={buttonVariants({ variant: 'outline', size: 'sm' })}
+            href="#/settings/extension"
           >
             <Settings2 aria-hidden="true" />
             {t('collection.extension.manage')}
-          </Button>
+          </a>
         </div>
       </CardContent>
     </Card>

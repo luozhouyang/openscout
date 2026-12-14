@@ -57,7 +57,7 @@ export function SettingsLayout({ path, children }: SettingsLayoutProps) {
                   <a
                     href={`#${item.to}`}
                     aria-current={path === item.to ? 'page' : undefined}
-                    className="block rounded-md px-2 py-1.5 text-sm hover:bg-muted aria-[current=page]:bg-muted"
+                    className="block rounded-md px-2 py-1.5 text-sm transition-colors hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none aria-[current=page]:bg-muted aria-[current=page]:font-medium"
                   >
                     {t(item.label)}
                   </a>

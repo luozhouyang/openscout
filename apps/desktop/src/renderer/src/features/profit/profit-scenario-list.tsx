@@ -13,6 +13,7 @@ import { CircleAlert, CircleCheck } from 'lucide-react';
 import { useState } from 'react';
 
 import { EmptyState } from '../../components/empty-state';
+import { LoadingState } from '../../components/loading-state';
 import { redactFailureReason } from '../../components/task-diagnostics';
 import { useIpcQuery } from '../../hooks/use-ipc-query';
 import { useT } from '../../i18n';
@@ -100,7 +101,7 @@ export function ProfitScenarioList({ onLoad }: ProfitScenarioListProps) {
       </div>
 
       {isLoading && data === undefined ? (
-        <EmptyState title={t('profit.scenarios.loading')} />
+        <LoadingState label={t('profit.scenarios.loading')} rows={2} />
       ) : listError !== undefined ? (
         <EmptyState title={t('profit.scenarios.error.title')} description={listError} />
       ) : scenarios.length === 0 ? (

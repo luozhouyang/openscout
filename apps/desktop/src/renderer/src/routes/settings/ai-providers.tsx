@@ -20,6 +20,8 @@ import { CircleAlert, CircleCheck } from 'lucide-react';
 import { useRef, useState } from 'react';
 
 import { EmptyState } from '../../components/empty-state';
+import { Checkbox } from '@product-scout/ui/components/checkbox';
+
 import { PageHeader } from '../../components/page-header';
 import { PageShell } from '../../components/page-shell';
 import { AiProviderForm } from '../../features/settings/ai-provider-form';
@@ -485,11 +487,11 @@ export function AiProvidersSettingsPage() {
           <p className="text-sm text-muted-foreground">{t('settingsProviders.data.unavailable')}</p>
           <fieldset disabled className="flex flex-col gap-2 opacity-60">
             <label className="flex items-center gap-2 text-sm">
-              <input type="checkbox" className="size-4 rounded border-input" />
+              <Checkbox disabled />
               {t('settingsProviders.data.shareUsage')}
             </label>
             <label className="flex items-center gap-2 text-sm">
-              <input type="checkbox" className="size-4 rounded border-input" />
+              <Checkbox disabled />
               {t('settingsProviders.data.shareDiagnostics')}
             </label>
           </fieldset>

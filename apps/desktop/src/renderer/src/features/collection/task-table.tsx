@@ -8,6 +8,7 @@ import { CircleAlert, ListChecks } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 import { EmptyState } from '../../components/empty-state';
+import { LoadingState } from '../../components/loading-state';
 import { useIpcEvent } from '../../hooks/use-ipc-event';
 import { useIpcQuery } from '../../hooks/use-ipc-query';
 import { useT } from '../../i18n';
@@ -211,7 +212,7 @@ export function CollectionTaskTable({ refreshToken, highlightKey }: CollectionTa
           <AlertDescription>{t('collection.tasks.error.fallback')}</AlertDescription>
         </Alert>
       ) : !hasData ? (
-        <EmptyState title={t('collection.tasks.loading')} />
+        <LoadingState label={t('collection.tasks.loading')} rows={4} />
       ) : rows.length === 0 ? (
         <EmptyState
           icon={ListChecks}
@@ -219,7 +220,21 @@ export function CollectionTaskTable({ refreshToken, highlightKey }: CollectionTa
           description={t('collection.tasks.empty.description')}
         />
       ) : visible.length === 0 ? (
-        <p className="text-sm text-muted-foreground">{t('collection.tasks.emptyFiltered')}</p>
+        <EmptyState
+          title={t('collection.tasks.emptyFiltered')}
+          action={
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setFilter('all');
+              }}
+            >
+              {t('collection.tasks.filter.all')}
+            </Button>
+          }
+        />
       ) : (
         <>
           <div className="hidden xl:grid xl:grid-cols-[7rem_minmax(0,1fr)_10rem_8rem_9rem_11rem] xl:items-center xl:gap-3 xl:px-2 xl:text-xs xl:font-medium xl:text-muted-foreground">
