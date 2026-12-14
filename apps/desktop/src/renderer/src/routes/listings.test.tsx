@@ -1,5 +1,5 @@
 import type { ListingsListResult, PlatformListing } from '@product-scout/contracts';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -53,6 +53,12 @@ function mockListings(overrides: Partial<PlatformListing> = {}): void {
       ? queryResult(PLATFORMS)
       : queryResult<ListingsListResult>({ items: [listing(overrides)], total: 1 }),
   );
+}
+
+/** Read a `<dt>/<dd>` metric value from the seller drawer. */
+function sellerMetric(dialog: HTMLElement, label: string): string {
+  const dt = within(dialog).getByText(label);
+  return dt.parentElement?.querySelector('dd')?.textContent ?? '';
 }
 
 beforeAll(() => {
@@ -145,6 +151,67 @@ describe('ListingsPage', () => {
   it('never shows the internal seller id when no seller is joined', () => {
     renderPage();
     expect(screen.queryByText('seller-1')).not.toBeInTheDocument();
+  });
+
+  it('prefers the platform-declared review count over a zero local stat', async () => {
+    const user = userEvent.setup();
+    useIpcQueryMock.mockImplementation((channel: string) => {
+      if (channel === 'platforms.list') return queryResult(PLATFORMS);
+      if (channel === 'listings.list') {
+        return queryResult<ListingsListResult>({
+          items: [listing({ seller: { id: 'seller-1', name: 'Linen Studio' } })],
+          total: 1,
+        });
+      }
+      if (channel === 'sellers.get') {
+        return queryResult({
+          id: 'seller-1',
+          platform: 'etsy',
+          externalId: 'shop-1',
+          name: 'Linen Studio',
+          reviewCount: 1200,
+          metadata: {},
+          stats: { listingCount: 0, totalReviewCount: 0 },
+        });
+      }
+      return queryResult(undefined);
+    });
+
+    renderPage();
+    await user.click(screen.getByRole('button', { name: 'Open seller Linen Studio' }));
+    const dialog = await screen.findByRole('dialog');
+    await within(dialog).findByText('Reviews');
+    expect(sellerMetric(dialog, 'Reviews')).toBe('1200');
+  });
+
+  it('shows a dash when there is no review count at all', async () => {
+    const user = userEvent.setup();
+    useIpcQueryMock.mockImplementation((channel: string) => {
+      if (channel === 'platforms.list') return queryResult(PLATFORMS);
+      if (channel === 'listings.list') {
+        return queryResult<ListingsListResult>({
+          items: [listing({ seller: { id: 'seller-1', name: 'Linen Studio' } })],
+          total: 1,
+        });
+      }
+      if (channel === 'sellers.get') {
+        return queryResult({
+          id: 'seller-1',
+          platform: 'etsy',
+          externalId: 'shop-1',
+          name: 'Linen Studio',
+          metadata: {},
+          stats: { listingCount: 0, totalReviewCount: 0 },
+        });
+      }
+      return queryResult(undefined);
+    });
+
+    renderPage();
+    await user.click(screen.getByRole('button', { name: 'Open seller Linen Studio' }));
+    const dialog = await screen.findByRole('dialog');
+    await within(dialog).findByText('Reviews');
+    expect(sellerMetric(dialog, 'Reviews')).toBe('—');
   });
 
   it('shows the honest empty state when nothing is persisted', () => {

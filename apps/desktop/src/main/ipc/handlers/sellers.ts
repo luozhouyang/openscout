@@ -6,9 +6,9 @@ import { AppError } from '@product-scout/shared';
  * `sellers.*` IPC handlers for the product workspace shop drawer.
  *
  * The seller row is local state; counts beside it (listings, reviews, average
- * rating) are derived from `seller_observations` on every read, so they are
- * attached as `stats` instead of being persisted on the seller. The router
- * wraps the handler with `fromMap` to validate against `IpcMap`.
+ * rating) are derived from `platform_listings` + `reviews` on every read, so
+ * they are attached as `stats` instead of being persisted on the seller. The
+ * router wraps the handler with `fromMap` to validate against `IpcMap`.
  *
  * A missing seller maps to the shared `PRODUCT_NOT_FOUND`-style convention:
  * an `INVALID_INPUT` error whose message carries `SELLER_NOT_FOUND`, because

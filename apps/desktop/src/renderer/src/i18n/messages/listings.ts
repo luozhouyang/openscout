@@ -26,8 +26,7 @@ export const zh: Record<string, string> = {
   'common.notAvailable': '—',
   'load.loading': '正在加载采集结果…',
   'load.empty.title': '还没有采集结果',
-  'load.empty.description':
-    '用浏览器扩展右键添加商品，或在桌面端发起采集任务后，商品会显示在这里。',
+  'load.empty.description': '用浏览器扩展右键添加商品后，商品会显示在这里。',
   'load.error.title': '无法加载采集结果',
   'load.error.fallback': '无法加载采集结果。',
   'load.retry': '重试',
@@ -62,7 +61,7 @@ export const en: Record<string, string> = {
   'load.loading': 'Loading captured listings…',
   'load.empty.title': 'No captured listings yet',
   'load.empty.description':
-    'Right-click a product with the browser extension, or start a collection task in the desktop app, and it will appear here.',
+    'Right-click a product with the browser extension and it will appear here.',
   'load.error.title': 'Could not load captured listings',
   'load.error.fallback': 'Could not load captured listings.',
   'load.retry': 'Retry',

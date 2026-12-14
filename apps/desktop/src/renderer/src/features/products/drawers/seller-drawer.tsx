@@ -48,6 +48,22 @@ export function SellerListDrawer({
   );
 }
 
+/**
+ * Reviews/Listings count precedence: the platform-declared snapshot wins;
+ * otherwise the locally derived stat is shown only when it is positive;
+ * otherwise the value is missing.
+ *
+ * `statsForSeller` always returns `totalReviewCount`/`listingCount` as numbers
+ * (0 when no local rows), so a bare `stats.totalReviewCount ?? reviewCount`
+ * would render a fabricated 0 instead of the platform-declared count.
+ */
+function displayCount(declared: number | undefined, local: number | undefined): number | undefined {
+  if (declared !== undefined) {
+    return declared;
+  }
+  return local !== undefined && local > 0 ? local : undefined;
+}
+
 export function SellerDetailDrawer({ sellerId }: { sellerId: string }) {
   const t = useT();
   const query = useIpcQuery('sellers.get', { sellerId });
@@ -66,8 +82,8 @@ export function SellerDetailDrawer({ sellerId }: { sellerId: string }) {
     return null;
   }
   const rating = seller.stats?.averageRating ?? seller.rating;
-  const reviews = seller.stats?.totalReviewCount ?? seller.reviewCount;
-  const listings = seller.stats?.listingCount ?? seller.listingCount;
+  const reviews = displayCount(seller.reviewCount, seller.stats?.totalReviewCount);
+  const listings = displayCount(seller.listingCount, seller.stats?.listingCount);
   return (
     <div className="flex flex-col gap-4">
       <div className="flex items-center gap-3">
