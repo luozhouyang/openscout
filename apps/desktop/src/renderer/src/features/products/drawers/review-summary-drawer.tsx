@@ -34,7 +34,7 @@ export function ReviewSummaryDrawer({ productId }: { productId: string }) {
   }
   const data = query.data;
   if (data === undefined) {
-    return null;
+    return <p className="text-sm text-muted-foreground">{t('products.drawer.loading')}</p>;
   }
   if (data.status === 'insufficient_data') {
     return (
@@ -102,9 +102,9 @@ export function ReviewSummaryDrawer({ productId }: { productId: string }) {
           <p className="text-sm text-muted-foreground">{t('products.drawer.reviews.noThemes')}</p>
         ) : (
           <ul className="flex flex-col gap-2">
-            {data.themes.map((theme) => (
+            {data.themes.map((theme, index) => (
               <li
-                key={`${theme.name}:${theme.sentiment}`}
+                key={`${theme.name}:${theme.sentiment}:${index}`}
                 className="flex flex-wrap items-center gap-2 rounded-md border border-border p-2"
               >
                 <Badge variant="outline">
@@ -120,7 +120,7 @@ export function ReviewSummaryDrawer({ productId }: { productId: string }) {
                       setEvidenceId(theme.evidenceIds[0]);
                     }}
                   >
-                    {t('products.drawer.reviews.evidence', { count: theme.evidenceIds.length })}
+                    {t('products.drawer.reviews.evidence')}
                   </Button>
                 )}
               </li>

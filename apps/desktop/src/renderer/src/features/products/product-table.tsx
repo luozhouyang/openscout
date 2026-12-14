@@ -201,7 +201,7 @@ export function ProductTable({
                     variant="link"
                     size="sm"
                     className="h-auto p-0 tabular-nums"
-                    aria-label={t('products.drawer.reviews.openAria', { name: row.canonicalName })}
+                    aria-label={`${row.reviewCount ?? MISSING_VALUE} · ${t('products.drawer.reviews.openAria', { name: row.canonicalName })}`}
                     title={
                       row.reviewCount === undefined || row.reviewCoverage >= 1
                         ? undefined

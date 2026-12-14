@@ -304,11 +304,12 @@ describe('ProductsPage', () => {
     const title = screen.getByRole('link', { name: 'Linen tote' });
     expect(title).toHaveAttribute('href', '#/products/p1');
     expect(title.className).toContain('truncate');
+    // The table has no Details column while it is still in the accessibility tree.
+    expect(screen.queryByRole('columnheader', { name: 'Details' })).not.toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole('button', { name: 'View reviews for Linen tote' }));
+    await userEvent.click(screen.getByRole('button', { name: /View reviews for Linen tote/ }));
     expect(await screen.findByText('4.5')).toBeInTheDocument();
     expect(screen.getByText(/soft linen/)).toBeInTheDocument();
-    expect(screen.queryByRole('columnheader', { name: 'Details' })).not.toBeInTheDocument();
   });
 
   it('opens the profit and opportunity drawers from their cells', async () => {
