@@ -9,10 +9,19 @@ interface PageHeaderProps {
   eyebrow?: string;
   actions?: ReactNode;
   className?: string;
+  /** Extra classes applied to the h1, e.g. a two-line clamp. */
+  titleClassName?: string;
 }
 
 /** Consistent page title block shared by every route shell. */
-export function PageHeader({ title, description, eyebrow, actions, className }: PageHeaderProps) {
+export function PageHeader({
+  title,
+  description,
+  eyebrow,
+  actions,
+  className,
+  titleClassName,
+}: PageHeaderProps) {
   const t = useT();
   return (
     <div
@@ -27,7 +36,7 @@ export function PageHeader({ title, description, eyebrow, actions, className }: 
             {eyebrow}
           </span>
         )}
-        <h1 className="text-2xl font-semibold tracking-tight text-foreground">
+        <h1 className={cn('text-2xl font-semibold tracking-tight text-foreground', titleClassName)}>
           {title ?? t('common.pageHeader.untitled')}
         </h1>
         {description === undefined ? null : (

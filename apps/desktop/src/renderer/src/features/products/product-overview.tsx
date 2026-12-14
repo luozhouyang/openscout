@@ -19,7 +19,8 @@ import { ANALYSIS_WARNING_KEYS } from './analysis/analysis-ui';
 import { redactFailureReason } from '../../components/task-diagnostics';
 import { useT } from '../../i18n';
 import { invokeIpc } from '../../lib/ipc';
-import { MISSING_VALUE, formatDate } from './format';
+import { MISSING_VALUE, confidenceLabel, formatDate } from './format';
+import { KeywordLinksCard } from './keyword-links-card';
 import { ProductListingsTable } from './product-listings-table';
 
 export interface ProductOverviewProps {
@@ -29,18 +30,15 @@ export interface ProductOverviewProps {
   onOpenSeller?: ((seller: ListingSellerSummary) => void) | undefined;
 }
 
-function confidenceLabel(value: number | undefined): string {
-  return value === undefined ? MISSING_VALUE : `${Math.round(value * 100)}%`;
-}
-
 function summaryLine(parts: readonly (string | undefined)[]): string {
   return parts.filter((part): part is string => part !== undefined && part !== '').join(' · ');
 }
 
 /**
  * Overview tab: editable product details, the product's own listings, and the
- * linked keywords, competitors and opportunities. Links confirm what the read
- * model knows; confirming or adding links belongs to the merge/analysis layer.
+ * linked keywords, competitors and opportunities. Keyword links are editable
+ * here; competitors and opportunities stay read-only until their confirmation
+ * flow lands.
  */
 export function ProductOverview({ detail, onChanged, onOpenSeller }: ProductOverviewProps) {
   const t = useT();
@@ -162,37 +160,12 @@ export function ProductOverview({ detail, onChanged, onOpenSeller }: ProductOver
       />
 
       <div className="grid gap-4 lg:grid-cols-3">
-        <Card size="sm">
-          <CardHeader>
-            <CardTitle>{t('products.detail.overview.keywords.title')}</CardTitle>
-            <CardDescription>
-              {detail.keywords.length === 0
-                ? t('products.detail.overview.keywords.empty')
-                : t('products.detail.overview.keywords.count', { count: detail.keywords.length })}
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            {detail.keywords.length === 0 ? (
-              <p className="text-sm text-muted-foreground">{MISSING_VALUE}</p>
-            ) : (
-              <ul className="flex flex-col gap-2">
-                {detail.keywords.map((keyword) => (
-                  <li key={keyword.keywordId} className="flex flex-wrap items-center gap-2">
-                    <span className="text-sm text-foreground">{keyword.term}</span>
-                    <Badge variant="outline">{keyword.origin}</Badge>
-                    <Badge variant={keyword.status === 'confirmed' ? 'default' : 'secondary'}>
-                      {keyword.status}
-                    </Badge>
-                    <span className="text-xs text-muted-foreground">
-                      {t('products.detail.overview.confidence')}:{' '}
-                      {confidenceLabel(keyword.confidence)}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </CardContent>
-        </Card>
+        <KeywordLinksCard
+          productId={product.id}
+          keywords={detail.keywords}
+          readOnly={readOnly}
+          onChanged={onChanged}
+        />
 
         <Card size="sm">
           <CardHeader>

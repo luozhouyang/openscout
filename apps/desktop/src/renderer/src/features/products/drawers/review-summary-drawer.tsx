@@ -115,19 +115,20 @@ export function ReviewSummaryDrawer({ productId }: { productId: string }) {
                   {theme.name} · {t(SENTIMENT_KEY[theme.sentiment] ?? theme.sentiment)} ·{' '}
                   {theme.count}
                 </Badge>
-                {theme.evidenceIds.length === 0 ? null : (
+                {theme.evidenceIds.map((evidenceId, evidenceIndex) => (
                   <Button
+                    key={evidenceId}
                     type="button"
                     variant="link"
                     size="sm"
                     className="h-auto p-0 text-xs"
                     onClick={() => {
-                      setEvidenceId(theme.evidenceIds[0]);
+                      setEvidenceId(evidenceId);
                     }}
                   >
-                    {t('products.drawer.reviews.evidence')}
+                    {t('products.drawer.reviews.evidenceIndexed', { index: evidenceIndex + 1 })}
                   </Button>
-                )}
+                ))}
               </li>
             ))}
           </ul>

@@ -33,6 +33,11 @@ export function formatPriceRanges(
   return `${range.currency} ${range.min.toFixed(2)} – ${range.max.toFixed(2)}`;
 }
 
+/** A stored confidence ratio (0.9) shown as whole percent; absent stays a dash. */
+export function confidenceLabel(value: number | undefined): string {
+  return value === undefined ? MISSING_VALUE : `${Math.round(value * 100)}%`;
+}
+
 /** Margin is stored as a ratio (0.31); the table shows whole percentages. */
 export function formatMargin(margin: number | undefined, missing: string = MISSING_VALUE): string {
   return margin === undefined ? missing : `${Math.round(margin * 100)}%`;

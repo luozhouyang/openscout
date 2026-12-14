@@ -58,6 +58,7 @@ describe('ProductDetailPage', () => {
       </I18nProvider>,
     );
     expect(screen.getByRole('heading', { name: 'Linen tote' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Linen tote' })).toHaveClass('line-clamp-2');
     for (const tab of [
       'Overview',
       'Demand & trends',

@@ -78,6 +78,7 @@ export function ProductDetailHeader({ product, onChanged }: ProductDetailHeaderP
     <div className="flex flex-col gap-4">
       <PageHeader
         title={product.canonicalName}
+        titleClassName="line-clamp-2 break-words"
         eyebrow={t(`products.status.${product.status}`)}
         actions={
           <>
