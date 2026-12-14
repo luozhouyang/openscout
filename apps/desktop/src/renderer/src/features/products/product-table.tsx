@@ -69,7 +69,6 @@ export function ProductTable({
             </TableHead>
             <TableHead>{t('products.columns.product')}</TableHead>
             <TableHead>{t('products.columns.sellers')}</TableHead>
-            <TableHead>{t('products.columns.status')}</TableHead>
             <TableHead>{t('products.columns.platforms')}</TableHead>
             <TableHead>{t('products.columns.price')}</TableHead>
             <TableHead>{t('products.columns.reviews')}</TableHead>
@@ -102,6 +101,14 @@ export function ProductTable({
                   >
                     {row.canonicalName}
                   </a>
+                  <div className="mt-1 flex flex-wrap items-center gap-1">
+                    <Badge variant={DECISION_VARIANTS[row.decision]}>
+                      {t(`products.decision.${row.decision}`)}
+                    </Badge>
+                    {row.status === 'provisional' ? (
+                      <Badge variant="outline">{t('products.views.provisional')}</Badge>
+                    ) : null}
+                  </div>
                 </TableCell>
                 <TableCell className="max-w-40">
                   {row.sellers === undefined || row.sellers.length === 0 ? (
@@ -138,14 +145,6 @@ export function ProductTable({
                       ) : null}
                     </div>
                   )}
-                </TableCell>
-                <TableCell>
-                  <div className="flex flex-wrap items-center gap-1">
-                    <Badge variant="outline">{t(`products.status.${row.status}`)}</Badge>
-                    <Badge variant={DECISION_VARIANTS[row.decision]}>
-                      {t(`products.decision.${row.decision}`)}
-                    </Badge>
-                  </div>
                 </TableCell>
                 <TableCell>
                   <Button

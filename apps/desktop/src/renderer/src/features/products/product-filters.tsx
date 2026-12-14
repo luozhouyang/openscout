@@ -161,6 +161,7 @@ export function ProductFilters({
           </SelectContent>
         </Select>
       </div>
+      <p className="text-xs text-muted-foreground">{t('products.filters.statusHelp')}</p>
 
       <div className="flex flex-col gap-1.5">
         <Label htmlFor="products-decision">{t('products.filters.decision')}</Label>
@@ -185,6 +186,7 @@ export function ProductFilters({
           </SelectContent>
         </Select>
       </div>
+      <p className="text-xs text-muted-foreground">{t('products.filters.decisionHelp')}</p>
 
       <div className="flex flex-col gap-1.5">
         <Label htmlFor="products-sort">{t('products.filters.sort')}</Label>

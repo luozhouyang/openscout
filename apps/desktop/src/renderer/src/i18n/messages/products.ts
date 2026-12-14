@@ -20,8 +20,8 @@ export const zh: Record<string, string> = {
 
   'views.label': '产品视图',
   'views.all': '全部',
-  'views.provisional': '待确认',
-  'views.watch': '关注',
+  'views.provisional': '待核实',
+  'views.watch': '观察',
   'views.pursue': '推进',
   'views.reject': '淘汰',
   'views.archived': '已归档',
@@ -29,10 +29,12 @@ export const zh: Record<string, string> = {
 
   'filters.platform': '平台',
   'filters.allPlatforms': '全部平台',
-  'filters.status': '状态',
-  'filters.statusAll': '全部状态',
-  'filters.decision': '决策',
-  'filters.decisionAll': '全部决策',
+  'filters.status': '数据状态',
+  'filters.statusAll': '全部数据状态',
+  'filters.decision': '选品决策',
+  'filters.decisionAll': '全部选品决策',
+  'filters.statusHelp': '数据状态表示产品身份是否已人工核实。',
+  'filters.decisionHelp': '选品决策表示你的跟进结论，与数据状态相互独立。',
   'filters.search': '搜索产品',
   'filters.searchPlaceholder': '输入产品名称…',
   'filters.apply': '搜索',
@@ -49,11 +51,11 @@ export const zh: Record<string, string> = {
 
   'table.label': '产品列表',
 
-  'status.provisional': '待确认',
-  'status.confirmed': '已确认',
+  'status.provisional': '自动生成',
+  'status.confirmed': '已核实',
   'status.archived': '已归档',
-  'decision.undecided': '未决定',
-  'decision.watch': '关注',
+  'decision.undecided': '未评估',
+  'decision.watch': '观察',
   'decision.pursue': '推进',
   'decision.reject': '淘汰',
 
@@ -276,8 +278,10 @@ export const zh: Record<string, string> = {
   'detail.analysis.evidence.view': '查看',
   'detail.analysis.evidence.viewAria': '查看证据 {id}',
 
-  'detail.header.status': '状态',
-  'detail.header.decision': '决策',
+  'detail.header.status': '数据状态',
+  'detail.header.decision': '选品决策',
+  'detail.header.statusHelp': '自动生成的产品尚未核实；核实后可参与更完整的分析。',
+  'detail.header.decisionHelp': '决策独立于数据状态：可以先观察，再决定是否推进。',
   'detail.header.details': '产品信息',
   'detail.header.detailsDescription': '名称、描述和备注来自本地产品记录。',
   'detail.header.name': '名称',
@@ -376,7 +380,7 @@ export const en: Record<string, string> = {
 
   'views.label': 'Product views',
   'views.all': 'All',
-  'views.provisional': 'Pending',
+  'views.provisional': 'Needs verification',
   'views.watch': 'Watch',
   'views.pursue': 'Pursue',
   'views.reject': 'Reject',
@@ -385,10 +389,13 @@ export const en: Record<string, string> = {
 
   'filters.platform': 'Platform',
   'filters.allPlatforms': 'All platforms',
-  'filters.status': 'Status',
-  'filters.statusAll': 'Any status',
-  'filters.decision': 'Decision',
-  'filters.decisionAll': 'Any decision',
+  'filters.status': 'Data status',
+  'filters.statusAll': 'All data statuses',
+  'filters.decision': 'Product decision',
+  'filters.decisionAll': 'All product decisions',
+  'filters.statusHelp': 'Data status says whether the product identity has been verified.',
+  'filters.decisionHelp':
+    'Product decision records your follow-up conclusion, independent of data status.',
   'filters.search': 'Search products',
   'filters.searchPlaceholder': 'Type a product name…',
   'filters.apply': 'Search',
@@ -405,10 +412,10 @@ export const en: Record<string, string> = {
 
   'table.label': 'Products',
 
-  'status.provisional': 'Pending',
-  'status.confirmed': 'Confirmed',
+  'status.provisional': 'Auto-created',
+  'status.confirmed': 'Verified',
   'status.archived': 'Archived',
-  'decision.undecided': 'Undecided',
+  'decision.undecided': 'Not evaluated',
   'decision.watch': 'Watch',
   'decision.pursue': 'Pursue',
   'decision.reject': 'Reject',
@@ -645,8 +652,12 @@ export const en: Record<string, string> = {
   'detail.analysis.evidence.view': 'View',
   'detail.analysis.evidence.viewAria': 'View evidence {id}',
 
-  'detail.header.status': 'Status',
-  'detail.header.decision': 'Decision',
+  'detail.header.status': 'Data status',
+  'detail.header.decision': 'Product decision',
+  'detail.header.statusHelp':
+    'Auto-created products are not verified yet; verifying enables more complete analysis.',
+  'detail.header.decisionHelp':
+    'Decision is independent of data status: watch first, then decide whether to pursue.',
   'detail.header.details': 'Product details',
   'detail.header.detailsDescription':
     'Name, description and notes come from the local product record.',

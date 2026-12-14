@@ -95,8 +95,8 @@ describe('ProductDetailPage', () => {
       </I18nProvider>,
     );
 
-    expect(screen.getByLabelText('Status')).toBeEnabled();
-    expect(screen.getByLabelText('Decision')).toBeEnabled();
+    expect(screen.getByLabelText('Data status')).toBeEnabled();
+    expect(screen.getByLabelText('Product decision')).toBeEnabled();
     expect(screen.getByLabelText('Description')).toBeEnabled();
     expect(screen.getByLabelText('Notes')).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
@@ -121,8 +121,8 @@ describe('ProductDetailPage', () => {
       </I18nProvider>,
     );
 
-    expect(screen.getByLabelText('Status')).toBeDisabled();
-    expect(screen.getByLabelText('Decision')).toBeDisabled();
+    expect(screen.getByLabelText('Data status')).toBeDisabled();
+    expect(screen.getByLabelText('Product decision')).toBeDisabled();
     expect(screen.getByLabelText('Description')).toBeDisabled();
     expect(screen.getByLabelText('Notes')).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();

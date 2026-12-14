@@ -158,6 +158,12 @@ export function ProductDetailHeader({ product, onChanged }: ProductDetailHeaderP
           </select>
         </div>
         <p className="max-w-md text-xs text-muted-foreground">
+          {t('products.detail.header.statusHelp')}
+        </p>
+        <p className="max-w-md text-xs text-muted-foreground">
+          {t('products.detail.header.decisionHelp')}
+        </p>
+        <p className="max-w-md text-xs text-muted-foreground">
           {t('products.detail.header.mergeHint')}
         </p>
       </div>

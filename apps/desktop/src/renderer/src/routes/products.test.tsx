@@ -157,6 +157,17 @@ describe('ProductsPage', () => {
     expect(screen.getByText('31%')).toBeInTheDocument();
   });
 
+  it('shows the decision badge under the product name and hides the separate status column', () => {
+    render(
+      <I18nProvider initialLocale="en">
+        <ProductsPage />
+      </I18nProvider>,
+    );
+    expect(screen.queryByRole('columnheader', { name: 'Status' })).not.toBeInTheDocument();
+    expect(screen.getAllByText('Watch').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Needs verification').length).toBeGreaterThan(0);
+  });
+
   it('links to the collected-listings page from the product header', () => {
     render(
       <I18nProvider initialLocale="en">
