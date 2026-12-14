@@ -33,3 +33,51 @@ describe('createCoreContainer product wiring', () => {
     container.close();
   });
 });
+
+describe('createCoreContainer live product grouping', () => {
+  it('groups listings as soon as a collection task completes', async () => {
+    const container = createCoreContainer({ database: handle, runMigrations: false });
+    const task = await container.collectionService.createTask({
+      goal: 'wall art',
+      platforms: ['etsy'],
+    });
+
+    await container.collectionService.handleResult({
+      taskId: `${task.id}::etsy`,
+      platform: 'etsy',
+      pageUrl: 'https://www.etsy.com/search?q=wall%20art',
+      records: [
+        {
+          platform: 'etsy',
+          externalId: 'live-1',
+          title: 'Live collected listing',
+          url: 'https://www.etsy.com/listing/9/live-collected-listing',
+          images: [],
+          attributes: {},
+          source: {
+            sourceUrl: 'https://www.etsy.com/search?q=wall%20art',
+            collectedAt: '2026-12-10T00:00:00.000Z',
+            extractionMethod: 'dom-selector',
+          },
+        },
+      ],
+      extractedAt: '2026-12-10T00:00:00.000Z',
+      pageIndex: 0,
+      chunkIndex: 0,
+      totalChunks: 1,
+      warnings: [],
+    });
+
+    container.collectionService.handleCompleted(`${task.id}::etsy`);
+    expect(container.collectionService.status(task.id)?.status).toBe('completed');
+    expect(
+      container.repositories.listings.findByPlatformExternalId('etsy', 'live-1')?.productId,
+    ).toBeDefined();
+    expect(
+      container.products
+        .list({ limit: 10, offset: 0 })
+        .items.some((product) => product.canonicalName === 'Live collected listing'),
+    ).toBe(true);
+    container.close();
+  });
+});

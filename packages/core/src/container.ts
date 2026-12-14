@@ -381,6 +381,21 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
     // product workspace is populated on first open. Failures propagate.
     productService.backfillFromListings();
 
+    // Keep the product workspace current: group listings written by a
+    // collection task as soon as that task settles instead of waiting for the
+    // next desktop start. The event bus isolates listener failures, and this
+    // listener only touches listings no product has claimed yet.
+    events.on('research.task.updated', (task) => {
+      if (task.status !== 'completed' && task.status !== 'partial') {
+        return;
+      }
+      try {
+        productService.backfillFromListings();
+      } catch (error) {
+        console.error('[products] failed to group collected listings', error);
+      }
+    });
+
     // Product analysis reuses the same deterministic engines as the market
     // pages; the scope keeps only confirmed links and persisted evidence.
     const productAnalysis = new ProductAnalysisService({
