@@ -320,7 +320,7 @@ describe('CollectionService', () => {
         platform: 'etsy',
         action: 'reviews',
         url: 'https://www.etsy.com/listing/1',
-        maxPages: 3,
+        maxPages: 13,
         maxItems: 100,
       }),
     );

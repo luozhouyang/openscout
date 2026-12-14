@@ -223,12 +223,13 @@ export const zh: Record<string, string> = {
   'reviews.refresh': '刷新',
   'reviews.source': '查看来源',
   'reviews.collect.title': '采集评论',
-  'reviews.collect.description': '选择一条 Listing，采集当前页面可见的最近评论。',
+  'reviews.collect.description': '选择一条 Listing，采集最近最多 100 条评论。',
   'reviews.collect.listing': 'Listing',
   'reviews.collect.start': '采集评论',
   'reviews.collect.starting': '正在启动…',
-  'reviews.collect.started': '已启动评论采集任务 {id}，完成后点刷新查看。',
+  'reviews.collect.started': '已启动评论采集任务 {id}，完成后会自动刷新。',
   'reviews.collect.error': '无法启动评论采集。',
+  'reviews.collect.failed': '评论采集任务失败，请到采集页查看原因后重试。',
   'reviews.noListings': '该产品还没有 Listing，无法采集评论。',
 
   'detail.analysis.title': '分析尚未接入',
@@ -653,12 +654,14 @@ export const en: Record<string, string> = {
   'reviews.source': 'View source',
   'reviews.collect.title': 'Collect reviews',
   'reviews.collect.description':
-    'Pick one listing to collect the reviews visible on its current page.',
+    'Pick one listing to collect up to 100 of its most recent reviews.',
   'reviews.collect.listing': 'Listing',
   'reviews.collect.start': 'Collect reviews',
   'reviews.collect.starting': 'Starting…',
-  'reviews.collect.started': 'Review collection task {id} started; refresh after it finishes.',
+  'reviews.collect.started':
+    'Review collection task {id} started; this panel refreshes when it finishes.',
   'reviews.collect.error': 'Could not start review collection.',
+  'reviews.collect.failed': 'Review collection failed. Check the collection page, then retry.',
   'reviews.noListings': 'This product has no listings yet, so reviews cannot be collected.',
 
   'detail.analysis.title': 'Analysis is not wired yet',

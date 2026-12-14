@@ -71,6 +71,15 @@ export type QuickCollectOutcome =
 /** Outcome of one user-assisted session batch, mirrored by `collect.session.ack`. */
 export type SessionIngestOutcome = { status: 'accepted' };
 
+/**
+ * Review runs show a recent sample, not a platform-wide crawl.
+ *
+ * Etsy pages eight reviews at a time; the item budget is the real bound and
+ * the page cap only keeps a broken paginator from navigating forever.
+ */
+const REVIEW_MAX_ITEMS = 100;
+const REVIEW_MAX_PAGES = 13;
+
 export class CollectionServiceError extends Error {
   constructor(
     readonly code: CollectionServiceErrorCode,
@@ -1640,9 +1649,9 @@ export class CollectionService {
               mode === 'search'
                 ? searchUrlFor(platform, task.input.goal)
                 : (task.input.url as string),
-            // Review runs are intentionally bounded: the product workspace
-            // shows a recent sample, not a platform-wide crawl.
-            ...(mode === 'reviews' ? { maxPages: 3, maxItems: 100 } : {}),
+            ...(mode === 'reviews'
+              ? { maxPages: REVIEW_MAX_PAGES, maxItems: REVIEW_MAX_ITEMS }
+              : {}),
             ...(current.retryCount > 0 ? { rerun: true } : {}),
             ...(clearAttention ? { clearAttention: true } : {}),
           });

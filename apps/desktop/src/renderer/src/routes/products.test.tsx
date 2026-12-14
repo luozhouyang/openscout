@@ -11,6 +11,7 @@ const { invokeIpcMock, useIpcQueryMock } = vi.hoisted(() => ({
 }));
 vi.mock('../lib/ipc', () => ({
   invokeIpc: (...args: unknown[]) => invokeIpcMock(...args),
+  subscribeIpcEvent: vi.fn(() => () => {}),
 }));
 vi.mock('../hooks/use-ipc-query', () => ({
   useIpcQuery: (...args: unknown[]) => useIpcQueryMock(...args),

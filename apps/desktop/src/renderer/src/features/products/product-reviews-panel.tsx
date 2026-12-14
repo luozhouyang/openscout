@@ -1,26 +1,16 @@
 import type { PlatformListing, ProductReviewSummary } from '@product-scout/contracts';
 import { Alert, AlertDescription, AlertTitle } from '@product-scout/ui/components/alert';
 import { Button } from '@product-scout/ui/components/button';
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@product-scout/ui/components/card';
 import { Star } from 'lucide-react';
-import { useEffect, useState } from 'react';
 
 import { EmptyState } from '../../components/empty-state';
 import { LoadingState } from '../../components/loading-state';
-import { SelectField } from '../../components/select-field';
 import { redactFailureReason } from '../../components/task-diagnostics';
-import { useIpcEvent } from '../../hooks/use-ipc-event';
 import { useIpcQuery } from '../../hooks/use-ipc-query';
 import { useT } from '../../i18n';
-import { invokeIpc } from '../../lib/ipc';
 import { ANALYSIS_WARNING_KEYS } from './analysis/analysis-ui';
 import { MISSING_VALUE, formatDate } from './format';
+import { ReviewCollectCard } from './review-collect-card';
 
 export interface ProductReviewsPanelProps {
   productId: string;
@@ -38,64 +28,6 @@ export function ProductReviewsPanel({ productId, listings }: ProductReviewsPanel
   const t = useT();
   const summaryQuery = useIpcQuery('products.getReviewSummary', { productId });
   const reviewsQuery = useIpcQuery('products.getReviews', { productId, limit: 50, offset: 0 });
-  const [selectedListingId, setSelectedListingId] = useState(listings[0]?.id ?? '');
-  const [collecting, setCollecting] = useState(false);
-  const [taskId, setTaskId] = useState<string | undefined>(undefined);
-  const [collectError, setCollectError] = useState<string | undefined>(undefined);
-
-  // A review task may finish while the user stays on this tab. Refresh only
-  // for settled review tasks; progress events would refetch on every chunk.
-  useIpcEvent('research.task.updated', (task) => {
-    if (task.input.mode !== 'reviews') {
-      return;
-    }
-    if (task.status === 'failed' || task.status === 'cancelled') {
-      // Let the user retry from this panel once the task is no longer running.
-      if (task.id === taskId) {
-        setTaskId(undefined);
-      }
-      return;
-    }
-    if (task.status !== 'completed' && task.status !== 'partial') {
-      return;
-    }
-    if (task.id === taskId) {
-      setTaskId(undefined);
-    }
-    void summaryQuery.refetch();
-    void reviewsQuery.refetch();
-  });
-
-  useEffect(() => {
-    if (listings.some((listing) => listing.id === selectedListingId)) {
-      return;
-    }
-    setSelectedListingId(listings[0]?.id ?? '');
-  }, [listings, selectedListingId]);
-
-  const collect = (): void => {
-    if (selectedListingId === '') {
-      return;
-    }
-    setCollecting(true);
-    setCollectError(undefined);
-    setTaskId(undefined);
-    void (async () => {
-      try {
-        const task = await invokeIpc('research.collectReviews', {
-          productId,
-          listingId: selectedListingId,
-        });
-        setTaskId(task.id);
-      } catch (cause) {
-        const message = cause instanceof Error ? cause.message : undefined;
-        setCollectError(redactFailureReason(message) ?? t('products.reviews.collect.error'));
-      } finally {
-        setCollecting(false);
-      }
-    })();
-  };
-
   const summary: ProductReviewSummary | undefined = summaryQuery.data;
   const reviews = reviewsQuery.data?.items ?? [];
   const totalRated =
@@ -236,51 +168,14 @@ export function ProductReviewsPanel({ productId, listings }: ProductReviewsPanel
         </>
       )}
 
-      <Card size="sm">
-        <CardHeader>
-          <CardTitle>{t('products.reviews.collect.title')}</CardTitle>
-          <CardDescription>{t('products.reviews.collect.description')}</CardDescription>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-3">
-          {listings.length === 0 ? (
-            <p className="text-sm text-muted-foreground">{t('products.reviews.noListings')}</p>
-          ) : (
-            <div className="flex flex-wrap items-end gap-2">
-              <SelectField
-                id="reviews-listing"
-                label={t('products.reviews.collect.listing')}
-                className="min-w-0 flex-1"
-                value={selectedListingId}
-                options={listings.map((listing) => ({
-                  value: listing.id,
-                  label: `${listing.platform} · ${listing.title}`,
-                }))}
-                onValueChange={(value) => {
-                  setSelectedListingId(value);
-                  setTaskId(undefined);
-                }}
-              />
-              <Button type="button" disabled={collecting || taskId !== undefined} onClick={collect}>
-                {collecting
-                  ? t('products.reviews.collect.starting')
-                  : t('products.reviews.collect.start')}
-              </Button>
-            </div>
-          )}
-
-          {taskId === undefined ? null : (
-            <p role="status" className="text-sm text-muted-foreground">
-              {t('products.reviews.collect.started', { id: taskId })}
-            </p>
-          )}
-          {collectError === undefined ? null : (
-            <Alert variant="destructive">
-              <AlertTitle>{t('products.reviews.collect.error')}</AlertTitle>
-              <AlertDescription>{collectError}</AlertDescription>
-            </Alert>
-          )}
-        </CardContent>
-      </Card>
+      <ReviewCollectCard
+        productId={productId}
+        listings={listings}
+        onCollected={() => {
+          void summaryQuery.refetch();
+          void reviewsQuery.refetch();
+        }}
+      />
 
       <section className="flex flex-col gap-2">
         <div className="flex flex-wrap items-baseline justify-between gap-2">

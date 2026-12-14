@@ -3,6 +3,8 @@ import { AppError, type AppErrorCode } from '@product-scout/shared';
 
 import type { ExtractPageInput, ExtractPageResult } from './dispatcher';
 
+export { isSameNavigationTarget } from '../src/url-identity';
+
 function asRecord(value: unknown): Record<string, unknown> | undefined {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
     ? (value as Record<string, unknown>)
@@ -137,56 +139,4 @@ export function recordIdentity(record: unknown): string | undefined {
     typeof value['platform'] === 'string' ? value['platform'].trim().toLowerCase() : '';
   const externalId = typeof value['externalId'] === 'string' ? value['externalId'].trim() : '';
   return platform.length > 0 && externalId.length > 0 ? `${platform}:${externalId}` : undefined;
-}
-
-/** Params that change which page is shown; a redirect may not silently change them. */
-const PAGINATION_PARAMS = new Set(['page', 'pg', 'p', 'offset', 'cursor', 'start']);
-
-function normalizedPath(pathname: string): string {
-  return pathname.length > 1 && pathname.endsWith('/') ? pathname.slice(0, -1) : pathname;
-}
-
-/**
- * Compares the requested navigation target with the URL the content script
- * actually reports.
- *
- * Redirects commonly add or drop tracking/query parameters, so the check is:
- * same origin + pathname, every requested query parameter preserved, and every
- * pagination-relevant parameter equal. That is the explicit redirect allowance;
- * a genuinely different document is rejected before extraction.
- */
-export function isSameNavigationTarget(requested: string, actual: string): boolean {
-  if (requested === actual) {
-    return true;
-  }
-
-  let expected: URL;
-  let observed: URL;
-  try {
-    expected = new URL(requested);
-    observed = new URL(actual);
-  } catch {
-    return false;
-  }
-
-  if (
-    expected.protocol !== observed.protocol ||
-    expected.hostname.toLowerCase() !== observed.hostname.toLowerCase() ||
-    normalizedPath(expected.pathname) !== normalizedPath(observed.pathname)
-  ) {
-    return false;
-  }
-
-  for (const [key, value] of expected.searchParams) {
-    if (observed.searchParams.get(key) !== value) {
-      return false;
-    }
-  }
-  for (const key of PAGINATION_PARAMS) {
-    if (expected.searchParams.get(key) !== observed.searchParams.get(key)) {
-      return false;
-    }
-  }
-
-  return true;
 }

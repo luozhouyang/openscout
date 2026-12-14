@@ -9,6 +9,7 @@ import { useT } from '../../../i18n';
 import { EvidenceDrawer } from '../../evidence/evidence-drawer';
 import { ANALYSIS_WARNING_KEYS } from '../analysis/analysis-ui';
 import { MISSING_VALUE } from '../format';
+import { ReviewCollectCard } from '../review-collect-card';
 
 const SENTIMENT_KEY: Record<string, string> = {
   positive: 'products.drawer.reviews.sentiment.positive',
@@ -21,20 +22,48 @@ export function ReviewSummaryDrawer({ productId }: { productId: string }) {
   const t = useT();
   const [evidenceId, setEvidenceId] = useState<string | undefined>(undefined);
   const query = useIpcQuery('products.getReviewSummary', { productId });
+  // The drawer can start a collection without leaving the table, so it needs
+  // the product's listings; this query is shared with the detail page cache.
+  const detailQuery = useIpcQuery('products.get', { id: productId });
+
+  const collector = (
+    <ReviewCollectCard
+      productId={productId}
+      listings={detailQuery.data?.listings}
+      listingsLoading={detailQuery.isLoading}
+      layout="stacked"
+      onCollected={() => {
+        void query.refetch();
+      }}
+    />
+  );
 
   if (query.isLoading) {
-    return <p className="text-sm text-muted-foreground">{t('products.drawer.loading')}</p>;
+    return (
+      <div className="flex flex-col gap-5">
+        {collector}
+        <p className="text-sm text-muted-foreground">{t('products.drawer.loading')}</p>
+      </div>
+    );
   }
   if (query.error !== null && query.error !== undefined) {
     return (
-      <p role="alert" className="text-sm text-destructive">
-        {t('products.drawer.error')}
-      </p>
+      <div className="flex flex-col gap-5">
+        {collector}
+        <p role="alert" className="text-sm text-destructive">
+          {t('products.drawer.error')}
+        </p>
+      </div>
     );
   }
   const data = query.data;
   if (data === undefined) {
-    return <p className="text-sm text-muted-foreground">{t('products.drawer.loading')}</p>;
+    return (
+      <div className="flex flex-col gap-5">
+        {collector}
+        <p className="text-sm text-muted-foreground">{t('products.drawer.loading')}</p>
+      </div>
+    );
   }
   if (
     data.status === 'insufficient_data' &&
@@ -42,10 +71,13 @@ export function ReviewSummaryDrawer({ productId }: { productId: string }) {
     data.declaredReviewCount === undefined
   ) {
     return (
-      <EmptyState
-        title={t('products.drawer.reviews.empty.title')}
-        description={t('products.drawer.reviews.empty.description')}
-      />
+      <div className="flex flex-col gap-5">
+        {collector}
+        <EmptyState
+          title={t('products.drawer.reviews.empty.title')}
+          description={t('products.drawer.reviews.empty.description')}
+        />
+      </div>
     );
   }
 
@@ -55,6 +87,7 @@ export function ReviewSummaryDrawer({ productId }: { productId: string }) {
 
   return (
     <div className="flex flex-col gap-5">
+      {collector}
       <dl className="grid grid-cols-2 gap-3">
         <div>
           <dt className="text-xs text-muted-foreground">{t('products.reviews.platformRating')}</dt>

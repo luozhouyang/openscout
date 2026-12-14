@@ -487,6 +487,40 @@ describe('EtsyAdapter live detail markup', () => {
       expect(NormalizedReviewSchema.safeParse(review).success).toBe(true);
     }
   });
+
+  it('switches the inline review order to most recent before extracting', async () => {
+    const document = fixture('reviews-inline.html', V2_LISTING_URL);
+    const reviews = document.querySelector('[data-reviews]');
+    expect(reviews).not.toBeNull();
+
+    reviews?.insertAdjacentHTML(
+      'beforeend',
+      `<div id="sort-reviews-menu" data-wt-menu>
+        <button data-wt-menu-trigger aria-expanded="false">Suggested</button>
+        <div data-wt-menu-body>
+          <button data-sort-option="Relevancy" aria-checked="true">Suggested</button>
+          <button data-sort-option="Recency" aria-checked="false">Most recent</button>
+        </div>
+      </div>`,
+    );
+
+    const recent = document.querySelector('[data-sort-option="Recency"]');
+    const firstCard = document.querySelector('[data-reviews] .review-card');
+    recent?.addEventListener('click', () => {
+      recent.setAttribute('aria-checked', 'true');
+      const cards = document.querySelectorAll('[data-reviews] .review-card');
+      const last = cards[cards.length - 1];
+      if (last !== undefined && firstCard !== null) {
+        reviews?.insertBefore(last, firstCard);
+      }
+    });
+
+    const result = await adapter.extractReviews?.(document);
+    expect(result?.data.map((review: { externalId: string }) => review.externalId)).toEqual([
+      '9200000102',
+      '9200000101',
+    ]);
+  });
 });
 
 describe('EtsyAdapter listing extraction', () => {
@@ -688,6 +722,24 @@ describe('EtsyAdapter shop extraction', () => {
 
 describe('EtsyAdapter review extraction', () => {
   const adapter = new EtsyAdapter();
+
+  it('extracts the four inline reviews from the real captured listing', async () => {
+    const document = fixture(CAPTURED_LISTING_FILE, CAPTURED_LISTING_URL);
+    // Skip the sort click: this test covers the live review-card markup, not
+    // the DOM interaction (which has its own fixture-based test).
+    document.querySelector('[data-sort-option="Recency"]')?.setAttribute('aria-checked', 'true');
+
+    const result = await adapter.extractReviews?.(document);
+    expect(result?.data).toHaveLength(4);
+    expect(result?.completeness).toBe(1);
+    for (const review of result?.data ?? []) {
+      expect(NormalizedReviewSchema.safeParse(review).success).toBe(true);
+      expect(review).toMatchObject({ listingId: '4365102303' });
+    }
+    expect(
+      result?.data.some((review: { content: string }) => review.content.includes('drain hole')),
+    ).toBe(true);
+  });
 
   it('returns a valid empty result when the listing has no reviews', async () => {
     const result = await adapter.extractReviews?.(

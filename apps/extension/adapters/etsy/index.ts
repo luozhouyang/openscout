@@ -986,6 +986,56 @@ function reviewDate(item: Element, author: string | undefined): string | undefin
   return raw;
 }
 
+const REVIEW_SORT_MENU_SELECTOR = '#sort-reviews-menu';
+const REVIEW_SORT_RECENT_SELECTOR = '[data-sort-option="Recency"]';
+
+/** Stable order of the first few inline cards, used to detect a sort refresh. */
+function reviewCardOrder(document: Document): string {
+  return Array.from(document.querySelectorAll('[data-reviews] .review-card'))
+    .slice(0, 4)
+    .map(
+      (item) =>
+        item.getAttribute('data-review-region') ?? item.getAttribute('data-review-id') ?? '',
+    )
+    .join('|');
+}
+
+async function waitForReviewOrderChange(
+  document: Document,
+  before: string,
+  timeoutMs: number,
+): Promise<void> {
+  if (before.length === 0) {
+    return;
+  }
+  const startedAt = Date.now();
+  while (Date.now() - startedAt < timeoutMs) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    if (reviewCardOrder(document) !== before) {
+      return;
+    }
+  }
+}
+
+/**
+ * Etsy's inline reviews default to "Suggested". The product workspace asks for
+ * a recent sample, so switch the menu to "Most recent" when it is present.
+ * Sorting is best-effort: a missing or unresponsive menu keeps the current
+ * order instead of failing the whole extraction.
+ */
+async function preferRecentReviews(document: Document): Promise<void> {
+  const menu = document.querySelector<HTMLElement>(REVIEW_SORT_MENU_SELECTOR);
+  const recent = menu?.querySelector<HTMLElement>(REVIEW_SORT_RECENT_SELECTOR) ?? null;
+  if (menu === null || recent === null || recent.getAttribute('aria-checked') === 'true') {
+    return;
+  }
+
+  const before = reviewCardOrder(document);
+  menu.querySelector<HTMLElement>('[data-wt-menu-trigger]')?.click();
+  recent.click();
+  await waitForReviewOrderChange(document, before, 900);
+}
+
 /**
  * Etsy adapter for search, listing, shop and review pages.
  *
@@ -1329,6 +1379,12 @@ export class EtsyAdapter implements PlatformAdapter {
 
   async extractReviews(document: Document): Promise<ExtractionResult<NormalizedReview>> {
     assertReadablePage(document, 'reviews');
+
+    try {
+      await preferRecentReviews(document);
+    } catch {
+      // Ordering is a preference; extraction must still return the visible page.
+    }
 
     const extractedAt = new Date().toISOString();
     const sourceUrl = pageSourceUrl(document);
