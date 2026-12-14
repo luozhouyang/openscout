@@ -1,4 +1,4 @@
-import { and, asc, desc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq, sql } from 'drizzle-orm';
 
 import type {
   ReportFormat,
@@ -64,6 +64,8 @@ export interface SaveResearchReportInput {
   id: string;
   taskId: string;
   opportunityIds: string[];
+  /** Products covered by the report; defaults to none. */
+  productIds?: string[] | undefined;
   format: ReportFormat;
   filePath: string;
   generatedAt: string;
@@ -73,6 +75,8 @@ export interface SaveResearchReportInput {
 
 export interface ListReportRecordsOptions {
   taskId?: string | undefined;
+  /** Only reports whose persisted product ids contain this product. */
+  productId?: string | undefined;
   format?: ReportFormat | undefined;
   limit?: number | undefined;
   offset?: number | undefined;
@@ -202,6 +206,7 @@ export class ResearchRepository {
         id: input.id,
         taskId: input.taskId,
         opportunityIdsJson: JSON.stringify(input.opportunityIds),
+        productIdsJson: JSON.stringify(input.productIds ?? []),
         format: input.format,
         filePath: input.filePath,
         generatedAt: input.generatedAt,
@@ -245,6 +250,11 @@ export class ResearchRepository {
     const conditions = [];
     if (options.taskId !== undefined) {
       conditions.push(eq(researchReports.taskId, options.taskId));
+    }
+    if (options.productId !== undefined) {
+      conditions.push(
+        sql`EXISTS (SELECT 1 FROM json_each(${researchReports.productIdsJson}) WHERE json_each.value = ${options.productId})`,
+      );
     }
     if (options.format !== undefined) {
       conditions.push(eq(researchReports.format, options.format));
@@ -335,6 +345,7 @@ function toReport(row: ResearchReportRow): ResearchReport {
     id: row.id,
     taskId: row.taskId,
     opportunityIds: parseJson<string[]>(row.opportunityIdsJson, []),
+    productIds: parseJson<string[]>(row.productIdsJson, []),
     format: row.format as ReportFormat,
     filePath: row.filePath,
     generatedAt: row.generatedAt,

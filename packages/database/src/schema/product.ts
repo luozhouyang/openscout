@@ -1,4 +1,4 @@
-import { index, real, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import { index, primaryKey, real, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
 
 export const productCategories = sqliteTable('product_categories', {
   id: text('id').primaryKey(),
@@ -16,10 +16,83 @@ export const products = sqliteTable(
     categoryId: text('category_id'),
     productType: text('product_type').notNull().default('unknown'),
     attributesJson: text('attributes_json').notNull().default('{}'),
+    status: text('status').notNull().default('provisional'),
+    decision: text('decision').notNull().default('undecided'),
+    mergedIntoId: text('merged_into_id'),
+    notes: text('notes'),
     createdAt: text('created_at').notNull(),
     updatedAt: text('updated_at').notNull(),
   },
-  (table) => [index('idx_products_category').on(table.categoryId)],
+  (table) => [
+    index('idx_products_category').on(table.categoryId),
+    index('idx_products_status_decision').on(table.status, table.decision),
+    index('idx_products_merged_into').on(table.mergedIntoId),
+  ],
+);
+
+export const productKeywords = sqliteTable(
+  'product_keywords',
+  {
+    productId: text('product_id').notNull(),
+    keywordId: text('keyword_id').notNull(),
+    origin: text('origin').notNull(),
+    status: text('status').notNull().default('proposed'),
+    confidence: real('confidence'),
+    createdAt: text('created_at').notNull(),
+    confirmedAt: text('confirmed_at'),
+  },
+  (table) => [
+    primaryKey({ columns: [table.productId, table.keywordId] }),
+    index('idx_product_keywords_product').on(table.productId),
+    index('idx_product_keywords_keyword').on(table.keywordId),
+  ],
+);
+
+export const productCompetitors = sqliteTable(
+  'product_competitors',
+  {
+    productId: text('product_id').notNull(),
+    listingId: text('listing_id').notNull(),
+    origin: text('origin').notNull(),
+    status: text('status').notNull().default('proposed'),
+    confidence: real('confidence'),
+    createdAt: text('created_at').notNull(),
+    confirmedAt: text('confirmed_at'),
+  },
+  (table) => [
+    primaryKey({ columns: [table.productId, table.listingId] }),
+    index('idx_product_competitors_product').on(table.productId),
+    index('idx_product_competitors_listing').on(table.listingId),
+  ],
+);
+
+export const productOpportunities = sqliteTable(
+  'product_opportunities',
+  {
+    productId: text('product_id').notNull(),
+    opportunityId: text('opportunity_id').notNull(),
+    origin: text('origin').notNull(),
+    createdAt: text('created_at').notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.productId, table.opportunityId] }),
+    index('idx_product_opportunities_product').on(table.productId),
+    index('idx_product_opportunities_opportunity').on(table.opportunityId),
+  ],
+);
+
+export const nicheListings = sqliteTable(
+  'niche_listings',
+  {
+    nicheId: text('niche_id').notNull(),
+    listingId: text('listing_id').notNull(),
+    createdAt: text('created_at').notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.nicheId, table.listingId] }),
+    index('idx_niche_listings_niche').on(table.nicheId),
+    index('idx_niche_listings_listing').on(table.listingId),
+  ],
 );
 
 export const platformListings = sqliteTable(

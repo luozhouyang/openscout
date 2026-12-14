@@ -13,6 +13,8 @@ export * from './repositories/niche-repository.ts';
 export * from './repositories/observation-repository.ts';
 export * from './repositories/opportunity-repository.ts';
 export * from './repositories/platform-repository.ts';
+export * from './repositories/product-link-repository.ts';
+export * from './repositories/product-repository.ts';
 export * from './repositories/profit-repository.ts';
 export * from './repositories/research-repository.ts';
 export * from './repositories/research-run-repository.ts';

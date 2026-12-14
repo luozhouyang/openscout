@@ -87,6 +87,7 @@ const SCORE: OpportunityScore = {
 const DETAIL: OpportunityDetail = {
   opportunity: OPPORTUNITY,
   score: SCORE,
+  linkedProductIds: [],
   evidence: [{ opportunityId: 'opp-1', evidenceId: 'ev-1', dimension: 'demand', weight: 0.8 }],
 };
 

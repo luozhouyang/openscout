@@ -1,4 +1,4 @@
-import { asc, desc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq } from 'drizzle-orm';
 
 import type {
   PlatformFeeRule,
@@ -41,6 +41,8 @@ export interface UpsertFeeProfileInput {
 }
 
 export type SaveProfitScenarioInput = Omit<ProfitScenario, 'createdAt'> & {
+  /** Product this scenario is priced for; scenarios stay global when absent. */
+  productId?: string | undefined;
   createdAt?: string | undefined;
 };
 
@@ -293,6 +295,7 @@ export class ProfitRepository {
       .insert(profitScenarios)
       .values({
         id: input.id,
+        productId: input.productId ?? null,
         name: input.name,
         inputJson: stringifyJson(input.input),
         resultJson: stringifyJson(input.result),
@@ -301,6 +304,7 @@ export class ProfitRepository {
       .onConflictDoUpdate({
         target: profitScenarios.id,
         set: {
+          productId: input.productId ?? null,
           name: input.name,
           inputJson: stringifyJson(input.input),
           resultJson: stringifyJson(input.result),
@@ -317,10 +321,16 @@ export class ProfitRepository {
     return row ? toScenario(row) : undefined;
   }
 
-  listScenarios(limit = 50, offset = 0): ProfitScenario[] {
+  /**
+   * Saved scenarios, newest first. Passing `productId` narrows the list to
+   * scenarios priced for that product; omitting it keeps the global list.
+   */
+  listScenarios(limit = 50, offset = 0, productId?: string): ProfitScenario[] {
+    const conditions = productId === undefined ? [] : [eq(profitScenarios.productId, productId)];
     return this.db
       .select()
       .from(profitScenarios)
+      .where(and(...conditions))
       .orderBy(desc(profitScenarios.createdAt), asc(profitScenarios.id))
       .limit(limit)
       .offset(offset)
@@ -403,6 +413,7 @@ function toFeeRule(row: FeeProfileRow): PlatformFeeRule {
 function toScenario(row: ProfitScenarioRow): ProfitScenario {
   return {
     id: row.id,
+    ...(row.productId === null ? {} : { productId: row.productId }),
     name: row.name,
     input: parseJson<ProfitCalculationInput>(row.inputJson, {
       sellingPrice: 0,

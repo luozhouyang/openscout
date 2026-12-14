@@ -1,0 +1,844 @@
+import type {
+  CustomerAnalysisSegment,
+  ListingObservation,
+  Market,
+  ProductCompetitionAnalysis,
+  ProductCustomerAnalysis,
+  ProductDemandAnalysis,
+  ProductMetric,
+  ProductPriceDistribution,
+  ProductSeasonality,
+} from '@product-scout/contracts';
+import {
+  type KeywordRepository,
+  type ListingRecord,
+  type NicheRepository,
+  type ObservationRepository,
+  type OpportunityRepository,
+  type ProductCompetitorLinkRecord,
+  type ProductKeywordLinkRecord,
+  type ProductLinkRepository,
+  type ProductRecord,
+  type ProductRepository,
+  type ReviewRecord,
+  type ReviewRepository,
+  type ListingRepository,
+  type SocialCommentRecord,
+  type SocialCommentRepository,
+  type SocialPostListingRepository,
+  type SocialPostRecord,
+  type SocialPostRepository,
+} from '@product-scout/database';
+import type {
+  analyzeCompetition,
+  analyzeCustomerSegmentsDetailed,
+  CompetitionListing,
+  CompetitionResult,
+  CompetitionReview,
+  CountrySignal,
+  extractReviewThemes,
+  KeywordSignal,
+  KeywordObservationInput,
+  MarketListingObservation,
+  MarketMetrics,
+  MetricValue,
+  SeasonalityResult,
+  validateMarket,
+} from '@product-scout/intelligence';
+import { AppError } from '@product-scout/shared';
+
+/**
+ * Keyword reads needed to align a product's keyword cohort with a market.
+ * The market lookup is optional so lightweight callers (and tests) can supply
+ * only the observation reads; without it links are taken as already scoped.
+ */
+export type ProductAnalysisKeywordPort = Pick<KeywordRepository, 'listTrends'> & {
+  listObservations: KeywordRepository['listObservations'];
+  findById?: KeywordRepository['findById'];
+};
+
+/** Deterministic engines consumed by the ordered analysis tabs. */
+export interface ProductAnalysisIntelligence {
+  validateMarket: typeof validateMarket;
+  analyzeCompetition: typeof analyzeCompetition;
+  extractReviewThemes: typeof extractReviewThemes;
+  analyzeCustomerSegmentsDetailed: typeof analyzeCustomerSegmentsDetailed;
+}
+
+/** Persistence and engine dependencies of {@link ProductAnalysisService}. */
+export interface ProductAnalysisDeps {
+  products: ProductRepository;
+  links: ProductLinkRepository;
+  listings: ListingRepository;
+  reviews: ReviewRepository;
+  keywords: ProductAnalysisKeywordPort;
+  /** Newest listing observation per listing, for review counts and evidence. */
+  observations?: ObservationRepository;
+  socialPostListings?: SocialPostListingRepository;
+  socialPosts?: SocialPostRepository;
+  socialComments?: SocialCommentRepository;
+  /** Linked opportunities and their niches; used by competition analysis. */
+  opportunities?: OpportunityRepository;
+  niches?: NicheRepository;
+  intelligence: ProductAnalysisIntelligence;
+}
+
+/** Resolved inputs shared by demand, competition and customer analysis. */
+export interface ProductAnalysisScope {
+  product: ProductRecord;
+  market: Market;
+  period: { start: string; end: string };
+  ownListings: ListingRecord[];
+  keywords: {
+    confirmed: ProductKeywordLinkRecord[];
+    proposed: ProductKeywordLinkRecord[];
+  };
+  competitors: {
+    confirmed: ProductCompetitorLinkRecord[];
+    proposed: ProductCompetitorLinkRecord[];
+  };
+  ownReviews: ReviewRecord[];
+  competitorReviews: ReviewRecord[];
+  socialPosts: SocialPostRecord[];
+  comments: SocialCommentRecord[];
+  warnings: string[];
+  evidenceIds: string[];
+}
+
+export interface ProductAnalysisScopeInput {
+  productId: string;
+  market: Market;
+  period: { start: string; end: string };
+}
+
+/** Warning codes; the renderer maps them through its i18n catalog. */
+export const PRODUCT_ANALYSIS_WARNINGS = {
+  noOwnListings: 'product.noOwnListings',
+  keywordsMissing: 'product.keywordsMissing',
+  keywordNotTaggedToMarket: 'product.keywordNotTaggedToMarket',
+  competitorsMissing: 'product.competitorsMissing',
+  reviewsMissing: 'product.reviewsMissing',
+  reviewsWithoutEvidence: 'product.reviewsWithoutEvidence',
+  priceSignalsMissing: 'product.priceSignalsMissing',
+  marketCurrencyMismatch: 'product.marketCurrencyMismatch',
+  mixedCurrencies: 'product.mixedCurrencies',
+} as const;
+
+/** Competition and customer analysis are not period-scoped; scope resolution still needs bounds. */
+const UNBOUNDED_PERIOD = {
+  start: '1970-01-01T00:00:00.000Z',
+  end: '9999-12-31T23:59:59.999Z',
+};
+
+/**
+ * Resolves the evidence-scoped inputs of product-level analysis.
+ *
+ * Only confirmed keyword and competitor links feed the engines; proposed links
+ * stay visible in the scope but are never treated as facts. Own listings are
+ * always excluded from the competitor set, and every returned evidence id comes
+ * from a persisted row rather than being generated.
+ */
+export class ProductAnalysisService {
+  private readonly deps: ProductAnalysisDeps;
+
+  constructor(deps: ProductAnalysisDeps) {
+    this.deps = deps;
+  }
+
+  async resolveScope(input: ProductAnalysisScopeInput): Promise<ProductAnalysisScope> {
+    const product = this.deps.products.findById(input.productId);
+    if (product === undefined) {
+      throw new AppError(
+        'INVALID_INPUT',
+        `PRODUCT_NOT_FOUND: product ${input.productId} does not exist`,
+        { context: { productId: input.productId } },
+      );
+    }
+
+    const warnings: string[] = [];
+
+    const ownListings = this.deps.listings.listByProduct(product.id);
+    const ownListingIds = new Set(ownListings.map((listing) => listing.id));
+
+    // A competitor must never be the product itself, even when a stale link
+    // survived a split or a manual edit.
+    const competitorLinks = this.deps.links
+      .listCompetitors(product.id)
+      .filter((link) => !ownListingIds.has(link.listingId));
+    const confirmedCompetitors = competitorLinks.filter((link) => link.status === 'confirmed');
+    const proposedCompetitors = competitorLinks.filter((link) => link.status === 'proposed');
+
+    const {
+      confirmed: confirmedKeywords,
+      proposed: proposedKeywords,
+      untagged,
+    } = this.resolveKeywordLinks(product.id, input.market);
+    if (untagged > 0) {
+      warnings.push(PRODUCT_ANALYSIS_WARNINGS.keywordNotTaggedToMarket);
+    }
+
+    const ownReviews = ownListings.flatMap((listing) =>
+      this.deps.reviews.listByListing(listing.id),
+    );
+    const competitorReviews = confirmedCompetitors.flatMap((link) =>
+      this.deps.reviews.listByListing(link.listingId),
+    );
+
+    const socialPostListings =
+      ownListings.length === 0
+        ? []
+        : (this.deps.socialPostListings?.listByListingIds([...ownListingIds]) ?? []);
+    const postIds = [...new Set(socialPostListings.map((link) => link.postId))];
+    const socialPosts =
+      postIds.length === 0 ? [] : (this.deps.socialPosts?.findByIds(postIds) ?? []);
+    const comments =
+      this.deps.socialComments === undefined
+        ? []
+        : socialPosts.flatMap((post) => this.deps.socialComments?.listByPost(post.id) ?? []);
+
+    if (ownListings.length === 0) {
+      warnings.push(PRODUCT_ANALYSIS_WARNINGS.noOwnListings);
+    }
+    if (confirmedKeywords.length === 0) {
+      warnings.push(PRODUCT_ANALYSIS_WARNINGS.keywordsMissing);
+    }
+    if (confirmedCompetitors.length === 0) {
+      warnings.push(PRODUCT_ANALYSIS_WARNINGS.competitorsMissing);
+    }
+    if (ownReviews.length === 0) {
+      warnings.push(PRODUCT_ANALYSIS_WARNINGS.reviewsMissing);
+    }
+
+    const evidenceIds = uniqueEvidenceIds([
+      ...this.collectListingObservationEvidence(ownListings),
+      ...this.collectListingObservationEvidence(
+        confirmedCompetitors
+          .map((link) => this.deps.listings.findById(link.listingId))
+          .filter((listing): listing is ListingRecord => listing !== undefined),
+      ),
+      ...ownReviews.map((review) => review.evidenceId),
+      ...competitorReviews.map((review) => review.evidenceId),
+      ...socialPostListings.map((link) => link.evidenceId),
+      ...socialPosts.map((post) => post.evidenceId),
+      ...comments.map((comment) => comment.evidenceId),
+    ]);
+
+    return {
+      product,
+      market: input.market,
+      period: { start: input.period.start, end: input.period.end },
+      ownListings,
+      keywords: { confirmed: confirmedKeywords, proposed: proposedKeywords },
+      competitors: { confirmed: confirmedCompetitors, proposed: proposedCompetitors },
+      ownReviews,
+      competitorReviews,
+      socialPosts,
+      comments,
+      warnings,
+      evidenceIds,
+    };
+  }
+
+  /**
+   * Demand and trend metrics for the confirmed keyword cohort and own listings.
+   *
+   * Only confirmed keywords enter the market engine. Without them the analysis
+   * stays `insufficient_data` instead of borrowing unrelated global demand.
+   * Listings priced in another currency keep their review signals and evidence
+   * but are excluded from the price metrics.
+   */
+  async getDemandAnalysis(input: ProductAnalysisScopeInput): Promise<ProductDemandAnalysis> {
+    const scope = await this.resolveScope(input);
+    const period = { start: input.period.start, end: input.period.end };
+    const keywordIds = uniqueStrings(scope.keywords.confirmed.map((link) => link.keywordId));
+
+    // Prices only compare inside one currency; say so instead of silently
+    // dropping the listings priced in another one.
+    const ownCurrencies = uniqueStrings(
+      scope.ownListings
+        .map((listing) => listing.currency)
+        .filter((currency): currency is string => currency !== undefined && currency.length > 0),
+    );
+    const warnings = [...scope.warnings];
+    if (ownCurrencies.some((currency) => currency !== input.market.currency)) {
+      warnings.push(PRODUCT_ANALYSIS_WARNINGS.marketCurrencyMismatch);
+    }
+    if (ownCurrencies.length > 1) {
+      warnings.push(PRODUCT_ANALYSIS_WARNINGS.mixedCurrencies);
+    }
+
+    if (keywordIds.length === 0) {
+      return {
+        status: 'insufficient_data',
+        marketId: input.market.id,
+        period,
+        trendPoints: [],
+        warnings: uniqueStrings(warnings),
+        evidenceIds: scope.evidenceIds,
+      };
+    }
+
+    const latestByListing = new Map(
+      scope.ownListings.map((listing) => [listing.id, this.latestObservation(listing.id)]),
+    );
+    const listingEvidence = uniqueEvidenceIds(
+      [...latestByListing.values()].map((observation) => observation?.evidenceId),
+    );
+
+    const listings: MarketListingObservation[] = scope.ownListings.map((listing) => {
+      const latest = latestByListing.get(listing.id);
+      const price = listing.currency === input.market.currency ? listing.price : undefined;
+      const evidenceId = latest?.evidenceId;
+      return {
+        ...(latest?.reviewCount === undefined ? {} : { reviewCount: latest.reviewCount }),
+        ...(price === undefined ? {} : { price }),
+        ...(evidenceId === undefined ? {} : { evidenceIds: [evidenceId] }),
+      };
+    });
+
+    const keywordObservations: KeywordObservationInput[] = this.deps.keywords
+      .listObservations(keywordIds)
+      .map((observation) => ({
+        keywordId: observation.keywordId,
+        observedAt: observation.observedAt,
+        ...(observation.searchVolume === undefined
+          ? {}
+          : { searchVolume: observation.searchVolume }),
+        ...(observation.trendIndex === undefined ? {} : { trendIndex: observation.trendIndex }),
+        ...(observation.evidenceId === undefined ? {} : { evidenceIds: [observation.evidenceId] }),
+      }));
+
+    const trendPoints = this.deps.keywords.listTrends({ keywordIds }).map((trend) => ({
+      keywordId: trend.keywordId,
+      periodStart: trend.periodStart,
+      periodEnd: trend.periodEnd,
+      value: trend.value,
+      ...(trend.evidenceId === undefined ? {} : { evidenceId: trend.evidenceId }),
+    }));
+
+    const metrics = this.deps.intelligence.validateMarket({
+      nicheId: scope.product.id,
+      market: input.market.id,
+      period,
+      listings,
+      keywordObservations,
+      salesEstimates: [],
+      evidenceIds: listingEvidence,
+      currency: input.market.currency,
+    });
+
+    const priceDistribution =
+      metrics.priceDistribution === undefined
+        ? undefined
+        : {
+            currency: metrics.priceDistribution.currency,
+            sampleSize: metrics.priceDistribution.sampleSize,
+            min: metrics.priceDistribution.min,
+            max: metrics.priceDistribution.max,
+            median: metrics.priceDistribution.median,
+            p25: metrics.priceDistribution.p25,
+            p75: metrics.priceDistribution.p75,
+            confidence: metrics.priceDistribution.confidence,
+            evidenceIds: [...metrics.priceDistribution.evidenceIds],
+          };
+    const seasonality =
+      metrics.seasonality === undefined ? undefined : toProductSeasonality(metrics.seasonality);
+
+    return {
+      status: metrics.status,
+      marketId: input.market.id,
+      period,
+      ...(metrics.searchDemand === undefined
+        ? {}
+        : { searchDemand: toProductMetric(metrics.searchDemand) }),
+      ...(metrics.listingCount === undefined
+        ? {}
+        : { listingCount: toProductMetric(metrics.listingCount) }),
+      ...(metrics.reviewCount === undefined
+        ? {}
+        : { reviewCount: toProductMetric(metrics.reviewCount) }),
+      ...(metrics.growthRate === undefined
+        ? {}
+        : { growthRate: toProductMetric(metrics.growthRate) }),
+      ...(metrics.medianPrice === undefined
+        ? {}
+        : { medianPrice: toProductMetric(metrics.medianPrice) }),
+      ...(priceDistribution === undefined ? {} : { priceDistribution }),
+      ...(seasonality === undefined ? {} : { seasonality }),
+      trendPoints,
+      warnings: uniqueStrings([...warnings, ...metrics.warnings]),
+      evidenceIds: uniqueEvidenceIds([
+        ...listingEvidence,
+        ...collectMetricEvidence(metrics),
+        ...trendPoints.map((point) => point.evidenceId),
+      ]),
+    };
+  }
+
+  /**
+   * Competition metrics over the confirmed competitor set.
+   *
+   * Only confirmed competitor links are analyzed and own listings are never
+   * part of the set. Concentration is always reported as review concentration;
+   * review volume is not a sales share.
+   */
+  async getCompetitionAnalysis(input: {
+    productId: string;
+    market: Market;
+  }): Promise<ProductCompetitionAnalysis> {
+    const scope = await this.resolveScope({
+      productId: input.productId,
+      market: input.market,
+      period: UNBOUNDED_PERIOD,
+    });
+    const confirmed = scope.competitors.confirmed;
+
+    if (confirmed.length === 0) {
+      return {
+        status: 'insufficient_data',
+        marketId: input.market.id,
+        competitorSource: 'none',
+        competitorCount: 0,
+        topProducts: [],
+        topSellers: [],
+        differentiationOpportunities: [],
+        confidence: 0,
+        warnings: uniqueStrings(
+          scope.warnings.filter(
+            (warning) => warning === PRODUCT_ANALYSIS_WARNINGS.competitorsMissing,
+          ),
+        ),
+        evidenceIds: [],
+      };
+    }
+
+    const competitorListings = uniqueListings(
+      confirmed.map((link) => this.deps.listings.findById(link.listingId)),
+    );
+    const latestByListing = new Map(
+      competitorListings.map((listing) => [listing.id, this.latestObservation(listing.id)]),
+    );
+    const listings: CompetitionListing[] = competitorListings.map((listing) => {
+      const latest = latestByListing.get(listing.id);
+      return {
+        id: listing.id,
+        platform: listing.platformId,
+        externalId: listing.externalId,
+        title: listing.title,
+        ...(listing.price === undefined
+          ? {}
+          : {
+              price: {
+                amount: listing.price,
+                ...(listing.currency === undefined ? {} : { currency: listing.currency }),
+              },
+            }),
+        ...(latest?.reviewCount === undefined ? {} : { reviewCount: latest.reviewCount }),
+        ...(listing.sellerId === undefined ? {} : { seller: { externalId: listing.sellerId } }),
+        attributes: listing.attributes,
+      };
+    });
+
+    const listingEvidence = uniqueEvidenceIds(
+      [...latestByListing.values()].map((observation) => observation?.evidenceId),
+    );
+    const reviewEvidence = uniqueEvidenceIds(
+      scope.competitorReviews.map((review) => review.evidenceId),
+    );
+    const reviews: CompetitionReview[] = scope.competitorReviews.map((review) => ({
+      id: review.id,
+      listingId: review.listingId,
+      content: review.content,
+    }));
+
+    const result = this.deps.intelligence.analyzeCompetition({
+      nicheId: scope.product.id,
+      listings,
+      reviews,
+      evidenceIds: uniqueEvidenceIds([...listingEvidence, ...reviewEvidence]),
+    });
+
+    const priceDistribution = toProductPriceDistribution(result);
+    const concentration = result.concentration;
+    const warnings = uniqueStrings([
+      ...scope.warnings.filter(
+        (warning) => warning === PRODUCT_ANALYSIS_WARNINGS.competitorsMissing,
+      ),
+      ...(result.warnings ?? []).map((warning) => warning.message),
+    ]);
+
+    return {
+      status:
+        competitorListings.length === 0
+          ? 'insufficient_data'
+          : warnings.length > 0
+            ? 'partial'
+            : 'ok',
+      marketId: input.market.id,
+      competitorSource: competitorSource(confirmed),
+      competitorCount: listings.length,
+      ...(result.sellerCount === undefined ? {} : { sellerCount: result.sellerCount }),
+      ...(priceDistribution === undefined ? {} : { priceDistribution }),
+      topProducts: [...result.topProducts],
+      topSellers: [...result.topSellers],
+      ...(concentration === undefined
+        ? {}
+        : {
+            concentrationBasis: 'review_concentration' as const,
+            concentrationHhi: concentration.hhi,
+            topShare: concentration.topShare,
+            reviewVolumeBasis: concentration.volumeBasis,
+          }),
+      productSimilarity: result.productSimilarity,
+      differentiationOpportunities: [...result.differentiationOpportunities],
+      confidence: result.confidence,
+      warnings,
+      evidenceIds: uniqueEvidenceIds([
+        ...listingEvidence,
+        ...reviewEvidence,
+        ...result.evidenceIds,
+      ]),
+    };
+  }
+
+  /**
+   * Customer segments from the product's own reviews and confirmed keywords.
+   *
+   * Competitor reviews are never borrowed: without own evidence the result is
+   * `insufficient_data`. Country and keyword signals carry the persisted
+   * evidence ids that produced them, and price sensitivity is left unknown with
+   * an explicit warning rather than fabricated.
+   */
+  async getCustomerAnalysis(input: {
+    productId: string;
+    market: Market;
+  }): Promise<ProductCustomerAnalysis> {
+    const scope = await this.resolveScope({
+      productId: input.productId,
+      market: input.market,
+      period: UNBOUNDED_PERIOD,
+    });
+    const warnings = scope.warnings.filter(
+      (warning) => warning !== PRODUCT_ANALYSIS_WARNINGS.competitorsMissing,
+    );
+    const groundedReviews = scope.ownReviews.filter(
+      (review): review is ReviewRecord & { evidenceId: string } =>
+        review.evidenceId !== undefined && review.evidenceId.trim().length > 0,
+    );
+    if (groundedReviews.length < scope.ownReviews.length) {
+      warnings.push(PRODUCT_ANALYSIS_WARNINGS.reviewsWithoutEvidence);
+    }
+
+    if (groundedReviews.length === 0) {
+      return {
+        status: 'insufficient_data',
+        marketId: input.market.id,
+        segments: [],
+        painPoints: [],
+        motivations: [],
+        confidence: 0,
+        warnings: uniqueStrings(warnings),
+        evidenceIds: [],
+      };
+    }
+
+    const reviewThemes = this.deps.intelligence.extractReviewThemes(
+      groundedReviews.map((review) => ({
+        id: review.id,
+        content: review.content,
+        rating: review.rating,
+        evidenceId: review.evidenceId,
+      })),
+    );
+
+    const countryGroups = new Map<string, { country: string; evidenceIds: string[] }>();
+    for (const review of groundedReviews) {
+      const country = review.country?.trim();
+      if (country === undefined || country.length === 0) {
+        continue;
+      }
+      const existing = countryGroups.get(country);
+      if (existing === undefined) {
+        countryGroups.set(country, { country, evidenceIds: [review.evidenceId] });
+      } else {
+        existing.evidenceIds.push(review.evidenceId);
+      }
+    }
+    const countrySignals: CountrySignal[] = [...countryGroups.values()].map((group) => ({
+      country: group.country,
+      count: group.evidenceIds.length,
+      evidenceIds: uniqueEvidenceIds(group.evidenceIds),
+    }));
+
+    const confirmedKeywords = scope.keywords.confirmed;
+    const keywordIds = uniqueStrings(confirmedKeywords.map((link) => link.keywordId));
+    const observations =
+      keywordIds.length === 0 ? [] : this.deps.keywords.listObservations(keywordIds);
+    const keywordSignals: KeywordSignal[] = [];
+    for (const link of confirmedKeywords) {
+      const keyword = this.deps.keywords.findById?.(link.keywordId);
+      if (keyword === undefined) {
+        continue;
+      }
+      const evidenceIds = uniqueEvidenceIds(
+        observations
+          .filter((observation) => observation.keywordId === link.keywordId)
+          .map((observation) => observation.evidenceId),
+      );
+      if (evidenceIds.length === 0) {
+        continue;
+      }
+      keywordSignals.push({
+        keyword: keyword.term,
+        count: Math.max(1, evidenceIds.length),
+        evidenceIds,
+        kind: 'interest',
+      });
+    }
+
+    const analysis = this.deps.intelligence.analyzeCustomerSegmentsDetailed({
+      countrySignals,
+      reviewThemes,
+      keywordSignals,
+      evidenceIds: uniqueEvidenceIds([
+        ...groundedReviews.map((review) => review.evidenceId),
+        ...keywordSignals.flatMap((signal) => signal.evidenceIds),
+      ]),
+      priceSignals: [],
+    });
+    warnings.push(PRODUCT_ANALYSIS_WARNINGS.priceSignalsMissing);
+
+    const segments: CustomerAnalysisSegment[] = analysis.segments.map((segment) => ({
+      name: segment.name,
+    }));
+    const painPoints = uniqueStrings(analysis.segments.flatMap((segment) => segment.painPoints));
+    const motivations = uniqueStrings(
+      analysis.segments.flatMap((segment) => segment.purchaseMotivations),
+    );
+    const evidenceIds = uniqueEvidenceIds(
+      analysis.segments.flatMap((segment) => segment.evidenceIds),
+    );
+    const confidence =
+      analysis.segments.length === 0
+        ? 0
+        : Math.max(...analysis.segments.map((segment) => segment.confidence));
+    const allWarnings = uniqueStrings([
+      ...warnings,
+      ...analysis.warnings.map((warning) => warning.message),
+    ]);
+
+    return {
+      status:
+        segments.length === 0 ? 'insufficient_data' : allWarnings.length > 0 ? 'partial' : 'ok',
+      marketId: input.market.id,
+      segments,
+      painPoints,
+      motivations,
+      confidence,
+      warnings: allWarnings,
+      evidenceIds,
+    };
+  }
+
+  /**
+   * Splits links by review status and drops keywords that belong to another
+   * market. An untagged keyword cannot be proven to match, so it is excluded
+   * with a warning instead of being silently used.
+   */
+  private resolveKeywordLinks(
+    productId: string,
+    market: Market,
+  ): {
+    confirmed: ProductKeywordLinkRecord[];
+    proposed: ProductKeywordLinkRecord[];
+    untagged: number;
+  } {
+    const links = this.deps.links.listKeywords(productId);
+    const findKeyword = this.deps.keywords.findById?.bind(this.deps.keywords);
+    if (findKeyword === undefined) {
+      return {
+        confirmed: links.filter((link) => link.status === 'confirmed'),
+        proposed: links.filter((link) => link.status === 'proposed'),
+        untagged: 0,
+      };
+    }
+
+    const confirmed: ProductKeywordLinkRecord[] = [];
+    const proposed: ProductKeywordLinkRecord[] = [];
+    let untagged = 0;
+    for (const link of links) {
+      const keyword = findKeyword(link.keywordId);
+      if (keyword === undefined) {
+        // Dangling link: the keyword row no longer exists, so it is no input.
+        continue;
+      }
+      if (keyword.marketId === undefined || keyword.marketId.length === 0) {
+        untagged += 1;
+        continue;
+      }
+      if (keyword.marketId !== market.id) {
+        continue;
+      }
+      if (link.status === 'confirmed') {
+        confirmed.push(link);
+      } else {
+        proposed.push(link);
+      }
+    }
+    return { confirmed, proposed, untagged };
+  }
+
+  /** Newest persisted observation for a listing, if observations are wired. */
+  private latestObservation(listingId: string): ListingObservation | undefined {
+    return this.deps.observations?.latestForListing(listingId);
+  }
+
+  /** Evidence carried by the newest observation of each supplied listing. */
+  private collectListingObservationEvidence(listings: readonly ListingRecord[]): string[] {
+    const observations = this.deps.observations;
+    if (observations === undefined) {
+      return [];
+    }
+    return listings.flatMap((listing) => {
+      const evidenceId = observations.latestForListing(listing.id)?.evidenceId;
+      return evidenceId === undefined ? [] : [evidenceId];
+    });
+  }
+}
+
+/** Keeps non-empty strings in first-seen order. */
+function uniqueStrings(values: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const value of values) {
+    const trimmed = value.trim();
+    if (trimmed.length === 0 || seen.has(trimmed)) {
+      continue;
+    }
+    seen.add(trimmed);
+    result.push(trimmed);
+  }
+  return result;
+}
+
+/** Contract projection of a market metric; provenance travels with the value. */
+function toProductMetric(metric: MetricValue): ProductMetric {
+  return {
+    value: metric.value,
+    unit: metric.unit,
+    confidence: metric.confidence,
+    evidenceIds: [...metric.evidenceIds],
+    ...(metric.methodology === undefined ? {} : { method: metric.methodology }),
+  };
+}
+
+function toProductSeasonality(seasonality: SeasonalityResult): ProductSeasonality {
+  return {
+    monthlyIndex: seasonality.monthlyIndex.map((month) => ({
+      month: month.month,
+      average: month.average,
+      index: month.index,
+      sampleCount: month.sampleCount,
+    })),
+    peakMonth: seasonality.peakMonth,
+    troughMonth: seasonality.troughMonth,
+    ...(seasonality.amplitude === undefined ? {} : { amplitude: seasonality.amplitude }),
+    sampleSize: seasonality.sampleSize,
+    monthsObserved: seasonality.monthsObserved,
+    methodology: seasonality.methodology,
+    confidence: seasonality.confidence,
+    evidenceIds: [...seasonality.evidenceIds],
+  };
+}
+
+/** Evidence referenced by every metric the engine actually produced. */
+function collectMetricEvidence(metrics: MarketMetrics): string[] {
+  return [
+    ...(metrics.searchDemand?.evidenceIds ?? []),
+    ...(metrics.listingCount?.evidenceIds ?? []),
+    ...(metrics.reviewCount?.evidenceIds ?? []),
+    ...(metrics.growthRate?.evidenceIds ?? []),
+    ...(metrics.medianPrice?.evidenceIds ?? []),
+    ...(metrics.priceDistribution?.evidenceIds ?? []),
+    ...(metrics.seasonality?.evidenceIds ?? []),
+  ];
+}
+
+/** Keeps the first record for each listing id, dropping unresolved links. */
+function uniqueListings(values: readonly (ListingRecord | undefined)[]): ListingRecord[] {
+  const seen = new Set<string>();
+  const listings: ListingRecord[] = [];
+  for (const value of values) {
+    if (value === undefined || seen.has(value.id)) {
+      continue;
+    }
+    seen.add(value.id);
+    listings.push(value);
+  }
+  return listings;
+}
+
+/** Confirmed link origin, with inherited links taking precedence. */
+function competitorSource(
+  links: readonly ProductCompetitorLinkRecord[],
+): ProductCompetitionAnalysis['competitorSource'] {
+  if (links.some((link) => link.origin === 'inherited')) {
+    return 'inherited';
+  }
+  if (links.some((link) => link.origin === 'manual')) {
+    return 'manual';
+  }
+  if (links.some((link) => link.origin === 'derived' || link.origin === 'promoted')) {
+    return 'derived';
+  }
+  return 'none';
+}
+
+/**
+ * Contract projection of the competition price distribution. The engine reports
+ * no confidence of its own for the distribution, so the analysis confidence is
+ * carried alongside the evidence that produced it.
+ */
+function toProductPriceDistribution(
+  result: CompetitionResult,
+): ProductPriceDistribution | undefined {
+  const distribution = result.priceDistribution;
+  const { count, currency, min, max, median, p25, p75 } = distribution;
+  if (
+    count === 0 ||
+    currency === undefined ||
+    min === undefined ||
+    max === undefined ||
+    median === undefined ||
+    p25 === undefined ||
+    p75 === undefined
+  ) {
+    return undefined;
+  }
+  return {
+    currency,
+    sampleSize: count,
+    min,
+    max,
+    median,
+    p25,
+    p75,
+    confidence: result.confidence,
+    evidenceIds: [...result.evidenceIds],
+  };
+}
+
+/** Keeps persisted evidence ids only: trims, drops empties and dedupes. */
+function uniqueEvidenceIds(values: readonly (string | undefined)[]): string[] {
+  const seen = new Set<string>();
+  const ids: string[] = [];
+  for (const value of values) {
+    const id = value?.trim();
+    if (id === undefined || id.length === 0 || seen.has(id)) {
+      continue;
+    }
+    seen.add(id);
+    ids.push(id);
+  }
+  return ids;
+}

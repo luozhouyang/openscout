@@ -4,15 +4,28 @@ import type { Niche } from '@product-scout/contracts';
 
 import type { DatabaseClient } from '../client.ts';
 import { nicheKeywords, niches } from '../schema/index.ts';
+import { nicheListings } from '../schema/product.ts';
+import { nowIso } from './json.ts';
 
 /** A persisted niche with its linked keyword ids sorted ascending. */
 export type NicheRecord = Niche;
 
+/** Input for creating or updating a niche row. */
+export interface UpsertNicheInput {
+  id: string;
+  name: string;
+  marketId?: string;
+  description?: string;
+  createdAt?: string;
+}
+
 /**
- * Read access to persisted niches.
+ * Read and write access to persisted niches.
  *
  * `findById` joins `niche_keywords` so callers get the identity, label and
- * keyword cohort in one lookup; absent optional fields stay omitted.
+ * keyword cohort in one lookup; absent optional fields stay omitted. The write
+ * methods upsert a niche row and replace its keyword and listing membership so
+ * callers can resync a niche without tracking individual links.
  */
 export class NicheRepository {
   constructor(private readonly db: DatabaseClient) {}
@@ -39,5 +52,74 @@ export class NicheRepository {
       keywordIds,
       createdAt: row.createdAt,
     };
+  }
+
+  /** Creates a niche or updates the mutable identity fields of an existing one. */
+  upsert(input: UpsertNicheInput): NicheRecord {
+    this.db
+      .insert(niches)
+      .values({
+        id: input.id,
+        name: input.name,
+        marketId: input.marketId ?? null,
+        description: input.description ?? null,
+        createdAt: input.createdAt ?? nowIso(),
+      })
+      .onConflictDoUpdate({
+        target: niches.id,
+        set: {
+          name: input.name,
+          marketId: input.marketId ?? null,
+          description: input.description ?? null,
+        },
+      })
+      .run();
+
+    const found = this.findById(input.id);
+    if (found === undefined) {
+      throw new Error(`niche ${input.id} could not be upserted`);
+    }
+    return found;
+  }
+
+  /** Replaces the niche's keyword cohort with the given keyword ids. */
+  replaceKeywords(nicheId: string, keywordIds: readonly string[]): void {
+    this.db.transaction(() => {
+      this.db.delete(nicheKeywords).where(eq(nicheKeywords.nicheId, nicheId)).run();
+
+      const unique = [...new Set(keywordIds.filter((id) => id.trim().length > 0))];
+      if (unique.length > 0) {
+        this.db
+          .insert(nicheKeywords)
+          .values(unique.map((keywordId) => ({ nicheId, keywordId, weight: 1 })))
+          .run();
+      }
+    });
+  }
+
+  /** Replaces the niche's listing membership with the given listing ids. */
+  replaceListings(nicheId: string, listingIds: readonly string[]): void {
+    this.db.transaction(() => {
+      this.db.delete(nicheListings).where(eq(nicheListings.nicheId, nicheId)).run();
+
+      const unique = [...new Set(listingIds.filter((id) => id.trim().length > 0))];
+      if (unique.length > 0) {
+        this.db
+          .insert(nicheListings)
+          .values(unique.map((listingId) => ({ nicheId, listingId, createdAt: nowIso() })))
+          .run();
+      }
+    });
+  }
+
+  /** Listing ids linked to the niche, sorted ascending. */
+  listListings(nicheId: string): string[] {
+    return this.db
+      .select({ listingId: nicheListings.listingId })
+      .from(nicheListings)
+      .where(eq(nicheListings.nicheId, nicheId))
+      .orderBy(asc(nicheListings.listingId))
+      .all()
+      .map((row) => row.listingId);
   }
 }

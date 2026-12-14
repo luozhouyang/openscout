@@ -1,7 +1,15 @@
 import type {
   Evidence,
   ListingObservation,
+  Market,
   Opportunity,
+  ProductCompetitionAnalysis,
+  ProductCustomerAnalysis,
+  ProductDemandAnalysis,
+  ProductDetail,
+  ProductListInput,
+  ProductListResult,
+  ProductRecord,
   ResearchListInput,
   ResearchReport,
   ResearchTask,
@@ -177,6 +185,42 @@ export type ProfitEnginePort = CoreContainer['profitEngine'];
 
 export type ReportEnginePort = CoreContainer['reportEngine'];
 
+/**
+ * Product workspace surface used by the five product tools.
+ *
+ * A single port spans two application services — `ProductService` for the
+ * list/detail/merge/promotion calls and `ProductAnalysisService` for the three
+ * analysis reads — plus the market resolver the analyses need. The desktop
+ * composition root binds both services and the resolver in one adapter, so the
+ * MCP package stays independent of Electron and no tool duplicates service
+ * logic or loses a method's `this` binding.
+ *
+ * Optional like `sellers` and `social`: an unwired deployment still exposes
+ * every other tool, and the product tools answer `unsupported` rather than
+ * fabricating products.
+ */
+export interface ProductMcpPort {
+  list(options: ProductListInput): ProductListResult;
+  get(id: string): ProductDetail | undefined;
+  merge(targetId: string, sourceIds: readonly string[]): ProductRecord;
+  promoteOpportunity(opportunityId: string): ProductRecord;
+  /** Maps a documented market id to the market object the analyses consume. */
+  resolveMarket(marketId: string): Market;
+  getDemandAnalysis(input: {
+    productId: string;
+    market: Market;
+    period: { start: string; end: string };
+  }): Promise<ProductDemandAnalysis>;
+  getCompetitionAnalysis(input: {
+    productId: string;
+    market: Market;
+  }): Promise<ProductCompetitionAnalysis>;
+  getCustomerAnalysis(input: {
+    productId: string;
+    market: Market;
+  }): Promise<ProductCustomerAnalysis>;
+}
+
 export interface McpServices {
   listings: ListingRepositoryPort;
   observations: ObservationRepositoryPort;
@@ -191,6 +235,8 @@ export interface McpServices {
   sellers?: SellerRepositoryPort;
   /** Social repositories; optional for the same reason as `sellers`. */
   social?: SocialServicePort;
+  /** Product workspace adapter; optional for the same reason as `sellers`. */
+  products?: ProductMcpPort;
   intelligence: IntelligencePort;
   profitEngine: ProfitEnginePort;
   reportEngine: ReportEnginePort;

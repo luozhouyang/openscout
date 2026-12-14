@@ -52,6 +52,7 @@ describe('ReportService', () => {
       id: 'report-1',
       taskId: 'task-1',
       opportunityIds: ['opp-1'],
+      productIds: [],
       format: 'markdown',
       filePath: join(directory, '2026-12-07T12-34-56-789Z-report-1.md'),
       generatedAt: '2026-12-07T12:34:56.789Z',
@@ -59,6 +60,21 @@ describe('ReportService', () => {
     });
     await expect(readFile(report.filePath, 'utf8')).resolves.toContain('# Opportunity Report');
     expect(await readdir(directory)).toEqual(['2026-12-07T12-34-56-789Z-report-1.md']);
+  });
+
+  it('persists unique product ids on the generated record', async () => {
+    const service = new ReportService({
+      reportsDir: directory,
+      now: () => new Date('2026-12-07T12:34:56.789Z'),
+      createId: () => 'report-products',
+    });
+
+    const report = await service.export('markdown', {
+      ...data,
+      productIds: ['product-1', ' product-2 ', 'product-1', '  '],
+    });
+
+    expect(report.productIds).toEqual(['product-1', 'product-2']);
   });
 
   it('writes csv and xlsx through the same atomic path', async () => {

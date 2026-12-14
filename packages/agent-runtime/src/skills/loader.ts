@@ -67,6 +67,12 @@ export const DEFAULT_KNOWN_TOOLS: readonly string[] = [
   'check_research',
   'note_finding',
   'finalize_research',
+  // Product workspace
+  'list_products',
+  'get_product',
+  'get_product_analysis',
+  'merge_products',
+  'promote_opportunity_to_product',
 ];
 
 /** A parsed skill, aligned with the IPC `SkillSchema`. */

@@ -651,6 +651,11 @@ function resultMetrics(
   ];
 }
 
+export interface ProfitCalculatorProps {
+  /** When set, saved scenarios are linked to this product. */
+  productId?: string | undefined;
+}
+
 /**
  * Profit calculator (§15.1).
  *
@@ -659,7 +664,7 @@ function resultMetrics(
  * The form starts empty apart from the quantity, currency and effective date,
  * so no fee rate or cost is invented before the user enters one.
  */
-export function ProfitCalculator() {
+export function ProfitCalculator({ productId }: ProfitCalculatorProps = {}) {
   const t = useT();
   const [form, setForm] = useState<FormState>(createEmptyForm);
   const [result, setResult] = useState<ProfitCalculationResult | undefined>(undefined);
@@ -807,7 +812,11 @@ export function ProfitCalculator() {
     setSaving(true);
     void (async () => {
       try {
-        const scenario = await invokeIpc('profit.saveScenario', { name, input: built.input });
+        const scenario = await invokeIpc('profit.saveScenario', {
+          name,
+          input: built.input,
+          ...(productId === undefined ? {} : { productId }),
+        });
         setSavedScenarioName(scenario.name);
         setScenarioListVersion((current) => current + 1);
       } catch (error) {

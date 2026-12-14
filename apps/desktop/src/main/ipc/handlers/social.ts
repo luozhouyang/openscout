@@ -157,6 +157,24 @@ export interface SocialPostReadPort {
   findByIds(ids: readonly string[]): readonly SocialPostRow[];
 }
 
+/**
+ * The read surface these handlers need from `ListingRepository`.
+ *
+ * Only the product-scoped feed uses it; listing rows satisfy it.
+ */
+export interface ListingReadPort {
+  listByProduct(productId: string, limit?: number): readonly { id: string }[];
+}
+
+/**
+ * The read surface these handlers need from `SocialPostListingRepository`.
+ *
+ * The bridge rows are what connect a captured post to a product's listings.
+ */
+export interface SocialPostListingReadPort {
+  listByListingIds(listingIds: readonly string[]): readonly { postId: string }[];
+}
+
 /** The read surface these handlers need from `SocialCommentRepository`. */
 export interface SocialCommentReadPort {
   listByRun(runId: string, limit?: number): readonly SocialCommentRecord[];
@@ -202,6 +220,10 @@ export interface SocialIpcDependencies {
   comments?: SocialCommentReadPort;
   runs?: SocialRunReadPort;
   capture?: SocialCaptureControlPort;
+  /** Needed only when `social.listPosts` is called with a `productId`. */
+  listings?: ListingReadPort;
+  /** Needed only when `social.listPosts` is called with a `productId`. */
+  postListings?: SocialPostListingReadPort;
 }
 
 /** Guarantees a result never exceeds the contract's maximum length. */
@@ -334,7 +356,7 @@ function newestFirst(left: SocialPostRow, right: SocialPostRow): number {
 }
 
 export function createSocialIpcHandlers(dependencies: SocialIpcDependencies): SocialIpcHandlers {
-  const { posts, comments, runs, capture } = dependencies;
+  const { posts, comments, runs, capture, listings, postListings } = dependencies;
 
   function requireRuns(channel: SocialIpcChannel): SocialRunReadPort {
     if (runs === undefined) {
@@ -355,6 +377,59 @@ export function createSocialIpcHandlers(dependencies: SocialIpcDependencies): So
       throw missingService(channel);
     }
     return capture;
+  }
+
+  function requireProductFilters(channel: SocialIpcChannel): {
+    listings: ListingReadPort;
+    postListings: SocialPostListingReadPort;
+  } {
+    if (listings === undefined || postListings === undefined) {
+      throw missingService(channel);
+    }
+    return { listings, postListings };
+  }
+
+  /**
+   * Posts linked to one product's listings.
+   *
+   * The post ↔ listing bridge is the only link source: a product with no
+   * listings, or with no linked posts, yields an empty page rather than rows
+   * inferred from titles. Deleted posts are skipped, filters are applied before
+   * pagination so `total` is the filtered count, and pages are cut after
+   * sorting so they stay newest-first.
+   */
+  function readProductPostPage(
+    productId: string,
+    filter: { platform?: SocialPlatform | undefined; query?: string | undefined },
+    limit: number,
+    offset: number,
+  ): SocialPostsListResult {
+    const readers = requireProductFilters('social.listPosts');
+    const listingIds = readers.listings.listByProduct(productId).map((listing) => listing.id);
+    const linkedPostIds = new Set(
+      readers.postListings.listByListingIds(listingIds).map((link) => link.postId),
+    );
+
+    const query = filter.query?.toLowerCase();
+    const rows = posts
+      .findByIds([...linkedPostIds])
+      .filter((row) => row.deletedAt === undefined)
+      .filter((row) => filter.platform === undefined || row.platform === filter.platform)
+      .filter(
+        (row) =>
+          query === undefined ||
+          (row.title ?? '').toLowerCase().includes(query) ||
+          (row.text ?? '').toLowerCase().includes(query),
+      );
+    const sorted = [...rows].sort(newestFirst);
+
+    // The link lookup already bounds the corpus to this product's listings, so
+    // no scan cap applies and no truncation warning is invented.
+    return {
+      items: sorted.slice(offset, offset + limit).map(toSummary),
+      total: sorted.length,
+      warnings: [],
+    };
   }
 
   return {
@@ -470,6 +545,21 @@ export function createSocialIpcHandlers(dependencies: SocialIpcDependencies): So
     'social.listPosts': async (input: SocialPostsListInput): Promise<SocialPostsListResult> => {
       const limit = Math.min(input.limit ?? SOCIAL_POSTS_PAGE_SIZE, SOCIAL_POSTS_PAGE_SIZE_MAX);
       const offset = Math.max(0, input.offset ?? 0);
+
+      // A product filter reads through the post ↔ listing bridge instead of the
+      // platform windows; the unfiltered path below is unchanged.
+      if (input.productId !== undefined) {
+        return readProductPostPage(
+          input.productId,
+          {
+            ...(input.platform === undefined ? {} : { platform: input.platform }),
+            ...(input.query === undefined ? {} : { query: input.query }),
+          },
+          limit,
+          offset,
+        );
+      }
+
       const scanSize = Math.min(offset + limit, SOCIAL_POSTS_SCAN_MAX);
 
       const page = readPostWindow(posts, {

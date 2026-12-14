@@ -101,6 +101,7 @@ describe('discoverProductOpportunities', () => {
       'minimalist botanical wall art print',
       'botanical wall art minimalist print',
     ]);
+    expect(result.listingIds).toEqual(['l1', 'l2']);
     expect(result.opportunityHypothesis.length).toBeGreaterThan(0);
     expect(result.confidence).toBeGreaterThan(0);
     expect(result.confidence).toBeLessThanOrEqual(1);
@@ -163,6 +164,7 @@ describe('discoverProductOpportunities', () => {
     });
 
     expect(results).toHaveLength(1);
+    expect(results[0]?.listingIds).toEqual(['l1', 'l2']);
     expect(results[0]?.trendDirection).toBe('unknown');
     expect(results[0]?.opportunityHypothesis).not.toMatch(/rising/i);
   });
@@ -344,6 +346,7 @@ describe('discoverProductOpportunities', () => {
 
     expect(results).toHaveLength(1);
     expect(results[0]?.trendDirection).toBe('rising');
+    expect(results[0]?.listingIds).toEqual(['l1', 'l2']);
     expect(results[0]?.demandSignals.map((signal) => signal.evidenceId)).toEqual(
       expect.arrayContaining(['e-trend-1', 'e-trend-2']),
     );

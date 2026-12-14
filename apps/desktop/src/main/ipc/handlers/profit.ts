@@ -78,6 +78,7 @@ export interface ProfitEnginePort {
 
 export interface SaveProfitScenarioInput {
   id: string;
+  productId?: string | undefined;
   name: string;
   input: ProfitCalculationInput;
   result: ProfitCalculationResult;
@@ -87,7 +88,7 @@ export interface SaveProfitScenarioInput {
 /** The narrow repository surface the `profit.*` handlers need. */
 export interface ProfitScenarioStore {
   saveScenario: (input: SaveProfitScenarioInput) => ProfitScenario;
-  listScenarios: (limit?: number, offset?: number) => ProfitScenario[];
+  listScenarios: (limit?: number, offset?: number, productId?: string) => ProfitScenario[];
   deleteScenario: (id: string) => boolean;
 }
 
@@ -177,13 +178,20 @@ export function createProfitIpcHandlers(dependencies: ProfitIpcDependencies): Pr
       // intentionally not stored or echoed back.
       return dependencies.profits.saveScenario({
         id: createId(),
+        ...(input.productId === undefined ? {} : { productId: input.productId }),
         name: input.name,
         input: input.input,
         result: toProfitResult(result),
       });
     },
-    'profit.listScenarios': async (input) =>
-      dependencies.profits.listScenarios(input.limit ?? 50, input.offset ?? 0),
+    'profit.listScenarios': async (input) => {
+      const limit = input.limit ?? 50;
+      const offset = input.offset ?? 0;
+      if (input.productId === undefined) {
+        return dependencies.profits.listScenarios(limit, offset);
+      }
+      return dependencies.profits.listScenarios(limit, offset, input.productId);
+    },
     'profit.deleteScenario': async (input) => ({
       deleted: dependencies.profits.deleteScenario(input.id),
     }),

@@ -1,0 +1,157 @@
+import type { Platform, ProductDecision, ProductSummary } from '@product-scout/contracts';
+import { Badge } from '@product-scout/ui/components/badge';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@product-scout/ui/components/table';
+
+import { useT } from '../../i18n';
+import { MISSING_VALUE, formatDate, formatMargin, formatPriceRanges } from './format';
+
+type BadgeVariant = 'default' | 'secondary' | 'destructive' | 'outline' | 'ghost';
+
+const DECISION_VARIANTS: Record<ProductDecision, BadgeVariant> = {
+  undecided: 'ghost',
+  watch: 'outline',
+  pursue: 'default',
+  reject: 'destructive',
+};
+
+interface ProductTableProps {
+  rows: readonly ProductSummary[];
+  platforms: readonly Platform[];
+  selectedIds: ReadonlySet<string>;
+  onToggleRow: (id: string) => void;
+  onToggleAll: (selected: boolean) => void;
+}
+
+/**
+ * Product list table. Every optional metric that the read model left absent
+ * renders as an em dash; nothing is defaulted to zero.
+ */
+export function ProductTable({
+  rows,
+  platforms,
+  selectedIds,
+  onToggleRow,
+  onToggleAll,
+}: ProductTableProps) {
+  const t = useT();
+  const allSelected = rows.length > 0 && rows.every((row) => selectedIds.has(row.id));
+
+  const platformLabel = (id: string): string =>
+    platforms.find((platform) => platform.id === id)?.displayName ?? id;
+
+  return (
+    <div className="overflow-x-auto rounded-lg border border-border">
+      <Table aria-label={t('products.table.label')}>
+        <TableHeader>
+          <TableRow>
+            <TableHead className="w-8">
+              <input
+                type="checkbox"
+                className="size-4 rounded border-input"
+                aria-label={t('products.selection.selectAll')}
+                checked={allSelected}
+                onChange={(event) => {
+                  onToggleAll(event.target.checked);
+                }}
+              />
+            </TableHead>
+            <TableHead>{t('products.columns.product')}</TableHead>
+            <TableHead>{t('products.columns.status')}</TableHead>
+            <TableHead>{t('products.columns.platforms')}</TableHead>
+            <TableHead>{t('products.columns.price')}</TableHead>
+            <TableHead>{t('products.columns.reviews')}</TableHead>
+            <TableHead>{t('products.columns.opportunity')}</TableHead>
+            <TableHead>{t('products.columns.margin')}</TableHead>
+            <TableHead>{t('products.columns.lastSeen')}</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {rows.map((row) => {
+            const selected = selectedIds.has(row.id);
+            return (
+              <TableRow key={row.id} data-state={selected ? 'selected' : undefined}>
+                <TableCell>
+                  <input
+                    type="checkbox"
+                    className="size-4 rounded border-input"
+                    aria-label={t('products.selection.selectRow', { name: row.canonicalName })}
+                    checked={selected}
+                    onChange={() => {
+                      onToggleRow(row.id);
+                    }}
+                  />
+                </TableCell>
+                <TableCell className="max-w-72">
+                  <a
+                    href={`#/products/${row.id}`}
+                    className="line-clamp-2 font-medium underline-offset-3 hover:underline"
+                  >
+                    {row.canonicalName}
+                  </a>
+                </TableCell>
+                <TableCell>
+                  <div className="flex flex-wrap items-center gap-1">
+                    <Badge variant="outline">{t(`products.status.${row.status}`)}</Badge>
+                    <Badge variant={DECISION_VARIANTS[row.decision]}>
+                      {t(`products.decision.${row.decision}`)}
+                    </Badge>
+                  </div>
+                </TableCell>
+                <TableCell>
+                  {row.platforms.length === 0 ? (
+                    MISSING_VALUE
+                  ) : (
+                    <div className="flex flex-wrap gap-1">
+                      {row.platforms.map((platform) => (
+                        <Badge key={platform} variant="outline">
+                          {platformLabel(platform)}
+                        </Badge>
+                      ))}
+                    </div>
+                  )}
+                </TableCell>
+                <TableCell className="whitespace-nowrap tabular-nums">
+                  {formatPriceRanges(row.priceRanges, {
+                    mixed: t('products.price.mixed'),
+                    missing: MISSING_VALUE,
+                  })}
+                </TableCell>
+                <TableCell className="tabular-nums">
+                  {row.reviewCount === undefined ? (
+                    MISSING_VALUE
+                  ) : (
+                    <span
+                      title={
+                        row.reviewCoverage < 1
+                          ? t('products.reviews.coverage', {
+                              percent: Math.round(row.reviewCoverage * 100),
+                            })
+                          : undefined
+                      }
+                    >
+                      {row.reviewCount}
+                    </span>
+                  )}
+                </TableCell>
+                <TableCell className="tabular-nums">
+                  {row.opportunityScore ?? MISSING_VALUE}
+                </TableCell>
+                <TableCell className="tabular-nums">{formatMargin(row.profitMargin)}</TableCell>
+                <TableCell className="whitespace-nowrap text-xs text-muted-foreground">
+                  {formatDate(row.lastSeenAt)}
+                </TableCell>
+              </TableRow>
+            );
+          })}
+        </TableBody>
+      </Table>
+    </div>
+  );
+}

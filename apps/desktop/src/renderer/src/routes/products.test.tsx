@@ -1,0 +1,178 @@
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { I18nProvider } from '../i18n';
+import { ProductsPage } from './products';
+
+const { invokeIpcMock, useIpcQueryMock } = vi.hoisted(() => ({
+  invokeIpcMock: vi.fn(),
+  useIpcQueryMock: vi.fn(),
+}));
+vi.mock('../lib/ipc', () => ({
+  invokeIpc: (...args: unknown[]) => invokeIpcMock(...args),
+}));
+vi.mock('../hooks/use-ipc-query', () => ({
+  useIpcQuery: (...args: unknown[]) => useIpcQueryMock(...args),
+}));
+
+const row = {
+  id: 'p1',
+  canonicalName: 'Linen tote',
+  status: 'provisional',
+  decision: 'watch',
+  platforms: ['etsy', 'temu'],
+  listingCount: 2,
+  priceRanges: [{ currency: 'USD', min: 20, max: 30, count: 2 }],
+  reviewCount: 120,
+  reviewCoverage: 1,
+  opportunityScore: 82,
+  profitMargin: 0.31,
+  lastSeenAt: '2026-12-09T00:00:00.000Z',
+};
+
+function queryResult<T>(data: T) {
+  return { data, isLoading: false, error: null, refetch: vi.fn() };
+}
+
+beforeAll(() => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+});
+
+beforeEach(() => {
+  invokeIpcMock.mockReset();
+  useIpcQueryMock.mockReset();
+  useIpcQueryMock.mockImplementation((channel: string) => {
+    if (channel === 'products.list') return queryResult({ items: [row], total: 1 });
+    if (channel === 'products.listMatches') return queryResult({ groups: [], total: 0 });
+    if (channel === 'platforms.list') return queryResult([]);
+    return queryResult(undefined);
+  });
+});
+
+describe('ProductsPage', () => {
+  it('renders decision columns with formatted price and margin', () => {
+    render(
+      <I18nProvider initialLocale="en">
+        <ProductsPage />
+      </I18nProvider>,
+    );
+    expect(screen.getByRole('link', { name: 'Linen tote' })).toHaveAttribute(
+      'href',
+      '#/products/p1',
+    );
+    expect(screen.getByText('USD 20.00 – 30.00')).toBeInTheDocument();
+    expect(screen.getByText('31%')).toBeInTheDocument();
+  });
+
+  it('shows an honest empty state', () => {
+    useIpcQueryMock.mockImplementation((channel: string) =>
+      channel === 'products.list'
+        ? queryResult({ items: [], total: 0 })
+        : queryResult({ groups: [], total: 0 }),
+    );
+    render(
+      <I18nProvider initialLocale="en">
+        <ProductsPage />
+      </I18nProvider>,
+    );
+    expect(screen.getByText('No products yet')).toBeInTheDocument();
+  });
+
+  it('renders missing metrics as dashes instead of zero', () => {
+    useIpcQueryMock.mockImplementation((channel: string) => {
+      if (channel === 'products.list') {
+        return queryResult({
+          items: [
+            {
+              ...row,
+              id: 'p2',
+              canonicalName: 'Sparse product',
+              priceRanges: [],
+              reviewCount: undefined,
+              reviewCoverage: 0,
+              opportunityScore: undefined,
+              profitMargin: undefined,
+              lastSeenAt: undefined,
+            },
+          ],
+          total: 1,
+        });
+      }
+      if (channel === 'products.listMatches') return queryResult({ groups: [], total: 0 });
+      if (channel === 'platforms.list') return queryResult([]);
+      return queryResult(undefined);
+    });
+
+    render(
+      <I18nProvider initialLocale="en">
+        <ProductsPage />
+      </I18nProvider>,
+    );
+
+    // Price, reviews, opportunity, margin and last seen are all absent.
+    expect(screen.getAllByText('—')).toHaveLength(5);
+  });
+
+  it('disables batch writes but keeps export on the archived view', async () => {
+    const user = userEvent.setup();
+    useIpcQueryMock.mockImplementation((channel: string) => {
+      if (channel === 'products.list') {
+        return queryResult({ items: [{ ...row, status: 'archived' }], total: 1 });
+      }
+      if (channel === 'products.listMatches') return queryResult({ groups: [], total: 0 });
+      if (channel === 'platforms.list') return queryResult([]);
+      return queryResult(undefined);
+    });
+
+    render(
+      <I18nProvider initialLocale="en">
+        <ProductsPage />
+      </I18nProvider>,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Archived' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Select Linen tote' }));
+
+    const bulk = screen.getByRole('group', { name: 'Bulk actions' });
+    expect(within(bulk).getByRole('button', { name: 'Merge selected' })).toBeDisabled();
+    expect(within(bulk).getByRole('button', { name: 'Watch' })).toBeDisabled();
+    expect(within(bulk).getByRole('button', { name: 'Pursue' })).toBeDisabled();
+    expect(within(bulk).getByRole('button', { name: 'Reject' })).toBeDisabled();
+    expect(within(bulk).getByRole('button', { name: 'Archive' })).toBeDisabled();
+    expect(within(bulk).getByRole('button', { name: 'Export CSV' })).toBeEnabled();
+  });
+
+  it('surfaces batch action errors and keeps the selection', async () => {
+    const user = userEvent.setup();
+    invokeIpcMock.mockRejectedValue(new Error('disk full'));
+
+    render(
+      <I18nProvider initialLocale="en">
+        <ProductsPage />
+      </I18nProvider>,
+    );
+
+    await user.click(screen.getByRole('checkbox', { name: 'Select Linen tote' }));
+    const bulk = screen.getByRole('group', { name: 'Bulk actions' });
+    expect(within(bulk).getByRole('button', { name: 'Pursue' })).toBeEnabled();
+    await user.click(within(bulk).getByRole('button', { name: 'Pursue' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Could not update the selected products: disk full',
+    );
+    expect(invokeIpcMock).toHaveBeenCalledWith('products.update', {
+      id: 'p1',
+      decision: 'pursue',
+    });
+    // The failed batch keeps the selection so the user can retry.
+    expect(screen.getByRole('checkbox', { name: 'Select Linen tote' })).toBeChecked();
+  });
+});

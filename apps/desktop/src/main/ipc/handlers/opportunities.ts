@@ -53,8 +53,14 @@ export interface OpportunityRecordSource {
   listEvidence: (opportunityId: string) => OpportunityEvidence[];
 }
 
+/** Optional reverse link lookup; wired once the container exposes product links. */
+export interface OpportunityLinkSource {
+  listProductIdsByOpportunity: (opportunityId: string) => string[];
+}
+
 export interface OpportunitiesIpcDependencies {
   opportunities: OpportunityRecordSource;
+  links?: OpportunityLinkSource | undefined;
 }
 
 const DIMENSIONS: readonly OpportunityDimension[] = [
@@ -190,6 +196,7 @@ export function createOpportunitiesIpcHandlers(
         opportunity,
         ...(score === undefined ? {} : { score }),
         evidence,
+        linkedProductIds: dependencies.links?.listProductIdsByOpportunity(opportunity.id) ?? [],
       };
       return detail;
     },

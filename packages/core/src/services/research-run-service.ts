@@ -78,6 +78,7 @@ export interface ResearchRunServicePort {
     researchId: string,
     opportunities: readonly unknown[],
     evidenceIds: readonly string[],
+    niches?: readonly unknown[],
   ): void;
   /** Returns whether the run exists and the task was linked. */
   linkTask(researchId: string, taskId: string): boolean;
@@ -101,6 +102,7 @@ export interface OpportunityWriterPort {
     platforms: readonly string[];
     opportunities: readonly unknown[];
     evidenceIds: readonly string[];
+    niches?: readonly unknown[] | undefined;
   }): void;
 }
 
@@ -383,6 +385,7 @@ export class ResearchRunService implements ResearchRunServicePort {
     researchId: string,
     opportunities: readonly unknown[],
     evidenceIds: readonly string[],
+    niches?: readonly unknown[],
   ): void {
     const run = this.requireRun(researchId);
     if (this.opportunities === undefined) {
@@ -399,6 +402,7 @@ export class ResearchRunService implements ResearchRunServicePort {
       platforms: run.platforms,
       opportunities,
       evidenceIds,
+      ...(niches === undefined ? {} : { niches }),
     });
   }
 

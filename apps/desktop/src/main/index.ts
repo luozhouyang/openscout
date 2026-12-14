@@ -43,8 +43,9 @@ import { createMcpServersIpcHandlers } from './ipc/handlers/mcp-servers';
 import { createSkillsIpcHandlers } from './ipc/handlers/skills';
 import { createEvidenceIpcHandlers } from './ipc/handlers/evidence';
 import { createListingsIpcHandlers } from './ipc/handlers/listings';
-import { createMarketIpcHandlers } from './ipc/handlers/market';
+import { createMarketIpcHandlers, resolveMarket } from './ipc/handlers/market';
 import { createOpportunitiesIpcHandlers } from './ipc/handlers/opportunities';
+import { createProductsIpcHandlers } from './ipc/handlers/products';
 import { createProfitIpcHandlers } from './ipc/handlers/profit';
 import { createReportsIpcHandlers } from './ipc/handlers/reports';
 import { createResearchIpcHandlers } from './ipc/handlers/research';
@@ -380,6 +381,23 @@ async function bootstrap(): Promise<void> {
     runs: researchRuns,
     reports: container.core.repositories.research,
     sellers: container.core.repositories.sellers,
+    // One adapter over two services: the product tools list/get/merge/promote
+    // through `ProductService` and read the analysis tabs through
+    // `ProductAnalysisService`. Arrow functions keep each service's `this`
+    // bound; `resolveMarket` is the same resolver the product IPC handlers use,
+    // so the MCP tools and the desktop UI agree on market ids and currencies.
+    products: {
+      list: (options) => container.core.products.list(options),
+      get: (id) => container.core.products.get(id),
+      merge: (targetId, sourceIds) => container.core.products.merge(targetId, sourceIds),
+      promoteOpportunity: (opportunityId) =>
+        container.core.products.promoteOpportunity(opportunityId),
+      resolveMarket: (marketId) => resolveMarket(marketId),
+      getDemandAnalysis: (input) => container.core.productAnalysis.getDemandAnalysis(input),
+      getCompetitionAnalysis: (input) =>
+        container.core.productAnalysis.getCompetitionAnalysis(input),
+      getCustomerAnalysis: (input) => container.core.productAnalysis.getCustomerAnalysis(input),
+    },
     social: {
       posts: container.core.repositories.socialPosts,
       comments: container.core.repositories.socialComments,
@@ -599,6 +617,7 @@ async function bootstrap(): Promise<void> {
       }),
       opportunities: createOpportunitiesIpcHandlers({
         opportunities: container.core.repositories.opportunities,
+        links: container.core.repositories.productLinks,
       }),
       market: createMarketIpcHandlers({
         listings: container.core.repositories.listings,
@@ -610,11 +629,17 @@ async function bootstrap(): Promise<void> {
         // The persisted seller row carries the display name and shop link.
         sellers: container.core.repositories.sellers,
       }),
+      products: createProductsIpcHandlers({
+        products: container.core.products,
+        analysis: container.core.productAnalysis,
+      }),
       social: createSocialIpcHandlers({
         posts: container.core.repositories.socialPosts,
         comments: container.core.repositories.socialComments,
         runs: container.core.repositories.socialIngestRuns,
         capture: container.socialCapture,
+        listings: container.core.repositories.listings,
+        postListings: container.core.repositories.socialPostListings,
       }),
       profit: createProfitIpcHandlers({
         profitEngine: container.core.profitEngine,

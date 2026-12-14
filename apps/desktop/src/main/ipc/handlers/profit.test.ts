@@ -160,6 +160,29 @@ describe('profit.saveScenario', () => {
       result: RESULT,
     });
   });
+
+  it('forwards the product linkage when a product is given', async () => {
+    const store = stubStore();
+    const handlers = createProfitIpcHandlers({
+      profitEngine: stubEngine(),
+      profits: store,
+      createId: () => 'scenario-1',
+    });
+
+    await handlers['profit.saveScenario']({
+      name: 'Base case',
+      productId: 'product-1',
+      input: INPUT,
+    });
+
+    expect(store.saveScenario).toHaveBeenCalledWith({
+      id: 'scenario-1',
+      productId: 'product-1',
+      name: 'Base case',
+      input: INPUT,
+      result: RESULT,
+    });
+  });
 });
 
 describe('profit.listScenarios', () => {
@@ -172,6 +195,9 @@ describe('profit.listScenarios', () => {
 
     await handlers['profit.listScenarios']({ limit: 10, offset: 5 });
     expect(store.listScenarios).toHaveBeenLastCalledWith(10, 5);
+
+    await handlers['profit.listScenarios']({ productId: 'product-1' });
+    expect(store.listScenarios).toHaveBeenLastCalledWith(50, 0, 'product-1');
   });
 });
 

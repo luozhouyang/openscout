@@ -48,6 +48,7 @@ export const researchReports = sqliteTable(
     runId: text('run_id'),
     taskId: text('task_id').notNull(),
     opportunityIdsJson: text('opportunity_ids_json').notNull().default('[]'),
+    productIdsJson: text('product_ids_json').notNull().default('[]'),
     format: text('format').notNull(),
     filePath: text('file_path').notNull(),
     generatedAt: text('generated_at').notNull(),

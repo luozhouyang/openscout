@@ -1,5 +1,10 @@
 /** Settings feature namespace. Feature agents extend this file. */
 export const zh: Record<string, string> = {
+  'nav.group.general': '通用',
+  'nav.group.ai': 'AI',
+  'nav.group.about': '关于',
+  'nav.aria': '设置导航',
+
   'platforms.title': '平台',
   'platforms.description': '选择此工作区在采集和研究时可以请求哪些市场。该列表保存在本地。',
   'platforms.badge.enabledCount': '已启用 {enabled}/{total}',
@@ -295,6 +300,11 @@ export const zh: Record<string, string> = {
 };
 
 export const en: Record<string, string> = {
+  'nav.group.general': 'General',
+  'nav.group.ai': 'AI',
+  'nav.group.about': 'About',
+  'nav.aria': 'Settings navigation',
+
   'platforms.title': 'Platforms',
   'platforms.description':
     'Choose which marketplaces this workspace may request during collection and research. The list is stored locally.',

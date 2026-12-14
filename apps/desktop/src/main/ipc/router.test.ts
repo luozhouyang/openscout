@@ -20,6 +20,7 @@ import { createEvidenceIpcHandlers } from './handlers/evidence';
 import { createDataSourcesIpcHandlers, type DataSourceStoreInput } from './handlers/data-sources';
 import { createMarketIpcHandlers } from './handlers/market';
 import { createOpportunitiesIpcHandlers } from './handlers/opportunities';
+import { createProductsIpcHandlers } from './handlers/products';
 import { createProfitIpcHandlers } from './handlers/profit';
 import { createReportsIpcHandlers } from './handlers/reports';
 import { createResearchIpcHandlers } from './handlers/research';
@@ -107,6 +108,27 @@ const PROFIT_RESULT: ProfitCalculationResult = {
 
 function trustedRouter(services: IpcServices = {}, options: IpcRouterOptions = {}) {
   return createIpcRouter(services, { rendererRoot: RENDERER_ROOT, ...options });
+}
+
+/** Inert product service; tests override only the calls they assert. */
+function productsServiceStub() {
+  return {
+    list: vi.fn(() => ({ items: [], total: 0 })),
+    get: vi.fn(),
+    update: vi.fn(),
+    merge: vi.fn(),
+    split: vi.fn(),
+    archive: vi.fn(),
+    listMatches: vi.fn(() => ({ groups: [], total: 0 })),
+    resolveMatch: vi.fn(() => ({ merged: false })),
+    promoteOpportunity: vi.fn(),
+    updateKeywords: vi.fn(() => []),
+    updateCompetitors: vi.fn(() => []),
+    updateOpportunities: vi.fn(() => []),
+    suggestKeywords: vi.fn(() => []),
+    suggestCompetitors: vi.fn(() => []),
+    getEvidence: vi.fn(() => []),
+  };
 }
 
 function transportPayload(error: unknown): Record<string, unknown> {
@@ -723,10 +745,54 @@ describe('createIpcRouter', () => {
     expect(openPath).toHaveBeenCalledWith('/tmp/product-intelligence-reports/r.md');
   });
 
+  it('wires the product workspace channels', async () => {
+    const products = productsServiceStub();
+    const router = trustedRouter({ products: createProductsIpcHandlers({ products }) });
+
+    await expect(
+      router.invoke('products.list', FILE_EVENT, { status: 'provisional', limit: 20 }),
+    ).resolves.toEqual({ items: [], total: 0 });
+    expect(products.list).toHaveBeenCalledWith({ status: 'provisional', limit: 20 });
+
+    await expect(router.invoke('products.listMatches', FILE_EVENT, {})).resolves.toEqual({
+      groups: [],
+      total: 0,
+    });
+    expect(products.listMatches).toHaveBeenCalledWith({});
+
+    // The IpcMap schema rejects a merge without a target before the service
+    // is consulted.
+    await expect(
+      router.invoke('products.resolveMatch', FILE_EVENT, { matchId: 'm1', action: 'merge' }),
+    ).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+    expect(products.resolveMatch).not.toHaveBeenCalled();
+
+    // A missing product surfaces as the service's PRODUCT_NOT_FOUND failure.
+    await expect(
+      router.invoke('products.get', FILE_EVENT, { id: 'missing' }),
+    ).rejects.toMatchObject({
+      code: 'INVALID_INPUT',
+      context: { reason: 'not_found', productId: 'missing' },
+    });
+  });
+
   it('keeps analysis channels NOT_IMPLEMENTED without services', async () => {
     const router = trustedRouter();
     const channels: Array<[IpcChannel, unknown]> = [
       ['evidence.get', { evidenceId: 'ev-1' }],
+      ['products.list', {}],
+      ['products.get', { id: 'p1' }],
+      ['products.getEvidence', { productId: 'p1' }],
+      [
+        'products.getDemandAnalysis',
+        {
+          productId: 'p1',
+          marketId: 'US',
+          period: { start: '2026-09-01T00:00:00.000Z', end: '2026-12-01T00:00:00.000Z' },
+        },
+      ],
+      ['products.getCompetitionAnalysis', { productId: 'p1', marketId: 'US' }],
+      ['products.getCustomerAnalysis', { productId: 'p1', marketId: 'US' }],
       ['opportunities.list', {}],
       ['opportunities.get', { id: 'opp-1' }],
       ['market.getOverview', { marketId: 'US' }],
@@ -874,6 +940,27 @@ describe('registerIpcHandlers', () => {
         platforms: ['etsy'],
       }),
     ).rejects.toMatchObject({ code: 'NOT_IMPLEMENTED' });
+  });
+
+  it('registers products.list with contract validation through ipcMain', async () => {
+    const products = productsServiceStub();
+    const ipcMain = fakeIpcMain();
+    registerIpcHandlers(
+      ipcMain,
+      { products: createProductsIpcHandlers({ products }) },
+      { rendererRoot: RENDERER_ROOT },
+    );
+
+    await expect(ipcMain.invoke('products.list', FILE_EVENT, { limit: 5 })).resolves.toEqual({
+      items: [],
+      total: 0,
+    });
+    expect(products.list).toHaveBeenCalledWith({ limit: 5 });
+
+    await expect(ipcMain.invoke('products.list', FILE_EVENT, { limit: 0 })).rejects.toMatchObject({
+      code: 'INVALID_INPUT',
+    });
+    expect(products.list).toHaveBeenCalledTimes(1);
   });
 
   it('registers and invokes research.rerunStep through ipcMain', async () => {

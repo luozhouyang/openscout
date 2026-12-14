@@ -140,7 +140,9 @@ describe('ResearchRunRepository', () => {
       filePath: '/reports/rep1.md',
       generatedAt: '2026-12-10T00:00:00.000Z',
       evidenceIds: ['ev-1'],
+      productIds: ['product-1'],
     });
     expect(runs.listReports(run.id)[0]?.filePath).toBe('/reports/rep1.md');
+    expect(runs.listReports(run.id)[0]?.productIds).toEqual(['product-1']);
   });
 });

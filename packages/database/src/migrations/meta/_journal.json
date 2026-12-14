@@ -92,6 +92,13 @@
       "when": 1797174756494,
       "tag": "0012_rare_korath",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "6",
+      "when": 1797207993046,
+      "tag": "0013_good_wallow",
+      "breakpoints": true
     }
   ]
 }

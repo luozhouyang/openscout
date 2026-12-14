@@ -49,6 +49,8 @@ export class ReportServiceError extends Error {
 export interface ReportExportData extends ReportDocument {
   taskId: string;
   opportunityIds?: readonly string[] | undefined;
+  /** Products this report covers; persisted so product detail can list it. */
+  productIds?: readonly string[] | undefined;
   evidenceIds?: readonly string[] | undefined;
 }
 
@@ -245,6 +247,7 @@ export class ReportService {
       id: reportId,
       taskId,
       opportunityIds: uniqueNonBlank(data.opportunityIds),
+      productIds: uniqueNonBlank(data.productIds),
       format,
       filePath,
       generatedAt: generatedAt.toISOString(),

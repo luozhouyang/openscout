@@ -18,6 +18,7 @@ const report: ResearchReport = {
   id: 'report-1',
   taskId: 'task-1',
   opportunityIds: ['opp-1'],
+  productIds: ['product-1'],
   format: 'markdown',
   filePath: '/old/report.md',
   generatedAt: '2026-12-01T00:00:00.000Z',
@@ -113,6 +114,7 @@ describe('buildPersistedReportDocument', () => {
     expect(document.risks?.some((risk) => risk.includes('1 条报告证据'))).toBe(true);
     expect(document.risks?.some((risk) => risk.includes('未随报告记录持久化'))).toBe(true);
     expect(document.opportunityIds).toEqual(['opp-1']);
+    expect(document.productIds).toEqual(['product-1']);
     expect(document.evidenceIds).toEqual(['ev-1', 'ev-9']);
   });
 });
@@ -132,6 +134,24 @@ describe('reports.list IPC handler', () => {
     expect(listReportRecords).toHaveBeenCalledWith({
       taskId: 'task-1',
       format: 'markdown',
+      limit: 50,
+      offset: 0,
+    });
+  });
+
+  it('forwards the product filter with the default pagination', async () => {
+    const listReportRecords = vi.fn(() => [history[0]!]);
+    const handlers = createReportsIpcHandlers(
+      dependencies({
+        research: { findReport: () => undefined, listReportRecords, deleteReport: () => false },
+      }),
+    );
+
+    await expect(handlers['reports.list']({ productId: 'product-1' })).resolves.toEqual([
+      history[0],
+    ]);
+    expect(listReportRecords).toHaveBeenCalledWith({
+      productId: 'product-1',
       limit: 50,
       offset: 0,
     });
@@ -181,11 +201,24 @@ describe('reports.export IPC handler', () => {
       id: 'export-1',
       taskId: 'task-1',
       opportunityIds: ['opp-1'],
+      productIds: ['product-1'],
       format: 'markdown',
       generatedAt: '2026-12-07T00:00:00.000Z',
       evidenceIds: ['ev-1'],
     });
     await expect(readFile(result.filePath, 'utf8')).resolves.toContain('Travel organizer');
+  });
+
+  it('lets the caller override persisted product ids on re-export', async () => {
+    const handlers = createReportsIpcHandlers(dependencies());
+
+    const result = await handlers['reports.export']({
+      reportId: 'report-1',
+      format: 'markdown',
+      productIds: ['product-2'],
+    });
+
+    expect(result.productIds).toEqual(['product-2']);
   });
 
   it('uses the injected PDF renderer', async () => {

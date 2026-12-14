@@ -68,6 +68,7 @@ export type ProfitCalculationResult = z.infer<typeof ProfitCalculationResultSche
 
 export const ProfitScenarioSchema = z.object({
   id: IdSchema,
+  productId: IdSchema.optional(),
   name: z.string().min(1),
   input: ProfitCalculationInputSchema,
   result: ProfitCalculationResultSchema,

@@ -4,6 +4,7 @@ import { resolveToolset, type ToolsetName } from '../toolset.ts';
 import { entryStrategyTools } from './entry-strategy.ts';
 import { marketIntelligenceTools } from './market-intelligence.ts';
 import { marketplaceTools } from './marketplace.ts';
+import { productTools } from './products.ts';
 import { profitTools } from './profit.ts';
 import { researchManagementTools } from './research-management.ts';
 import { researchRunTools } from './research-run.ts';
@@ -11,11 +12,11 @@ import { socialTools } from './social.ts';
 import { trendTools } from './trends.ts';
 
 export interface ToolRegistryOptions {
-  /** Which tool-surface budget to expose; defaults to the full 37-tool set. */
+  /** Which tool-surface budget to expose; defaults to the full 42-tool set. */
   toolset?: ToolsetName;
 }
 
-/** The 37 §13.3 tools (33 original + 4 social), in their canonical group order. */
+/** The 42 §13.3 tools (33 original + 4 social + 5 product), in canonical group order. */
 export function createResearchToolDefinitions(services: McpServices): McpToolDefinition[] {
   return [
     ...marketplaceTools(services),
@@ -26,6 +27,7 @@ export function createResearchToolDefinitions(services: McpServices): McpToolDef
     ...researchManagementTools(services),
     ...researchRunTools(services),
     ...socialTools(services),
+    ...productTools(services),
   ];
 }
 
@@ -55,6 +57,7 @@ export {
   entryStrategyTools,
   marketIntelligenceTools,
   marketplaceTools,
+  productTools,
   profitTools,
   researchManagementTools,
   researchRunTools,

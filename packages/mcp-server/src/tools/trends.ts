@@ -1,4 +1,4 @@
-import type { PersistOpportunityDraft } from '@product-scout/core';
+import type { PersistNicheDraft, PersistOpportunityDraft } from '@product-scout/core';
 import { newId } from '@product-scout/shared';
 import { z } from 'zod';
 
@@ -18,6 +18,20 @@ const evidenceReferenceSchema = z.object({
   fieldPath: z.string().optional(),
   confidence: z.number().optional(),
 });
+
+/**
+ * Run markets when the research run is resolvable, otherwise an empty scope.
+ * Discovery tools carry no market of their own, so an unresolved or
+ * market-less run must leave keywords global rather than invent a market.
+ */
+function researchMarkets(services: McpServices, researchId: string): string[] {
+  try {
+    return [...services.runs.getContext(researchId).research.markets];
+  } catch {
+    // A missing or foreign run is reported by persistOpportunities itself.
+    return [];
+  }
+}
 
 export function trendTools(services: McpServices): McpToolDefinition[] {
   return [
@@ -244,7 +258,17 @@ export function trendTools(services: McpServices): McpToolDefinition[] {
           };
         });
         if (drafts.length > 0) {
-          services.runs.persistOpportunities(input.researchId, drafts, evidenceIds);
+          // Markets come from the run when it has them; a run without market
+          // context stores niche keywords globally instead of guessing.
+          const marketIds = researchMarkets(services, input.researchId);
+          const nicheDrafts: PersistNicheDraft[] = results.map((result) => ({
+            id: result.nicheId,
+            name: result.nicheName,
+            marketIds: [...marketIds],
+            keywords: [...result.keywords],
+            listingIds: [...result.listingIds],
+          }));
+          services.runs.persistOpportunities(input.researchId, drafts, evidenceIds, nicheDrafts);
         }
         return { ...output, opportunityIds: drafts.map((draft) => draft.id) };
       },

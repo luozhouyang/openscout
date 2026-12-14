@@ -1,8 +1,9 @@
-import type { Opportunity, OpportunityDimension } from '@product-scout/contracts';
+import type { Keyword, Opportunity, OpportunityDimension } from '@product-scout/contracts';
 import type {
   AddOpportunityEvidenceInput,
   AppendOpportunityScoreInput,
   OpportunityScoreRecord,
+  UpsertNicheInput,
   UpsertOpportunityInput,
 } from '@product-scout/database';
 import { newId } from '@product-scout/shared';
@@ -20,6 +21,40 @@ export interface OpportunityWriteRepositoryPort {
   upsert(input: UpsertOpportunityInput): Opportunity;
   saveScore(input: AppendOpportunityScoreInput): OpportunityScoreRecord;
   addEvidence(input: AddOpportunityEvidenceInput): void;
+}
+
+/** Write surface needed to persist a discovered niche and its memberships. */
+export interface NicheWriteRepositoryPort {
+  upsert(input: UpsertNicheInput): unknown;
+  replaceKeywords(nicheId: string, keywordIds: readonly string[]): void;
+  replaceListings(nicheId: string, listingIds: readonly string[]): void;
+}
+
+/** Write surface needed to resolve keyword terms to persisted keyword ids. */
+export interface KeywordWriteRepositoryPort {
+  ensureKeyword(term: string, marketId?: string): Keyword;
+}
+
+/**
+ * Optional repositories for the niche side of discovery output. Omitting them
+ * keeps opportunity-only persistence working (trimmed deployments, tests).
+ */
+export interface OpportunityWriterExtras {
+  niches?: NicheWriteRepositoryPort | undefined;
+  keywords?: KeywordWriteRepositoryPort | undefined;
+}
+
+/**
+ * Mapped discovery niche. Keywords are scoped to each market: a draft with no
+ * known market stores them globally rather than guessing one.
+ */
+export interface PersistNicheDraft {
+  id: string;
+  name: string;
+  description?: string | undefined;
+  marketIds: readonly string[];
+  keywords: readonly string[];
+  listingIds: readonly string[];
 }
 
 export interface PersistOpportunityScoreDraft {
@@ -102,18 +137,94 @@ function isEvidenceDraft(value: unknown): value is PersistOpportunityEvidenceDra
   return typeof record['evidenceId'] === 'string' && typeof record['dimension'] === 'string';
 }
 
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0;
+}
+
+/** Tolerates malformed arrays from untyped tool output by dropping non-strings. */
+function stringArray(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter(isNonEmptyString) : [];
+}
+
+function toNicheDraft(value: unknown): PersistNicheDraft | undefined {
+  if (value === null || typeof value !== 'object') {
+    return undefined;
+  }
+  const record = value as Record<string, unknown>;
+  const id = record['id'];
+  const name = record['name'];
+  if (!isNonEmptyString(id) || !isNonEmptyString(name)) {
+    return undefined;
+  }
+  const description = record['description'];
+  return {
+    id,
+    name,
+    ...(isNonEmptyString(description) ? { description } : {}),
+    marketIds: stringArray(record['marketIds']),
+    keywords: stringArray(record['keywords']),
+    listingIds: stringArray(record['listingIds']),
+  };
+}
+
+/**
+ * Persists each niche, its keyword cohort (one keyword row per market) and its
+ * observed listing membership. Without both optional repositories there is
+ * nowhere to write, so the section stays skipped.
+ */
+function persistNiches(
+  drafts: readonly unknown[] | undefined,
+  extras: OpportunityWriterExtras,
+): void {
+  const niches = extras.niches;
+  const keywords = extras.keywords;
+  if (drafts === undefined || niches === undefined || keywords === undefined) {
+    return;
+  }
+
+  for (const raw of drafts) {
+    const niche = toNicheDraft(raw);
+    if (niche === undefined) {
+      continue;
+    }
+    // No known market is its own global scope; it must not borrow a market.
+    const marketScopes: (string | undefined)[] =
+      niche.marketIds.length > 0 ? [...niche.marketIds] : [undefined];
+    const keywordIds: string[] = [];
+    for (const marketId of marketScopes) {
+      for (const term of niche.keywords) {
+        keywordIds.push(keywords.ensureKeyword(term, marketId).id);
+      }
+    }
+
+    const marketId = niche.marketIds[0];
+    niches.upsert({
+      id: niche.id,
+      name: niche.name,
+      ...(marketId === undefined ? {} : { marketId }),
+      ...(niche.description === undefined ? {} : { description: niche.description }),
+    });
+    niches.replaceKeywords(niche.id, keywordIds);
+    niches.replaceListings(niche.id, [...niche.listingIds]);
+  }
+}
+
 /**
  * Adapts mapped discovery output to the append-only opportunity tables.
  *
  * Every candidate is upserted by its caller-provided id, gets its score
  * snapshots appended and its evidence links added. Run markets/platforms fill
- * in when the tool did not carry them.
+ * in when the tool did not carry them. Niche drafts are persisted first so an
+ * opportunity always points at an existing niche.
  */
 export function createOpportunityWriter(
   repository: OpportunityWriteRepositoryPort,
+  extras: OpportunityWriterExtras = {},
 ): OpportunityWriterPort {
   return {
-    persistOpportunities({ markets, platforms, opportunities, evidenceIds }) {
+    persistOpportunities({ markets, platforms, opportunities, evidenceIds, niches }) {
+      persistNiches(niches, extras);
+
       for (const raw of opportunities) {
         if (!isDraft(raw)) {
           continue;

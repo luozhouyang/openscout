@@ -1,0 +1,221 @@
+import type { ProductDetail } from '@product-scout/contracts';
+import { Button } from '@product-scout/ui/components/button';
+import { Tabs, TabsList, TabsTrigger } from '@product-scout/ui/components/tabs';
+import { useMemo, useState, type ReactNode } from 'react';
+
+import { EmptyState } from '../components/empty-state';
+import { PageShell } from '../components/page-shell';
+import { redactFailureReason } from '../components/task-diagnostics';
+import {
+  DEFAULT_ANALYSIS_PERIOD_DAYS,
+  normalizeAnalysisMarketId,
+  periodForDays,
+} from '../features/products/analysis/analysis-ui';
+import { AnalysisToolbar } from '../features/products/analysis/analysis-toolbar';
+import { CompetitionTab } from '../features/products/analysis/competition-tab';
+import { CustomerTab } from '../features/products/analysis/customer-tab';
+import { DemandTab } from '../features/products/analysis/demand-tab';
+import { ProductDetailHeader } from '../features/products/product-detail-header';
+import { ProductEvidencePanel } from '../features/products/product-evidence-panel';
+import { ProductOverview } from '../features/products/product-overview';
+import { ProductQuotesPanel } from '../features/products/product-quotes-panel';
+import { ProductReportsPanel } from '../features/products/product-reports-panel';
+import { ProductSocialPanel } from '../features/products/product-social-panel';
+import { useIpcQuery } from '../hooks/use-ipc-query';
+import { useT } from '../i18n';
+import { ProfitCalculator } from '../features/profit/profit-calculator';
+
+type TabKey = 'overview' | 'demand' | 'competition' | 'customer' | 'profit' | 'social' | 'reports';
+
+const TABS: readonly { key: TabKey; labelKey: string }[] = [
+  { key: 'overview', labelKey: 'products.detail.tabs.overview' },
+  { key: 'demand', labelKey: 'products.detail.tabs.demand' },
+  { key: 'competition', labelKey: 'products.detail.tabs.competition' },
+  { key: 'customer', labelKey: 'products.detail.tabs.customer' },
+  { key: 'profit', labelKey: 'products.detail.tabs.profit' },
+  { key: 'social', labelKey: 'products.detail.tabs.social' },
+  { key: 'reports', labelKey: 'products.detail.tabs.reports' },
+];
+
+/**
+ * Read the product id from the hash route.
+ *
+ * Kept local (rather than importing from the router) so the page and the
+ * router do not form an import cycle.
+ */
+export function readProductIdFromHash(hash: string): string | undefined {
+  const withoutHash = hash.startsWith('#') ? hash.slice(1) : hash;
+  const withoutQuery = withoutHash.split('?')[0] ?? '';
+  const path = withoutQuery.replace(/\/+$/, '');
+  const match = /^\/products\/([^/]+)$/.exec(path);
+  if (match?.[1] === undefined) {
+    return undefined;
+  }
+  try {
+    return decodeURIComponent(match[1]);
+  } catch {
+    return match[1];
+  }
+}
+
+function currentProductId(): string | undefined {
+  if (typeof window === 'undefined') {
+    return undefined;
+  }
+  return readProductIdFromHash(window.location.hash);
+}
+
+/**
+ * The contract has no "not found" code, so the service's `PRODUCT_NOT_FOUND`
+ * message substring is the only signal. Matching it keeps the empty state
+ * tied to what the service actually throws.
+ */
+function isNotFound(error: Error | null | undefined): boolean {
+  return error !== null && error !== undefined && error.message.includes('PRODUCT_NOT_FOUND');
+}
+
+function isAnalysisTab(tab: TabKey): boolean {
+  return tab === 'demand' || tab === 'competition' || tab === 'customer';
+}
+
+export interface ProductDetailPageProps {
+  /** Route id; when omitted the hash route is parsed. Tests pass it directly. */
+  productId?: string | undefined;
+}
+
+/** Product detail shell with the seven workspace tabs (§15.3). */
+export function ProductDetailPage({ productId }: ProductDetailPageProps = {}) {
+  const t = useT();
+  const [tab, setTab] = useState<TabKey>('overview');
+  const resolvedId = productId ?? currentProductId();
+  const query = useIpcQuery(
+    'products.get',
+    { id: resolvedId ?? '' },
+    { enabled: resolvedId !== undefined },
+  );
+
+  const detail: ProductDetail | undefined = query.data;
+  const refetch = (): void => {
+    void query.refetch();
+  };
+
+  const [selectedMarketId, setSelectedMarketId] = useState<string | undefined>(undefined);
+  const [analysisDays, setAnalysisDays] = useState<number>(DEFAULT_ANALYSIS_PERIOD_DAYS);
+  const period = useMemo(() => periodForDays(analysisDays), [analysisDays]);
+
+  // The default market is the first linked opportunity's target market when
+  // the opportunity carries one; otherwise it falls back to US. A user pick
+  // always wins over the derived default.
+  const firstOpportunityId = detail?.opportunities[0]?.opportunityId;
+  const opportunityQuery = useIpcQuery(
+    'opportunities.get',
+    { id: firstOpportunityId ?? '' },
+    { enabled: firstOpportunityId !== undefined },
+  );
+  const marketId =
+    selectedMarketId ??
+    normalizeAnalysisMarketId(opportunityQuery.data?.opportunity.targetMarkets[0]);
+
+  const renderTab = (product: ProductDetail): ReactNode => {
+    switch (tab) {
+      case 'overview':
+        return <ProductOverview detail={product} onChanged={refetch} />;
+      case 'demand':
+        return <DemandTab productId={product.product.id} marketId={marketId} period={period} />;
+      case 'competition':
+        return <CompetitionTab productId={product.product.id} marketId={marketId} />;
+      case 'customer':
+        return <CustomerTab productId={product.product.id} marketId={marketId} />;
+      case 'profit':
+        return (
+          <div className="flex flex-col gap-6">
+            <ProfitCalculator productId={product.product.id} />
+            <ProductQuotesPanel productId={product.product.id} />
+          </div>
+        );
+      case 'social':
+        return (
+          <div className="flex flex-col gap-4">
+            <p className="text-sm text-muted-foreground">
+              <a className="underline underline-offset-3" href="#/discovery/social">
+                {t('products.detail.social.link')}
+              </a>{' '}
+              — {t('products.detail.social.description')}
+            </p>
+            <ProductSocialPanel productId={product.product.id} />
+            <ProductEvidencePanel productId={product.product.id} />
+          </div>
+        );
+      case 'reports':
+        return (
+          <ProductReportsPanel
+            productId={product.product.id}
+            opportunityIds={product.opportunities.map((opportunity) => opportunity.opportunityId)}
+          />
+        );
+    }
+  };
+
+  return (
+    <PageShell>
+      {resolvedId === undefined ? (
+        <EmptyState
+          title={t('products.detail.notFound')}
+          description={t('products.detail.notFoundDescription')}
+        />
+      ) : query.isLoading && detail === undefined ? (
+        <EmptyState title={t('products.detail.loading')} />
+      ) : isNotFound(query.error) || (query.error === null && detail === undefined) ? (
+        <EmptyState
+          title={t('products.detail.notFound')}
+          description={t('products.detail.notFoundDescription')}
+        />
+      ) : query.error !== null && query.error !== undefined ? (
+        <EmptyState
+          title={t('products.detail.loadError')}
+          description={
+            redactFailureReason(query.error.message) ?? t('products.load.error.fallback')
+          }
+          action={
+            <Button type="button" variant="outline" size="sm" onClick={refetch}>
+              {t('products.detail.retry')}
+            </Button>
+          }
+        />
+      ) : detail === undefined ? (
+        <EmptyState
+          title={t('products.detail.notFound')}
+          description={t('products.detail.notFoundDescription')}
+        />
+      ) : (
+        <>
+          <ProductDetailHeader product={detail.product} onChanged={refetch} />
+          <Tabs
+            value={tab}
+            onValueChange={(value) => {
+              setTab(value as TabKey);
+            }}
+          >
+            <TabsList variant="line" aria-label={t('products.detail.tabs.label')}>
+              {TABS.map(({ key, labelKey }) => (
+                <TabsTrigger key={key} value={key}>
+                  {t(labelKey)}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </Tabs>
+          {isAnalysisTab(tab) ? (
+            <AnalysisToolbar
+              marketId={marketId}
+              onMarketChange={setSelectedMarketId}
+              days={analysisDays}
+              onDaysChange={setAnalysisDays}
+              showPeriod={tab === 'demand'}
+            />
+          ) : null}
+          <div className="pt-2">{renderTab(detail)}</div>
+        </>
+      )}
+    </PageShell>
+  );
+}

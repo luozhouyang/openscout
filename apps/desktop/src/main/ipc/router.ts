@@ -25,6 +25,7 @@ import type { ListingsIpcHandlers } from './handlers/listings';
 import type { MarketIpcHandlers } from './handlers/market';
 import type { OpportunitiesIpcHandlers } from './handlers/opportunities';
 import type { ProfitIpcHandlers } from './handlers/profit';
+import { PRODUCT_IPC_CHANNELS, type ProductsIpcHandlers } from './handlers/products';
 import type { ReportsIpcHandlers } from './handlers/reports';
 import type { ResearchIpcHandlers } from './handlers/research';
 import type { SocialIpcHandlers } from './handlers/social';
@@ -167,6 +168,8 @@ export interface IpcServices {
   market?: MarketIpcHandlers;
   /** `listings.list` (collected-listings page). */
   listings?: ListingsIpcHandlers;
+  /** `products.*` workspace channels (list, detail, merge, links, suggestions). */
+  products?: ProductsIpcHandlers;
   /** `social.*` (capture workspace, run history and comments). */
   social?: SocialIpcHandlers;
   /** `profit.*` calculate, simulate and saveScenario. */
@@ -425,6 +428,19 @@ function buildHandlers(services: IpcServices): Record<IpcChannel, IpcHandler> {
     handlers['listings.list'] = fromMap('listings.list', (input) =>
       listings['listings.list'](input),
     );
+  }
+
+  if (services.products !== undefined) {
+    const products = services.products;
+    for (const channel of PRODUCT_IPC_CHANNELS) {
+      // A union of channel-specific handlers does not narrow through indexed
+      // access, so dispatch through the channel's own contract types; the
+      // router still validates every input and output via `fromMap`.
+      const dispatch = products[channel] as unknown as (
+        input: IpcInput<typeof channel>,
+      ) => IpcOutput<typeof channel>;
+      handlers[channel] = fromMap(channel, (input) => dispatch(input));
+    }
   }
 
   if (services.social !== undefined) {
