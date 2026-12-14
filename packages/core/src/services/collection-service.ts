@@ -554,7 +554,12 @@ export class CollectionService {
         taskId,
         name: `${COLLECT_STEP_PREFIX}${platform}`,
         status: 'pending',
-        input: { platform, goal: parsed.data.goal },
+        input: {
+          platform,
+          goal: parsed.data.goal,
+          ...(parsed.data.mode === undefined ? {} : { mode: parsed.data.mode }),
+          ...(parsed.data.url === undefined ? {} : { url: parsed.data.url }),
+        },
         createdAt,
       });
     }
@@ -1499,12 +1504,13 @@ export class CollectionService {
         }
 
         try {
+          const isLink = task.input.mode === 'link';
           await transport.sendTask({
             taskId: extensionTaskId(taskId, platform),
             platform: platform as CollectPlatform,
-            action: 'search',
-            query: task.input.goal,
-            url: searchUrlFor(platform, task.input.goal),
+            action: isLink ? 'listing_detail' : 'search',
+            ...(isLink ? {} : { query: task.input.goal }),
+            url: isLink ? (task.input.url as string) : searchUrlFor(platform, task.input.goal),
             ...(current.retryCount > 0 ? { rerun: true } : {}),
           });
         } catch (error) {

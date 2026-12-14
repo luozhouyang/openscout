@@ -293,6 +293,12 @@ export type DashboardSummary = z.infer<typeof DashboardSummarySchema>;
 
 export const ResearchListInputSchema = PaginationSchema.extend({
   status: TaskStatusSchema.optional(),
+  /**
+   * Restrict the page to tasks started with an explicit collection mode
+   * (marketplace keyword/link collection). Filtering happens before pagination
+   * so newer research history cannot push collection tasks off the page.
+   */
+  collectionOnly: z.boolean().optional(),
 });
 
 export type ResearchListInput = z.infer<typeof ResearchListInputSchema>;

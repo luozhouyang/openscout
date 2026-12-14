@@ -14,7 +14,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createTestDatabase } from '../../../../tests/fixtures/database/seed.ts';
 import { EventBus } from '../events/event-bus.ts';
-import { CollectionService, searchUrlFor, type CollectionTransport } from './collection-service.ts';
+import {
+  CollectionService,
+  searchUrlFor,
+  type CollectionTransport,
+  type CollectionTransportRequest,
+} from './collection-service.ts';
 
 const NOW = '2026-12-07T00:00:00.000Z';
 
@@ -242,6 +247,76 @@ describe('CollectionService', () => {
         url: 'https://www.amazon.com/s?k=ceramic%20mug',
       }),
     );
+  });
+
+  it('dispatches a link capture as listing_detail with the target url', async () => {
+    let sent: CollectionTransportRequest | undefined;
+    const sendTask = vi.fn(async (request: CollectionTransportRequest) => {
+      sent = request;
+      return { taskId: 'ext-etsy', chunkCount: 0 };
+    });
+    const link = new CollectionService({
+      database: handle,
+      transport: { sendTask },
+      now: () => new Date(NOW),
+      createId: createIds('link'),
+    });
+
+    const task = await link.createTask({
+      goal: 'https://www.etsy.com/listing/1',
+      platforms: ['etsy'],
+      mode: 'link',
+      url: 'https://www.etsy.com/listing/1',
+    });
+
+    await link.start(task.id);
+    await link.whenIdle(task.id);
+
+    expect(sendTask).toHaveBeenCalledTimes(1);
+    expect(sent).toMatchObject({
+      taskId: `${task.id}::etsy`,
+      platform: 'etsy',
+      action: 'listing_detail',
+      url: 'https://www.etsy.com/listing/1',
+    });
+    expect(sent?.query).toBeUndefined();
+
+    const collectStep = link
+      .steps(task.id)
+      .find((step) => step.name === 'collect_marketplace:etsy');
+    expect(collectStep?.input).toMatchObject({
+      platform: 'etsy',
+      mode: 'link',
+      url: 'https://www.etsy.com/listing/1',
+    });
+  });
+
+  it('still dispatches a keyword search with the built search URL', async () => {
+    let sent: CollectionTransportRequest | undefined;
+    const sendTask = vi.fn(async (request: CollectionTransportRequest) => {
+      sent = request;
+      return { taskId: 'ext-etsy', chunkCount: 0 };
+    });
+    const search = new CollectionService({
+      database: handle,
+      transport: { sendTask },
+      now: () => new Date(NOW),
+      createId: createIds('search'),
+    });
+
+    const task = await search.createTask({ goal: 'ceramic mug', platforms: ['etsy'] });
+
+    await search.start(task.id);
+    await search.whenIdle(task.id);
+
+    expect(sendTask).toHaveBeenCalledTimes(1);
+    expect(sent).toMatchObject({
+      taskId: `${task.id}::etsy`,
+      platform: 'etsy',
+      action: 'search',
+      query: 'ceramic mug',
+      url: 'https://www.etsy.com/search?q=ceramic%20mug',
+    });
   });
 
   it('stores raw chunks after cancellation without writing marketplace rows', async () => {

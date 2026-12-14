@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { IdSchema, IsoDateSchema } from '../schemas/primitives.ts';
+import { IdSchema, IsoDateSchema, UrlSchema } from '../schemas/primitives.ts';
 
 export const TaskStatusSchema = z.enum([
   'pending',
@@ -26,13 +26,38 @@ export const ResearchTimeRangeSchema = z.object({
 
 export type ResearchTimeRange = z.infer<typeof ResearchTimeRangeSchema>;
 
-export const ResearchTaskInputSchema = z.object({
-  goal: z.string().min(1),
-  platforms: z.array(z.string().min(1)).min(1),
-  targetProfitMargin: z.number().min(0).max(1).optional(),
-  competitionPreference: CompetitionPreferenceSchema.optional(),
-  timeRange: ResearchTimeRangeSchema.optional(),
-});
+export const ResearchCollectionModeSchema = z.enum(['search', 'link']);
+
+export type ResearchCollectionMode = z.infer<typeof ResearchCollectionModeSchema>;
+
+export const ResearchTaskInputSchema = z
+  .object({
+    goal: z.string().min(1),
+    platforms: z.array(z.string().min(1)).min(1),
+    targetProfitMargin: z.number().min(0).max(1).optional(),
+    competitionPreference: CompetitionPreferenceSchema.optional(),
+    timeRange: ResearchTimeRangeSchema.optional(),
+    mode: ResearchCollectionModeSchema.optional(),
+    url: UrlSchema.optional(),
+  })
+  .superRefine((input, ctx) => {
+    if (input.mode === 'link') {
+      if (input.url === undefined) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['url'],
+          message: 'mode "link" requires a listing url',
+        });
+      }
+      if (input.platforms.length !== 1) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['platforms'],
+          message: 'mode "link" requires exactly one platform',
+        });
+      }
+    }
+  });
 
 export type ResearchTaskInput = z.infer<typeof ResearchTaskInputSchema>;
 

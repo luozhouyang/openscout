@@ -22,6 +22,7 @@ function createService(
     updateTask?: TaskStore['updateTask'];
     deleteTask?: ResearchRepository['deleteTask'];
     listReports?: ResearchRepository['listReports'];
+    listTasks?: ResearchRepository['listTasks'];
     cancel?: CollectionService['cancel'];
     calls?: string[];
   } = {},
@@ -77,9 +78,11 @@ function createService(
       }),
   );
 
+  const listTasks = vi.fn(overrides.listTasks ?? (() => [TASK]));
+
   const service = new ResearchService({
     tasks: { getTask, updateTask } as unknown as TaskStore,
-    research: { deleteTask, listReports } as unknown as ResearchRepository,
+    research: { deleteTask, listReports, listTasks } as unknown as ResearchRepository,
     collection: { cancel } as unknown as CollectionService,
   });
 
@@ -170,5 +173,55 @@ describe('ResearchService crud', () => {
     ).rejects.toThrow('EACCES: permission denied');
     expect(calls).toEqual(['cancel', 'listReports']);
     expect(deleteTask).not.toHaveBeenCalled();
+  });
+});
+
+function taskAt(index: number, mode?: 'search' | 'link'): ResearchTask {
+  return {
+    ...TASK,
+    id: `task-${String(index)}`,
+    input:
+      mode === undefined
+        ? { goal: 'research history', platforms: ['etsy'] }
+        : mode === 'search'
+          ? { goal: 'ceramic mug', platforms: ['etsy'], mode }
+          : {
+              goal: 'https://www.etsy.com/listing/1',
+              platforms: ['etsy'],
+              mode,
+              url: 'https://www.etsy.com/listing/1',
+            },
+  };
+}
+
+describe('ResearchService.list', () => {
+  it('filters collection tasks before paginating so newer history cannot hide them', () => {
+    // 50 newer ordinary research tasks would fill a default page if the
+    // filter ran after slicing.
+    const rows = [
+      ...Array.from({ length: 50 }, (_, index) => taskAt(index)),
+      taskAt(50, 'search'),
+      taskAt(51, 'link'),
+    ];
+    const { service } = createService({ listTasks: () => rows });
+
+    const page = service.list({ collectionOnly: true });
+
+    expect(page.map((task) => task.id)).toEqual(['task-50', 'task-51']);
+    expect(service.list({}).map((task) => task.id)).toHaveLength(50);
+    expect(service.list({}).map((task) => task.id)).not.toContain('task-50');
+  });
+
+  it('combines the status filter with collectionOnly', () => {
+    const rows = [
+      { ...taskAt(1, 'search'), status: 'completed' as const },
+      { ...taskAt(2, 'link'), status: 'running' as const },
+      taskAt(3),
+    ];
+    const { service } = createService({ listTasks: () => rows });
+
+    expect(
+      service.list({ collectionOnly: true, status: 'running' }).map((task) => task.id),
+    ).toEqual(['task-2']);
   });
 });

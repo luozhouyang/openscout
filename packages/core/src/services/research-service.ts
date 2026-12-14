@@ -137,8 +137,13 @@ export class ResearchService {
     // local history and filter *before* paginating. Filtering after slicing
     // produced short/empty pages whenever many tasks shared other statuses.
     const rows = this.repository.listTasks(100_000);
-    const filtered =
+    let filtered =
       input.status === undefined ? rows : rows.filter((task) => task.status === input.status);
+    if (input.collectionOnly === true) {
+      // Marketplace collection tasks opt in with a mode at creation time;
+      // ordinary research history has no mode and stays out of that panel.
+      filtered = filtered.filter((task) => task.input.mode !== undefined);
+    }
     return filtered.slice(offset, offset + limit);
   }
 }
