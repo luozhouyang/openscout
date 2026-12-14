@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { NAV_ITEMS, SETTINGS_NAV_ITEM, findNavItem, isNavItemActive } from './app-sidebar.tsx';
 
 describe('sidebar navigation', () => {
-  it('has six primary entries and one settings entry', () => {
+  it('has seven primary entries and one settings entry', () => {
     expect(NAV_ITEMS.map((item) => item.to)).toEqual([
       '/dashboard',
       '/discovery/opportunities',
@@ -11,6 +11,7 @@ describe('sidebar navigation', () => {
       '/suppliers',
       '/reports',
       '/research',
+      '/collection',
     ]);
     expect(SETTINGS_NAV_ITEM.to).toBe('/settings/platforms');
   });

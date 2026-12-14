@@ -14,6 +14,7 @@ import {
 import {
   Boxes,
   Compass,
+  Database,
   FileBarChart,
   FlaskConical,
   LayoutDashboard,
@@ -33,7 +34,7 @@ export interface NavItem {
   activePrefix?: string;
 }
 
-/** Six primary entries; settings lives in the footer. */
+/** Seven primary entries; settings lives in the footer. */
 export const NAV_ITEMS: readonly NavItem[] = [
   { title: 'common.nav.dashboard', to: '/dashboard', icon: LayoutDashboard },
   {
@@ -46,6 +47,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { title: 'common.nav.suppliers', to: '/suppliers', icon: PackageSearch },
   { title: 'common.nav.reports', to: '/reports', icon: FileBarChart },
   { title: 'common.nav.research', to: '/research', icon: FlaskConical },
+  { title: 'common.nav.collection', to: '/collection', icon: Database },
 ];
 
 export const SETTINGS_NAV_ITEM: NavItem = {

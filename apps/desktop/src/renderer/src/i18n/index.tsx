@@ -9,6 +9,7 @@ import {
 } from 'react';
 
 import * as agentMessages from './messages/agent';
+import * as collectionMessages from './messages/collection';
 import * as commonMessages from './messages/common';
 import * as discoveryMessages from './messages/discovery';
 import * as listingsMessages from './messages/listings';
@@ -48,6 +49,7 @@ interface NamespaceMessages {
  */
 const NAMESPACES: Record<string, NamespaceMessages> = {
   common: commonMessages,
+  collection: collectionMessages,
   discovery: discoveryMessages,
   market: marketMessages,
   research: researchMessages,

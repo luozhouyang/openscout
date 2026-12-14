@@ -3,6 +3,7 @@ import { useEffect, useState, type ComponentType } from 'react';
 import { ErrorBoundary } from '../components/error-boundary';
 import { SettingsLayout } from '../components/settings-layout';
 import { RootLayout } from '../routes/__root';
+import { CollectionPage } from '../routes/collection/page';
 import { DashboardPage } from '../routes/dashboard';
 import { DiscoveryPage } from '../routes/discovery';
 import { ListingsPage } from '../routes/listings';
@@ -44,6 +45,7 @@ const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/suppliers': SourcingPage,
   '/reports': ReportsPage,
   '/research': ResearchPage,
+  '/collection': CollectionPage,
   // Old research bookmarks keep working; the shell owns every research path now.
   '/research/new': () => <RedirectTo to="/research" />,
   '/research/running': () => <RedirectTo to="/research" />,
