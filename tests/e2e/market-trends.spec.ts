@@ -178,12 +178,10 @@ test('market trend data is scoped to the selected market', async () => {
       'true',
     );
 
-    const selector = page.getByRole('group', { name: 'Select market', exact: true });
-    const usButton = selector.getByRole('button').filter({ hasText: 'United States' });
-    const deButton = selector.getByRole('button').filter({ hasText: 'Germany' });
+    const selector = page.getByRole('combobox', { name: /^Select market/ });
 
     // The default market is US: only its four persisted observations plot.
-    await expect(usButton).toHaveAttribute('aria-pressed', 'true');
+    await expect(selector).toContainText('US — United States');
     await expect(page.getByText(US_OBSERVATIONS, { exact: true })).toBeVisible();
     await expect(page.getByText('1 keyword', { exact: true })).toBeVisible();
     await expect(page.getByRole('img', { name: 'Keyword trend line chart' })).toBeVisible();
@@ -191,15 +189,17 @@ test('market trend data is scoped to the selected market', async () => {
 
     // Switching to DE replaces the series with Germany's two observations; the
     // US count must not linger, which would mean cross-market leakage.
-    await deButton.click();
-    await expect(deButton).toHaveAttribute('aria-pressed', 'true');
+    await selector.click();
+    await page.getByRole('option', { name: 'DE — Germany' }).click();
+    await expect(selector).toHaveAttribute('aria-label', 'Select market: DE — Germany');
+    await expect(selector).toContainText('DE — Germany');
     await expect(page.getByText(DE_OBSERVATIONS, { exact: true })).toBeVisible({
       timeout: 30_000,
     });
     await expect(page.getByText('1 keyword', { exact: true })).toBeVisible();
-    // Exactly one market stays selected; the merged tab has no per-route header,
-    // so the pressed selector is the market-scoping signal to assert.
-    await expect(usButton).toHaveAttribute('aria-pressed', 'false');
+    // Exactly one market stays selected; the combobox value is the
+    // market-scoping signal the merged tab exposes.
+    await expect(selector).not.toContainText('US — United States');
     await expect(page.getByText(US_OBSERVATIONS, { exact: true })).toHaveCount(0);
     await expect(page.getByText('No trend observations yet', { exact: true })).toHaveCount(0);
 

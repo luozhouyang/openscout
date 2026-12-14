@@ -52,7 +52,7 @@ const OBSERVATIONS: readonly TrendObservation[] = [
 ];
 
 describe('MarketSelector', () => {
-  it('marks the selected market and emits its country code', async () => {
+  it('shows the selected market on a combobox and emits the chosen country code', async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
     render(
@@ -61,26 +61,35 @@ describe('MarketSelector', () => {
       </I18nProvider>,
     );
 
-    expect(screen.getByRole('group', { name: 'Select market' })).toBeInTheDocument();
-    expect(screen.getAllByRole('button')).toHaveLength(6);
-    expect(screen.getByRole('button', { name: /United States/ })).toHaveAttribute(
-      'aria-pressed',
+    const trigger = screen.getByRole('combobox', { name: /^Select market/ });
+    expect(trigger).toHaveTextContent('US — United States');
+    expect(screen.queryByRole('group')).not.toBeInTheDocument();
+
+    await user.click(trigger);
+    const options = await screen.findAllByRole('option');
+    expect(options).toHaveLength(6);
+    expect(screen.getByRole('option', { name: 'US — United States' })).toHaveAttribute(
+      'aria-selected',
       'true',
     );
 
-    await user.click(screen.getByRole('button', { name: /United Kingdom/ }));
+    await user.click(screen.getByRole('option', { name: 'UK — United Kingdom' }));
     expect(onChange).toHaveBeenCalledWith('UK');
   });
 
-  it('localizes the selector label while keeping market names', () => {
+  it('localizes the selector label while keeping market names', async () => {
+    const user = userEvent.setup();
     render(
       <I18nProvider initialLocale="zh-CN">
         <MarketSelector value="US" onChange={vi.fn()} />
       </I18nProvider>,
     );
 
-    expect(screen.getByRole('group', { name: '选择市场' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /United States/ })).toBeInTheDocument();
+    const trigger = screen.getByRole('combobox', { name: /^选择市场/ });
+    expect(trigger).toHaveTextContent('US — United States');
+
+    await user.click(trigger);
+    expect(await screen.findByRole('option', { name: 'DE — Germany' })).toBeInTheDocument();
   });
 });
 

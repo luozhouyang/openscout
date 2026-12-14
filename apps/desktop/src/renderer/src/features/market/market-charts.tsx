@@ -1,6 +1,5 @@
 import type { MarketWarning, TrendObservation } from '@product-scout/contracts';
 import { Alert, AlertDescription, AlertTitle } from '@product-scout/ui/components/alert';
-import { Button } from '@product-scout/ui/components/button';
 import {
   Card,
   CardContent,
@@ -14,6 +13,13 @@ import {
   ChartTooltipContent,
   type ChartConfig,
 } from '@product-scout/ui/components/chart';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@product-scout/ui/components/select';
 import { cn } from '@product-scout/ui/lib/utils';
 import { CircleAlert } from 'lucide-react';
 import { CartesianGrid, Line, LineChart, XAxis, YAxis } from 'recharts';
@@ -124,6 +130,12 @@ export function formatObservedPeriod(value: string, locale = 'en-US'): string {
     : date.toLocaleDateString(locale, { year: 'numeric', month: 'short' });
 }
 
+/** Label shared by the trigger and every option: `{id} — {name}`. */
+export function marketOptionLabel(id: string): string {
+  const option = MARKET_OPTIONS.find((candidate) => candidate.id === id);
+  return option === undefined ? id : `${option.id} — ${option.name}`;
+}
+
 export interface MarketSelectorProps {
   value: MarketCode;
   onChange: (market: MarketCode) => void;
@@ -133,22 +145,32 @@ export interface MarketSelectorProps {
 export function MarketSelector({ value, onChange }: MarketSelectorProps) {
   const t = useT();
   return (
-    <div role="group" aria-label={t('market.selector.label')} className="flex flex-wrap gap-2">
-      {MARKET_OPTIONS.map((option) => (
-        <Button
-          key={option.id}
-          variant={value === option.id ? 'secondary' : 'outline'}
-          size="sm"
-          aria-pressed={value === option.id}
-          onClick={() => {
-            onChange(option.id);
-          }}
-        >
-          <span className="font-mono font-semibold">{option.id}</span>
-          <span className="text-muted-foreground">{option.name}</span>
-        </Button>
-      ))}
-    </div>
+    <Select
+      value={value}
+      onValueChange={(next) => {
+        if (typeof next === 'string') {
+          onChange(next as MarketCode);
+        }
+      }}
+      itemToStringLabel={(id) => marketOptionLabel(String(id))}
+    >
+      <SelectTrigger
+        size="sm"
+        className="w-52 font-mono"
+        /* Keep the selected market in the accessible name; an aria-label alone
+           would hide the visible SelectValue from assistive technology. */
+        aria-label={`${t('market.selector.label')}: ${marketOptionLabel(value)}`}
+      >
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        {MARKET_OPTIONS.map((option) => (
+          <SelectItem key={option.id} value={option.id}>
+            {marketOptionLabel(option.id)}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   );
 }
 

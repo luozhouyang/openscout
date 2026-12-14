@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -46,12 +46,12 @@ describe('MarketTab', () => {
   it('uses the market selected in the MarketSelector for the active sub-tab query', async () => {
     renderMarketTab('#/discovery/market?tab=trend');
 
-    const selector = screen.getByRole('group', { name: 'Select market' });
-    const germany = within(selector).getByRole('button', { name: /Germany/ });
+    const selector = screen.getByRole('combobox', { name: /^Select market/ });
 
-    await userEvent.click(germany);
+    await userEvent.click(selector);
+    await userEvent.click(await screen.findByRole('option', { name: 'DE — Germany' }));
 
-    expect(germany).toHaveAttribute('aria-pressed', 'true');
+    expect(selector).toHaveTextContent('DE — Germany');
     expect(useIpcQueryMock).toHaveBeenCalledWith('market.getTrends', {
       marketId: 'DE',
       limit: 200,
