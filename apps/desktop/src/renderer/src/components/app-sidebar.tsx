@@ -38,7 +38,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { title: 'common.nav.dashboard', to: '/dashboard', icon: LayoutDashboard },
   {
     title: 'common.nav.discovery',
-    to: '/discovery/trending',
+    to: '/discovery/opportunities',
     icon: Compass,
     activePrefix: '/discovery',
   },

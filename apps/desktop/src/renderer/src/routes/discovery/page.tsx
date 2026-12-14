@@ -8,22 +8,14 @@ import { MarketTab } from './market-tabs';
 import { NichesTab } from './niches';
 import { OpportunityExplorerBody } from './opportunities';
 import { SocialTab } from './social-tab';
-import { TrendingTab } from './trending';
 
-export type DiscoveryTabValue = 'trending' | 'niches' | 'opportunities' | 'market' | 'social';
+export type DiscoveryTabValue = 'opportunities' | 'niches' | 'market' | 'social';
 
-const TAB_VALUES: readonly DiscoveryTabValue[] = [
-  'trending',
-  'niches',
-  'opportunities',
-  'market',
-  'social',
-];
+const TAB_VALUES: readonly DiscoveryTabValue[] = ['opportunities', 'niches', 'market', 'social'];
 
 const TAB_KEYS: Record<DiscoveryTabValue, string> = {
-  trending: 'discovery.page.tabs.trending',
-  niches: 'discovery.page.tabs.niches',
   opportunities: 'discovery.page.tabs.opportunities',
+  niches: 'discovery.page.tabs.niches',
   market: 'discovery.page.tabs.market',
   social: 'discovery.page.tabs.social',
 };
@@ -34,19 +26,19 @@ function isDiscoveryTab(value: unknown): value is DiscoveryTabValue {
 
 /** Map a canonical hash path to its discovery tab, if it has one. */
 export function discoveryTabFromPath(path: string): DiscoveryTabValue | undefined {
-  const match = /^\/discovery\/(trending|niches|opportunities|market|social)\/?$/.exec(path);
+  const match = /^\/discovery\/(opportunities|niches|market|social)\/?$/.exec(path);
   return match === null ? undefined : (match[1] as DiscoveryTabValue);
 }
 
 function readDiscoveryTab(): DiscoveryTabValue {
   if (typeof window === 'undefined') {
-    return 'trending';
+    return 'opportunities';
   }
   const raw = window.location.hash.startsWith('#')
     ? window.location.hash.slice(1)
     : window.location.hash;
   const path = raw.split('?')[0] ?? '';
-  return discoveryTabFromPath(path) ?? 'trending';
+  return discoveryTabFromPath(path) ?? 'opportunities';
 }
 
 function useDiscoveryTab(): [DiscoveryTabValue, (value: DiscoveryTabValue) => void] {
@@ -82,10 +74,10 @@ function useDiscoveryTab(): [DiscoveryTabValue, (value: DiscoveryTabValue) => vo
 /**
  * Discovery candidate pool (§15.4).
  *
- * Five tabs share one route: trending, emerging niches, the opportunity
- * candidate pool, market intelligence and social capture. The active tab mirrors
- * the hash, so deep links and the sidebar land on the right view. Trending and
- * niches keep an explicit "not connected yet" body; market and social reuse the
+ * Four tabs share one route: the opportunity candidate pool, emerging niches,
+ * market intelligence with demand trends, and social capture. The active tab
+ * mirrors the hash, so deep links and the sidebar land on the right view. Niches
+ * keeps an explicit "not connected yet" body; market and social reuse the
  * existing IPC-backed feature components rather than invented data.
  */
 export function DiscoveryPage() {
@@ -113,9 +105,6 @@ export function DiscoveryPage() {
           ))}
         </TabsList>
 
-        <TabsContent value="trending">
-          <TrendingTab />
-        </TabsContent>
         <TabsContent value="niches">
           <NichesTab />
         </TabsContent>

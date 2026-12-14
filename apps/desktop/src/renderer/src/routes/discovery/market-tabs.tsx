@@ -1,5 +1,5 @@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@product-scout/ui/components/tabs';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { CompetitionAnalysis } from '../../features/market/competition-analysis';
 import { CustomerAnalysis } from '../../features/market/customer-analysis';
@@ -16,6 +16,32 @@ import { useIpcQuery } from '../../hooks/use-ipc-query';
 import { useT } from '../../i18n';
 
 const TREND_OBSERVATION_LIMIT = 200;
+
+const MARKET_TABS = ['overview', 'customer', 'competition', 'trend'] as const;
+type MarketTabValue = (typeof MARKET_TABS)[number];
+
+function isMarketTab(value: string | null): value is MarketTabValue {
+  return value !== null && (MARKET_TABS as readonly string[]).includes(value);
+}
+
+/** Read the active market sub-tab from the discovery hash query. */
+export function readMarketTab(): MarketTabValue {
+  if (typeof window === 'undefined') {
+    return 'overview';
+  }
+  const raw = window.location.hash.replace(/^#/, '');
+  const query = raw.split('?')[1] ?? '';
+  const value = new URLSearchParams(query).get('tab');
+  return isMarketTab(value) ? value : 'overview';
+}
+
+/** Persist the active market sub-tab so reloads and deep links keep it. */
+export function writeMarketTab(value: MarketTabValue): void {
+  const next = `#/discovery/market?tab=${value}`;
+  if (window.location.hash !== next) {
+    window.location.hash = next;
+  }
+}
 
 function MarketOverviewTab({ marketId }: { marketId: MarketCode }) {
   const t = useT();
@@ -76,17 +102,36 @@ function TrendAnalysisTab({ marketId }: { marketId: MarketCode }) {
 /**
  * Market tab inside the discovery candidate pool.
  *
- * The four market views reuse the same IPC queries and feature components as
- * their standalone routes; only the outer `PageShell`/`PageHeader` is dropped so
- * the discovery page owns the frame. The market selector is shared by every
- * sub-tab so switching views keeps the chosen market.
+ * The four market views reuse the same IPC queries and feature components; only
+ * the outer `PageShell`/`PageHeader` is dropped so the discovery page owns the
+ * frame. The market selector is shared by every sub-tab so switching views keeps
+ * the chosen market, and the active sub-tab persists in the hash query.
  */
 export function MarketTab() {
   const t = useT();
   const [marketId, setMarketId] = useState<MarketCode>(DEFAULT_MARKET_ID);
+  const [tab, setTab] = useState<MarketTabValue>(readMarketTab);
+
+  useEffect(() => {
+    const onChange = (): void => {
+      setTab(readMarketTab());
+    };
+    window.addEventListener('hashchange', onChange);
+    return () => {
+      window.removeEventListener('hashchange', onChange);
+    };
+  }, []);
+
+  const changeTab = (value: string): void => {
+    if (!isMarketTab(value)) {
+      return;
+    }
+    setTab(value);
+    writeMarketTab(value);
+  };
 
   return (
-    <Tabs defaultValue="overview" className="gap-4">
+    <Tabs value={tab} onValueChange={changeTab} className="gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <TabsList variant="line" aria-label={t('discovery.page.market.tabs.aria')}>
           <TabsTrigger value="overview">{t('discovery.page.market.overview')}</TabsTrigger>

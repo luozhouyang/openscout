@@ -35,8 +35,6 @@ function RedirectTo({ to }: { to: string }) {
 
 const ROUTES: Readonly<Record<string, ComponentType>> = {
   [DEFAULT_PATH]: DashboardPage,
-  '/discovery': () => <RedirectTo to="/discovery/trending" />,
-  '/discovery/trending': DiscoveryPage,
   '/discovery/niches': DiscoveryPage,
   '/discovery/opportunities': DiscoveryPage,
   '/discovery/market': DiscoveryPage,
@@ -62,10 +60,6 @@ const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/profit': () => <RedirectTo to="/products" />,
   '/sourcing': () => <RedirectTo to="/suppliers" />,
   '/social': () => <RedirectTo to="/discovery/social" />,
-  '/market/overview': () => <RedirectTo to="/discovery/market" />,
-  '/market/customer': () => <RedirectTo to="/discovery/market" />,
-  '/market/competition': () => <RedirectTo to="/discovery/market" />,
-  '/market/trend': () => <RedirectTo to="/discovery/market" />,
 };
 
 /**

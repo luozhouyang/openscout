@@ -6,7 +6,7 @@ describe('sidebar navigation', () => {
   it('has six primary entries and one settings entry', () => {
     expect(NAV_ITEMS.map((item) => item.to)).toEqual([
       '/dashboard',
-      '/discovery/trending',
+      '/discovery/opportunities',
       '/products',
       '/suppliers',
       '/reports',
