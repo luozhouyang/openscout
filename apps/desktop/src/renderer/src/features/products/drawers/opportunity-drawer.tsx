@@ -10,6 +10,14 @@ const ORIGIN_KEY: Record<string, string> = {
   promoted: 'products.drawer.opportunity.origin.promoted',
 };
 
+const STATUS_KEY: Record<string, string> = {
+  candidate: 'products.drawer.opportunity.status.candidate',
+  validated: 'products.drawer.opportunity.status.validated',
+  promoted: 'products.drawer.opportunity.status.promoted',
+  archived: 'products.drawer.opportunity.status.archived',
+  rejected: 'products.drawer.opportunity.status.rejected',
+};
+
 export function OpportunityDrawer({ productId }: { productId: string }) {
   const t = useT();
   const query = useIpcQuery('products.get', { id: productId });
@@ -38,16 +46,19 @@ export function OpportunityDrawer({ productId }: { productId: string }) {
         />
       ) : (
         <ul className="flex flex-col gap-2">
-          {data.opportunities.map((opportunity) => (
-            <li key={opportunity.opportunityId} className="rounded-md border border-border p-3">
-              <p className="font-medium">{opportunity.name}</p>
-              <p className="text-xs text-muted-foreground">
-                {t('products.drawer.opportunity.linkScore')}: {opportunity.score ?? MISSING_VALUE} ·{' '}
-                {opportunity.status} ·{' '}
-                {t(ORIGIN_KEY[opportunity.origin] ?? opportunity.origin)}
-              </p>
-            </li>
-          ))}
+          {data.opportunities.map((opportunity) => {
+            const statusKey = STATUS_KEY[opportunity.status];
+            return (
+              <li key={opportunity.opportunityId} className="rounded-md border border-border p-3">
+                <p className="font-medium">{opportunity.name}</p>
+                <p className="text-xs text-muted-foreground">
+                  {t('products.drawer.opportunity.linkScore')}: {opportunity.score ?? MISSING_VALUE}{' '}
+                  · {statusKey === undefined ? opportunity.status : t(statusKey)} ·{' '}
+                  {t(ORIGIN_KEY[opportunity.origin] ?? opportunity.origin)}
+                </p>
+              </li>
+            );
+          })}
         </ul>
       )}
     </div>

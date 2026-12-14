@@ -322,6 +322,9 @@ describe('ProductsPage', () => {
     await userEvent.click(screen.getByRole('button', { name: 'View margin for Linen tote' }));
     expect(await screen.findByText('Base case')).toBeInTheDocument();
     expect(screen.getByText('30%')).toBeInTheDocument();
+    // The cost side of the scenario renders with the costs currency.
+    const profitDialog = await screen.findByRole('dialog');
+    expect(within(profitDialog).getByText('USD 10.00')).toBeInTheDocument();
 
     // The open sheet layers an inert region over the table, so dismiss it
     // before opening the next drawer.
@@ -342,5 +345,142 @@ describe('ProductsPage', () => {
     // The table price cell renders the same range, so scope to the drawer.
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText('USD 20.00 – 30.00')).toBeInTheDocument();
+  });
+
+  it('opens the listings drawer and groups listings by platform', async () => {
+    const listing = (overrides: Record<string, unknown>) => ({
+      imageUrls: [],
+      attributes: {},
+      firstSeenAt: '2026-12-01T00:00:00.000Z',
+      lastSeenAt: '2026-12-01T00:00:00.000Z',
+      ...overrides,
+    });
+    useIpcQueryMock.mockImplementation((channel: string) => {
+      if (channel === 'products.list') return queryResult({ items: [row], total: 1 });
+      if (channel === 'products.listMatches') return queryResult({ groups: [], total: 0 });
+      if (channel === 'platforms.list') return queryResult([]);
+      if (channel === 'products.get') {
+        return queryResult({
+          product: {
+            id: 'p1',
+            canonicalName: 'Linen tote',
+            productType: 'unknown',
+            attributes: {},
+            status: 'provisional',
+            decision: 'watch',
+            createdAt: '2026-12-01T00:00:00.000Z',
+            updatedAt: '2026-12-01T00:00:00.000Z',
+          },
+          listings: [
+            listing({
+              id: 'l1',
+              platform: 'etsy',
+              externalId: 'etsy-1',
+              url: 'https://www.etsy.com/listing/1',
+              title: 'Linen bag one',
+              price: 12.5,
+              currency: 'USD',
+              seller: { id: 's1', name: 'Linen Studio' },
+            }),
+            listing({
+              id: 'l2',
+              platform: 'etsy',
+              externalId: 'etsy-2',
+              url: 'https://www.etsy.com/listing/2',
+              title: 'Linen bag two',
+              price: 20,
+              currency: 'USD',
+              seller: { id: 's2', shopUrl: 'https://www.etsy.com/shop/LinenShop' },
+            }),
+            listing({
+              id: 'l3',
+              platform: 'temu',
+              externalId: 'temu-1',
+              url: 'https://www.temu.com/listing/3',
+              title: 'Temu tote',
+              price: 9.99,
+              currency: 'USD',
+            }),
+          ],
+          keywords: [],
+          competitors: [],
+          opportunities: [],
+          pendingMatches: [],
+          summary: row,
+          evidenceIds: [],
+          warnings: [],
+        });
+      }
+      return queryResult(undefined);
+    });
+
+    render(
+      <I18nProvider initialLocale="en">
+        <ProductsPage />
+      </I18nProvider>,
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: 'View listings for Linen tote' }));
+    const dialog = await screen.findByRole('dialog');
+
+    // Grouped by platform with counts: two on etsy, one on temu.
+    expect(within(dialog).getByText('etsy · 2 listings')).toBeInTheDocument();
+    expect(within(dialog).getByText('temu · 1 listings')).toBeInTheDocument();
+
+    // Titles, prices and seller names.
+    expect(within(dialog).getByText('Linen bag one')).toBeInTheDocument();
+    expect(within(dialog).getByText('Linen bag two')).toBeInTheDocument();
+    expect(within(dialog).getByText('Temu tote')).toBeInTheDocument();
+    expect(within(dialog).getByText('USD 12.50')).toBeInTheDocument();
+    expect(within(dialog).getByText('USD 20.00')).toBeInTheDocument();
+    expect(within(dialog).getByText('USD 9.99')).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Linen Studio' })).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'LinenShop' })).toBeInTheDocument();
+  });
+
+  it('shows honest empty states in the listings and profit drawers', async () => {
+    useIpcQueryMock.mockImplementation((channel: string) => {
+      if (channel === 'products.list') return queryResult({ items: [row], total: 1 });
+      if (channel === 'products.listMatches') return queryResult({ groups: [], total: 0 });
+      if (channel === 'platforms.list') return queryResult([]);
+      if (channel === 'products.get') {
+        return queryResult({
+          product: {
+            id: 'p1',
+            canonicalName: 'Linen tote',
+            productType: 'unknown',
+            attributes: {},
+            status: 'provisional',
+            decision: 'watch',
+            createdAt: '2026-12-01T00:00:00.000Z',
+            updatedAt: '2026-12-01T00:00:00.000Z',
+          },
+          listings: [],
+          keywords: [],
+          competitors: [],
+          opportunities: [],
+          pendingMatches: [],
+          summary: row,
+          evidenceIds: [],
+          warnings: [],
+        });
+      }
+      if (channel === 'profit.listScenarios') return queryResult([]);
+      return queryResult(undefined);
+    });
+
+    render(
+      <I18nProvider initialLocale="en">
+        <ProductsPage />
+      </I18nProvider>,
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: 'View listings for Linen tote' }));
+    expect(await screen.findByText('No linked listings')).toBeInTheDocument();
+
+    // Dismiss the inert sheet, then confirm the profit drawer's empty state.
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'View margin for Linen tote' }));
+    expect(await screen.findByText('No profit scenarios')).toBeInTheDocument();
   });
 });

@@ -34,6 +34,10 @@ export function ProfitDrawer({ productId }: { productId: string }) {
               {scenario.input.costs.currency} {scenario.input.sellingPrice.toFixed(2)} ×{' '}
               {scenario.input.quantity}
             </dd>
+            <dt className="text-muted-foreground">{t('products.drawer.profit.cost')}</dt>
+            <dd className="text-right tabular-nums">
+              {scenario.input.costs.currency} {scenario.result.totalVariableCost.toFixed(2)}
+            </dd>
             <dt className="text-muted-foreground">{t('products.drawer.profit.breakEven')}</dt>
             <dd className="text-right tabular-nums">
               {scenario.result.breakEvenPrice.toFixed(2)}
