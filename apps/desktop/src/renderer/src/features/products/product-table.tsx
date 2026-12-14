@@ -93,7 +93,7 @@ export function ProductTable({
     platforms.find((platform) => platform.id === id)?.displayName ?? id;
 
   return (
-    <div className="overflow-hidden rounded-lg border border-border">
+    <div className="shrink-0 overflow-hidden rounded-lg border border-border">
       <Table aria-label={t('products.table.label')}>
         <TableHeader>
           <TableRow>
@@ -269,7 +269,7 @@ export function ProductTable({
                     type="button"
                     variant="link"
                     size="sm"
-                    className="h-auto p-0 tabular-nums"
+                    className="h-auto w-full justify-end p-0 tabular-nums"
                     aria-label={t('products.drawer.price.openAria', { name: row.canonicalName })}
                     onClick={() => {
                       onOpenDrawer({ kind: 'price', product: row });
@@ -286,7 +286,7 @@ export function ProductTable({
                     type="button"
                     variant="link"
                     size="sm"
-                    className="h-auto p-0 tabular-nums"
+                    className="h-auto w-full justify-end p-0 tabular-nums"
                     aria-label={`${row.averageRating === undefined ? (row.reviewCount ?? MISSING_VALUE) : `${row.averageRating.toFixed(1)} ★`} · ${t('products.drawer.reviews.openAria', { name: row.canonicalName })}`}
                     title={
                       row.reviewCount === undefined || row.reviewCoverage >= 1
@@ -321,7 +321,7 @@ export function ProductTable({
                     type="button"
                     variant="link"
                     size="sm"
-                    className="h-auto p-0 tabular-nums"
+                    className="h-auto w-full justify-end p-0 tabular-nums"
                     aria-label={t('products.drawer.opportunity.openAria', {
                       name: row.canonicalName,
                     })}
@@ -341,7 +341,7 @@ export function ProductTable({
                     type="button"
                     variant="link"
                     size="sm"
-                    className="h-auto p-0 tabular-nums"
+                    className="h-auto w-full justify-end p-0 tabular-nums"
                     aria-label={t('products.drawer.profit.openAria', { name: row.canonicalName })}
                     onClick={() => {
                       onOpenDrawer({

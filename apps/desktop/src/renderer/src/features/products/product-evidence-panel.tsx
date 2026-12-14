@@ -51,7 +51,7 @@ export function ProductEvidencePanel({ productId }: ProductEvidencePanelProps) {
       ) : rows.length === 0 ? (
         <EmptyState title={t('products.detail.evidence.empty')} />
       ) : (
-        <div className="overflow-hidden rounded-lg border border-border">
+        <div className="shrink-0 overflow-hidden rounded-lg border border-border">
           <Table aria-label={t('products.detail.evidence.title')}>
             <TableHeader>
               <TableRow>

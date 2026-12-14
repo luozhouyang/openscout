@@ -264,7 +264,7 @@ export function ListingsPage() {
           />
         )
       ) : (
-        <div className="overflow-hidden rounded-lg border border-border">
+        <div className="shrink-0 overflow-hidden rounded-lg border border-border">
           <Table aria-label={t('listings.table.label')}>
             <TableHeader>
               <TableRow>

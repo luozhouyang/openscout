@@ -9,8 +9,16 @@ import { Alert, AlertDescription, AlertTitle } from '@product-scout/ui/component
 import { Badge } from '@product-scout/ui/components/badge';
 import { Button, buttonVariants } from '@product-scout/ui/components/button';
 import { Tabs, TabsList, TabsTrigger } from '@product-scout/ui/components/tabs';
-import { Archive, CircleAlert, Download, GitMerge, RefreshCw } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import {
+  Archive,
+  ChevronLeft,
+  ChevronRight,
+  CircleAlert,
+  Download,
+  GitMerge,
+  RefreshCw,
+} from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
 
 import { EmptyState } from '../components/empty-state';
 import { LoadingState } from '../components/loading-state';
@@ -34,8 +42,10 @@ import { useIpcQuery } from '../hooks/use-ipc-query';
 import { useT } from '../i18n';
 import { invokeIpc } from '../lib/ipc';
 
-/** First page size; the header states how many of the total are shown. */
-const PAGE_SIZE = 100;
+/** Rows per page for the product workspace. */
+const PAGE_SIZE = 50;
+/** The pending-merge queue keeps its own larger first page. */
+const MATCH_QUEUE_LIMIT = 100;
 
 /** Workflow tabs. Pending merges is a queue with its own header entry. */
 const VIEWS: readonly ProductView[] = [
@@ -86,6 +96,84 @@ function csvCell(value: string): string {
   return /[",\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value;
 }
 
+/** A compact page window; the pager never renders more than five numbers. */
+function pageWindow(pageIndex: number, pageCount: number): number[] {
+  if (pageCount <= 7) {
+    return Array.from({ length: pageCount }, (_, index) => index);
+  }
+  const start = Math.max(0, Math.min(pageIndex - 2, pageCount - 5));
+  return Array.from({ length: 5 }, (_, index) => start + index);
+}
+
+interface ProductPagerProps {
+  pageIndex: number;
+  pageCount: number;
+  rangeStart: number;
+  rangeEnd: number;
+  total: number;
+  onPageChange: (page: number) => void;
+}
+
+/** Prev/next plus direct page numbers; hidden when everything fits one page. */
+function ProductPager({
+  pageIndex,
+  pageCount,
+  rangeStart,
+  rangeEnd,
+  total,
+  onPageChange,
+}: ProductPagerProps) {
+  const t = useT();
+  if (pageCount <= 1) {
+    return null;
+  }
+  return (
+    <nav
+      aria-label={t('products.pagination.label')}
+      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border px-3 py-2"
+    >
+      <p className="text-xs text-muted-foreground">
+        {t('products.pagination.range', { start: rangeStart, end: rangeEnd, total })}
+      </p>
+      <div className="flex items-center gap-1">
+        <Button
+          type="button"
+          variant="outline"
+          size="icon-sm"
+          aria-label={t('products.pagination.previous')}
+          disabled={pageIndex === 0}
+          onClick={() => onPageChange(pageIndex - 1)}
+        >
+          <ChevronLeft aria-hidden="true" />
+        </Button>
+        {pageWindow(pageIndex, pageCount).map((page) => (
+          <Button
+            key={page}
+            type="button"
+            size="sm"
+            variant={page === pageIndex ? 'secondary' : 'ghost'}
+            aria-current={page === pageIndex ? 'page' : undefined}
+            aria-label={t('products.pagination.goTo', { page: page + 1 })}
+            onClick={() => onPageChange(page)}
+          >
+            {page + 1}
+          </Button>
+        ))}
+        <Button
+          type="button"
+          variant="outline"
+          size="icon-sm"
+          aria-label={t('products.pagination.next')}
+          disabled={pageIndex >= pageCount - 1}
+          onClick={() => onPageChange(pageIndex + 1)}
+        >
+          <ChevronRight aria-hidden="true" />
+        </Button>
+      </div>
+    </nav>
+  );
+}
+
 /**
  * Product workspace: the decision table, filters, batch actions and the merge
  * review queue. Metrics the read model omits stay visible as em dashes rather
@@ -102,12 +190,13 @@ export function ProductsPage() {
   const [mergeSelection, setMergeSelection] = useState<ProductSummary[] | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [drawerTarget, setDrawerTarget] = useState<EntityDrawerTarget | null>(null);
+  const [pageIndex, setPageIndex] = useState(0);
+  const [exporting, setExporting] = useState(false);
 
-  // A new view or filter produces a different row set; keeping hidden ids in
-  // the selection would make the batch count disagree with the visible table.
+  // Hidden ids from another page or filter must not survive a navigation.
   useEffect(() => {
     setSelectedIds(new Set());
-  }, [view, platformId, keywordId, query, sort]);
+  }, [view, platformId, keywordId, query, sort, pageIndex]);
 
   const platformsQuery = useIpcQuery('platforms.list');
   const platforms: readonly Platform[] = Array.isArray(platformsQuery.data)
@@ -118,7 +207,7 @@ export function ProductsPage() {
 
   const listInput: ProductListInput & { includeArchived?: boolean } = {
     limit: PAGE_SIZE,
-    offset: 0,
+    offset: pageIndex * PAGE_SIZE,
     sort,
     ...(platformId === '' ? {} : { platformId }),
     ...(keywordId === '' ? {} : { keywordId }),
@@ -130,7 +219,7 @@ export function ProductsPage() {
   });
   const matchQueue = useIpcQuery(
     'products.listMatches',
-    { limit: PAGE_SIZE },
+    { limit: MATCH_QUEUE_LIMIT },
     {
       enabled: view === 'pendingMerges',
     },
@@ -141,8 +230,21 @@ export function ProductsPage() {
   const archivedView = view === 'archived';
   const items = listQuery.data?.items ?? [];
   const total = listQuery.data?.total ?? 0;
+  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const rangeStart = total === 0 ? 0 : pageIndex * PAGE_SIZE + 1;
+  const rangeEnd = pageIndex * PAGE_SIZE + items.length;
   const pendingTotal = badgeQuery.data?.total ?? 0;
   const selectedRows = items.filter((row) => selectedIds.has(row.id));
+
+  // A refetch can shrink the result set; never leave the user on a dead page.
+  useEffect(() => {
+    if (listQuery.data === undefined) {
+      return;
+    }
+    if (pageIndex > pageCount - 1) {
+      setPageIndex(pageCount - 1);
+    }
+  }, [listQuery.data, pageIndex, pageCount]);
 
   const refetchAll = (): void => {
     void listQuery.refetch();
@@ -151,10 +253,17 @@ export function ProductsPage() {
     void keywordFacetsQuery.refetch();
   };
 
+  // Stable identity: ProductFilters debounces against this callback.
+  const handleSearch = useCallback((value: string | undefined): void => {
+    setQuery(value);
+    setPageIndex(0);
+  }, []);
+
   const clearFilters = (): void => {
     setPlatformId('');
     setKeywordId('');
     setQuery(undefined);
+    setPageIndex(0);
   };
 
   const toggleRow = (id: string): void => {
@@ -228,43 +337,80 @@ export function ProductsPage() {
     return result;
   };
 
-  const exportCsv = (): void => {
-    if (typeof URL.createObjectURL !== 'function') {
+  const goToPage = (next: number): void => {
+    setPageIndex(next);
+    setMergeSelection(null);
+    setActionError(null);
+    document.getElementById('products-table')?.scrollIntoView?.({ block: 'start' });
+  };
+
+  const exportCsv = async (): Promise<void> => {
+    if (typeof URL.createObjectURL !== 'function' || exporting) {
       return;
     }
-    const header = [
-      t('products.columns.product'),
-      t('products.columns.status'),
-      t('products.filters.decision'),
-      t('products.columns.platforms'),
-      t('products.columns.price'),
-      t('products.columns.reviews'),
-      t('products.columns.opportunity'),
-      t('products.columns.margin'),
-      t('products.columns.lastSeen'),
-    ];
-    const lines = [
-      header,
-      ...items.map((row) => [
-        row.canonicalName,
-        row.status,
-        row.decision,
-        row.platforms.join(' | '),
-        row.priceRanges.map((range) => `${range.currency} ${range.min}-${range.max}`).join(' | '),
-        row.reviewCount === undefined ? '' : String(row.reviewCount),
-        row.opportunityScore === undefined ? '' : String(row.opportunityScore),
-        row.profitMargin === undefined ? '' : String(row.profitMargin),
-        row.lastSeenAt ?? '',
-      ]),
-    ];
-    const csv = lines.map((cells) => cells.map(csvCell).join(',')).join('\n');
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `products-${new Date().toISOString().slice(0, 10)}.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
+    setExporting(true);
+    setActionError(null);
+    try {
+      // Export the whole filtered result set, not just the visible page.
+      const exported: ProductSummary[] = [];
+      let offset = 0;
+      let resultTotal = Number.POSITIVE_INFINITY;
+      while (offset < resultTotal) {
+        const page = await invokeIpc('products.list', {
+          ...listInput,
+          limit: 100,
+          offset,
+        });
+        exported.push(...page.items);
+        resultTotal = page.total;
+        if (page.items.length === 0) {
+          break;
+        }
+        offset += page.items.length;
+      }
+
+      const header = [
+        t('products.columns.product'),
+        t('products.columns.status'),
+        t('products.filters.decision'),
+        t('products.columns.platforms'),
+        t('products.columns.price'),
+        t('products.columns.reviews'),
+        t('products.columns.opportunity'),
+        t('products.columns.margin'),
+        t('products.columns.lastSeen'),
+      ];
+      const lines = [
+        header,
+        ...exported.map((row) => [
+          row.canonicalName,
+          row.status,
+          row.decision,
+          row.platforms.join(' | '),
+          row.priceRanges.map((range) => `${range.currency} ${range.min}-${range.max}`).join(' | '),
+          row.reviewCount === undefined ? '' : String(row.reviewCount),
+          row.opportunityScore === undefined ? '' : String(row.opportunityScore),
+          row.profitMargin === undefined ? '' : String(row.profitMargin),
+          row.lastSeenAt ?? '',
+        ]),
+      ];
+      const csv = lines.map((cells) => cells.map(csvCell).join(',')).join('\n');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `products-${new Date().toISOString().slice(0, 10)}.csv`;
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (caught) {
+      setActionError(
+        t('products.actions.error.export', {
+          message: caughtMessage(caught, t('products.actions.error.fallback')),
+        }),
+      );
+    } finally {
+      setExporting(false);
+    }
   };
 
   const mergeLabels: MergeReviewLabels = {
@@ -307,6 +453,8 @@ export function ProductsPage() {
                 aria-pressed={view === MERGE_VIEW}
                 onClick={() => {
                   setView(view === MERGE_VIEW ? 'all' : MERGE_VIEW);
+                  setPageIndex(0);
+                  setMergeSelection(null);
                 }}
               >
                 <GitMerge aria-hidden="true" />
@@ -329,6 +477,7 @@ export function ProductsPage() {
         value={view === MERGE_VIEW ? '' : view}
         onValueChange={(value) => {
           setView(value as ProductView);
+          setPageIndex(0);
           setMergeSelection(null);
           setActionError(null);
         }}
@@ -359,6 +508,7 @@ export function ProductsPage() {
               size="sm"
               onClick={() => {
                 setView('all');
+                setPageIndex(0);
               }}
             >
               {t('products.merge.back')}
@@ -376,33 +526,42 @@ export function ProductsPage() {
           <ProductFilters
             platforms={platforms}
             platformId={platformId}
-            onPlatformChange={setPlatformId}
+            onPlatformChange={(value) => {
+              setPlatformId(value);
+              setPageIndex(0);
+            }}
             keywordId={keywordId}
             keywordFacets={keywordFacets}
-            onKeywordChange={setKeywordId}
+            onKeywordChange={(value) => {
+              setKeywordId(value);
+              setPageIndex(0);
+            }}
             sort={sort}
-            onSortChange={setSort}
+            onSortChange={(value) => {
+              setSort(value);
+              setPageIndex(0);
+            }}
             query={query}
-            onSearch={setQuery}
+            onSearch={handleSearch}
             onClearAll={clearFilters}
           />
 
           {listQuery.data === undefined ? null : (
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-xs text-muted-foreground">
-                {total > items.length
-                  ? t('products.countLimited', { count: total, shown: items.length })
-                  : t('products.count', { count: total })}
+                {t('products.count', { count: total })}
               </p>
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
-                disabled={items.length === 0}
-                onClick={exportCsv}
+                disabled={items.length === 0 || exporting}
+                onClick={() => {
+                  void exportCsv();
+                }}
               >
                 <Download aria-hidden="true" />
-                {t('products.actions.exportCsv')}
+                {exporting ? t('products.actions.exporting') : t('products.actions.exportCsv')}
               </Button>
             </div>
           )}
@@ -551,6 +710,7 @@ export function ProductsPage() {
                     size="sm"
                     onClick={() => {
                       setView('all');
+                      setPageIndex(0);
                     }}
                   >
                     {t('products.empty.viewAction')}
@@ -572,15 +732,31 @@ export function ProductsPage() {
               />
             )
           ) : (
-            <ProductTable
-              rows={items}
-              onKeywordSelect={setKeywordId}
-              platforms={platforms}
-              selectedIds={selectedIds}
-              onToggleRow={toggleRow}
-              onToggleAll={toggleAll}
-              onOpenDrawer={setDrawerTarget}
-            />
+            <div className="flex flex-col gap-3">
+              <div id="products-table">
+                <ProductTable
+                  rows={items}
+                  onKeywordSelect={(value) => {
+                    setKeywordId(value);
+                    setPageIndex(0);
+                  }}
+                  platforms={platforms}
+                  selectedIds={selectedIds}
+                  onToggleRow={toggleRow}
+                  onToggleAll={toggleAll}
+                  onOpenDrawer={setDrawerTarget}
+                />
+              </div>
+              <ProductPager
+                pageIndex={pageIndex}
+                pageCount={pageCount}
+                rangeStart={rangeStart}
+                rangeEnd={rangeEnd}
+                total={total}
+                onPageChange={goToPage}
+              />
+              {selectedRows.length === 0 ? null : <div className="h-16" aria-hidden="true" />}
+            </div>
           )}
         </>
       )}

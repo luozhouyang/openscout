@@ -21,7 +21,7 @@ function formatGeneratedAt(value: string): string {
 function ReportTable({ reports }: { reports: readonly ResearchReport[] }) {
   const t = useT();
   return (
-    <div className="overflow-hidden rounded-lg border border-border">
+    <div className="shrink-0 overflow-hidden rounded-lg border border-border">
       <Table aria-label={t('products.detail.reports.title')}>
         <TableHeader>
           <TableRow>

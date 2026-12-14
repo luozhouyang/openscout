@@ -211,6 +211,36 @@ describe('ProductsPage', () => {
     );
   });
 
+  it('pages the product table and keeps the offset in the query', async () => {
+    const user = userEvent.setup();
+    useIpcQueryMock.mockImplementation((channel: string) => {
+      if (channel === 'products.list') return queryResult({ items: [row], total: 120 });
+      if (channel === 'products.listMatches') return queryResult({ groups: [], total: 0 });
+      if (channel === 'platforms.list') return queryResult([]);
+      if (channel === 'products.listKeywordFacets') return queryResult([]);
+      return queryResult(undefined);
+    });
+
+    render(
+      <I18nProvider initialLocale="en">
+        <ProductsPage />
+      </I18nProvider>,
+    );
+
+    expect(screen.getByText('Rows 1–1 of 120')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Next page' }));
+
+    await waitFor(() => {
+      expect(useIpcQueryMock).toHaveBeenCalledWith(
+        'products.list',
+        expect.objectContaining({ limit: 50, offset: 50 }),
+        expect.anything(),
+      );
+    });
+    expect(screen.getByRole('button', { name: 'Page 2' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByText('Rows 51–51 of 120')).toBeInTheDocument();
+  });
+
   it('shows an honest empty state', () => {
     useIpcQueryMock.mockImplementation((channel: string) =>
       channel === 'products.list'

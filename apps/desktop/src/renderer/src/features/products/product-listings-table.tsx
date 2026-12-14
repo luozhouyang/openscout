@@ -91,7 +91,7 @@ export function ProductListingsTable({
       {listings.length === 0 ? (
         <EmptyState title={t('products.detail.overview.listings.empty')} />
       ) : (
-        <div className="overflow-hidden rounded-lg border border-border">
+        <div className="shrink-0 overflow-hidden rounded-lg border border-border">
           <Table aria-label={t('products.detail.overview.listings.title')}>
             <TableHeader>
               <TableRow>

@@ -10,11 +10,16 @@ interface PageShellProps {
   className?: string;
 }
 
-/** Standard route content container: scrollable, padded, full-height column. */
+/**
+ * Standard route content container: the outer element owns vertical scrolling
+ * and the inner column lays out the page. Keeping the scroll container as a
+ * block avoids flex items (cards, tables) shrinking and clipping their content
+ * when the page is taller than the viewport.
+ */
 export function PageShell({ children, className }: PageShellProps) {
   return (
-    <div className={cn('flex flex-1 flex-col gap-6 overflow-y-auto p-6', className)}>
-      {children}
+    <div className="min-h-0 flex-1 overflow-y-auto p-6">
+      <div className={cn('flex min-h-full flex-col gap-6', className)}>{children}</div>
     </div>
   );
 }

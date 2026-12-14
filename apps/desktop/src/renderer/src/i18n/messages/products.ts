@@ -64,7 +64,6 @@ export const zh: Record<string, string> = {
   'filters.refresh': '刷新',
 
   count: '共 {count} 个产品',
-  countLimited: '共 {count} 个产品，显示前 {shown} 个',
 
   'table.label': '产品列表',
 
@@ -160,6 +159,13 @@ export const zh: Record<string, string> = {
   'actions.error.decision': '无法更新所选产品的决策：{message}',
   'actions.error.archive': '无法归档所选产品：{message}',
   'actions.error.title': '操作失败',
+  'actions.error.export': '无法导出 CSV：{message}',
+  'actions.exporting': '正在导出…',
+  'pagination.label': '产品分页',
+  'pagination.previous': '上一页',
+  'pagination.next': '下一页',
+  'pagination.range': '第 {start}–{end} 条，共 {total} 条',
+  'pagination.goTo': '第 {page} 页',
   'actions.error.fallback': '操作失败，请重试。',
 
   'merge.title': '合并审核',
@@ -484,7 +490,6 @@ export const en: Record<string, string> = {
   'filters.refresh': 'Refresh',
 
   count: '{count} products',
-  countLimited: '{count} products, showing the first {shown}',
 
   'table.label': 'Products',
 
@@ -582,6 +587,13 @@ export const en: Record<string, string> = {
   'actions.error.decision': 'Could not update the selected products: {message}',
   'actions.error.archive': 'Could not archive the selected products: {message}',
   'actions.error.title': 'Action failed',
+  'actions.error.export': 'Could not export CSV: {message}',
+  'actions.exporting': 'Exporting…',
+  'pagination.label': 'Product pagination',
+  'pagination.previous': 'Previous page',
+  'pagination.next': 'Next page',
+  'pagination.range': 'Rows {start}–{end} of {total}',
+  'pagination.goTo': 'Page {page}',
   'actions.error.fallback': 'The action failed. Try again.',
 
   'merge.title': 'Merge review',
