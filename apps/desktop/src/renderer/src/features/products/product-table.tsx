@@ -10,7 +10,7 @@ import {
   TableRow,
 } from '@product-scout/ui/components/table';
 
-import { ImageOff } from 'lucide-react';
+import { ImageOff, Star } from 'lucide-react';
 import { useState } from 'react';
 
 import { useT } from '../../i18n';
@@ -67,6 +67,8 @@ interface ProductTableProps {
   onToggleRow: (id: string) => void;
   onToggleAll: (selected: boolean) => void;
   onOpenDrawer: (target: EntityDrawerTarget) => void;
+  /** Applies a keyword filter when a row keyword chip is clicked. */
+  onKeywordSelect?: ((keywordId: string) => void) | undefined;
 }
 
 /**
@@ -80,6 +82,7 @@ export function ProductTable({
   onToggleRow,
   onToggleAll,
   onOpenDrawer,
+  onKeywordSelect,
 }: ProductTableProps) {
   const t = useT();
   const allSelected = rows.length > 0 && rows.every((row) => selectedIds.has(row.id));
@@ -148,6 +151,36 @@ export function ProductTable({
                           <Badge variant="outline">{t('products.views.provisional')}</Badge>
                         ) : null}
                       </div>
+                      {row.keywords === undefined || row.keywords.length === 0 ? null : (
+                        <div className="mt-1 flex flex-wrap items-center gap-1">
+                          {row.keywords.slice(0, 2).map((keyword) => (
+                            <button
+                              key={keyword.keywordId}
+                              type="button"
+                              className={`rounded-full border px-1.5 py-0.5 text-[11px] text-muted-foreground hover:text-foreground ${
+                                keyword.status === 'confirmed'
+                                  ? 'border-border'
+                                  : 'border-dashed border-border'
+                              }`}
+                              title={t(
+                                keyword.status === 'confirmed'
+                                  ? 'products.keywords.confirmed'
+                                  : 'products.keywords.proposed',
+                              )}
+                              onClick={() => {
+                                onKeywordSelect?.(keyword.keywordId);
+                              }}
+                            >
+                              {keyword.term}
+                            </button>
+                          ))}
+                          {row.keywords.length > 2 ? (
+                            <span className="text-[11px] text-muted-foreground">
+                              +{row.keywords.length - 2}
+                            </span>
+                          ) : null}
+                        </div>
+                      )}
                     </div>
                   </div>
                 </TableCell>
@@ -245,7 +278,7 @@ export function ProductTable({
                     variant="link"
                     size="sm"
                     className="h-auto p-0 tabular-nums"
-                    aria-label={`${row.reviewCount ?? MISSING_VALUE} · ${t('products.drawer.reviews.openAria', { name: row.canonicalName })}`}
+                    aria-label={`${row.averageRating === undefined ? (row.reviewCount ?? MISSING_VALUE) : `${row.averageRating.toFixed(1)} ★`} · ${t('products.drawer.reviews.openAria', { name: row.canonicalName })}`}
                     title={
                       row.reviewCount === undefined || row.reviewCoverage >= 1
                         ? undefined
@@ -261,7 +294,17 @@ export function ProductTable({
                       });
                     }}
                   >
-                    {row.reviewCount ?? MISSING_VALUE}
+                    {row.averageRating === undefined ? (
+                      (row.reviewCount ?? MISSING_VALUE)
+                    ) : (
+                      <span className="flex items-center gap-1">
+                        <Star className="size-3 fill-current" aria-hidden="true" />
+                        {row.averageRating.toFixed(1)}
+                        {row.reviewCount === undefined ? null : (
+                          <span className="text-xs text-muted-foreground">({row.reviewCount})</span>
+                        )}
+                      </span>
+                    )}
                   </Button>
                 </TableCell>
                 <TableCell className="tabular-nums">

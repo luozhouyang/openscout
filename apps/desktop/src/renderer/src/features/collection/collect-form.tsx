@@ -22,6 +22,7 @@ import { useState, type FormEvent } from 'react';
 
 import { useT } from '../../i18n';
 import { invokeIpc } from '../../lib/ipc';
+import { DEFAULT_MARKET_ID, MARKET_OPTIONS } from '../market/market-charts';
 import { describeCaptureError } from '../social/capture-errors';
 
 type CollectMode = 'search' | 'link';
@@ -76,6 +77,7 @@ export function CollectForm({ onStarted }: CollectFormProps) {
 
   const [mode, setMode] = useState<CollectMode>('search');
   const [platform, setPlatform] = useState<CollectPlatform>('etsy');
+  const [marketId, setMarketId] = useState<string>(DEFAULT_MARKET_ID);
   const [keyword, setKeyword] = useState('');
   const [url, setUrl] = useState('');
 
@@ -100,7 +102,7 @@ export function CollectForm({ onStarted }: CollectFormProps) {
       } else if (trimmedKeyword.length > KEYWORD_MAX_LENGTH) {
         nextErrors.keyword = t('collection.form.validation.keywordTooLong');
       } else {
-        input = { goal: trimmedKeyword, platforms: [platform], mode: 'search' };
+        input = { goal: trimmedKeyword, platforms: [platform], mode: 'search', marketId };
       }
     } else {
       const detected = trimmedUrl === '' ? undefined : platformForCollectUrl(trimmedUrl);
@@ -203,25 +205,43 @@ export function CollectForm({ onStarted }: CollectFormProps) {
             </div>
 
             {mode === 'search' ? (
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="collection-keyword">{t('collection.form.keyword')}</Label>
-                <Input
-                  id="collection-keyword"
-                  value={keyword}
-                  placeholder={t('collection.form.keywordPlaceholder')}
-                  autoComplete="off"
-                  spellCheck={false}
-                  maxLength={KEYWORD_MAX_LENGTH}
-                  aria-invalid={errors.keyword === undefined ? undefined : true}
-                  aria-describedby={
-                    errors.keyword === undefined ? undefined : 'collection-keyword-error'
-                  }
-                  onChange={(event) => {
-                    setKeyword(event.target.value);
-                    setErrors((current) => withoutError(current, 'keyword'));
-                  }}
-                />
-                <FieldError id="collection-keyword-error" message={errors.keyword} />
+              <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_10rem]">
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="collection-keyword">{t('collection.form.keyword')}</Label>
+                  <Input
+                    id="collection-keyword"
+                    value={keyword}
+                    placeholder={t('collection.form.keywordPlaceholder')}
+                    autoComplete="off"
+                    spellCheck={false}
+                    maxLength={KEYWORD_MAX_LENGTH}
+                    aria-invalid={errors.keyword === undefined ? undefined : true}
+                    aria-describedby={
+                      errors.keyword === undefined ? undefined : 'collection-keyword-error'
+                    }
+                    onChange={(event) => {
+                      setKeyword(event.target.value);
+                      setErrors((current) => withoutError(current, 'keyword'));
+                    }}
+                  />
+                  <FieldError id="collection-keyword-error" message={errors.keyword} />
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="collection-market">{t('collection.form.market')}</Label>
+                  <select
+                    id="collection-market"
+                    className={selectClassName}
+                    value={marketId}
+                    onChange={(event) => setMarketId(event.target.value)}
+                  >
+                    {MARKET_OPTIONS.map((market) => (
+                      <option key={market.id} value={market.id}>
+                        {market.name}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="text-xs text-muted-foreground">{t('collection.form.marketHelp')}</p>
+                </div>
               </div>
             ) : (
               <div className="flex flex-col gap-1.5">

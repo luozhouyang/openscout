@@ -40,6 +40,7 @@ describe('createCoreContainer live product grouping', () => {
     const task = await container.collectionService.createTask({
       goal: 'wall art',
       platforms: ['etsy'],
+      marketId: 'US',
     });
 
     await container.collectionService.handleResult({
@@ -73,11 +74,15 @@ describe('createCoreContainer live product grouping', () => {
     expect(
       container.repositories.listings.findByPlatformExternalId('etsy', 'live-1')?.productId,
     ).toBeDefined();
+    const collected = container.products
+      .list({ limit: 10, offset: 0 })
+      .items.find((product) => product.canonicalName === 'Live collected listing');
+    expect(collected?.keywords).toEqual([
+      expect.objectContaining({ term: 'wall art', status: 'proposed' }),
+    ]);
     expect(
-      container.products
-        .list({ limit: 10, offset: 0 })
-        .items.some((product) => product.canonicalName === 'Live collected listing'),
-    ).toBe(true);
+      container.repositories.keywords.listKeywords('US').map((keyword) => keyword.term),
+    ).toEqual(['wall art']);
     container.close();
   });
 });

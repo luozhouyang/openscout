@@ -114,6 +114,7 @@ function trustedRouter(services: IpcServices = {}, options: IpcRouterOptions = {
 function productsServiceStub() {
   return {
     list: vi.fn(() => ({ items: [], total: 0 })),
+    listKeywordFacets: vi.fn(() => []),
     get: vi.fn(),
     update: vi.fn(),
     merge: vi.fn(),

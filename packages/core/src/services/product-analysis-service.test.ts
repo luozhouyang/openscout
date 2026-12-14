@@ -94,13 +94,14 @@ function addListing(
 
 function addObservation(
   listingId: string,
-  input: { reviewCount?: number; price?: number; evidenceId?: string },
+  input: { reviewCount?: number; rating?: number; price?: number; evidenceId?: string },
 ): void {
   observations.insert({
     id: `obs-${listingId}`,
     listingId,
     observedAt: '2026-10-01T00:00:00.000Z',
     ...(input.reviewCount === undefined ? {} : { reviewCount: input.reviewCount }),
+    ...(input.rating === undefined ? {} : { rating: input.rating }),
     ...(input.price === undefined ? {} : { price: input.price }),
     ...(input.evidenceId === undefined ? {} : { evidenceId: input.evidenceId }),
     sourceId: 'fixture-source',
@@ -677,14 +678,44 @@ describe('ProductAnalysisService customer analysis', () => {
 });
 
 describe('ProductAnalysisService.getReviewSummary', () => {
-  it('returns insufficient_data without collected reviews', async () => {
+  it('returns insufficient_data without collected reviews or a declared rating', async () => {
     const summary = await service.getReviewSummary('p1');
     expect(summary.status).toBe('insufficient_data');
     expect(summary.collectedReviewCount).toBe(0);
     expect(summary.averageRating).toBeUndefined();
+    expect(summary.declaredAverageRating).toBeUndefined();
     expect(summary.ratingDistribution).toEqual([]);
     expect(summary.themes).toEqual([]);
     expect(summary.warnings).toContain('product.reviewsMissing');
+  });
+
+  it('reports the declared average rating before any review row is collected', async () => {
+    addObservation('l1', { rating: 4.5, reviewCount: 20 });
+
+    const summary = await service.getReviewSummary('p1');
+
+    expect(summary.declaredAverageRating).toBe(4.5);
+    expect(summary.declaredReviewCount).toBe(20);
+    expect(summary.collectedReviewCount).toBe(0);
+    expect(summary.averageRating).toBeUndefined();
+    expect(summary.status).toBe('partial');
+    expect(summary.warnings).toContain('product.reviewsMissing');
+  });
+
+  it('pages collected review rows with their listing context', async () => {
+    addReview({ id: 'r1', listingId: 'l1', rating: 5, content: 'Newest' });
+    addReview({ id: 'r2', listingId: 'l1', rating: 4, content: 'Older' });
+
+    const page = await service.listReviews('p1', { limit: 1, offset: 0 });
+
+    expect(page.total).toBe(2);
+    expect(page.items).toHaveLength(1);
+    expect(page.items[0]).toMatchObject({
+      platform: 'etsy',
+      listingTitle: 'Linen tote',
+      listingUrl: 'https://e.test/l1',
+      content: 'Newest',
+    });
   });
 
   it('averages rated reviews, reports declared counts and extracts evidence-backed themes', async () => {

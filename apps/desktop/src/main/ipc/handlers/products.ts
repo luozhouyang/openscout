@@ -8,6 +8,7 @@ import type {
   ProductCustomerAnalysis,
   ProductDemandAnalysis,
   ProductDetail,
+  ProductKeywordFacet,
   ProductKeywordLink,
   ProductListInput,
   ProductListResult,
@@ -15,6 +16,7 @@ import type {
   ProductOpportunityLink,
   ProductRecord,
   ProductResolveMatchInput,
+  ProductReviewListResult,
   ProductReviewSummary,
   ProductSuggestion,
   ProductUpdateCompetitorsInput,
@@ -42,6 +44,7 @@ import { resolveMarket } from './market';
 
 export const PRODUCT_IPC_CHANNELS = [
   'products.list',
+  'products.listKeywordFacets',
   'products.get',
   'products.update',
   'products.merge',
@@ -60,6 +63,7 @@ export const PRODUCT_IPC_CHANNELS = [
   'products.getCompetitionAnalysis',
   'products.getCustomerAnalysis',
   'products.getReviewSummary',
+  'products.getReviews',
 ] as const;
 
 export type ProductIpcChannel = (typeof PRODUCT_IPC_CHANNELS)[number];
@@ -78,6 +82,7 @@ export type ProductUpdatePatch = Omit<ProductUpdateInput, 'id'>;
  */
 export interface ProductsServicePort {
   list(input: ProductListInput): ProductListResult;
+  listKeywordFacets(): ProductKeywordFacet[];
   get(id: string): ProductDetail | undefined;
   update(id: string, patch: ProductUpdatePatch): ProductRecord;
   merge(targetId: string, sourceIds: readonly string[]): ProductRecord;
@@ -120,6 +125,10 @@ export interface ProductsAnalysisPort {
     market: Market;
   }): Promise<ProductCustomerAnalysis>;
   getReviewSummary(productId: string): Promise<ProductReviewSummary>;
+  listReviews(
+    productId: string,
+    options?: { limit?: number | undefined; offset?: number | undefined },
+  ): Promise<ProductReviewListResult>;
 }
 
 export function createProductsIpcHandlers(deps: {
@@ -146,6 +155,7 @@ export function createProductsIpcHandlers(deps: {
 
   return {
     'products.list': async (input) => deps.products.list(input),
+    'products.listKeywordFacets': async () => deps.products.listKeywordFacets(),
     'products.get': async (input) => requireDetail(input.id),
     'products.update': async (input) => {
       const { id, ...patch } = input;
@@ -186,5 +196,10 @@ export function createProductsIpcHandlers(deps: {
       }),
     'products.getReviewSummary': async (input) =>
       requireAnalysis().getReviewSummary(input.productId),
+    'products.getReviews': async (input) =>
+      requireAnalysis().listReviews(input.productId, {
+        ...(input.limit === undefined ? {} : { limit: input.limit }),
+        ...(input.offset === undefined ? {} : { offset: input.offset }),
+      }),
   };
 }

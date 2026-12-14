@@ -36,7 +36,11 @@ export function ReviewSummaryDrawer({ productId }: { productId: string }) {
   if (data === undefined) {
     return <p className="text-sm text-muted-foreground">{t('products.drawer.loading')}</p>;
   }
-  if (data.status === 'insufficient_data') {
+  if (
+    data.status === 'insufficient_data' &&
+    data.declaredAverageRating === undefined &&
+    data.declaredReviewCount === undefined
+  ) {
     return (
       <EmptyState
         title={t('products.drawer.reviews.empty.title')}
@@ -52,6 +56,14 @@ export function ReviewSummaryDrawer({ productId }: { productId: string }) {
   return (
     <div className="flex flex-col gap-5">
       <dl className="grid grid-cols-2 gap-3">
+        <div>
+          <dt className="text-xs text-muted-foreground">{t('products.reviews.platformRating')}</dt>
+          <dd className="text-lg font-semibold tabular-nums">
+            {data.declaredAverageRating === undefined
+              ? MISSING_VALUE
+              : data.declaredAverageRating.toFixed(1)}
+          </dd>
+        </div>
         <div>
           <dt className="text-xs text-muted-foreground">{t('products.drawer.reviews.average')}</dt>
           <dd className="text-lg font-semibold tabular-nums">

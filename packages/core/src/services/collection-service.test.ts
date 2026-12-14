@@ -291,6 +291,92 @@ describe('CollectionService', () => {
     });
   });
 
+  it('dispatches a reviews capture on the reviews url', async () => {
+    let sent: CollectionTransportRequest | undefined;
+    const sendTask = vi.fn(async (request: CollectionTransportRequest) => {
+      sent = request;
+      return { taskId: 'ext-etsy-reviews', chunkCount: 0 };
+    });
+    const reviews = new CollectionService({
+      database: handle,
+      transport: { sendTask },
+      now: () => new Date(NOW),
+      createId: createIds('reviews'),
+    });
+
+    const task = await reviews.createTask({
+      goal: 'Linen tote reviews',
+      platforms: ['etsy'],
+      mode: 'reviews',
+      url: 'https://www.etsy.com/listing/1',
+    });
+
+    await reviews.start(task.id);
+    await reviews.whenIdle(task.id);
+
+    expect(sendTask).toHaveBeenCalledWith(
+      expect.objectContaining({
+        taskId: `${task.id}::etsy`,
+        platform: 'etsy',
+        action: 'reviews',
+        url: 'https://www.etsy.com/listing/1',
+        maxPages: 3,
+        maxItems: 100,
+      }),
+    );
+    expect(sent?.query).toBeUndefined();
+  });
+
+  it('notifies the keyword linker with search results and their market', async () => {
+    const onListingsIngested = vi.fn();
+    const search = new CollectionService({
+      database: handle,
+      now: () => new Date(NOW),
+      createId: createIds('keyword'),
+      onListingsIngested,
+    });
+
+    const task = await search.createTask({
+      goal: 'wall art',
+      platforms: ['etsy'],
+      marketId: 'US',
+    });
+    await search.handleResult(payload({ taskId: `${task.id}::etsy` }));
+
+    expect(onListingsIngested).toHaveBeenCalledWith({
+      taskId: task.id,
+      platform: 'etsy',
+      term: 'wall art',
+      marketId: 'US',
+      listingExternalIds: ['123'],
+    });
+  });
+
+  it('does not treat a link capture as a keyword source', async () => {
+    const onListingsIngested = vi.fn();
+    const link = new CollectionService({
+      database: handle,
+      now: () => new Date(NOW),
+      createId: createIds('link-keyword'),
+      onListingsIngested,
+    });
+
+    const task = await link.createTask({
+      goal: 'https://www.etsy.com/listing/123',
+      platforms: ['etsy'],
+      mode: 'link',
+      url: 'https://www.etsy.com/listing/123',
+    });
+    await link.handleResult(
+      payload({
+        taskId: `${task.id}::etsy`,
+        pageUrl: 'https://www.etsy.com/listing/123',
+      }),
+    );
+
+    expect(onListingsIngested).not.toHaveBeenCalled();
+  });
+
   it('still dispatches a keyword search with the built search URL', async () => {
     let sent: CollectionTransportRequest | undefined;
     const sendTask = vi.fn(async (request: CollectionTransportRequest) => {

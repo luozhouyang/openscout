@@ -21,16 +21,26 @@ import { ProductEvidencePanel } from '../features/products/product-evidence-pane
 import { ProductOverview } from '../features/products/product-overview';
 import { ProductQuotesPanel } from '../features/products/product-quotes-panel';
 import { ProductReportsPanel } from '../features/products/product-reports-panel';
+import { ProductReviewsPanel } from '../features/products/product-reviews-panel';
 import { ProductSocialPanel } from '../features/products/product-social-panel';
 import { useIpcQuery } from '../hooks/use-ipc-query';
 import { useT } from '../i18n';
 import { sellerDisplayName } from '../features/products/seller-display';
 import { ProfitCalculator } from '../features/profit/profit-calculator';
 
-type TabKey = 'overview' | 'demand' | 'competition' | 'customer' | 'profit' | 'social' | 'reports';
+type TabKey =
+  | 'overview'
+  | 'reviews'
+  | 'demand'
+  | 'competition'
+  | 'customer'
+  | 'profit'
+  | 'social'
+  | 'reports';
 
 const TABS: readonly { key: TabKey; labelKey: string }[] = [
   { key: 'overview', labelKey: 'products.detail.tabs.overview' },
+  { key: 'reviews', labelKey: 'products.detail.tabs.reviews' },
   { key: 'demand', labelKey: 'products.detail.tabs.demand' },
   { key: 'competition', labelKey: 'products.detail.tabs.competition' },
   { key: 'customer', labelKey: 'products.detail.tabs.customer' },
@@ -135,6 +145,8 @@ export function ProductDetailPage({ productId }: ProductDetailPageProps = {}) {
             }}
           />
         );
+      case 'reviews':
+        return <ProductReviewsPanel productId={product.product.id} listings={product.listings} />;
       case 'demand':
         return <DemandTab productId={product.product.id} marketId={marketId} period={period} />;
       case 'competition':
@@ -211,7 +223,11 @@ export function ProductDetailPage({ productId }: ProductDetailPageProps = {}) {
               setTab(value as TabKey);
             }}
           >
-            <TabsList variant="line" aria-label={t('products.detail.tabs.label')}>
+            <TabsList
+              variant="line"
+              aria-label={t('products.detail.tabs.label')}
+              className="max-w-full overflow-x-auto"
+            >
               {TABS.map(({ key, labelKey }) => (
                 <TabsTrigger key={key} value={key}>
                   {t(labelKey)}

@@ -50,6 +50,7 @@ export interface UpdateProductInput {
 export interface ProductListQuery {
   query?: string | undefined;
   platformId?: string | undefined;
+  keywordId?: string | undefined;
   status?: ProductStatus | undefined;
   decision?: ProductDecision | undefined;
   /** The archived view opts in explicitly; every other view hides archived rows. */
@@ -66,6 +67,12 @@ export interface ProductPriceRange {
   count: number;
 }
 
+export interface ProductKeywordRefRecord {
+  keywordId: string;
+  term: string;
+  status: 'proposed' | 'confirmed';
+}
+
 export interface ProductListRowRecord {
   id: string;
   canonicalName: string;
@@ -75,8 +82,11 @@ export interface ProductListRowRecord {
   listingCount: number;
   priceRanges: ProductPriceRange[];
   thumbnailUrl?: string | undefined;
+  keywords: ProductKeywordRefRecord[];
   reviewCount?: number | undefined;
   reviewCoverage: number;
+  averageRating?: number | undefined;
+  ratingCoverage: number;
   opportunityScore?: number | undefined;
   profitMargin?: number | undefined;
   firstSeenAt?: string | undefined;
@@ -97,8 +107,11 @@ interface RawProductRow {
   listing_count: number;
   price_ranges_json: string | null;
   thumbnail_url: string | null;
+  keywords_json: string | null;
   review_count: number | null;
   reviews_covered: number;
+  average_rating: number | null;
+  ratings_covered: number;
   opportunity_score: number | null;
   profit_margin: number | null;
   first_seen_at: string | null;
@@ -116,6 +129,9 @@ WHERE (? = 1 OR p.status <> 'archived')
   AND (? IS NULL OR p.decision = ?)
   AND (? IS NULL OR EXISTS (
     SELECT 1 FROM platform_listings l WHERE l.product_id = p.id AND l.platform_id = ?
+  ))
+  AND (? IS NULL OR EXISTS (
+    SELECT 1 FROM product_keywords pk WHERE pk.product_id = p.id AND pk.keyword_id = ?
   ))`;
 
 const LIST_SQL = `
@@ -140,6 +156,15 @@ SELECT
        AND coalesce(json_extract(l.image_urls_json, '$[0]'), '') <> ''
      ORDER BY l.last_seen_at DESC, l.id ASC
      LIMIT 1) AS thumbnail_url,
+  (SELECT json_group_array(json_object('keywordId', keyword_id, 'term', term, 'status', status))
+     FROM (
+       SELECT pk.keyword_id AS keyword_id, k.term AS term, pk.status AS status
+       FROM product_keywords pk
+       JOIN keywords k ON k.id = pk.keyword_id
+       WHERE pk.product_id = p.id
+       ORDER BY CASE pk.status WHEN 'confirmed' THEN 0 ELSE 1 END, k.term ASC
+       LIMIT 6
+     )) AS keywords_json,
   (SELECT SUM(o.review_count)
      FROM platform_listings l
      JOIN listing_observations o ON o.id = (
@@ -158,6 +183,25 @@ SELECT
        LIMIT 1
      )
      WHERE l.product_id = p.id AND o.review_count IS NOT NULL) AS reviews_covered,
+  (SELECT SUM(o.rating * COALESCE(NULLIF(o.review_count, 0), 1))
+       / SUM(COALESCE(NULLIF(o.review_count, 0), 1))
+     FROM platform_listings l
+     JOIN listing_observations o ON o.id = (
+       SELECT o2.id FROM listing_observations o2
+       WHERE o2.listing_id = l.id
+       ORDER BY o2.observed_at DESC, o2.id DESC
+       LIMIT 1
+     )
+     WHERE l.product_id = p.id AND o.rating BETWEEN 1 AND 5) AS average_rating,
+  (SELECT COUNT(DISTINCT l.id)
+     FROM platform_listings l
+     JOIN listing_observations o ON o.id = (
+       SELECT o2.id FROM listing_observations o2
+       WHERE o2.listing_id = l.id
+       ORDER BY o2.observed_at DESC, o2.id DESC
+       LIMIT 1
+     )
+     WHERE l.product_id = p.id AND o.rating BETWEEN 1 AND 5) AS ratings_covered,
   (SELECT MAX(op.score)
      FROM product_opportunities po
      JOIN opportunities op ON op.id = po.opportunity_id
@@ -189,6 +233,7 @@ function whereParams(query: ProductListQuery): unknown[] {
   const status = query.status ?? null;
   const decision = query.decision ?? null;
   const platformId = query.platformId ?? null;
+  const keywordId = query.keywordId ?? null;
   return [
     query.includeArchived === true ? 1 : 0,
     text,
@@ -200,6 +245,8 @@ function whereParams(query: ProductListQuery): unknown[] {
     decision,
     platformId,
     platformId,
+    keywordId,
+    keywordId,
   ];
 }
 
@@ -287,6 +334,37 @@ export class ProductRepository {
   }
 
   /**
+   * Keyword facets over non-archived products, most-used first.
+   *
+   * Facets are read from persisted links only; a keyword with no product is
+   * not offered. Archived products contribute nothing so the filter always
+   * matches the default list scope.
+   */
+  listKeywordFacets(): Array<{ keywordId: string; term: string; productCount: number }> {
+    return this.db.$client
+      .prepare(
+        `SELECT pk.keyword_id AS keyword_id,
+                k.term AS term,
+                COUNT(DISTINCT p.id) AS product_count
+           FROM product_keywords pk
+           JOIN keywords k ON k.id = pk.keyword_id
+           JOIN products p ON p.id = pk.product_id
+          WHERE p.status <> 'archived'
+          GROUP BY pk.keyword_id, k.term
+          ORDER BY product_count DESC, k.term ASC, pk.keyword_id ASC`,
+      )
+      .all()
+      .map((row) => {
+        const value = row as { keyword_id: string; term: string; product_count: number };
+        return {
+          keywordId: value.keyword_id,
+          term: value.term,
+          productCount: value.product_count,
+        };
+      });
+  }
+
+  /**
    * Pending match proposals: globally, or only those touching a listing of the
    * given product. `reviewedAt` is what separates a proposal from a decision.
    */
@@ -342,8 +420,14 @@ function toListRow(row: RawProductRow): ProductListRowRecord {
     listingCount,
     priceRanges: parseJson<ProductPriceRange[]>(row.price_ranges_json, []),
     ...(row.thumbnail_url === null ? {} : { thumbnailUrl: row.thumbnail_url }),
+    keywords:
+      row.keywords_json === null || row.keywords_json.length === 0
+        ? []
+        : parseJson<ProductKeywordRefRecord[]>(row.keywords_json, []),
     ...(row.review_count === null ? {} : { reviewCount: row.review_count }),
     reviewCoverage: listingCount === 0 ? 0 : row.reviews_covered / listingCount,
+    ...(row.average_rating === null ? {} : { averageRating: row.average_rating }),
+    ratingCoverage: listingCount === 0 ? 0 : row.ratings_covered / listingCount,
     ...(row.opportunity_score === null ? {} : { opportunityScore: row.opportunity_score }),
     ...(row.profit_margin === null ? {} : { profitMargin: row.profit_margin }),
     ...(row.first_seen_at === null ? {} : { firstSeenAt: row.first_seen_at }),

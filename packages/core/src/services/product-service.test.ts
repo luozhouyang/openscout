@@ -252,6 +252,71 @@ describe('ProductService seller enrichment', () => {
   });
 });
 
+describe('ProductService collected listings', () => {
+  it('links a search result product to the collected keyword', () => {
+    seedListing('l1', 'Linen tote bag');
+
+    service.linkCollectedListings({
+      term: 'linen tote',
+      marketId: 'US',
+      platform: 'etsy',
+      listingExternalIds: ['ext-l1'],
+    });
+    service.linkCollectedListings({
+      term: 'linen tote',
+      marketId: 'US',
+      platform: 'etsy',
+      listingExternalIds: ['ext-l1'],
+    });
+
+    const page = service.list({ limit: 10, offset: 0 });
+    expect(page.total).toBe(1);
+    const product = page.items[0];
+    expect(product?.keywords).toEqual([
+      expect.objectContaining({ term: 'linen tote', status: 'confirmed' }),
+    ]);
+    expect(service.get(product?.id ?? '')?.keywords[0]?.origin).toBe('derived');
+    expect(service.listKeywordFacets()).toEqual([
+      { keywordId: product?.keywords?.[0]?.keywordId, term: 'linen tote', productCount: 1 },
+    ]);
+  });
+
+  it('keeps a weak title match on the collected keyword as proposed', () => {
+    seedListing('l1', 'Ceramic mug');
+
+    service.linkCollectedListings({
+      term: 'linen tote',
+      marketId: 'US',
+      platform: 'etsy',
+      listingExternalIds: ['ext-l1'],
+    });
+
+    const product = service.list({ limit: 10, offset: 0 }).items[0];
+    expect(product?.keywords).toEqual([
+      expect.objectContaining({ term: 'linen tote', status: 'proposed' }),
+    ]);
+  });
+
+  it('projects the declared rating into list rows', () => {
+    seedListing('l1', 'Linen tote');
+    const product = service.ensureProductForListing(
+      listings.findByPlatformExternalId('etsy', 'ext-l1')!,
+    );
+    observations.insert({
+      id: 'obs-1',
+      listingId: 'l1',
+      observedAt: '2026-12-09T00:00:00.000Z',
+      rating: 4.5,
+      reviewCount: 12,
+      sourceId: 'etsy',
+    });
+
+    const row = service.list({ limit: 10, offset: 0 }).items.find((item) => item.id === product.id);
+    expect(row?.averageRating).toBe(4.5);
+    expect(row?.ratingCoverage).toBe(1);
+  });
+});
+
 describe('ProductService links', () => {
   it('adds, confirms and removes keywords from keyword ids', () => {
     const product = service.ensureProductForListing(seedListing('l1'));

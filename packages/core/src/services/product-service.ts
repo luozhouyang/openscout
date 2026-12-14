@@ -48,6 +48,7 @@ import { AppError, newId } from '@product-scout/shared';
 import {
   suggestCompetitorLinks,
   suggestKeywordLinks,
+  tokens,
   type CompetitorSuggestionCandidate,
 } from './product-link-suggestions.ts';
 
@@ -191,6 +192,58 @@ export class ProductService {
       }),
       total: result.total,
     };
+  }
+
+  /**
+   * Groups listings just ingested by a search collection task and records the
+   * search term as a derived keyword link on each resulting product.
+   *
+   * The link is grounded in the collection context, not invented: a title that
+   * contains every keyword token is confirmed automatically, while a looser
+   * result stays proposed for the user to confirm. Replays are idempotent
+   * through the keyword/link upserts.
+   */
+  linkCollectedListings(input: {
+    term: string;
+    marketId?: string | undefined;
+    platform: string;
+    listingExternalIds: readonly string[];
+  }): void {
+    const term = input.term.trim();
+    if (term.length === 0 || input.listingExternalIds.length === 0) {
+      return;
+    }
+
+    const keyword = this.keywords.ensureKeyword(term, input.marketId);
+    const keywordTokens = [...new Set(tokens(term))];
+
+    for (const externalId of new Set(input.listingExternalIds)) {
+      const listing = this.listings.findByPlatformExternalId(input.platform, externalId);
+      if (listing === undefined) {
+        continue;
+      }
+      const product = this.ensureStoredProduct(listing);
+      const titleTokens = new Set(tokens(listing.title));
+      const matched = keywordTokens.filter((token) => titleTokens.has(token)).length;
+      const confirmed = keywordTokens.length > 0 && matched === keywordTokens.length;
+      const confidence =
+        keywordTokens.length === 0
+          ? 0
+          : Math.round((matched / keywordTokens.length) * 10000) / 10000;
+
+      this.links.upsertKeyword({
+        productId: product.id,
+        keywordId: keyword.id,
+        origin: 'derived',
+        status: confirmed ? 'confirmed' : 'proposed',
+        confidence,
+      });
+    }
+  }
+
+  /** Keyword facets for the product list filter, most-used first. */
+  listKeywordFacets(): Array<{ keywordId: string; term: string; productCount: number }> {
+    return this.products.listKeywordFacets();
   }
 
   /** Detail view, or undefined when the product does not exist. */
@@ -1242,8 +1295,12 @@ function toSummary(row: ProductListRowRecord): ProductSummary {
     platforms: row.platforms,
     listingCount: row.listingCount,
     priceRanges: row.priceRanges,
+    keywords: row.keywords,
+    ...(row.thumbnailUrl === undefined ? {} : { thumbnailUrl: row.thumbnailUrl }),
     ...(row.reviewCount === undefined ? {} : { reviewCount: row.reviewCount }),
     reviewCoverage: row.reviewCoverage,
+    ...(row.averageRating === undefined ? {} : { averageRating: row.averageRating }),
+    ratingCoverage: row.ratingCoverage,
     ...(row.opportunityScore === undefined ? {} : { opportunityScore: row.opportunityScore }),
     ...(row.profitMargin === undefined ? {} : { profitMargin: row.profitMargin }),
     ...(row.firstSeenAt === undefined ? {} : { firstSeenAt: row.firstSeenAt }),

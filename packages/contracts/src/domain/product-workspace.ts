@@ -43,6 +43,22 @@ export const ProductPriceRangeSchema = z.object({
 });
 export type ProductPriceRange = z.infer<typeof ProductPriceRangeSchema>;
 
+/** Keyword attached to a product, projected for list rows and filters. */
+export const ProductKeywordRefSchema = z.object({
+  keywordId: IdSchema,
+  term: z.string().min(1),
+  status: ProductLinkStatusSchema,
+});
+export type ProductKeywordRef = z.infer<typeof ProductKeywordRefSchema>;
+
+/** Keyword facet for the product-list filter menu. */
+export const ProductKeywordFacetSchema = z.object({
+  keywordId: IdSchema,
+  term: z.string().min(1),
+  productCount: NonNegativeIntSchema,
+});
+export type ProductKeywordFacet = z.infer<typeof ProductKeywordFacetSchema>;
+
 /** List-row projection; optional metrics stay absent rather than defaulting to zero. */
 export const ProductSummarySchema = z.object({
   id: IdSchema,
@@ -56,6 +72,12 @@ export const ProductSummarySchema = z.object({
   thumbnailUrl: z.string().min(1).optional(),
   reviewCount: NonNegativeIntSchema.optional(),
   reviewCoverage: ConfidenceSchema,
+  /** Declared platform rating, weighted by review count; never derived from samples. */
+  averageRating: z.number().min(0).max(5).optional(),
+  /** Share of listings that carry a declared rating. */
+  ratingCoverage: ConfidenceSchema.optional(),
+  /** Linked keywords; absent when the caller did not request list rows. */
+  keywords: z.array(ProductKeywordRefSchema).optional(),
   opportunityScore: ScoreSchema.optional(),
   profitMargin: z.number().optional(),
   firstSeenAt: IsoDateSchema.optional(),
@@ -113,6 +135,7 @@ export type ProductDetail = z.infer<typeof ProductDetailSchema>;
 export const ProductListInputSchema = z.object({
   query: z.string().trim().min(1).max(200).optional(),
   platformId: z.string().min(1).optional(),
+  keywordId: IdSchema.optional(),
   status: ProductStatusSchema.optional(),
   decision: ProductDecisionSchema.optional(),
   includeArchived: z.boolean().optional(),
@@ -338,6 +361,9 @@ export const ProductReviewSummarySchema = z.object({
   collectedReviewCount: NonNegativeIntSchema,
   declaredReviewCount: NonNegativeIntSchema.optional(),
   reviewCoverage: ConfidenceSchema.optional(),
+  /** Platform-declared rating, shown even before any review row is collected. */
+  declaredAverageRating: z.number().min(0).max(5).optional(),
+  /** Sample average over collected review rows. */
   averageRating: z.number().min(0).max(5).optional(),
   ratingDistribution: z.array(
     z.object({
@@ -357,3 +383,30 @@ export const ProductReviewSummarySchema = z.object({
   evidenceIds: z.array(IdSchema),
 });
 export type ProductReviewSummary = z.infer<typeof ProductReviewSummarySchema>;
+
+/** One persisted review row joined to its listing, for the review tab. */
+export const ProductReviewItemSchema = z.object({
+  id: IdSchema,
+  listingId: IdSchema,
+  platform: z.string().min(1),
+  listingTitle: z.string().min(1),
+  listingUrl: z.string().min(1),
+  rating: z.number().min(0).max(5),
+  content: z.string(),
+  createdAt: IsoDateSchema,
+  collectedAt: IsoDateSchema.optional(),
+});
+export type ProductReviewItem = z.infer<typeof ProductReviewItemSchema>;
+
+export const ProductReviewListInputSchema = z.object({
+  productId: IdSchema,
+  limit: z.number().int().positive().max(100).optional(),
+  offset: z.number().int().nonnegative().optional(),
+});
+export type ProductReviewListInput = z.infer<typeof ProductReviewListInputSchema>;
+
+export const ProductReviewListResultSchema = z.object({
+  items: z.array(ProductReviewItemSchema),
+  total: NonNegativeIntSchema,
+});
+export type ProductReviewListResult = z.infer<typeof ProductReviewListResultSchema>;

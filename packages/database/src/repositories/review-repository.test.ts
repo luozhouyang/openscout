@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createDatabase } from '../client.ts';
+import { ListingRepository } from './listing-repository.ts';
 import { ReviewRepository } from './review-repository.ts';
 
 let handle: ReturnType<typeof createDatabase>;
@@ -162,5 +163,72 @@ describe('ReviewRepository', () => {
     const repository = new ReviewRepository(handle.db);
     expect(repository.listAll()).toEqual([]);
     expect(repository.count()).toBe(0);
+  });
+});
+
+describe('ReviewRepository product pages', () => {
+  function seedListing(id: string, productId: string): void {
+    new ListingRepository(handle.db).upsert({
+      id,
+      productId,
+      platformId: 'etsy',
+      externalId: `ext-${id}`,
+      url: `https://www.etsy.com/listing/${id}`,
+      title: `Listing ${id}`,
+      imageUrls: [],
+      attributes: {},
+      firstSeenAt: '2026-12-01T00:00:00.000Z',
+      lastSeenAt: '2026-12-09T00:00:00.000Z',
+    });
+  }
+
+  it('pages a product review list newest first and joins its listing', () => {
+    seedListing('l-1', 'p-1');
+    seedListing('l-2', 'p-2');
+    insertReview({
+      id: 'r-1',
+      listingId: 'l-1',
+      rating: 4,
+      content: 'Older review',
+      createdAt: '2026-12-01T00:00:00.000Z',
+    });
+    insertReview({
+      id: 'r-2',
+      listingId: 'l-1',
+      rating: 5,
+      content: 'Newest review',
+      createdAt: '2026-12-03T00:00:00.000Z',
+    });
+    insertReview({
+      id: 'r-3',
+      listingId: 'l-1',
+      rating: 3,
+      content: 'Middle review',
+      createdAt: '2026-12-02T00:00:00.000Z',
+    });
+    insertReview({
+      id: 'r-4',
+      listingId: 'l-2',
+      rating: 5,
+      content: 'Other product',
+      createdAt: '2026-12-04T00:00:00.000Z',
+    });
+    const repository = new ReviewRepository(handle.db);
+
+    const page = repository.listByProduct('p-1', { limit: 2, offset: 0 });
+
+    expect(page.total).toBe(3);
+    expect(page.items.map((review) => review.id)).toEqual(['r-2', 'r-3']);
+    expect(page.items[0]).toMatchObject({
+      listingId: 'l-1',
+      platform: 'etsy',
+      listingTitle: 'Listing l-1',
+      listingUrl: 'https://www.etsy.com/listing/l-1',
+      rating: 5,
+      content: 'Newest review',
+    });
+    expect(repository.listByProduct('p-1', { limit: 2, offset: 2 }).items.map((r) => r.id)).toEqual(
+      ['r-1'],
+    );
   });
 });

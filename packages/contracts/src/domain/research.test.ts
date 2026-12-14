@@ -36,6 +36,38 @@ describe('research task input contract', () => {
     expect(result.success).toBe(false);
   });
 
+  it('accepts a reviews input with one platform and its url', () => {
+    const parsed = ResearchTaskInputSchema.parse({
+      goal: 'Linen tote reviews',
+      platforms: ['etsy'],
+      mode: 'reviews',
+      url: 'https://www.etsy.com/listing/1',
+    });
+
+    expect(parsed.mode).toBe('reviews');
+  });
+
+  it('rejects a reviews input without a url', () => {
+    const result = ResearchTaskInputSchema.safeParse({
+      goal: 'Linen tote reviews',
+      platforms: ['etsy'],
+      mode: 'reviews',
+    });
+
+    expect(result.success).toBe(false);
+  });
+
+  it('accepts a target market on a search input', () => {
+    const parsed = ResearchTaskInputSchema.parse({
+      goal: 'wall art',
+      platforms: ['etsy'],
+      mode: 'search',
+      marketId: 'US',
+    });
+
+    expect(parsed.marketId).toBe('US');
+  });
+
   it('still parses a persisted search task without mode or url', () => {
     const task = ResearchTaskSchema.parse({
       id: 'task-1',

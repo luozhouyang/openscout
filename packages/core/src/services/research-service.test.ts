@@ -89,6 +89,95 @@ function createService(
   return { service, getTask, updateTask, deleteTask, listReports, cancel, calls };
 }
 
+describe('ResearchService review collection', () => {
+  it('turns one owned listing into a reviews task and starts it', async () => {
+    const createTask = vi.fn(async () => TASK);
+    const start = vi.fn(async () => ({ ...TASK, status: 'running' as const }));
+    const service = new ResearchService({
+      tasks: {} as unknown as TaskStore,
+      research: {} as unknown as ResearchRepository,
+      collection: { createTask, start } as unknown as CollectionService,
+      listings: {
+        findById: () => ({
+          id: 'l1',
+          productId: 'p1',
+          platformId: 'etsy',
+          externalId: 'ext-1',
+          title: 'Linen tote',
+          url: 'https://www.etsy.com/listing/ext-1',
+          imageUrls: [],
+          attributes: {},
+          firstSeenAt: '2026-12-01T00:00:00.000Z',
+          lastSeenAt: '2026-12-09T00:00:00.000Z',
+        }),
+      },
+      products: {
+        findById: () => ({
+          id: 'p1',
+          canonicalName: 'Linen tote',
+          productType: 'unknown',
+          attributes: {},
+          status: 'provisional',
+          decision: 'undecided',
+          createdAt: '2026-12-01T00:00:00.000Z',
+          updatedAt: '2026-12-01T00:00:00.000Z',
+        }),
+      },
+    });
+
+    await expect(
+      service.collectReviews({ productId: 'p1', listingId: 'l1' }),
+    ).resolves.toMatchObject({ status: 'running' });
+    expect(createTask).toHaveBeenCalledWith({
+      goal: 'Reviews: Linen tote',
+      platforms: ['etsy'],
+      mode: 'reviews',
+      url: 'https://www.etsy.com/listing/ext-1',
+    });
+    expect(start).toHaveBeenCalledWith('task-1');
+  });
+
+  it('refuses a listing that belongs to another product', async () => {
+    const createTask = vi.fn(async () => TASK);
+    const service = new ResearchService({
+      tasks: {} as unknown as TaskStore,
+      research: {} as unknown as ResearchRepository,
+      collection: { createTask, start: vi.fn() } as unknown as CollectionService,
+      listings: {
+        findById: () => ({
+          id: 'l1',
+          productId: 'p2',
+          platformId: 'etsy',
+          externalId: 'ext-1',
+          title: 'Linen tote',
+          url: 'https://www.etsy.com/listing/ext-1',
+          imageUrls: [],
+          attributes: {},
+          firstSeenAt: '2026-12-01T00:00:00.000Z',
+          lastSeenAt: '2026-12-09T00:00:00.000Z',
+        }),
+      },
+      products: {
+        findById: () => ({
+          id: 'p1',
+          canonicalName: 'Linen tote',
+          productType: 'unknown',
+          attributes: {},
+          status: 'provisional',
+          decision: 'undecided',
+          createdAt: '2026-12-01T00:00:00.000Z',
+          updatedAt: '2026-12-01T00:00:00.000Z',
+        }),
+      },
+    });
+
+    await expect(service.collectReviews({ productId: 'p1', listingId: 'l1' })).rejects.toThrow(
+      /LISTING_NOT_FOUND/,
+    );
+    expect(createTask).not.toHaveBeenCalled();
+  });
+});
+
 describe('ResearchService crud', () => {
   it('renames an existing task and returns the stored row', () => {
     const { service, updateTask } = createService();

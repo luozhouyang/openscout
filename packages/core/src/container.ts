@@ -251,6 +251,10 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
     const taskScheduler = sharedTaskScheduler;
     const taskExecutor = new TaskExecutor(taskStore, taskScheduler);
 
+    // The collection service is built before the product service, but its
+    // search-ingest callback only runs after a task has been dispatched, so a
+    // late-bound reference is safe and avoids reordering the container.
+    let productServiceRef: ProductService | undefined;
     const collectionService = new CollectionService({
       database,
       taskStore,
@@ -259,6 +263,14 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
       ...(options.pipeline === undefined ? {} : { pipeline: options.pipeline }),
       ...(options.now === undefined ? {} : { now: options.now }),
       ...(options.createId === undefined ? {} : { createId: options.createId }),
+      onListingsIngested: (batch) => {
+        productServiceRef?.linkCollectedListings({
+          term: batch.term,
+          ...(batch.marketId === undefined ? {} : { marketId: batch.marketId }),
+          platform: batch.platform,
+          listingExternalIds: batch.listingExternalIds,
+        });
+      },
     });
 
     const repositories: CoreRepositories = {
@@ -295,6 +307,8 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
       tasks: taskStore,
       research: repositories.research,
       collection: collectionService,
+      listings: repositories.listings,
+      products: repositories.products,
     });
 
     const reportWriter: ReportWriterPort = options.reportWriter ?? {
@@ -377,6 +391,7 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
       niches: repositories.niches,
       sellers: repositories.sellers,
     });
+    productServiceRef = productService;
     // Startup backfill: existing listings get a provisional product so the
     // product workspace is populated on first open. Failures propagate.
     productService.backfillFromListings();

@@ -7,6 +7,7 @@ import type {
   ProductDemandAnalysis,
   ProductMetric,
   ProductPriceDistribution,
+  ProductReviewListResult,
   ProductReviewSummary,
   ProductSeasonality,
 } from '@product-scout/contracts';
@@ -713,8 +714,9 @@ export class ProductAnalysisService {
               evidenceIds: theme.evidenceIds,
             }));
 
-    const declaredCounts = listings
-      .map((listing) => this.latestObservation(listing.id)?.reviewCount)
+    const latestObservations = listings.map((listing) => this.latestObservation(listing.id));
+    const declaredCounts = latestObservations
+      .map((observation) => observation?.reviewCount)
       .filter((count): count is number => count !== undefined);
     const declaredReviewCount =
       declaredCounts.length === 0
@@ -722,11 +724,38 @@ export class ProductAnalysisService {
         : declaredCounts.reduce((sum, count) => sum + count, 0);
     const reviewCoverage = listings.length === 0 ? 0 : declaredCounts.length / listings.length;
 
+    // Declared ratings are platform aggregates, not a sample. Weight them by
+    // the declared review count so a listing with 1 review cannot outweigh one
+    // with 1,000; a zero or missing count falls back to equal weight.
+    const declaredRatings = latestObservations.filter(
+      (observation): observation is NonNullable<typeof observation> =>
+        observation?.rating !== undefined && observation.rating >= 1 && observation.rating <= 5,
+    );
+    const ratingWeight = (observation: (typeof declaredRatings)[number]): number =>
+      observation.reviewCount === undefined || observation.reviewCount <= 0
+        ? 1
+        : observation.reviewCount;
+    const ratingWeightTotal = declaredRatings.reduce(
+      (sum, observation) => sum + ratingWeight(observation),
+      0,
+    );
+    const declaredAverageRating =
+      ratingWeightTotal === 0
+        ? undefined
+        : declaredRatings.reduce(
+            (sum, observation) => sum + (observation.rating ?? 0) * ratingWeight(observation),
+            0,
+          ) / ratingWeightTotal;
+    const hasAnySignal =
+      allReviews.length > 0 ||
+      declaredAverageRating !== undefined ||
+      declaredReviewCount !== undefined;
+
     return {
-      status:
-        allReviews.length === 0 ? 'insufficient_data' : warnings.length === 0 ? 'ok' : 'partial',
+      status: !hasAnySignal ? 'insufficient_data' : warnings.length === 0 ? 'ok' : 'partial',
       collectedReviewCount: allReviews.length,
       ...(declaredReviewCount === undefined ? {} : { declaredReviewCount }),
+      ...(declaredAverageRating === undefined ? {} : { declaredAverageRating }),
       reviewCoverage,
       ...(averageRating === undefined ? {} : { averageRating }),
       ratingDistribution,
@@ -736,6 +765,44 @@ export class ProductAnalysisService {
         ...grounded.map((review) => review.evidenceId),
         ...themes.flatMap((theme) => theme.evidenceIds),
       ]),
+    };
+  }
+
+  /**
+   * Persisted review rows across the product's listings, newest first.
+   *
+   * The product must exist; an empty review table is an honest empty page, not
+   * an error. Listing context travels with each row so the UI can link back.
+   */
+  async listReviews(
+    productId: string,
+    options: { limit?: number | undefined; offset?: number | undefined } = {},
+  ): Promise<ProductReviewListResult> {
+    if (this.deps.products.findById(productId) === undefined) {
+      throw new AppError(
+        'INVALID_INPUT',
+        `PRODUCT_NOT_FOUND: product ${productId} does not exist`,
+        { context: { productId } },
+      );
+    }
+
+    const limit = Math.min(100, Math.max(1, Math.trunc(options.limit ?? 50)));
+    const offset = Math.max(0, Math.trunc(options.offset ?? 0));
+    const page = this.deps.reviews.listByProduct(productId, { limit, offset });
+
+    return {
+      total: page.total,
+      items: page.items.map((review) => ({
+        id: review.id,
+        listingId: review.listingId,
+        platform: review.platform,
+        listingTitle: review.listingTitle,
+        listingUrl: review.listingUrl,
+        rating: review.rating,
+        content: review.content,
+        createdAt: review.createdAt,
+        ...(review.collectedAt === undefined ? {} : { collectedAt: review.collectedAt }),
+      })),
     };
   }
 

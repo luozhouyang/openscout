@@ -41,6 +41,7 @@ const DETAIL: ProductDetail = {
 function createService(overrides: Partial<ProductsServicePort> = {}): ProductsServicePort {
   return {
     list: vi.fn(),
+    listKeywordFacets: vi.fn(() => []),
     get: vi.fn(),
     update: vi.fn(),
     merge: vi.fn(),
@@ -60,11 +61,39 @@ function createService(overrides: Partial<ProductsServicePort> = {}): ProductsSe
 }
 
 describe('products IPC handlers', () => {
-  it('registers exactly the nineteen product channels', () => {
+  it('registers exactly the product channels', () => {
     const handlers = createProductsIpcHandlers({ products: createService() });
 
     expect(Object.keys(handlers).sort()).toEqual([...PRODUCT_IPC_CHANNELS].sort());
-    expect(Object.keys(handlers)).toHaveLength(19);
+    expect(Object.keys(handlers)).toHaveLength(PRODUCT_IPC_CHANNELS.length);
+  });
+
+  it('delegates keyword facets for the list filter', async () => {
+    const listKeywordFacets = vi.fn(() => [
+      { keywordId: 'k1', term: 'linen tote', productCount: 2 },
+    ]);
+    const handlers = createProductsIpcHandlers({ products: createService({ listKeywordFacets }) });
+
+    await expect(handlers['products.listKeywordFacets'](undefined)).resolves.toEqual([
+      { keywordId: 'k1', term: 'linen tote', productCount: 2 },
+    ]);
+  });
+
+  it('delegates review pagination to the analysis service', async () => {
+    const listReviews = vi.fn(async () => ({ items: [], total: 0 }));
+    const handlers = createProductsIpcHandlers({
+      products: createService(),
+      analysis: {
+        getDemandAnalysis: vi.fn(),
+        getCompetitionAnalysis: vi.fn(),
+        getCustomerAnalysis: vi.fn(),
+        getReviewSummary: vi.fn(),
+        listReviews,
+      },
+    });
+
+    await handlers['products.getReviews']({ productId: 'p1', limit: 20, offset: 0 });
+    expect(listReviews).toHaveBeenCalledWith('p1', { limit: 20, offset: 0 });
   });
 
   it('delegates list filters without inventing defaults', async () => {
@@ -217,6 +246,7 @@ describe('products IPC handlers', () => {
         getCompetitionAnalysis: vi.fn(),
         getCustomerAnalysis: vi.fn(),
         getReviewSummary: vi.fn(),
+        listReviews: vi.fn(),
       },
     });
 
@@ -242,6 +272,7 @@ describe('products IPC handlers', () => {
         getCompetitionAnalysis: vi.fn(),
         getCustomerAnalysis: vi.fn(),
         getReviewSummary: vi.fn(),
+        listReviews: vi.fn(),
       },
     });
 
@@ -285,6 +316,7 @@ describe('products IPC handlers', () => {
         getCompetitionAnalysis,
         getCustomerAnalysis,
         getReviewSummary: vi.fn(),
+        listReviews: vi.fn(),
       },
     });
 
@@ -317,6 +349,7 @@ describe('products IPC handlers', () => {
         getCompetitionAnalysis: vi.fn(),
         getCustomerAnalysis: vi.fn(),
         getReviewSummary,
+        listReviews: vi.fn(),
       },
     });
 

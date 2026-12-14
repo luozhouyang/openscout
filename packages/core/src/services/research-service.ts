@@ -4,7 +4,13 @@ import type {
   ResearchTaskInput,
   ResearchTaskStep,
 } from '@product-scout/contracts';
-import type { ResearchRepository } from '@product-scout/database';
+import { reviewsUrlFor } from '@product-scout/connectors';
+import type {
+  ListingRepository,
+  ProductRepository,
+  ResearchRepository,
+} from '@product-scout/database';
+import { AppError } from '@product-scout/shared';
 import { isTerminalTaskStatus, type TaskStore } from '@product-scout/task-engine';
 
 import type { CollectionService } from './collection-service.ts';
@@ -13,6 +19,9 @@ export interface ResearchServiceOptions {
   tasks: TaskStore;
   research: ResearchRepository;
   collection: CollectionService;
+  /** Listing/product reads used to resolve a review capture target. */
+  listings?: Pick<ListingRepository, 'findById'> | undefined;
+  products?: Pick<ProductRepository, 'findById'> | undefined;
 }
 
 export interface ResearchDeleteResult {
@@ -43,11 +52,15 @@ export class ResearchService {
   private readonly tasks: TaskStore;
   private readonly repository: ResearchRepository;
   private readonly collection: CollectionService;
+  private readonly listings: Pick<ListingRepository, 'findById'> | undefined;
+  private readonly products: Pick<ProductRepository, 'findById'> | undefined;
 
   constructor(options: ResearchServiceOptions) {
     this.tasks = options.tasks;
     this.repository = options.research;
     this.collection = options.collection;
+    this.listings = options.listings;
+    this.products = options.products;
   }
 
   create(input: ResearchTaskInput): Promise<ResearchTask> {
@@ -72,6 +85,52 @@ export class ResearchService {
 
   retry(taskId: string): Promise<ResearchTask> {
     return this.collection.retry(taskId);
+  }
+
+  /**
+   * Starts a reviews collection task for one listing the product owns.
+   *
+   * The URL is built from the platform's known review path; an unknown
+   * platform is refused instead of guessing. The task is started immediately
+   * and remains visible in the collection workspace like every other task.
+   */
+  async collectReviews(input: { productId: string; listingId: string }): Promise<ResearchTask> {
+    if (this.listings === undefined || this.products === undefined) {
+      throw new AppError('NOT_IMPLEMENTED', 'Review collection is not wired');
+    }
+
+    const listing = this.listings.findById(input.listingId);
+    if (listing === undefined || listing.productId !== input.productId) {
+      throw new AppError(
+        'INVALID_INPUT',
+        `LISTING_NOT_FOUND: listing ${input.listingId} does not belong to product ${input.productId}`,
+        { context: { productId: input.productId, listingId: input.listingId } },
+      );
+    }
+    if (this.products.findById(input.productId) === undefined) {
+      throw new AppError(
+        'INVALID_INPUT',
+        `PRODUCT_NOT_FOUND: product ${input.productId} does not exist`,
+        { context: { productId: input.productId } },
+      );
+    }
+
+    const url = reviewsUrlFor(listing.platformId, listing.externalId);
+    if (url === undefined) {
+      throw new AppError(
+        'CONNECTOR_UNSUPPORTED',
+        `Reviews are not supported for platform ${listing.platformId}`,
+        { context: { platform: listing.platformId } },
+      );
+    }
+
+    const task = await this.collection.createTask({
+      goal: `Reviews: ${listing.title}`,
+      platforms: [listing.platformId],
+      mode: 'reviews',
+      url,
+    });
+    return this.collection.start(task.id);
   }
 
   /** Rebuilds one failed/completed step without touching its siblings. */

@@ -103,6 +103,7 @@ describe('research IPC handlers', () => {
   it('exposes the crud channels alongside the lifecycle controls', () => {
     expect(RESEARCH_IPC_CHANNELS).toEqual([
       'research.create',
+      'research.collectReviews',
       'research.list',
       'research.get',
       'research.getSummary',
@@ -116,6 +117,17 @@ describe('research IPC handlers', () => {
       'research.retry',
       'research.rerunStep',
     ]);
+  });
+
+  it('delegates a review capture to the service', async () => {
+    const collectReviews = vi.fn(async () => TASK);
+    const service = fakeService({ collectReviews });
+    const handlers = handlersFor(service);
+
+    await expect(
+      handlers['research.collectReviews']({ productId: 'p1', listingId: 'l1' }),
+    ).resolves.toEqual(TASK);
+    expect(collectReviews).toHaveBeenCalledWith({ productId: 'p1', listingId: 'l1' });
   });
 
   it('returns the task row together with its step records', async () => {

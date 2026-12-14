@@ -1,7 +1,6 @@
-import type { Platform } from '@product-scout/contracts';
+import type { Platform, ProductKeywordFacet } from '@product-scout/contracts';
 import { Button } from '@product-scout/ui/components/button';
 import { Input } from '@product-scout/ui/components/input';
-import { Label } from '@product-scout/ui/components/label';
 import {
   Select,
   SelectContent,
@@ -9,7 +8,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@product-scout/ui/components/select';
-import { useState, type FormEvent } from 'react';
+import { Search, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
 
 import { useT } from '../../i18n';
 
@@ -43,9 +43,6 @@ const SORT_OPTIONS: readonly ProductSort[] = [
   'name',
 ];
 
-const STATUS_VIEWS: readonly ProductView[] = ['all', 'provisional', 'archived'];
-const DECISION_VIEWS: readonly ProductView[] = ['all', 'watch', 'pursue', 'reject'];
-
 const ALL = 'all';
 
 export function isProductView(value: unknown): value is ProductView {
@@ -56,151 +53,145 @@ function asSort(value: unknown): ProductSort {
   return (SORT_OPTIONS as readonly unknown[]).includes(value) ? (value as ProductSort) : 'lastSeen';
 }
 
-interface ProductFiltersProps {
+export interface ProductFiltersProps {
   platforms: readonly Platform[];
   platformId: string;
   onPlatformChange: (platformId: string) => void;
-  view: ProductView;
-  onViewChange: (view: ProductView) => void;
+  keywordId: string;
+  keywordFacets: readonly ProductKeywordFacet[];
+  onKeywordChange: (keywordId: string) => void;
   sort: ProductSort;
   onSortChange: (sort: ProductSort) => void;
+  query: string | undefined;
   onSearch: (query: string | undefined) => void;
+  onClearAll: () => void;
 }
 
 /**
- * Filters for the product list. The status and decision selects both drive
- * the single active view, so the tabs, selects and IPC filters never disagree.
+ * Compact product toolbar.
+ *
+ * Search and filters compose: the search box debounces into the query, each
+ * select owns exactly one dimension, and active conditions are repeated as
+ * removable chips so no control can silently reset another. Status and
+ * decision live in the workflow tabs above this toolbar, not here.
  */
 export function ProductFilters({
   platforms,
   platformId,
   onPlatformChange,
-  view,
-  onViewChange,
+  keywordId,
+  keywordFacets,
+  onKeywordChange,
   sort,
   onSortChange,
+  query,
   onSearch,
+  onClearAll,
 }: ProductFiltersProps) {
   const t = useT();
-  const [draftQuery, setDraftQuery] = useState('');
+  const [draftQuery, setDraftQuery] = useState(query ?? '');
 
-  const submitSearch = (event: FormEvent<HTMLFormElement>): void => {
-    event.preventDefault();
-    const trimmed = draftQuery.trim();
-    onSearch(trimmed.length === 0 ? undefined : trimmed);
-  };
+  // Keep the input in step with external resets (clear all, tab changes).
+  useEffect(() => {
+    setDraftQuery(query ?? '');
+  }, [query]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const trimmed = draftQuery.trim();
+      const next = trimmed.length === 0 ? undefined : trimmed;
+      if (next !== query) {
+        onSearch(next);
+      }
+    }, 250);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [draftQuery, query, onSearch]);
+
+  const platform = platforms.find((candidate) => candidate.id === platformId);
+  const keyword = keywordFacets.find((candidate) => candidate.keywordId === keywordId);
+  const hasFilters =
+    platformId !== '' || keywordId !== '' || (query !== undefined && query.length > 0);
 
   return (
-    <form
-      className="flex flex-wrap items-end gap-3"
-      role="search"
-      aria-label={t('products.filters.search')}
-      onSubmit={submitSearch}
-    >
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor="products-search">{t('products.filters.search')}</Label>
-        <Input
-          id="products-search"
-          className="w-64"
-          value={draftQuery}
-          placeholder={t('products.filters.searchPlaceholder')}
-          onChange={(event) => {
-            setDraftQuery(event.target.value);
-          }}
-        />
-      </div>
-      <Button type="submit" variant="secondary" size="sm">
-        {t('products.filters.apply')}
-      </Button>
+    <div className="flex flex-col gap-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative min-w-56 flex-1">
+          <Search
+            className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+            aria-hidden="true"
+          />
+          <Input
+            id="products-search"
+            className="h-8 pr-8 pl-8"
+            value={draftQuery}
+            placeholder={t('products.filters.searchPlaceholder')}
+            aria-label={t('products.filters.search')}
+            autoComplete="off"
+            onChange={(event) => {
+              setDraftQuery(event.target.value);
+            }}
+          />
+          {draftQuery.length === 0 ? null : (
+            <button
+              type="button"
+              className="absolute top-1/2 right-2 -translate-y-1/2 rounded-sm p-0.5 text-muted-foreground hover:text-foreground"
+              aria-label={t('products.filters.clearSearch')}
+              onClick={() => {
+                setDraftQuery('');
+              }}
+            >
+              <X className="size-3.5" aria-hidden="true" />
+            </button>
+          )}
+        </div>
 
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor="products-platform">{t('products.filters.platform')}</Label>
         <Select
           value={platformId === '' ? ALL : platformId}
           onValueChange={(value) => {
             onPlatformChange(typeof value === 'string' && value !== ALL ? value : '');
           }}
         >
-          <SelectTrigger
-            id="products-platform"
-            className="w-44"
-            aria-label={t('products.filters.platform')}
-          >
+          <SelectTrigger className="w-36" aria-label={t('products.filters.platform')}>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
             <SelectItem value={ALL}>{t('products.filters.allPlatforms')}</SelectItem>
-            {platforms.map((platform) => (
-              <SelectItem key={platform.id} value={platform.id}>
-                {platform.displayName}
+            {platforms.map((option) => (
+              <SelectItem key={option.id} value={option.id}>
+                {option.displayName}
               </SelectItem>
             ))}
           </SelectContent>
         </Select>
-      </div>
 
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor="products-status">{t('products.filters.status')}</Label>
         <Select
-          value={STATUS_VIEWS.includes(view) ? view : ALL}
+          value={keywordId === '' ? ALL : keywordId}
           onValueChange={(value) => {
-            onViewChange(isProductView(value) ? value : 'all');
+            onKeywordChange(typeof value === 'string' && value !== ALL ? value : '');
           }}
         >
-          <SelectTrigger
-            id="products-status"
-            className="w-36"
-            aria-label={t('products.filters.status')}
-          >
+          <SelectTrigger className="w-40" aria-label={t('products.filters.keyword')}>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value={ALL}>{t('products.filters.statusAll')}</SelectItem>
-            <SelectItem value="provisional">{t('products.status.provisional')}</SelectItem>
-            <SelectItem value="archived">{t('products.status.archived')}</SelectItem>
+            <SelectItem value={ALL}>{t('products.filters.allKeywords')}</SelectItem>
+            {keywordFacets.map((facet) => (
+              <SelectItem key={facet.keywordId} value={facet.keywordId}>
+                {facet.term} ({facet.productCount})
+              </SelectItem>
+            ))}
           </SelectContent>
         </Select>
-        <p className="text-xs text-muted-foreground">{t('products.filters.statusHelp')}</p>
-      </div>
 
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor="products-decision">{t('products.filters.decision')}</Label>
-        <Select
-          value={DECISION_VIEWS.includes(view) ? view : ALL}
-          onValueChange={(value) => {
-            onViewChange(isProductView(value) ? value : 'all');
-          }}
-        >
-          <SelectTrigger
-            id="products-decision"
-            className="w-36"
-            aria-label={t('products.filters.decision')}
-          >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={ALL}>{t('products.filters.decisionAll')}</SelectItem>
-            <SelectItem value="watch">{t('products.decision.watch')}</SelectItem>
-            <SelectItem value="pursue">{t('products.decision.pursue')}</SelectItem>
-            <SelectItem value="reject">{t('products.decision.reject')}</SelectItem>
-          </SelectContent>
-        </Select>
-        <p className="text-xs text-muted-foreground">{t('products.filters.decisionHelp')}</p>
-      </div>
-
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor="products-sort">{t('products.filters.sort')}</Label>
         <Select
           value={sort}
           onValueChange={(value) => {
             onSortChange(asSort(value));
           }}
         >
-          <SelectTrigger
-            id="products-sort"
-            className="w-36"
-            aria-label={t('products.filters.sort')}
-          >
+          <SelectTrigger className="w-36" aria-label={t('products.filters.sort')}>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -212,6 +203,57 @@ export function ProductFilters({
           </SelectContent>
         </Select>
       </div>
-    </form>
+
+      {hasFilters ? (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-xs text-muted-foreground">{t('products.filters.active')}</span>
+          {platform === undefined ? null : (
+            <Button
+              type="button"
+              variant="secondary"
+              size="xs"
+              onClick={() => {
+                onPlatformChange('');
+              }}
+            >
+              {platform.displayName}
+              <X className="size-3" aria-hidden="true" />
+              <span className="sr-only">{t('products.filters.removeFilter')}</span>
+            </Button>
+          )}
+          {keyword === undefined ? null : (
+            <Button
+              type="button"
+              variant="secondary"
+              size="xs"
+              onClick={() => {
+                onKeywordChange('');
+              }}
+            >
+              {keyword.term}
+              <X className="size-3" aria-hidden="true" />
+              <span className="sr-only">{t('products.filters.removeFilter')}</span>
+            </Button>
+          )}
+          {query === undefined ? null : (
+            <Button
+              type="button"
+              variant="secondary"
+              size="xs"
+              onClick={() => {
+                onSearch(undefined);
+              }}
+            >
+              {t('products.filters.searchChip', { query })}
+              <X className="size-3" aria-hidden="true" />
+              <span className="sr-only">{t('products.filters.removeFilter')}</span>
+            </Button>
+          )}
+          <Button type="button" variant="ghost" size="xs" onClick={onClearAll}>
+            {t('products.filters.clearAll')}
+          </Button>
+        </div>
+      ) : null}
+    </div>
   );
 }

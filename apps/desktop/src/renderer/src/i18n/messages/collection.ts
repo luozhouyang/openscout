@@ -30,6 +30,9 @@ export const zh: Record<string, string> = {
   'form.platform': '平台',
   'form.keyword': '关键词',
   'form.keywordPlaceholder': '例如 ceramic mug',
+  'form.market': '关键词市场',
+  'form.marketHelp': '用于关键词分析与关联，不改变实际采集站点。',
+  'form.mode.reviews': '评论采集',
   'form.url': '商品链接',
   'form.urlPlaceholder': 'https://www.etsy.com/listing/…',
   'form.platformDetected': '平台由商品链接自动识别。',
@@ -50,7 +53,7 @@ export const zh: Record<string, string> = {
   'platform.amazon': 'Amazon',
 
   'tasks.title': '电商采集任务',
-  'tasks.description': '只显示从本页发起的电商采集任务，包含进度和可用操作。',
+  'tasks.description': '显示本应用发起的电商采集任务，包含进度和可用操作。',
   'tasks.refresh': '刷新',
   'tasks.loading': '正在加载采集任务…',
   'tasks.empty.title': '还没有电商采集任务',
@@ -124,6 +127,9 @@ export const en: Record<string, string> = {
   'form.platform': 'Marketplace',
   'form.keyword': 'Keyword',
   'form.keywordPlaceholder': 'e.g. ceramic mug',
+  'form.market': 'Keyword market',
+  'form.marketHelp': 'Used for keyword analysis and links; it does not change the collection site.',
+  'form.mode.reviews': 'Review collection',
   'form.url': 'Listing link',
   'form.urlPlaceholder': 'https://www.etsy.com/listing/…',
   'form.platformDetected': 'Marketplace detected from the listing link.',
@@ -147,7 +153,7 @@ export const en: Record<string, string> = {
 
   'tasks.title': 'Marketplace collection tasks',
   'tasks.description':
-    'Only marketplace collection tasks started from this page, with progress and actions.',
+    'Marketplace collection tasks started from this app, with progress and actions.',
   'tasks.refresh': 'Refresh',
   'tasks.loading': 'Loading collection tasks…',
   'tasks.empty.title': 'No marketplace tasks yet',

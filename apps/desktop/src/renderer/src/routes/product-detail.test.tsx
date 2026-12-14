@@ -5,11 +5,17 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../i18n';
 import { ProductDetailPage } from './product-detail';
 
-const { useIpcQueryMock } = vi.hoisted(() => ({ useIpcQueryMock: vi.fn() }));
+const { useIpcQueryMock, invokeIpcMock } = vi.hoisted(() => ({
+  useIpcQueryMock: vi.fn(),
+  invokeIpcMock: vi.fn(),
+}));
 vi.mock('../hooks/use-ipc-query', () => ({
   useIpcQuery: (...args: unknown[]) => useIpcQueryMock(...args),
 }));
-vi.mock('../lib/ipc', () => ({ invokeIpc: vi.fn() }));
+vi.mock('../lib/ipc', () => ({
+  invokeIpc: (...args: unknown[]) => invokeIpcMock(...args),
+  subscribeIpcEvent: vi.fn(() => () => {}),
+}));
 
 const detail = {
   product: {
@@ -43,6 +49,7 @@ const detail = {
 
 beforeEach(() => {
   useIpcQueryMock.mockReset();
+  invokeIpcMock.mockReset();
   useIpcQueryMock.mockImplementation((channel: string) =>
     channel === 'products.get'
       ? { data: detail, isLoading: false, error: null, refetch: vi.fn() }
@@ -51,7 +58,7 @@ beforeEach(() => {
 });
 
 describe('ProductDetailPage', () => {
-  it('renders the product header and all seven tabs', () => {
+  it('renders the product header and all eight tabs', () => {
     render(
       <I18nProvider initialLocale="en">
         <ProductDetailPage productId="p1" />
@@ -61,6 +68,7 @@ describe('ProductDetailPage', () => {
     expect(screen.getByRole('heading', { name: 'Linen tote' })).toHaveClass('line-clamp-2');
     for (const tab of [
       'Overview',
+      'Reviews',
       'Demand & trends',
       'Competition',
       'Customers',
@@ -70,6 +78,109 @@ describe('ProductDetailPage', () => {
     ]) {
       expect(screen.getByRole('tab', { name: tab })).toBeInTheDocument();
     }
+  });
+
+  it('shows platform and sample ratings and collects reviews from one listing', async () => {
+    const user = userEvent.setup();
+    const listing = {
+      id: 'l1',
+      productId: 'p1',
+      platform: 'etsy',
+      externalId: 'etsy-1',
+      url: 'https://www.etsy.com/listing/1',
+      title: 'Linen tote',
+      imageUrls: [],
+      attributes: {},
+      firstSeenAt: '2026-12-01T00:00:00.000Z',
+      lastSeenAt: '2026-12-09T00:00:00.000Z',
+    };
+    useIpcQueryMock.mockImplementation((channel: string) => {
+      if (channel === 'products.get') {
+        return {
+          data: { ...detail, listings: [listing] },
+          isLoading: false,
+          error: null,
+          refetch: vi.fn(),
+        };
+      }
+      if (channel === 'products.getReviewSummary') {
+        return {
+          data: {
+            status: 'partial',
+            collectedReviewCount: 2,
+            declaredReviewCount: 40,
+            reviewCoverage: 0.8,
+            declaredAverageRating: 4.7,
+            averageRating: 4.5,
+            ratingDistribution: [
+              { rating: 5, count: 1 },
+              { rating: 4, count: 1 },
+            ],
+            themes: [],
+            warnings: [],
+            evidenceIds: [],
+          },
+          isLoading: false,
+          error: null,
+          refetch: vi.fn(),
+        };
+      }
+      if (channel === 'products.getReviews') {
+        return {
+          data: {
+            items: [
+              {
+                id: 'r1',
+                listingId: 'l1',
+                platform: 'etsy',
+                listingTitle: 'Linen tote',
+                listingUrl: 'https://www.etsy.com/listing/1',
+                rating: 5,
+                content: 'Beautiful stitching.',
+                createdAt: '2026-12-01T00:00:00.000Z',
+              },
+            ],
+            total: 1,
+          },
+          isLoading: false,
+          error: null,
+          refetch: vi.fn(),
+        };
+      }
+      return { data: undefined, isLoading: false, error: null, refetch: vi.fn() };
+    });
+    invokeIpcMock.mockResolvedValue({
+      id: 'review-task-1',
+      name: 'Reviews: Linen tote',
+      status: 'running',
+      input: {
+        goal: 'Reviews: Linen tote',
+        platforms: ['etsy'],
+        mode: 'reviews',
+        url: 'https://www.etsy.com/listing/1',
+      },
+      platforms: ['etsy'],
+      progress: 0,
+      createdAt: '2026-12-01T00:00:00.000Z',
+    });
+
+    render(
+      <I18nProvider initialLocale="en">
+        <ProductDetailPage productId="p1" />
+      </I18nProvider>,
+    );
+
+    await user.click(screen.getByRole('tab', { name: 'Reviews' }));
+
+    expect(screen.getByText('4.7')).toBeInTheDocument();
+    expect(screen.getByText('4.5')).toBeInTheDocument();
+    expect(screen.getByText('Beautiful stitching.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Collect reviews' }));
+
+    expect(invokeIpcMock).toHaveBeenCalledWith('research.collectReviews', {
+      productId: 'p1',
+      listingId: 'l1',
+    });
   });
 
   it('replaces the M1 placeholder with the demand analysis tab', async () => {

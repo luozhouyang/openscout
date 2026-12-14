@@ -6,6 +6,8 @@ import {
   ProductListInputSchema,
   ProductListResultSchema,
   ProductResolveMatchInputSchema,
+  ProductReviewListInputSchema,
+  ProductReviewListResultSchema,
   ProductReviewSummarySchema,
   ProductSummarySchema,
   ProductUpdateInputSchema,
@@ -29,6 +31,69 @@ describe('product workspace contracts', () => {
       total: 1,
     });
     expect(parsed.items[0]?.reviewCount).toBeUndefined();
+  });
+
+  it('parses rating coverage and keyword refs in a list row', () => {
+    const parsed = ProductSummarySchema.parse({
+      id: 'p1',
+      canonicalName: 'Linen tote',
+      status: 'provisional',
+      decision: 'undecided',
+      platforms: ['etsy'],
+      listingCount: 2,
+      priceRanges: [],
+      reviewCoverage: 0.5,
+      averageRating: 4.6,
+      ratingCoverage: 0.5,
+      keywords: [
+        { keywordId: 'k1', term: 'linen tote', status: 'confirmed' },
+        { keywordId: 'k2', term: 'tote bag', status: 'proposed' },
+      ],
+    });
+
+    expect(parsed.averageRating).toBe(4.6);
+    expect(parsed.ratingCoverage).toBe(0.5);
+    expect(parsed.keywords?.[0]?.term).toBe('linen tote');
+  });
+
+  it('accepts a keyword filter in the product list input', () => {
+    expect(ProductListInputSchema.parse({ keywordId: 'k1' })).toEqual({ keywordId: 'k1' });
+  });
+
+  it('parses a declared rating and a review list page', () => {
+    const summary = ProductReviewSummarySchema.parse({
+      status: 'partial',
+      collectedReviewCount: 0,
+      declaredAverageRating: 4.7,
+      declaredReviewCount: 120,
+      ratingDistribution: [],
+      themes: [],
+      warnings: ['product.reviewsMissing'],
+      evidenceIds: [],
+    });
+    expect(summary.declaredAverageRating).toBe(4.7);
+
+    const page = ProductReviewListResultSchema.parse({
+      items: [
+        {
+          id: 'r1',
+          listingId: 'l1',
+          platform: 'etsy',
+          listingTitle: 'Linen tote',
+          listingUrl: 'https://www.etsy.com/listing/1',
+          rating: 5,
+          content: 'Beautiful stitching.',
+          createdAt: '2026-12-01T00:00:00.000Z',
+        },
+      ],
+      total: 1,
+    });
+    expect(page.items[0]?.content).toBe('Beautiful stitching.');
+    expect(ProductReviewListInputSchema.parse({ productId: 'p1', limit: 20, offset: 0 })).toEqual({
+      productId: 'p1',
+      limit: 20,
+      offset: 0,
+    });
   });
 
   it('requires a target product when merging a match', () => {

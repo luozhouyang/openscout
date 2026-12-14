@@ -125,11 +125,26 @@ export interface CollectionTransport {
   sendControl?(request: CollectionControlRequest): Promise<void>;
 }
 
+/** Listings just persisted by a search collection task. */
+export interface CollectedListingBatch {
+  taskId: string;
+  platform: string;
+  term: string;
+  marketId?: string | undefined;
+  listingExternalIds: string[];
+}
+
 export interface CollectionServiceOptions {
   database: DatabaseHandle;
   /** Defaults to a `SqliteTaskStore` over `database`. */
   taskStore?: TaskStore;
   events?: EventBus;
+  /**
+   * Called after a search task chunk commits, so the product side can group
+   * its listings and record the search term. Errors are logged, never allowed
+   * to roll back an already-committed ingest.
+   */
+  onListingsIngested?: (batch: CollectedListingBatch) => void;
   /** Required for `start`/`resume`; `NOT_IMPLEMENTED` is reported otherwise. */
   transport?: CollectionTransport;
   /** Override for tests or a future pipeline implementation. */
@@ -486,6 +501,7 @@ export class CollectionService {
   private readonly taskStore: TaskStore;
   private readonly bus: EventBus | undefined;
   private readonly transport: CollectionTransport | undefined;
+  private readonly onListingsIngested: ((batch: CollectedListingBatch) => void) | undefined;
   private readonly runPipeline: NonNullable<CollectionServiceOptions['pipeline']>;
   private readonly now: () => Date;
   private readonly createId: () => string;
@@ -509,6 +525,7 @@ export class CollectionService {
     this.taskStore = options.taskStore ?? new SqliteTaskStore(options.database.db);
     this.bus = options.events;
     this.transport = options.transport;
+    this.onListingsIngested = options.onListingsIngested;
     this.runPipeline = options.pipeline ?? runDataPipeline;
     this.now = options.now ?? (() => new Date());
     this.createId = options.createId ?? newId;
@@ -1342,6 +1359,27 @@ export class CollectionService {
       return;
     }
 
+    // A search task captures products under a keyword; link and review tasks
+    // do not. The callback runs after the ingest transaction committed, and a
+    // listener failure must not corrupt the task's progress.
+    if (
+      (task.input.mode ?? 'search') === 'search' &&
+      pipelineResult.listings.length > 0 &&
+      this.onListingsIngested !== undefined
+    ) {
+      try {
+        this.onListingsIngested({
+          taskId: researchTaskId,
+          platform: result.platform,
+          term: task.input.goal,
+          ...(task.input.marketId === undefined ? {} : { marketId: task.input.marketId }),
+          listingExternalIds: pipelineResult.listings.map((listing) => listing.externalId),
+        });
+      } catch (error) {
+        console.error('[collection] failed to link collected listings', error);
+      }
+    }
+
     const collected = isSellerChunk
       ? pipelineResult.counts.sellers
       : isReviewChunk
@@ -1587,16 +1625,24 @@ export class CollectionService {
         }
 
         try {
-          const isLink = task.input.mode === 'link';
+          const mode = task.input.mode ?? 'search';
+          const action =
+            mode === 'reviews' ? 'reviews' : mode === 'link' ? 'listing_detail' : 'search';
           // Consume the marker before sending so an extension re-dispatch
           // cannot silently clear a pause the user did not acknowledge again.
           const clearAttention = this.attentionRetries.delete(current.id);
           await transport.sendTask({
             taskId: extensionTaskId(taskId, platform),
             platform: platform as CollectPlatform,
-            action: isLink ? 'listing_detail' : 'search',
-            ...(isLink ? {} : { query: task.input.goal }),
-            url: isLink ? (task.input.url as string) : searchUrlFor(platform, task.input.goal),
+            action,
+            ...(mode === 'search' ? { query: task.input.goal } : {}),
+            url:
+              mode === 'search'
+                ? searchUrlFor(platform, task.input.goal)
+                : (task.input.url as string),
+            // Review runs are intentionally bounded: the product workspace
+            // shows a recent sample, not a platform-wide crawl.
+            ...(mode === 'reviews' ? { maxPages: 3, maxItems: 100 } : {}),
             ...(current.retryCount > 0 ? { rerun: true } : {}),
             ...(clearAttention ? { clearAttention: true } : {}),
           });

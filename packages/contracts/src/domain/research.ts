@@ -26,7 +26,7 @@ export const ResearchTimeRangeSchema = z.object({
 
 export type ResearchTimeRange = z.infer<typeof ResearchTimeRangeSchema>;
 
-export const ResearchCollectionModeSchema = z.enum(['search', 'link']);
+export const ResearchCollectionModeSchema = z.enum(['search', 'link', 'reviews']);
 
 export type ResearchCollectionMode = z.infer<typeof ResearchCollectionModeSchema>;
 
@@ -39,21 +39,24 @@ export const ResearchTaskInputSchema = z
     timeRange: ResearchTimeRangeSchema.optional(),
     mode: ResearchCollectionModeSchema.optional(),
     url: UrlSchema.optional(),
+    /** Target market for the search keyword; stored on derived keyword links. */
+    marketId: z.string().trim().min(1).max(16).optional(),
   })
   .superRefine((input, ctx) => {
-    if (input.mode === 'link') {
+    // Link and reviews tasks both open exactly one page on one platform.
+    if (input.mode === 'link' || input.mode === 'reviews') {
       if (input.url === undefined) {
         ctx.addIssue({
           code: 'custom',
           path: ['url'],
-          message: 'mode "link" requires a listing url',
+          message: `mode "${input.mode}" requires a url`,
         });
       }
       if (input.platforms.length !== 1) {
         ctx.addIssue({
           code: 'custom',
           path: ['platforms'],
-          message: 'mode "link" requires exactly one platform',
+          message: `mode "${input.mode}" requires exactly one platform`,
         });
       }
     }

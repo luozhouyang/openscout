@@ -37,6 +37,7 @@ import {
   ProductCustomerAnalysisSchema,
   ProductDemandAnalysisSchema,
   ProductDetailSchema,
+  ProductKeywordFacetSchema,
   ProductKeywordLinkSchema,
   ProductListInputSchema,
   ProductListResultSchema,
@@ -45,6 +46,8 @@ import {
   ProductOpportunityLinkSchema,
   ProductRecordSchema,
   ProductResolveMatchInputSchema,
+  ProductReviewListInputSchema,
+  ProductReviewListResultSchema,
   ProductReviewSummarySchema,
   ProductSplitInputSchema,
   ProductSuggestionsSchema,
@@ -807,6 +810,14 @@ export const IpcMap = {
     input: z.object({ productId: IdSchema }),
     output: ProductReviewSummarySchema,
   },
+  'products.getReviews': {
+    input: ProductReviewListInputSchema,
+    output: ProductReviewListResultSchema,
+  },
+  'products.listKeywordFacets': {
+    input: z.undefined(),
+    output: z.array(ProductKeywordFacetSchema),
+  },
   'social.listPosts': { input: SocialPostsListInputSchema, output: SocialPostsListResultSchema },
   'social.startCapture': {
     input: SocialStartCaptureInputSchema,
@@ -844,6 +855,10 @@ export const IpcMap = {
     output: EvidenceSchema,
   },
   'research.create': { input: ResearchTaskInputSchema, output: ResearchTaskSchema },
+  'research.collectReviews': {
+    input: z.object({ productId: IdSchema, listingId: IdSchema }),
+    output: ResearchTaskSchema,
+  },
   'research.list': { input: ResearchListInputSchema, output: z.array(ResearchTaskSchema) },
   'research.get': { input: ResearchIdInputSchema, output: ResearchTaskDetailSchema },
   'research.getSummary': {

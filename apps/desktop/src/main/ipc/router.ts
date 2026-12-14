@@ -556,6 +556,9 @@ function buildHandlers(services: IpcServices): Record<IpcChannel, IpcHandler> {
     handlers['research.create'] = fromMap('research.create', (input) =>
       research['research.create'](input),
     );
+    handlers['research.collectReviews'] = fromMap('research.collectReviews', (input) =>
+      research['research.collectReviews'](input),
+    );
     handlers['research.list'] = createIpcHandler({
       channel: 'research.list',
       // The renderer may invoke `research.list` without a payload (list all).

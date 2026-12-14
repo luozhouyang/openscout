@@ -131,6 +131,7 @@ describe('CollectionPage', () => {
       goal: 'ceramic mug',
       platforms: ['etsy'],
       mode: 'search',
+      marketId: 'US',
     });
     expect(invokeIpcMock).toHaveBeenNthCalledWith(2, 'research.start', { id: 'task-1' });
     expect(screen.getByRole('status')).toHaveTextContent('Collection task task-1 started.');

@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -26,6 +26,9 @@ const row = {
   priceRanges: [{ currency: 'USD', min: 20, max: 30, count: 2 }],
   reviewCount: 120,
   reviewCoverage: 1,
+  averageRating: 4.6,
+  ratingCoverage: 1,
+  keywords: [{ keywordId: 'k1', term: 'linen tote', status: 'confirmed' }],
   opportunityScore: 82,
   profitMargin: 0.31,
   lastSeenAt: '2026-12-09T00:00:00.000Z',
@@ -53,6 +56,9 @@ beforeEach(() => {
     if (channel === 'products.list') return queryResult({ items: [row], total: 1 });
     if (channel === 'products.listMatches') return queryResult({ groups: [], total: 0 });
     if (channel === 'platforms.list') return queryResult([]);
+    if (channel === 'products.listKeywordFacets') {
+      return queryResult([{ keywordId: 'k1', term: 'linen tote', productCount: 1 }]);
+    }
     if (channel === 'products.getReviewSummary') {
       return queryResult({
         status: 'ok',
@@ -231,6 +237,8 @@ describe('ProductsPage', () => {
               priceRanges: [],
               reviewCount: undefined,
               reviewCoverage: 0,
+              averageRating: undefined,
+              keywords: [],
               opportunityScore: undefined,
               profitMargin: undefined,
               lastSeenAt: undefined,
@@ -340,6 +348,30 @@ describe('ProductsPage', () => {
     });
     // The failed batch keeps the selection so the user can retry.
     expect(screen.getByRole('checkbox', { name: 'Select Linen tote' })).toBeChecked();
+  });
+
+  it('shows the keyword chip and declared rating, and filters by the chip', async () => {
+    const user = userEvent.setup();
+    render(
+      <I18nProvider initialLocale="en">
+        <ProductsPage />
+      </I18nProvider>,
+    );
+
+    expect(screen.getByRole('button', { name: 'linen tote' })).toHaveAttribute(
+      'title',
+      'Confirmed keyword',
+    );
+    expect(screen.getByRole('button', { name: /4.6 ★/ })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'linen tote' }));
+    await waitFor(() => {
+      expect(useIpcQueryMock).toHaveBeenCalledWith(
+        'products.list',
+        expect.objectContaining({ keywordId: 'k1' }),
+        expect.anything(),
+      );
+    });
   });
 
   it('opens the review summary drawer from the reviews cell and truncates the title', async () => {

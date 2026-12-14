@@ -16,6 +16,7 @@ import { RESEARCH_CONTROL_CHANNELS, createResearchControlIpcHandlers } from './r
 
 export const RESEARCH_IPC_CHANNELS = [
   'research.create',
+  'research.collectReviews',
   'research.list',
   'research.get',
   'research.getSummary',
@@ -73,6 +74,7 @@ export function createResearchIpcHandlers({
 }: ResearchIpcDependencies): ResearchIpcHandlers {
   return {
     'research.create': async (input) => research.create(input),
+    'research.collectReviews': async (input) => research.collectReviews(input),
     'research.list': async (input) => research.list(input),
     'research.get': async (input) => {
       // The router validates against the task row, which has no steps; fold the

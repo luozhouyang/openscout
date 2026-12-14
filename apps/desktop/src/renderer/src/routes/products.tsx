@@ -34,6 +34,7 @@ import { invokeIpc } from '../lib/ipc';
 /** First page size; the header states how many of the total are shown. */
 const PAGE_SIZE = 100;
 
+/** Workflow tabs. Pending merges is a queue with its own header entry. */
 const VIEWS: readonly ProductView[] = [
   'all',
   'provisional',
@@ -41,8 +42,9 @@ const VIEWS: readonly ProductView[] = [
   'pursue',
   'reject',
   'archived',
-  'pendingMerges',
 ];
+
+const MERGE_VIEW: ProductView = 'pendingMerges';
 
 interface ViewFilters {
   status?: ProductStatus;
@@ -90,6 +92,7 @@ export function ProductsPage() {
   const t = useT();
   const [view, setView] = useState<ProductView>('all');
   const [platformId, setPlatformId] = useState('');
+  const [keywordId, setKeywordId] = useState('');
   const [query, setQuery] = useState<string | undefined>(undefined);
   const [sort, setSort] = useState<ProductSort>('lastSeen');
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
@@ -101,12 +104,15 @@ export function ProductsPage() {
   const platforms: readonly Platform[] = Array.isArray(platformsQuery.data)
     ? platformsQuery.data
     : [];
+  const keywordFacetsQuery = useIpcQuery('products.listKeywordFacets');
+  const keywordFacets = Array.isArray(keywordFacetsQuery.data) ? keywordFacetsQuery.data : [];
 
   const listInput: ProductListInput & { includeArchived?: boolean } = {
     limit: PAGE_SIZE,
     offset: 0,
     sort,
     ...(platformId === '' ? {} : { platformId }),
+    ...(keywordId === '' ? {} : { keywordId }),
     ...(query === undefined ? {} : { query }),
     ...viewFilters(view),
   };
@@ -133,6 +139,13 @@ export function ProductsPage() {
     void listQuery.refetch();
     void matchQueue.refetch();
     void badgeQuery.refetch();
+    void keywordFacetsQuery.refetch();
+  };
+
+  const clearFilters = (): void => {
+    setPlatformId('');
+    setKeywordId('');
+    setQuery(undefined);
   };
 
   const toggleRow = (id: string): void => {
@@ -279,10 +292,11 @@ export function ProductsPage() {
             {pendingTotal === 0 ? null : (
               <Button
                 type="button"
-                variant="outline"
+                variant={view === MERGE_VIEW ? 'secondary' : 'outline'}
                 size="sm"
+                aria-pressed={view === MERGE_VIEW}
                 onClick={() => {
-                  setView('pendingMerges');
+                  setView(view === MERGE_VIEW ? 'all' : MERGE_VIEW);
                 }}
               >
                 <GitMerge aria-hidden="true" />
@@ -325,9 +339,21 @@ export function ProductsPage() {
 
       {view === 'pendingMerges' ? (
         <section className="flex flex-col gap-3">
-          <div className="flex flex-col gap-1">
-            <h2 className="text-base font-medium text-foreground">{t('products.merge.title')}</h2>
-            <p className="text-sm text-muted-foreground">{t('products.merge.description')}</p>
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div className="flex flex-col gap-1">
+              <h2 className="text-base font-medium text-foreground">{t('products.merge.title')}</h2>
+              <p className="text-sm text-muted-foreground">{t('products.merge.description')}</p>
+            </div>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setView('all');
+              }}
+            >
+              {t('products.merge.back')}
+            </Button>
           </div>
           <MergeReview
             groups={matchQueue.data?.groups ?? []}
@@ -342,11 +368,14 @@ export function ProductsPage() {
             platforms={platforms}
             platformId={platformId}
             onPlatformChange={setPlatformId}
-            view={view}
-            onViewChange={setView}
+            keywordId={keywordId}
+            keywordFacets={keywordFacets}
+            onKeywordChange={setKeywordId}
             sort={sort}
             onSortChange={setSort}
+            query={query}
             onSearch={setQuery}
+            onClearAll={clearFilters}
           />
 
           <p className="text-xs text-muted-foreground">
@@ -487,6 +516,7 @@ export function ProductsPage() {
           ) : (
             <ProductTable
               rows={items}
+              onKeywordSelect={setKeywordId}
               platforms={platforms}
               selectedIds={selectedIds}
               onToggleRow={toggleRow}
