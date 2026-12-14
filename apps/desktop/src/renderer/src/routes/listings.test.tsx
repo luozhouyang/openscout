@@ -93,7 +93,8 @@ describe('ListingsPage', () => {
     expect(screen.getByText('1 listings')).toBeInTheDocument();
   });
 
-  it('links the joined seller name to the shop', () => {
+  it('opens the seller drawer from the joined seller name', async () => {
+    const user = userEvent.setup();
     mockListings({
       seller: {
         id: 'seller-1',
@@ -101,33 +102,47 @@ describe('ListingsPage', () => {
         shopUrl: 'https://www.etsy.com/shop/LinenStudio',
       },
     });
+    useIpcQueryMock.mockImplementation((channel: string) => {
+      if (channel === 'platforms.list') return queryResult(PLATFORMS);
+      if (channel === 'listings.list') {
+        return queryResult<ListingsListResult>({
+          items: [listing({
+            seller: {
+              id: 'seller-1',
+              name: 'Linen Studio',
+              shopUrl: 'https://www.etsy.com/shop/LinenStudio',
+            },
+          })],
+          total: 1,
+        });
+      }
+      if (channel === 'sellers.get') {
+        return queryResult({
+          id: 'seller-1',
+          platform: 'etsy',
+          externalId: 'shop-1',
+          name: 'Linen Studio',
+          shopUrl: 'https://www.etsy.com/shop/LinenStudio',
+          metadata: {},
+          stats: { listingCount: 4, totalReviewCount: 20, averageRating: 4.9 },
+        });
+      }
+      return queryResult(undefined);
+    });
 
     renderPage();
-
-    expect(screen.getByRole('link', { name: 'Linen Studio' })).toHaveAttribute(
+    expect(screen.queryByText('seller-1')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Open seller Linen Studio' }));
+    expect(await screen.findByText('4.9')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open shop' })).toHaveAttribute(
       'href',
       'https://www.etsy.com/shop/LinenStudio',
     );
-    // The internal seller row id is never the primary label.
-    expect(screen.queryByText('seller-1')).not.toBeInTheDocument();
   });
 
-  it('renders the joined seller name as plain text when there is no shop url', () => {
-    mockListings({ seller: { id: 'seller-1', name: 'Linen Studio' } });
-
+  it('never shows the internal seller id when no seller is joined', () => {
     renderPage();
-
-    const name = screen.getByText('Linen Studio');
-    expect(name.closest('a')).toBeNull();
     expect(screen.queryByText('seller-1')).not.toBeInTheDocument();
-  });
-
-  it('falls back to the stored seller id when no seller summary is joined', () => {
-    mockListings();
-
-    renderPage();
-
-    expect(screen.getByText('seller-1').closest('a')).toBeNull();
   });
 
   it('shows the honest empty state when nothing is persisted', () => {

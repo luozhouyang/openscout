@@ -5,6 +5,7 @@ import { useIpcQuery } from '../../../hooks/use-ipc-query';
 import { useT } from '../../../i18n';
 import { MISSING_VALUE } from '../format';
 import { sellerDisplayName } from '../seller-display';
+import type { SellerSelection } from './seller-drawer';
 
 function groupByPlatform(listings: readonly PlatformListing[]): Map<string, PlatformListing[]> {
   const groups = new Map<string, PlatformListing[]>();
@@ -19,7 +20,13 @@ function groupByPlatform(listings: readonly PlatformListing[]): Map<string, Plat
   return groups;
 }
 
-export function ListingsDrawer({ productId }: { productId: string }) {
+export function ListingsDrawer({
+  productId,
+  onSelectSeller,
+}: {
+  productId: string;
+  onSelectSeller: (seller: SellerSelection) => void;
+}) {
   const t = useT();
   const query = useIpcQuery('products.get', { id: productId });
   const data = query.data;
@@ -58,10 +65,21 @@ export function ListingsDrawer({ productId }: { productId: string }) {
                   {listing.price === undefined || listing.currency === undefined
                     ? MISSING_VALUE
                     : `${listing.currency} ${listing.price.toFixed(2)}`}
-                  {listing.seller === undefined
-                    ? ''
-                    : ` · ${sellerDisplayName(listing.seller, t('products.seller.unknown'))}`}
                 </p>
+                {listing.seller === undefined ? null : (
+                  <button
+                    type="button"
+                    className="underline-offset-3 hover:underline"
+                    onClick={() => {
+                      onSelectSeller({
+                        sellerId: listing.seller!.id,
+                        displayName: sellerDisplayName(listing.seller!, t('products.seller.unknown')),
+                      });
+                    }}
+                  >
+                    {sellerDisplayName(listing.seller, t('products.seller.unknown'))}
+                  </button>
+                )}
               </li>
             ))}
           </ul>

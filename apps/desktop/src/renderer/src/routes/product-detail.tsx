@@ -16,6 +16,7 @@ import { CompetitionTab } from '../features/products/analysis/competition-tab';
 import { CustomerTab } from '../features/products/analysis/customer-tab';
 import { DemandTab } from '../features/products/analysis/demand-tab';
 import { ProductDetailHeader } from '../features/products/product-detail-header';
+import { EntityDrawer, type EntityDrawerTarget } from '../features/products/entity-drawer';
 import { ProductEvidencePanel } from '../features/products/product-evidence-panel';
 import { ProductOverview } from '../features/products/product-overview';
 import { ProductQuotesPanel } from '../features/products/product-quotes-panel';
@@ -23,6 +24,7 @@ import { ProductReportsPanel } from '../features/products/product-reports-panel'
 import { ProductSocialPanel } from '../features/products/product-social-panel';
 import { useIpcQuery } from '../hooks/use-ipc-query';
 import { useT } from '../i18n';
+import { sellerDisplayName } from '../features/products/seller-display';
 import { ProfitCalculator } from '../features/profit/profit-calculator';
 
 type TabKey = 'overview' | 'demand' | 'competition' | 'customer' | 'profit' | 'social' | 'reports';
@@ -98,6 +100,7 @@ export function ProductDetailPage({ productId }: ProductDetailPageProps = {}) {
   const refetch = (): void => {
     void query.refetch();
   };
+  const [drawerTarget, setDrawerTarget] = useState<EntityDrawerTarget | null>(null);
 
   const [selectedMarketId, setSelectedMarketId] = useState<string | undefined>(undefined);
   const [analysisDays, setAnalysisDays] = useState<number>(DEFAULT_ANALYSIS_PERIOD_DAYS);
@@ -119,7 +122,19 @@ export function ProductDetailPage({ productId }: ProductDetailPageProps = {}) {
   const renderTab = (product: ProductDetail): ReactNode => {
     switch (tab) {
       case 'overview':
-        return <ProductOverview detail={product} onChanged={refetch} />;
+        return (
+          <ProductOverview
+            detail={product}
+            onChanged={refetch}
+            onOpenSeller={(seller) => {
+              setDrawerTarget({
+                kind: 'seller',
+                sellerId: seller.id,
+                displayName: sellerDisplayName(seller, t('products.seller.unknown')),
+              });
+            }}
+          />
+        );
       case 'demand':
         return <DemandTab productId={product.product.id} marketId={marketId} period={period} />;
       case 'competition':
@@ -216,6 +231,7 @@ export function ProductDetailPage({ productId }: ProductDetailPageProps = {}) {
           <div className="pt-2">{renderTab(detail)}</div>
         </>
       )}
+      <EntityDrawer target={drawerTarget} onClose={() => setDrawerTarget(null)} />
     </PageShell>
   );
 }

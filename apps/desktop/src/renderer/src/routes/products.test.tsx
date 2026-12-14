@@ -202,8 +202,41 @@ describe('ProductsPage', () => {
       </I18nProvider>,
     );
 
-    // Price, reviews, opportunity, margin and last seen are all absent.
-    expect(screen.getAllByText('—')).toHaveLength(5);
+    // Price, reviews, opportunity, margin, last seen and sellers are all absent.
+    expect(screen.getAllByText('—')).toHaveLength(6);
+  });
+
+  it('shows seller display names and opens the seller drawer', async () => {
+    const withSeller = {
+      ...row,
+      sellers: [{ id: 's1', name: 'Linen Lab', shopUrl: 'https://www.etsy.com/shop/linen-lab' }],
+    };
+    useIpcQueryMock.mockImplementation((channel: string) => {
+      if (channel === 'products.list') return queryResult({ items: [withSeller], total: 1 });
+      if (channel === 'products.listMatches') return queryResult({ groups: [], total: 0 });
+      if (channel === 'platforms.list') return queryResult([]);
+      if (channel === 'sellers.get') {
+        return queryResult({
+          id: 's1',
+          platform: 'etsy',
+          externalId: 'shop-1',
+          name: 'Linen Lab',
+          metadata: {},
+          stats: { listingCount: 12, totalReviewCount: 80, averageRating: 4.7 },
+        });
+      }
+      return queryResult(undefined);
+    });
+
+    render(
+      <I18nProvider initialLocale="en">
+        <ProductsPage />
+      </I18nProvider>,
+    );
+    expect(screen.queryByText('s1')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Open seller Linen Lab' }));
+    expect(await screen.findByText('4.7')).toBeInTheDocument();
+    expect(screen.getByText('80')).toBeInTheDocument();
   });
 
   it('disables batch writes but keeps export on the archived view', async () => {

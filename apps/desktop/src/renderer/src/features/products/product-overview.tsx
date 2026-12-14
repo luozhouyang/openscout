@@ -1,4 +1,4 @@
-import type { ProductDetail } from '@product-scout/contracts';
+import type { ListingSellerSummary, ProductDetail } from '@product-scout/contracts';
 import { Alert, AlertDescription, AlertTitle } from '@product-scout/ui/components/alert';
 import { Badge } from '@product-scout/ui/components/badge';
 import { Button } from '@product-scout/ui/components/button';
@@ -26,6 +26,7 @@ export interface ProductOverviewProps {
   detail: ProductDetail;
   /** Called after an edit so the page refetches the product detail. */
   onChanged?: (() => void) | undefined;
+  onOpenSeller?: ((seller: ListingSellerSummary) => void) | undefined;
 }
 
 function confidenceLabel(value: number | undefined): string {
@@ -41,7 +42,7 @@ function summaryLine(parts: readonly (string | undefined)[]): string {
  * linked keywords, competitors and opportunities. Links confirm what the read
  * model knows; confirming or adding links belongs to the merge/analysis layer.
  */
-export function ProductOverview({ detail, onChanged }: ProductOverviewProps) {
+export function ProductOverview({ detail, onChanged, onOpenSeller }: ProductOverviewProps) {
   const t = useT();
   const { product } = detail;
   // Archived products are read-only; the service rejects every update.
@@ -157,6 +158,7 @@ export function ProductOverview({ detail, onChanged }: ProductOverviewProps) {
         productId={product.id}
         listings={detail.listings}
         onChanged={onChanged}
+        onOpenSeller={onOpenSeller}
       />
 
       <div className="grid gap-4 lg:grid-cols-3">

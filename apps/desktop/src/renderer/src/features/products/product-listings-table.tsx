@@ -1,4 +1,4 @@
-import type { PlatformListing } from '@product-scout/contracts';
+import type { ListingSellerSummary, PlatformListing } from '@product-scout/contracts';
 import { Alert, AlertDescription, AlertTitle } from '@product-scout/ui/components/alert';
 import { Button } from '@product-scout/ui/components/button';
 import {
@@ -17,6 +17,7 @@ import { redactFailureReason } from '../../components/task-diagnostics';
 import { useT } from '../../i18n';
 import { invokeIpc } from '../../lib/ipc';
 import { MISSING_VALUE, formatDate } from './format';
+import { sellerDisplayName } from './seller-display';
 
 function formatListingPrice(listing: PlatformListing): string {
   if (listing.price === undefined) {
@@ -31,6 +32,7 @@ export interface ProductListingsTableProps {
   listings: readonly PlatformListing[];
   /** Called after a successful detach so the parent refetches the product. */
   onChanged?: (() => void) | undefined;
+  onOpenSeller?: ((seller: ListingSellerSummary) => void) | undefined;
 }
 
 /**
@@ -44,6 +46,7 @@ export function ProductListingsTable({
   productId,
   listings,
   onChanged,
+  onOpenSeller,
 }: ProductListingsTableProps) {
   const t = useT();
   const [splittingId, setSplittingId] = useState<string | undefined>(undefined);
@@ -105,18 +108,32 @@ export function ProductListingsTable({
                 <TableRow key={listing.id}>
                   <TableCell className="max-w-72">
                     <a
-                      className="break-words underline underline-offset-3"
+                      className="block max-w-72 truncate underline underline-offset-3"
                       href={listing.url}
                       target="_blank"
                       rel="noreferrer"
+                      title={listing.title}
                     >
                       {listing.title}
                     </a>
                   </TableCell>
                   <TableCell>{listing.platform}</TableCell>
                   <TableCell className="tabular-nums">{formatListingPrice(listing)}</TableCell>
-                  <TableCell className="font-mono text-xs">
-                    {listing.sellerId ?? MISSING_VALUE}
+                  <TableCell className="max-w-40">
+                    {listing.seller === undefined ? (
+                      MISSING_VALUE
+                    ) : (
+                      <button
+                        type="button"
+                        className="truncate underline-offset-3 hover:underline"
+                        title={sellerDisplayName(listing.seller, t('products.seller.unknown'))}
+                        onClick={() => {
+                          onOpenSeller?.(listing.seller!);
+                        }}
+                      >
+                        {sellerDisplayName(listing.seller, t('products.seller.unknown'))}
+                      </button>
+                    )}
                   </TableCell>
                   <TableCell>{formatDate(listing.lastSeenAt)}</TableCell>
                   <TableCell>

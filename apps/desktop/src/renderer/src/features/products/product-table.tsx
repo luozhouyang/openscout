@@ -12,6 +12,7 @@ import {
 
 import { useT } from '../../i18n';
 import { MISSING_VALUE, formatDate, formatMargin, formatPriceRanges } from './format';
+import { sellerDisplayName } from './seller-display';
 import type { EntityDrawerTarget } from './entity-drawer';
 
 type BadgeVariant = 'default' | 'secondary' | 'destructive' | 'outline' | 'ghost';
@@ -67,6 +68,7 @@ export function ProductTable({
               />
             </TableHead>
             <TableHead>{t('products.columns.product')}</TableHead>
+            <TableHead>{t('products.columns.sellers')}</TableHead>
             <TableHead>{t('products.columns.status')}</TableHead>
             <TableHead>{t('products.columns.platforms')}</TableHead>
             <TableHead>{t('products.columns.price')}</TableHead>
@@ -100,6 +102,42 @@ export function ProductTable({
                   >
                     {row.canonicalName}
                   </a>
+                </TableCell>
+                <TableCell className="max-w-40">
+                  {row.sellers === undefined || row.sellers.length === 0 ? (
+                    MISSING_VALUE
+                  ) : (
+                    <div className="flex flex-col gap-1">
+                      {row.sellers.slice(0, 2).map((seller) => {
+                        const name = sellerDisplayName(seller, t('products.seller.unknown'));
+                        return (
+                          <button
+                            key={seller.id}
+                            type="button"
+                            className="truncate text-left underline-offset-3 hover:underline"
+                            title={name}
+                            aria-label={t('products.drawer.seller.openAria', { name })}
+                            onClick={() => {
+                              onOpenDrawer({ kind: 'seller', sellerId: seller.id, displayName: name });
+                            }}
+                          >
+                            {name}
+                          </button>
+                        );
+                      })}
+                      {row.sellers.length > 2 ? (
+                        <button
+                          type="button"
+                          className="text-xs text-muted-foreground hover:underline"
+                          onClick={() => {
+                            onOpenDrawer({ kind: 'sellers', product: row });
+                          }}
+                        >
+                          +{row.sellers.length - 2}
+                        </button>
+                      ) : null}
+                    </div>
+                  )}
                 </TableCell>
                 <TableCell>
                   <div className="flex flex-wrap items-center gap-1">

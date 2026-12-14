@@ -1,4 +1,5 @@
 import type {
+  ListingSellerSummary,
   ListingsListInput,
   ListingsListResult,
   PlatformListing,
@@ -28,6 +29,8 @@ import { useState, type FormEvent } from 'react';
 import { EmptyState } from '../components/empty-state';
 import { PageHeader } from '../components/page-header';
 import { PageShell } from '../components/page-shell';
+import { EntityDrawer, type EntityDrawerTarget } from '../features/products/entity-drawer';
+import { sellerDisplayName } from '../features/products/seller-display';
 import { useIpcQuery } from '../hooks/use-ipc-query';
 import { useT } from '../i18n';
 
@@ -60,37 +63,36 @@ function platformLabel(
   return platforms.find((platform) => platform.id === id)?.displayName ?? id;
 }
 
-/** Display name first, then the stored seller id, then the "not available" label. */
-function sellerLabel(listing: PlatformListing, fallback: string): string {
-  const name = listing.seller?.name?.trim();
-  if (name !== undefined && name.length > 0) {
-    return name;
-  }
-  const sellerId = listing.sellerId?.trim();
-  return sellerId === undefined || sellerId.length === 0 ? fallback : sellerId;
-}
-
 /**
- * Seller cell: the joined seller name links to the shop when the profile has a
- * URL. Without a joined seller the stored id stays plain text, so the raw
- * internal row id is only a fallback, never the primary label.
+ * Seller cell: the joined seller name opens the seller drawer. Without a joined
+ * seller the cell shows the "not available" label; the raw internal seller id is
+ * never rendered as a label.
  */
-function SellerCell({ listing, fallback }: { listing: PlatformListing; fallback: string }) {
-  const label = sellerLabel(listing, fallback);
-  const shopUrl = listing.seller?.shopUrl?.trim();
-  if (shopUrl === undefined || shopUrl.length === 0) {
-    return <span>{label}</span>;
+function SellerCell({
+  listing,
+  onOpen,
+}: {
+  listing: PlatformListing;
+  onOpen: (seller: ListingSellerSummary) => void;
+}) {
+  const t = useT();
+  if (listing.seller === undefined) {
+    return <span>{t('listings.common.notAvailable')}</span>;
   }
+  const seller = listing.seller;
+  const name = sellerDisplayName(seller, t('products.seller.unknown'));
   return (
-    <a
-      className="underline-offset-3 hover:underline"
-      href={shopUrl}
-      target="_blank"
-      rel="noreferrer"
-      title={label}
+    <button
+      type="button"
+      className="truncate underline-offset-3 hover:underline"
+      title={name}
+      aria-label={t('products.drawer.seller.openAria', { name })}
+      onClick={() => {
+        onOpen(seller);
+      }}
     >
-      {label}
-    </a>
+      {name}
+    </button>
   );
 }
 
@@ -107,6 +109,7 @@ export function ListingsPage() {
   const [platform, setPlatform] = useState<string>(ALL_PLATFORMS);
   const [draftQuery, setDraftQuery] = useState('');
   const [query, setQuery] = useState<string | undefined>(undefined);
+  const [drawerTarget, setDrawerTarget] = useState<EntityDrawerTarget | null>(null);
 
   const platformsQuery = useIpcQuery('platforms.list');
   const filters: ListingsListInput = {
@@ -239,7 +242,7 @@ export function ListingsPage() {
                 <TableRow key={listing.id}>
                   <TableCell className="max-w-[28rem]">
                     <a
-                      className="line-clamp-2 font-medium underline-offset-3 hover:underline"
+                      className="block max-w-[28rem] truncate font-medium underline-offset-3 hover:underline"
                       href={listing.url}
                       target="_blank"
                       rel="noreferrer"
@@ -258,7 +261,16 @@ export function ListingsPage() {
                     {formatPrice(listing, t('listings.common.notAvailable'))}
                   </TableCell>
                   <TableCell className="max-w-40 truncate text-xs">
-                    <SellerCell listing={listing} fallback={t('listings.common.notAvailable')} />
+                    <SellerCell
+                      listing={listing}
+                      onOpen={(seller) => {
+                        setDrawerTarget({
+                          kind: 'seller',
+                          sellerId: seller.id,
+                          displayName: sellerDisplayName(seller, t('products.seller.unknown')),
+                        });
+                      }}
+                    />
                   </TableCell>
                   <TableCell className="whitespace-nowrap text-xs text-muted-foreground">
                     {formatDate(listing.lastSeenAt)}
@@ -280,6 +292,7 @@ export function ListingsPage() {
           </Table>
         </div>
       )}
+      <EntityDrawer target={drawerTarget} onClose={() => setDrawerTarget(null)} />
     </PageShell>
   );
 }

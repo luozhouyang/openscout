@@ -1,4 +1,5 @@
 import type { ProductSummary } from '@product-scout/contracts';
+import { Button } from '@product-scout/ui/components/button';
 import {
   Sheet,
   SheetContent,
@@ -6,6 +7,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@product-scout/ui/components/sheet';
+import { useState } from 'react';
 
 import { useT } from '../../i18n';
 import { ListingsDrawer } from './drawers/listings-drawer';
@@ -13,6 +15,11 @@ import { OpportunityDrawer } from './drawers/opportunity-drawer';
 import { PriceDrawer } from './drawers/price-drawer';
 import { ProfitDrawer } from './drawers/profit-drawer';
 import { ReviewSummaryDrawer } from './drawers/review-summary-drawer';
+import {
+  SellerDetailDrawer,
+  SellerListDrawer,
+  type SellerSelection,
+} from './drawers/seller-drawer';
 
 export type EntityDrawerTarget =
   | { kind: 'reviews'; productId: string; productName: string }
@@ -62,26 +69,57 @@ export function EntityDrawer({ target, onClose }: EntityDrawerProps) {
  */
 function EntityDrawerBody({ target }: { target: EntityDrawerTarget }) {
   const t = useT();
-  const name =
+  const [activeSeller, setActiveSeller] = useState<SellerSelection | null>(null);
+
+  const productName =
     target.kind === 'price' || target.kind === 'sellers'
       ? target.product.canonicalName
       : target.kind === 'seller'
         ? target.displayName
         : target.productName;
+  const title =
+    activeSeller !== null || target.kind === 'seller'
+      ? t('products.drawer.seller.title')
+      : t(TITLE_KEYS[target.kind]);
+  const description = activeSeller?.displayName ?? productName;
+
   return (
     <>
       <SheetHeader>
-        <SheetTitle>{t(TITLE_KEYS[target.kind])}</SheetTitle>
-        <SheetDescription>{name}</SheetDescription>
+        <SheetTitle>{title}</SheetTitle>
+        <SheetDescription>{description}</SheetDescription>
       </SheetHeader>
+      {activeSeller !== null && (target.kind === 'sellers' || target.kind === 'listings') ? (
+        <Button
+          type="button"
+          variant="link"
+          size="sm"
+          className="h-auto self-start p-0"
+          onClick={() => {
+            setActiveSeller(null);
+          }}
+        >
+          {t('products.drawer.seller.back')}
+        </Button>
+      ) : null}
       <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
-        {target.kind === 'reviews' ? <ReviewSummaryDrawer productId={target.productId} /> : null}
-        {target.kind === 'opportunity' ? (
+        {activeSeller !== null ? (
+          <SellerDetailDrawer sellerId={activeSeller.sellerId} />
+        ) : target.kind === 'reviews' ? (
+          <ReviewSummaryDrawer productId={target.productId} />
+        ) : target.kind === 'opportunity' ? (
           <OpportunityDrawer productId={target.productId} />
-        ) : null}
-        {target.kind === 'profit' ? <ProfitDrawer productId={target.productId} /> : null}
-        {target.kind === 'price' ? <PriceDrawer product={target.product} /> : null}
-        {target.kind === 'listings' ? <ListingsDrawer productId={target.productId} /> : null}
+        ) : target.kind === 'profit' ? (
+          <ProfitDrawer productId={target.productId} />
+        ) : target.kind === 'price' ? (
+          <PriceDrawer product={target.product} />
+        ) : target.kind === 'listings' ? (
+          <ListingsDrawer productId={target.productId} onSelectSeller={setActiveSeller} />
+        ) : target.kind === 'sellers' ? (
+          <SellerListDrawer sellers={target.product.sellers ?? []} onSelect={setActiveSeller} />
+        ) : (
+          <SellerDetailDrawer sellerId={target.sellerId} />
+        )}
       </div>
     </>
   );
