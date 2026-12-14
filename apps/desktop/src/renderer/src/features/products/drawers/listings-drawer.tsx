@@ -34,7 +34,11 @@ export function ListingsDrawer({
     return <p className="text-sm text-muted-foreground">{t('products.drawer.loading')}</p>;
   }
   if (query.error !== null && query.error !== undefined) {
-    return <p role="alert" className="text-sm text-destructive">{t('products.drawer.error')}</p>;
+    return (
+      <p role="alert" className="text-sm text-destructive">
+        {t('products.drawer.error')}
+      </p>
+    );
   }
   if (data === undefined) {
     return null;
@@ -73,7 +77,10 @@ export function ListingsDrawer({
                     onClick={() => {
                       onSelectSeller({
                         sellerId: listing.seller!.id,
-                        displayName: sellerDisplayName(listing.seller!, t('products.seller.unknown')),
+                        displayName: sellerDisplayName(
+                          listing.seller!,
+                          t('products.seller.unknown'),
+                        ),
                       });
                     }}
                   >

@@ -10,7 +10,11 @@ export function ProfitDrawer({ productId }: { productId: string }) {
     return <p className="text-sm text-muted-foreground">{t('products.drawer.loading')}</p>;
   }
   if (query.error !== null && query.error !== undefined) {
-    return <p role="alert" className="text-sm text-destructive">{t('products.drawer.error')}</p>;
+    return (
+      <p role="alert" className="text-sm text-destructive">
+        {t('products.drawer.error')}
+      </p>
+    );
   }
   const scenarios = Array.isArray(query.data) ? query.data : [];
   if (scenarios.length === 0) {
@@ -39,9 +43,7 @@ export function ProfitDrawer({ productId }: { productId: string }) {
               {scenario.input.costs.currency} {scenario.result.totalVariableCost.toFixed(2)}
             </dd>
             <dt className="text-muted-foreground">{t('products.drawer.profit.breakEven')}</dt>
-            <dd className="text-right tabular-nums">
-              {scenario.result.breakEvenPrice.toFixed(2)}
-            </dd>
+            <dd className="text-right tabular-nums">{scenario.result.breakEvenPrice.toFixed(2)}</dd>
           </dl>
           <p className="mt-1 text-xs text-muted-foreground">
             {t('products.drawer.profit.savedAt')}: {new Date(scenario.createdAt).toLocaleString()}

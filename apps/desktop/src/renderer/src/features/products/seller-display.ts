@@ -13,7 +13,10 @@ export function sellerDisplayName(seller: SellerDisplaySource, fallback: string)
   if (shopUrl !== undefined && shopUrl.length > 0) {
     try {
       const url = new URL(shopUrl);
-      const segment = url.pathname.split('/').filter((part) => part.length > 0).at(-1);
+      const segment = url.pathname
+        .split('/')
+        .filter((part) => part.length > 0)
+        .at(-1);
       return decodeURIComponent(segment ?? url.hostname.replace(/^www\./u, ''));
     } catch {
       return shopUrl;

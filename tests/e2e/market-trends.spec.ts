@@ -169,9 +169,10 @@ test('market trend data is scoped to the selected market', async () => {
 
     await goTo(page, '#/discovery/market?tab=trend');
     await expect(page.getByRole('heading', { name: 'Discovery', exact: true })).toBeVisible();
-    await expect(
-      page.getByRole('tab', { name: 'Market & trends', exact: true }),
-    ).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('tab', { name: 'Market & trends', exact: true })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
     await expect(page.getByRole('tab', { name: 'Demand trends', exact: true })).toHaveAttribute(
       'aria-selected',
       'true',

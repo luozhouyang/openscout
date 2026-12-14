@@ -125,7 +125,11 @@ export function ProductTable({
                             title={name}
                             aria-label={t('products.drawer.seller.openAria', { name })}
                             onClick={() => {
-                              onOpenDrawer({ kind: 'seller', sellerId: seller.id, displayName: name });
+                              onOpenDrawer({
+                                kind: 'seller',
+                                sellerId: seller.id,
+                                displayName: name,
+                              });
                             }}
                           >
                             {name}
@@ -209,7 +213,11 @@ export function ProductTable({
                           })
                     }
                     onClick={() => {
-                      onOpenDrawer({ kind: 'reviews', productId: row.id, productName: row.canonicalName });
+                      onOpenDrawer({
+                        kind: 'reviews',
+                        productId: row.id,
+                        productName: row.canonicalName,
+                      });
                     }}
                   >
                     {row.reviewCount ?? MISSING_VALUE}
@@ -221,7 +229,9 @@ export function ProductTable({
                     variant="link"
                     size="sm"
                     className="h-auto p-0 tabular-nums"
-                    aria-label={t('products.drawer.opportunity.openAria', { name: row.canonicalName })}
+                    aria-label={t('products.drawer.opportunity.openAria', {
+                      name: row.canonicalName,
+                    })}
                     onClick={() => {
                       onOpenDrawer({
                         kind: 'opportunity',

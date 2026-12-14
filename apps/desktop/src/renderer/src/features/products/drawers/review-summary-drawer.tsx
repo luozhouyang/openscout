@@ -59,7 +59,9 @@ export function ReviewSummaryDrawer({ productId }: { productId: string }) {
           </dd>
         </div>
         <div>
-          <dt className="text-xs text-muted-foreground">{t('products.drawer.reviews.collected')}</dt>
+          <dt className="text-xs text-muted-foreground">
+            {t('products.drawer.reviews.collected')}
+          </dt>
           <dd className="text-lg font-semibold tabular-nums">{data.collectedReviewCount}</dd>
         </div>
         <div>
@@ -86,7 +88,9 @@ export function ReviewSummaryDrawer({ productId }: { productId: string }) {
                 <span className="h-2 flex-1 overflow-hidden rounded bg-muted">
                   <span
                     className="block h-full bg-primary"
-                    style={{ width: `${totalRated === 0 ? 0 : (bucket.count / totalRated) * 100}%` }}
+                    style={{
+                      width: `${totalRated === 0 ? 0 : (bucket.count / totalRated) * 100}%`,
+                    }}
                   />
                 </span>
                 <span className="w-8 text-right tabular-nums">{bucket.count}</span>
@@ -108,7 +112,8 @@ export function ReviewSummaryDrawer({ productId }: { productId: string }) {
                 className="flex flex-wrap items-center gap-2 rounded-md border border-border p-2"
               >
                 <Badge variant="outline">
-                  {theme.name} · {t(SENTIMENT_KEY[theme.sentiment] ?? theme.sentiment)} · {theme.count}
+                  {theme.name} · {t(SENTIMENT_KEY[theme.sentiment] ?? theme.sentiment)} ·{' '}
+                  {theme.count}
                 </Badge>
                 {theme.evidenceIds.length === 0 ? null : (
                   <Button

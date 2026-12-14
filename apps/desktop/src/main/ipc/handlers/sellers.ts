@@ -28,9 +28,7 @@ export interface SellerIpcDependencies {
   };
 }
 
-export function createSellersIpcHandlers(
-  dependencies: SellerIpcDependencies,
-): SellersIpcHandlers {
+export function createSellersIpcHandlers(dependencies: SellerIpcDependencies): SellersIpcHandlers {
   return {
     'sellers.get': async (input) => {
       const seller = dependencies.sellers.findById(input.sellerId);

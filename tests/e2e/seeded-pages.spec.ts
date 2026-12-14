@@ -275,9 +275,10 @@ test('seeded reports, opportunity and market pages render persisted data', async
     // old standalone `#/market/overview` route is gone.
     await goTo(page, '#/discovery/market?tab=overview');
     await expect(page.getByRole('heading', { name: 'Discovery', exact: true })).toBeVisible();
-    await expect(
-      page.getByRole('tab', { name: 'Market & trends', exact: true }),
-    ).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('tab', { name: 'Market & trends', exact: true })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
     await expect(page.getByRole('tab', { name: 'Overview', exact: true })).toHaveAttribute(
       'aria-selected',
       'true',
@@ -299,9 +300,10 @@ test('seeded reports, opportunity and market pages render persisted data', async
     // would be the only honest alternative, never a flat zero line.
     await goTo(page, '#/discovery/market?tab=trend');
     await expect(page.getByRole('heading', { name: 'Discovery', exact: true })).toBeVisible();
-    await expect(
-      page.getByRole('tab', { name: 'Market & trends', exact: true }),
-    ).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('tab', { name: 'Market & trends', exact: true })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
     await expect(page.getByRole('tab', { name: 'Demand trends', exact: true })).toHaveAttribute(
       'aria-selected',
       'true',

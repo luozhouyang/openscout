@@ -55,7 +55,11 @@ export function SellerDetailDrawer({ sellerId }: { sellerId: string }) {
     return <p className="text-sm text-muted-foreground">{t('products.drawer.loading')}</p>;
   }
   if (query.error !== null && query.error !== undefined) {
-    return <p role="alert" className="text-sm text-destructive">{t('products.drawer.error')}</p>;
+    return (
+      <p role="alert" className="text-sm text-destructive">
+        {t('products.drawer.error')}
+      </p>
+    );
   }
   const seller = query.data;
   if (seller === undefined) {
@@ -80,7 +84,9 @@ export function SellerDetailDrawer({ sellerId }: { sellerId: string }) {
       <dl className="grid grid-cols-2 gap-3 text-sm">
         <div>
           <dt className="text-xs text-muted-foreground">{t('products.drawer.seller.rating')}</dt>
-          <dd className="tabular-nums">{rating === undefined ? MISSING_VALUE : rating.toFixed(1)}</dd>
+          <dd className="tabular-nums">
+            {rating === undefined ? MISSING_VALUE : rating.toFixed(1)}
+          </dd>
         </div>
         <div>
           <dt className="text-xs text-muted-foreground">{t('products.drawer.seller.reviews')}</dt>

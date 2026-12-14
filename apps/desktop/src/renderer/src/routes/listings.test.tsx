@@ -106,13 +106,15 @@ describe('ListingsPage', () => {
       if (channel === 'platforms.list') return queryResult(PLATFORMS);
       if (channel === 'listings.list') {
         return queryResult<ListingsListResult>({
-          items: [listing({
-            seller: {
-              id: 'seller-1',
-              name: 'Linen Studio',
-              shopUrl: 'https://www.etsy.com/shop/LinenStudio',
-            },
-          })],
+          items: [
+            listing({
+              seller: {
+                id: 'seller-1',
+                name: 'Linen Studio',
+                shopUrl: 'https://www.etsy.com/shop/LinenStudio',
+              },
+            }),
+          ],
           total: 1,
         });
       }

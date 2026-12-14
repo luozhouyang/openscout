@@ -26,7 +26,11 @@ export function OpportunityDrawer({ productId }: { productId: string }) {
     return <p className="text-sm text-muted-foreground">{t('products.drawer.loading')}</p>;
   }
   if (query.error !== null && query.error !== undefined) {
-    return <p role="alert" className="text-sm text-destructive">{t('products.drawer.error')}</p>;
+    return (
+      <p role="alert" className="text-sm text-destructive">
+        {t('products.drawer.error')}
+      </p>
+    );
   }
   if (data === undefined) {
     return null;

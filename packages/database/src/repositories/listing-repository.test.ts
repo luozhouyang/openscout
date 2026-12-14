@@ -157,12 +157,42 @@ describe('ListingRepository.listSellerSummariesByProductIds', () => {
     const sellers = new SellerRepository(handle.db);
     sellers.upsert({ id: 's1', platform: 'etsy', externalId: 'shop-1', name: 'Linen Lab' });
     sellers.upsert({ id: 's2', platform: 'temu', externalId: 'shop-2', name: 'Temu Home' });
-    seed({ id: 'l1', productId: 'p1', title: 'Linen tote', sellerId: 's1', lastSeenAt: '2026-12-01T00:00:00.000Z' });
-    seed({ id: 'l2', productId: 'p1', title: 'Linen bag', sellerId: 's1', lastSeenAt: '2026-12-01T00:00:00.000Z' });
-    seed({ id: 'l3', productId: 'p1', title: 'Temu tote', sellerId: 's2', lastSeenAt: '2026-12-01T00:00:00.000Z' });
-    seed({ id: 'l4', productId: 'p2', title: 'Other', sellerId: 's2', lastSeenAt: '2026-12-01T00:00:00.000Z' });
+    seed({
+      id: 'l1',
+      productId: 'p1',
+      title: 'Linen tote',
+      sellerId: 's1',
+      lastSeenAt: '2026-12-01T00:00:00.000Z',
+    });
+    seed({
+      id: 'l2',
+      productId: 'p1',
+      title: 'Linen bag',
+      sellerId: 's1',
+      lastSeenAt: '2026-12-01T00:00:00.000Z',
+    });
+    seed({
+      id: 'l3',
+      productId: 'p1',
+      title: 'Temu tote',
+      sellerId: 's2',
+      lastSeenAt: '2026-12-01T00:00:00.000Z',
+    });
+    seed({
+      id: 'l4',
+      productId: 'p2',
+      title: 'Other',
+      sellerId: 's2',
+      lastSeenAt: '2026-12-01T00:00:00.000Z',
+    });
     seed({ id: 'l5', productId: 'p1', title: 'No seller', lastSeenAt: '2026-12-01T00:00:00.000Z' });
-    seed({ id: 'l6', productId: 'p1', title: 'Dangling seller', sellerId: 'missing', lastSeenAt: '2026-12-01T00:00:00.000Z' });
+    seed({
+      id: 'l6',
+      productId: 'p1',
+      title: 'Dangling seller',
+      sellerId: 'missing',
+      lastSeenAt: '2026-12-01T00:00:00.000Z',
+    });
 
     expect(repository.listSellerSummariesByProductIds(['p1'])).toEqual([
       { productId: 'p1', seller: { id: 's1', platform: 'etsy', name: 'Linen Lab' } },
