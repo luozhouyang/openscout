@@ -69,6 +69,75 @@ beforeEach(() => {
         evidenceIds: ['ev1'],
       });
     }
+    if (channel === 'products.get') {
+      return queryResult({
+        product: {
+          id: 'p1',
+          canonicalName: 'Linen tote',
+          productType: 'unknown',
+          attributes: {},
+          status: 'provisional',
+          decision: 'watch',
+          createdAt: '2026-12-01T00:00:00.000Z',
+          updatedAt: '2026-12-01T00:00:00.000Z',
+        },
+        listings: [],
+        keywords: [],
+        competitors: [],
+        opportunities: [
+          {
+            productId: 'p1',
+            opportunityId: 'op1',
+            name: 'Linen niche',
+            score: 82,
+            status: 'candidate',
+            origin: 'manual',
+          },
+        ],
+        pendingMatches: [],
+        summary: row,
+        evidenceIds: [],
+        warnings: [],
+      });
+    }
+    if (channel === 'profit.listScenarios') {
+      return queryResult([
+        {
+          id: 'sc1',
+          productId: 'p1',
+          name: 'Base case',
+          input: {
+            sellingPrice: 30,
+            quantity: 1,
+            costs: {
+              currency: 'USD',
+              purchaseCost: 10,
+              productionCost: 0,
+              packagingCost: 0,
+              inboundShipping: 0,
+              outboundShipping: 0,
+              platformFees: 0,
+              paymentFees: 0,
+              advertisingCost: 0,
+              refundAllowance: 0,
+              taxCost: 0,
+              otherCosts: 0,
+            },
+            feeRule: { platform: 'etsy', market: 'US', effectiveFrom: '2026-01-01T00:00:00.000Z' },
+          },
+          result: {
+            revenue: 30,
+            totalVariableCost: 10,
+            grossProfit: 20,
+            netProfit: 9,
+            grossMargin: 0.6667,
+            netMargin: 0.3,
+            breakEvenPrice: 12,
+          },
+          createdAt: '2026-12-01T00:00:00.000Z',
+        },
+      ]);
+    }
     return queryResult(undefined);
   });
 });
@@ -207,5 +276,37 @@ describe('ProductsPage', () => {
     expect(await screen.findByText('4.5')).toBeInTheDocument();
     expect(screen.getByText(/soft linen/)).toBeInTheDocument();
     expect(screen.queryByRole('columnheader', { name: 'Details' })).not.toBeInTheDocument();
+  });
+
+  it('opens the profit and opportunity drawers from their cells', async () => {
+    render(
+      <I18nProvider initialLocale="en">
+        <ProductsPage />
+      </I18nProvider>,
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: 'View margin for Linen tote' }));
+    expect(await screen.findByText('Base case')).toBeInTheDocument();
+    expect(screen.getByText('30%')).toBeInTheDocument();
+
+    // The open sheet layers an inert region over the table, so dismiss it
+    // before opening the next drawer.
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'View opportunity for Linen tote' }),
+    );
+    expect(await screen.findByText('Linen niche')).toBeInTheDocument();
+  });
+
+  it('opens the price drawer without an extra query', async () => {
+    render(
+      <I18nProvider initialLocale="en">
+        <ProductsPage />
+      </I18nProvider>,
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'View price for Linen tote' }));
+    // The table price cell renders the same range, so scope to the drawer.
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('USD 20.00 – 30.00')).toBeInTheDocument();
   });
 });

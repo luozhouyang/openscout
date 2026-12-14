@@ -1,0 +1,55 @@
+import { EmptyState } from '../../../components/empty-state';
+import { useIpcQuery } from '../../../hooks/use-ipc-query';
+import { useT } from '../../../i18n';
+import { MISSING_VALUE } from '../format';
+
+const ORIGIN_KEY: Record<string, string> = {
+  inherited: 'products.drawer.opportunity.origin.inherited',
+  derived: 'products.drawer.opportunity.origin.derived',
+  manual: 'products.drawer.opportunity.origin.manual',
+  promoted: 'products.drawer.opportunity.origin.promoted',
+};
+
+export function OpportunityDrawer({ productId }: { productId: string }) {
+  const t = useT();
+  const query = useIpcQuery('products.get', { id: productId });
+  const data = query.data;
+  if (query.isLoading) {
+    return <p className="text-sm text-muted-foreground">{t('products.drawer.loading')}</p>;
+  }
+  if (query.error !== null && query.error !== undefined) {
+    return <p role="alert" className="text-sm text-destructive">{t('products.drawer.error')}</p>;
+  }
+  if (data === undefined) {
+    return null;
+  }
+  return (
+    <div className="flex flex-col gap-4">
+      <div>
+        <p className="text-xs text-muted-foreground">{t('products.drawer.opportunity.score')}</p>
+        <p className="text-2xl font-semibold tabular-nums">
+          {data.summary.opportunityScore ?? MISSING_VALUE}
+        </p>
+      </div>
+      {data.opportunities.length === 0 ? (
+        <EmptyState
+          title={t('products.drawer.opportunity.empty.title')}
+          description={t('products.drawer.opportunity.empty.description')}
+        />
+      ) : (
+        <ul className="flex flex-col gap-2">
+          {data.opportunities.map((opportunity) => (
+            <li key={opportunity.opportunityId} className="rounded-md border border-border p-3">
+              <p className="font-medium">{opportunity.name}</p>
+              <p className="text-xs text-muted-foreground">
+                {t('products.drawer.opportunity.linkScore')}: {opportunity.score ?? MISSING_VALUE} ·{' '}
+                {opportunity.status} ·{' '}
+                {t(ORIGIN_KEY[opportunity.origin] ?? opportunity.origin)}
+              </p>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}

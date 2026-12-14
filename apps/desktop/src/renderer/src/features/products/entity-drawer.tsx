@@ -8,6 +8,10 @@ import {
 } from '@product-scout/ui/components/sheet';
 
 import { useT } from '../../i18n';
+import { ListingsDrawer } from './drawers/listings-drawer';
+import { OpportunityDrawer } from './drawers/opportunity-drawer';
+import { PriceDrawer } from './drawers/price-drawer';
+import { ProfitDrawer } from './drawers/profit-drawer';
 import { ReviewSummaryDrawer } from './drawers/review-summary-drawer';
 
 export type EntityDrawerTarget =
@@ -18,6 +22,16 @@ export type EntityDrawerTarget =
   | { kind: 'listings'; productId: string; productName: string }
   | { kind: 'sellers'; product: ProductSummary }
   | { kind: 'seller'; sellerId: string; displayName?: string };
+
+const TITLE_KEYS: Record<EntityDrawerTarget['kind'], string> = {
+  reviews: 'products.drawer.reviews.title',
+  opportunity: 'products.drawer.opportunity.title',
+  profit: 'products.drawer.profit.title',
+  price: 'products.drawer.price.title',
+  listings: 'products.drawer.listings.title',
+  sellers: 'products.drawer.sellers.title',
+  seller: 'products.drawer.seller.title',
+};
 
 export interface EntityDrawerProps {
   target: EntityDrawerTarget | null;
@@ -57,13 +71,17 @@ function EntityDrawerBody({ target }: { target: EntityDrawerTarget }) {
   return (
     <>
       <SheetHeader>
-        <SheetTitle>{t('products.drawer.reviews.title')}</SheetTitle>
+        <SheetTitle>{t(TITLE_KEYS[target.kind])}</SheetTitle>
         <SheetDescription>{name}</SheetDescription>
       </SheetHeader>
       <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
-        {target.kind === 'reviews' ? (
-          <ReviewSummaryDrawer productId={target.productId} />
+        {target.kind === 'reviews' ? <ReviewSummaryDrawer productId={target.productId} /> : null}
+        {target.kind === 'opportunity' ? (
+          <OpportunityDrawer productId={target.productId} />
         ) : null}
+        {target.kind === 'profit' ? <ProfitDrawer productId={target.productId} /> : null}
+        {target.kind === 'price' ? <PriceDrawer product={target.product} /> : null}
+        {target.kind === 'listings' ? <ListingsDrawer productId={target.productId} /> : null}
       </div>
     </>
   );

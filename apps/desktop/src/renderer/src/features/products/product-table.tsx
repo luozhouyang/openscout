@@ -110,23 +110,52 @@ export function ProductTable({
                   </div>
                 </TableCell>
                 <TableCell>
-                  {row.platforms.length === 0 ? (
-                    MISSING_VALUE
-                  ) : (
-                    <div className="flex flex-wrap gap-1">
-                      {row.platforms.map((platform) => (
-                        <Badge key={platform} variant="outline">
-                          {platformLabel(platform)}
-                        </Badge>
-                      ))}
-                    </div>
-                  )}
+                  <Button
+                    type="button"
+                    variant="link"
+                    size="sm"
+                    className="h-auto p-0"
+                    aria-label={t('products.drawer.listings.openAria', { name: row.canonicalName })}
+                    onClick={() => {
+                      onOpenDrawer({
+                        kind: 'listings',
+                        productId: row.id,
+                        productName: row.canonicalName,
+                      });
+                    }}
+                  >
+                    {row.platforms.length === 0 ? (
+                      MISSING_VALUE
+                    ) : (
+                      <span className="flex flex-wrap gap-1">
+                        {row.platforms.map((platform) => (
+                          <Badge key={platform} variant="outline">
+                            {platformLabel(platform)}
+                          </Badge>
+                        ))}
+                      </span>
+                    )}
+                    <span className="text-xs text-muted-foreground">
+                      {t('products.platform.listingCount', { count: row.listingCount })}
+                    </span>
+                  </Button>
                 </TableCell>
                 <TableCell className="whitespace-nowrap tabular-nums">
-                  {formatPriceRanges(row.priceRanges, {
-                    mixed: t('products.price.mixed'),
-                    missing: MISSING_VALUE,
-                  })}
+                  <Button
+                    type="button"
+                    variant="link"
+                    size="sm"
+                    className="h-auto p-0 tabular-nums"
+                    aria-label={t('products.drawer.price.openAria', { name: row.canonicalName })}
+                    onClick={() => {
+                      onOpenDrawer({ kind: 'price', product: row });
+                    }}
+                  >
+                    {formatPriceRanges(row.priceRanges, {
+                      mixed: t('products.price.mixed'),
+                      missing: MISSING_VALUE,
+                    })}
+                  </Button>
                 </TableCell>
                 <TableCell className="tabular-nums">
                   <Button
@@ -150,9 +179,41 @@ export function ProductTable({
                   </Button>
                 </TableCell>
                 <TableCell className="tabular-nums">
-                  {row.opportunityScore ?? MISSING_VALUE}
+                  <Button
+                    type="button"
+                    variant="link"
+                    size="sm"
+                    className="h-auto p-0 tabular-nums"
+                    aria-label={t('products.drawer.opportunity.openAria', { name: row.canonicalName })}
+                    onClick={() => {
+                      onOpenDrawer({
+                        kind: 'opportunity',
+                        productId: row.id,
+                        productName: row.canonicalName,
+                      });
+                    }}
+                  >
+                    {row.opportunityScore ?? MISSING_VALUE}
+                  </Button>
                 </TableCell>
-                <TableCell className="tabular-nums">{formatMargin(row.profitMargin)}</TableCell>
+                <TableCell className="tabular-nums">
+                  <Button
+                    type="button"
+                    variant="link"
+                    size="sm"
+                    className="h-auto p-0 tabular-nums"
+                    aria-label={t('products.drawer.profit.openAria', { name: row.canonicalName })}
+                    onClick={() => {
+                      onOpenDrawer({
+                        kind: 'profit',
+                        productId: row.id,
+                        productName: row.canonicalName,
+                      });
+                    }}
+                  >
+                    {formatMargin(row.profitMargin)}
+                  </Button>
+                </TableCell>
                 <TableCell className="whitespace-nowrap text-xs text-muted-foreground">
                   {formatDate(row.lastSeenAt)}
                 </TableCell>
