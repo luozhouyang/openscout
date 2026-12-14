@@ -675,3 +675,67 @@ describe('ProductAnalysisService customer analysis', () => {
     expect(intelligence.extractReviewThemes).not.toHaveBeenCalled();
   });
 });
+
+describe('ProductAnalysisService.getReviewSummary', () => {
+  it('returns insufficient_data without collected reviews', async () => {
+    const summary = await service.getReviewSummary('p1');
+    expect(summary.status).toBe('insufficient_data');
+    expect(summary.collectedReviewCount).toBe(0);
+    expect(summary.averageRating).toBeUndefined();
+    expect(summary.ratingDistribution).toEqual([]);
+    expect(summary.themes).toEqual([]);
+    expect(summary.warnings).toContain('product.reviewsMissing');
+  });
+
+  it('averages rated reviews, reports declared counts and extracts evidence-backed themes', async () => {
+    addObservation('l1', { reviewCount: 5 });
+    addReview({
+      id: 'r1',
+      listingId: 'l1',
+      rating: 5,
+      evidenceId: 'ev-r1',
+      content: 'Soft linen tote',
+    });
+    addReview({
+      id: 'r2',
+      listingId: 'l1',
+      rating: 4,
+      evidenceId: 'ev-r2',
+      content: 'Soft linen bag',
+    });
+    intelligence.extractReviewThemes.mockReturnValue([
+      { theme: 'soft linen', sentiment: 'positive', count: 2, evidenceIds: ['ev-r1', 'ev-r2'] },
+    ]);
+
+    const summary = await service.getReviewSummary('p1');
+
+    expect(summary.collectedReviewCount).toBe(2);
+    expect(summary.declaredReviewCount).toBe(5);
+    expect(summary.reviewCoverage).toBe(1);
+    expect(summary.averageRating).toBe(4.5);
+    expect(summary.ratingDistribution).toEqual([
+      { rating: 5, count: 1 },
+      { rating: 4, count: 1 },
+    ]);
+    expect(summary.themes).toEqual([
+      { name: 'soft linen', sentiment: 'positive', count: 2, evidenceIds: ['ev-r1', 'ev-r2'] },
+    ]);
+    expect(summary.evidenceIds).toEqual(['ev-r1', 'ev-r2']);
+    expect(summary.status).toBe('ok');
+  });
+
+  it('warns when some reviews have no evidence and excludes them from themes', async () => {
+    addReview({ id: 'r1', listingId: 'l1', rating: 5, evidenceId: 'ev-r1', content: 'Soft linen' });
+    addReview({ id: 'r2', listingId: 'l1', rating: 4, content: 'No evidence' });
+    intelligence.extractReviewThemes.mockReturnValue([]);
+
+    const summary = await service.getReviewSummary('p1');
+
+    expect(summary.warnings).toContain('product.reviewsWithoutEvidence');
+    expect(summary.status).toBe('partial');
+  });
+
+  it('fails with PRODUCT_NOT_FOUND for an unknown product', async () => {
+    await expect(service.getReviewSummary('missing')).rejects.toThrow(/PRODUCT_NOT_FOUND/);
+  });
+});

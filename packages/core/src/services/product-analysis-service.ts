@@ -7,6 +7,7 @@ import type {
   ProductDemandAnalysis,
   ProductMetric,
   ProductPriceDistribution,
+  ProductReviewSummary,
   ProductSeasonality,
 } from '@product-scout/contracts';
 import {
@@ -119,10 +120,14 @@ export const PRODUCT_ANALYSIS_WARNINGS = {
   competitorsMissing: 'product.competitorsMissing',
   reviewsMissing: 'product.reviewsMissing',
   reviewsWithoutEvidence: 'product.reviewsWithoutEvidence',
+  reviewSampleTruncated: 'product.reviewSampleTruncated',
   priceSignalsMissing: 'product.priceSignalsMissing',
   marketCurrencyMismatch: 'product.marketCurrencyMismatch',
   mixedCurrencies: 'product.mixedCurrencies',
 } as const;
+
+/** Upper bound on reviews analyzed per drawer request; the UI is a summary, not a dump. */
+const REVIEW_SUMMARY_LIMIT = 500;
 
 /** Competition and customer analysis are not period-scoped; scope resolution still needs bounds. */
 const UNBOUNDED_PERIOD = {
@@ -637,6 +642,100 @@ export class ProductAnalysisService {
       confidence,
       warnings: allWarnings,
       evidenceIds,
+    };
+  }
+
+  /**
+   * Review drawer summary: rating distribution plus evidence-backed themes.
+   *
+   * Only persisted review rows are counted. Ratings outside 1–5 are treated as
+   * unrated and excluded from the average/distribution. Themes use only reviews
+   * with an evidence id; the rest still count toward the distribution but
+   * produce a warning instead of unsourced themes.
+   */
+  async getReviewSummary(productId: string): Promise<ProductReviewSummary> {
+    if (this.deps.products.findById(productId) === undefined) {
+      throw new AppError(
+        'INVALID_INPUT',
+        `PRODUCT_NOT_FOUND: product ${productId} does not exist`,
+        { context: { productId } },
+      );
+    }
+
+    const listings = this.deps.listings.listByProduct(productId);
+    const allReviews = listings.flatMap((listing) => this.deps.reviews.listByListing(listing.id));
+    const analyzed = allReviews.slice(0, REVIEW_SUMMARY_LIMIT);
+    const warnings: string[] = [];
+
+    if (allReviews.length === 0) {
+      warnings.push(PRODUCT_ANALYSIS_WARNINGS.reviewsMissing);
+    }
+    if (allReviews.length > REVIEW_SUMMARY_LIMIT) {
+      warnings.push(PRODUCT_ANALYSIS_WARNINGS.reviewSampleTruncated);
+    }
+
+    const grounded = analyzed.filter(
+      (review): review is ReviewRecord & { evidenceId: string } =>
+        review.evidenceId !== undefined && review.evidenceId.trim().length > 0,
+    );
+    if (grounded.length < analyzed.length) {
+      warnings.push(PRODUCT_ANALYSIS_WARNINGS.reviewsWithoutEvidence);
+    }
+
+    const rated = analyzed.filter((review) => review.rating >= 1 && review.rating <= 5);
+    const averageRating =
+      rated.length === 0
+        ? undefined
+        : rated.reduce((sum, review) => sum + review.rating, 0) / rated.length;
+    const ratingDistribution = [5, 4, 3, 2, 1]
+      .map((rating) => ({
+        rating,
+        count: rated.filter((review) => review.rating === rating).length,
+      }))
+      .filter((bucket) => bucket.count > 0);
+
+    const themes =
+      grounded.length === 0
+        ? []
+        : this.deps.intelligence
+            .extractReviewThemes(
+              grounded.map((review) => ({
+                id: review.id,
+                content: review.content,
+                rating: review.rating,
+                evidenceId: review.evidenceId,
+              })),
+            )
+            .map((theme) => ({
+              name: theme.theme,
+              sentiment: theme.sentiment,
+              count: theme.count,
+              evidenceIds: theme.evidenceIds,
+            }));
+
+    const declaredCounts = listings
+      .map((listing) => this.latestObservation(listing.id)?.reviewCount)
+      .filter((count): count is number => count !== undefined);
+    const declaredReviewCount =
+      declaredCounts.length === 0
+        ? undefined
+        : declaredCounts.reduce((sum, count) => sum + count, 0);
+    const reviewCoverage = listings.length === 0 ? 0 : declaredCounts.length / listings.length;
+
+    return {
+      status:
+        allReviews.length === 0 ? 'insufficient_data' : warnings.length === 0 ? 'ok' : 'partial',
+      collectedReviewCount: allReviews.length,
+      ...(declaredReviewCount === undefined ? {} : { declaredReviewCount }),
+      reviewCoverage,
+      ...(averageRating === undefined ? {} : { averageRating }),
+      ratingDistribution,
+      themes,
+      warnings: uniqueStrings(warnings),
+      evidenceIds: uniqueEvidenceIds([
+        ...grounded.map((review) => review.evidenceId),
+        ...themes.flatMap((theme) => theme.evidenceIds),
+      ]),
     };
   }
 
