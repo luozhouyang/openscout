@@ -14,10 +14,10 @@ vi.mock('../../lib/ipc', () => ({
   invokeIpc: (...args: unknown[]) => invokeIpcMock(...args),
 }));
 
-function renderComposer(onStarted = vi.fn()): ReturnType<typeof render> {
+function renderComposer(onStarted = vi.fn(), onViewTask = vi.fn()): ReturnType<typeof render> {
   return render(
     <I18nProvider initialLocale="en">
-      <CollectionComposer onStarted={onStarted} />
+      <CollectionComposer onStarted={onStarted} onViewTask={onViewTask} />
     </I18nProvider>,
   );
 }
@@ -99,6 +99,22 @@ describe('CollectionComposer', () => {
       expect(screen.getByRole('status')).toHaveTextContent('Collection task task-1 started.');
     });
     expect(screen.getByLabelText('Keyword')).toHaveValue('ceramic mug');
+  });
+
+  it('links the confirmation to the row it created', async () => {
+    const user = userEvent.setup();
+    const onStarted = vi.fn();
+    const onViewTask = vi.fn();
+    invokeIpcMock.mockResolvedValue({ id: 'task-1' });
+    renderComposer(onStarted, onViewTask);
+
+    await user.type(screen.getByLabelText('Keyword'), 'ceramic mug');
+    await user.click(screen.getByRole('button', { name: 'Start collection' }));
+
+    await user.click(await screen.findByRole('button', { name: 'View task' }));
+
+    expect(onStarted).toHaveBeenCalledWith('marketplace:task-1');
+    expect(onViewTask).toHaveBeenCalledWith('marketplace:task-1');
   });
 
   it('summarises changed advanced values in the trigger', async () => {

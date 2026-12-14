@@ -3,14 +3,7 @@ import { Alert, AlertDescription, AlertTitle } from '@product-scout/ui/component
 import { Badge } from '@product-scout/ui/components/badge';
 import { Button } from '@product-scout/ui/components/button';
 import { Progress } from '@product-scout/ui/components/progress';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@product-scout/ui/components/table';
+import { cn } from '@product-scout/ui/lib/utils';
 import { CircleAlert, ListChecks } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
@@ -150,7 +143,11 @@ export function CollectionTaskTable({ refreshToken, highlightKey }: CollectionTa
   };
 
   return (
-    <section aria-labelledby="collection-table-heading" className="flex flex-col gap-3">
+    <section
+      id="collection-tasks"
+      aria-labelledby="collection-table-heading"
+      className="flex flex-col gap-3"
+    >
       <div className="flex flex-wrap items-start justify-between gap-2">
         <h2 id="collection-table-heading" className="text-lg font-semibold">
           {t('collection.tasks.title')}
@@ -225,115 +222,118 @@ export function CollectionTaskTable({ refreshToken, highlightKey }: CollectionTa
         <p className="text-sm text-muted-foreground">{t('collection.tasks.emptyFiltered')}</p>
       ) : (
         <>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>{t('collection.tasks.column.source')}</TableHead>
-                <TableHead>{t('collection.tasks.column.target')}</TableHead>
-                <TableHead>{t('collection.tasks.column.progress')}</TableHead>
-                <TableHead>{t('collection.tasks.column.status')}</TableHead>
-                <TableHead>{t('collection.tasks.column.createdAt')}</TableHead>
-                <TableHead className="text-right">{t('collection.tasks.column.actions')}</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {visible.map((row) => (
-                <TableRow
-                  key={row.key}
-                  className={row.key === highlightKey ? 'bg-muted/60' : undefined}
+          <div className="hidden xl:grid xl:grid-cols-[7rem_minmax(0,1fr)_10rem_8rem_9rem_11rem] xl:items-center xl:gap-3 xl:px-2 xl:text-xs xl:font-medium xl:text-muted-foreground">
+            <span>{t('collection.tasks.column.source')}</span>
+            <span>{t('collection.tasks.column.target')}</span>
+            <span>{t('collection.tasks.column.progress')}</span>
+            <span>{t('collection.tasks.column.status')}</span>
+            <span>{t('collection.tasks.column.createdAt')}</span>
+            <span className="text-right">{t('collection.tasks.column.actions')}</span>
+          </div>
+          <ul className="flex flex-col gap-2">
+            {visible.map((row) => (
+              <li
+                key={row.key}
+                className={cn(
+                  'grid grid-cols-2 items-center gap-2 rounded-lg border border-border p-3',
+                  'xl:grid-cols-[7rem_minmax(0,1fr)_10rem_8rem_9rem_11rem] xl:gap-3 xl:p-2',
+                  row.key === highlightKey && 'border-ring bg-muted/60',
+                )}
+              >
+                <div className="flex min-w-0 items-center gap-1 xl:order-1">
+                  <Badge variant="outline">
+                    {t(platformLabelKey({ family: row.kind, platform: row.platform }))}
+                  </Badge>
+                </div>
+                <div
+                  className="col-span-2 min-w-0 text-sm xl:order-2 xl:col-span-1 xl:truncate"
+                  title={row.target}
                 >
-                  <TableCell>
-                    <Badge variant="outline">
-                      {t(platformLabelKey({ family: row.kind, platform: row.platform }))}
-                    </Badge>
-                  </TableCell>
-                  <TableCell className="max-w-64 truncate" title={row.target}>
-                    {row.target}
-                  </TableCell>
-                  <TableCell>
-                    {row.progress === undefined ? (
-                      <span className="text-xs text-muted-foreground">
-                        {t('collection.tasks.counts', {
-                          posts: row.counts?.posts ?? 0,
-                          comments: row.counts?.comments ?? 0,
+                  {row.target}
+                </div>
+                <div className="col-span-2 xl:order-3 xl:col-span-1">
+                  {row.progress === undefined ? (
+                    <span className="text-xs text-muted-foreground">
+                      {t('collection.tasks.counts', {
+                        posts: row.counts?.posts ?? 0,
+                        comments: row.counts?.comments ?? 0,
+                      })}
+                    </span>
+                  ) : (
+                    <div className="flex items-center gap-2">
+                      <Progress
+                        value={Math.round(row.progress * 100)}
+                        max={100}
+                        className="w-24"
+                        aria-label={t('collection.tasks.progress', {
+                          percent: Math.round(row.progress * 100),
                         })}
+                      />
+                      <span className="text-xs text-muted-foreground">
+                        {Math.round(row.progress * 100)}%
                       </span>
-                    ) : (
-                      <div className="flex items-center gap-2">
-                        <Progress
-                          value={Math.round(row.progress * 100)}
-                          max={100}
-                          className="w-24"
-                          aria-label={t('collection.tasks.progress', {
-                            percent: Math.round(row.progress * 100),
-                          })}
-                        />
-                        <span className="text-xs text-muted-foreground">
-                          {Math.round(row.progress * 100)}%
-                        </span>
-                      </div>
-                    )}
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex items-center gap-1">
-                      <Badge variant={TONE_VARIANTS[statusTone(row.status)]}>
-                        {t(`collection.status.${row.status}`)}
-                      </Badge>
-                      {row.attention === 0 ? null : (
-                        <Badge
-                          variant="outline"
-                          aria-label={t('collection.tasks.attention', { count: row.attention })}
-                        >
-                          ⚠ {row.attention}
-                        </Badge>
-                      )}
                     </div>
-                  </TableCell>
-                  <TableCell className="text-xs text-muted-foreground">
-                    {formatCollectionDate(row.createdAt) ?? row.createdAt}
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex justify-end gap-1">
-                      {row.kind === 'marketplace' ? (
-                        marketplaceActions(row.status as TaskStatus).map((action) => (
-                          <Button
-                            key={action}
-                            type="button"
-                            size="sm"
-                            variant={action === 'cancel' ? 'destructive' : 'outline'}
-                            disabled={pendingAction !== undefined}
-                            aria-label={`${t(ACTION_LABEL_KEYS[action])} ${rowId(row)}`}
-                            onClick={() => {
-                              void handleMarketplaceAction(action, row);
-                            }}
-                          >
-                            {pendingAction?.key === row.key && pendingAction.action === action
-                              ? t(ACTION_PENDING_KEYS[action])
-                              : t(ACTION_LABEL_KEYS[action])}
-                          </Button>
-                        ))
-                      ) : row.status === 'pending' || row.status === 'running' ? (
+                  )}
+                </div>
+                <div className="flex justify-end xl:order-4 xl:justify-start">
+                  <div className="flex items-center gap-1">
+                    <Badge variant={TONE_VARIANTS[statusTone(row.status)]}>
+                      {t(`collection.status.${row.status}`)}
+                    </Badge>
+                    {row.attention === 0 ? null : (
+                      <Badge
+                        variant="outline"
+                        aria-label={t('collection.tasks.attention', { count: row.attention })}
+                      >
+                        ⚠ {row.attention}
+                      </Badge>
+                    )}
+                  </div>
+                </div>
+                <div className="text-xs text-muted-foreground xl:order-5">
+                  {formatCollectionDate(row.createdAt) ?? row.createdAt}
+                </div>
+                <div className="xl:order-6">
+                  <div className="flex justify-end gap-1">
+                    {row.kind === 'marketplace' ? (
+                      marketplaceActions(row.status as TaskStatus).map((action) => (
                         <Button
+                          key={action}
                           type="button"
                           size="sm"
-                          variant="destructive"
+                          variant={action === 'cancel' ? 'destructive' : 'outline'}
                           disabled={pendingAction !== undefined}
-                          aria-label={`${t('collection.tasks.cancel')} ${rowId(row)}`}
+                          aria-label={`${t(ACTION_LABEL_KEYS[action])} ${rowId(row)}`}
                           onClick={() => {
-                            void handleCancelRun(rowId(row));
+                            void handleMarketplaceAction(action, row);
                           }}
                         >
-                          {pendingAction?.key === row.key
-                            ? t('collection.tasks.cancelling')
-                            : t('collection.tasks.cancel')}
+                          {pendingAction?.key === row.key && pendingAction.action === action
+                            ? t(ACTION_PENDING_KEYS[action])
+                            : t(ACTION_LABEL_KEYS[action])}
                         </Button>
-                      ) : null}
-                    </div>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+                      ))
+                    ) : row.status === 'pending' || row.status === 'running' ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="destructive"
+                        disabled={pendingAction !== undefined}
+                        aria-label={`${t('collection.tasks.cancel')} ${rowId(row)}`}
+                        onClick={() => {
+                          void handleCancelRun(rowId(row));
+                        }}
+                      >
+                        {pendingAction?.key === row.key
+                          ? t('collection.tasks.cancelling')
+                          : t('collection.tasks.cancel')}
+                      </Button>
+                    ) : null}
+                  </div>
+                </div>
+              </li>
+            ))}
+          </ul>
           {truncated ? (
             <p className="text-xs text-muted-foreground">{t('collection.tasks.truncated')}</p>
           ) : null}

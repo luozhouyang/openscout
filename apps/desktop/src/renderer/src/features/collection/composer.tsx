@@ -92,13 +92,15 @@ function FieldError({ id, message }: { id: string; message: string | undefined }
 export interface CollectionComposerProps {
   /** Receives `marketplace:<id>` or `social:<id>` so the page can reveal the new row. */
   onStarted?: (rowKey: string) => void;
+  /** Reveal the started row when the user clicks the confirmation link. */
+  onViewTask?: (rowKey: string) => void;
 }
 
 /**
  * One entry point for both families. The source tiles decide which fields
  * exist; required fields stay in the body, only capped extras fold away.
  */
-export function CollectionComposer({ onStarted }: CollectionComposerProps) {
+export function CollectionComposer({ onStarted, onViewTask }: CollectionComposerProps) {
   const t = useT();
 
   const [source, setSource] = useState<SourceOption>(DEFAULT_SOURCE);
@@ -115,7 +117,9 @@ export function CollectionComposer({ onStarted }: CollectionComposerProps) {
   const [errors, setErrors] = useState<FieldErrors>({});
   const [submitError, setSubmitError] = useState<string | undefined>(undefined);
   const [starting, setStarting] = useState(false);
-  const [started, setStarted] = useState<{ id: string; started: boolean } | undefined>(undefined);
+  const [started, setStarted] = useState<
+    { id: string; started: boolean; rowKey: string } | undefined
+  >(undefined);
   const [detected, setDetected] = useState<SourceOption | undefined>(undefined);
 
   const family = source.family;
@@ -194,9 +198,9 @@ export function CollectionComposer({ onStarted }: CollectionComposerProps) {
     const task = await invokeIpc('research.create', input);
     try {
       await invokeIpc('research.start', { id: task.id });
-      setStarted({ id: task.id, started: true });
+      setStarted({ id: task.id, started: true, rowKey: 'marketplace:' + task.id });
     } catch (error) {
-      setStarted({ id: task.id, started: false });
+      setStarted({ id: task.id, started: false, rowKey: 'marketplace:' + task.id });
       setSubmitError(describeCaptureError(error, t('collection.form.error.fallback')));
     }
     onStarted?.(`marketplace:${task.id}`);
@@ -227,6 +231,7 @@ export function CollectionComposer({ onStarted }: CollectionComposerProps) {
     };
 
     const run = await invokeIpc('social.startCapture', input);
+    setStarted({ id: run.id, started: true, rowKey: 'social:' + run.id });
     onStarted?.(`social:${run.id}`);
   };
 
@@ -571,11 +576,23 @@ export function CollectionComposer({ onStarted }: CollectionComposerProps) {
             )}
 
             {started === undefined ? null : (
-              <p role="status" className="text-sm text-muted-foreground">
-                {started.started
-                  ? t('collection.form.started', { id: started.id })
-                  : t('collection.form.startedPending', { id: started.id })}
-              </p>
+              <div
+                role="status"
+                className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground"
+              >
+                <span>
+                  {started.started
+                    ? t('collection.form.started', { id: started.id })
+                    : t('collection.form.startedPending', { id: started.id })}
+                </span>
+                <button
+                  type="button"
+                  className="underline underline-offset-4 hover:text-foreground"
+                  onClick={() => onViewTask?.(started.rowKey)}
+                >
+                  {t('collection.form.viewTask')}
+                </button>
+              </div>
             )}
           </CardContent>
 

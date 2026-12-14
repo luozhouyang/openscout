@@ -115,4 +115,20 @@ describe('CollectionPage', () => {
 
     expect(screen.getByRole('status')).toHaveTextContent('paired but disconnected');
   });
+
+  it('scrolls to the new row when the confirmation link is clicked', async () => {
+    const user = userEvent.setup();
+    mockQueries({ installed: true, connected: true });
+    invokeIpcMock.mockResolvedValue(TASK);
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+
+    renderPage();
+
+    await user.type(screen.getByLabelText('Keyword'), 'ceramic mug');
+    await user.click(screen.getByRole('button', { name: 'Start collection' }));
+    await user.click(await screen.findByRole('button', { name: 'View task' }));
+
+    expect(scrollIntoView).toHaveBeenCalled();
+  });
 });

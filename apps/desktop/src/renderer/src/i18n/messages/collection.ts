@@ -20,6 +20,7 @@ export const zh: Record<string, string> = {
   'extension.banner.notPaired': '还没有配对浏览器扩展，电商采集需要它打开平台页面。',
   'extension.hint': '扩展未连接时，已发起的任务会停在「等待浏览器」，连接后自动继续。',
 
+  'form.viewTask': '查看任务',
   'source.group.marketplace': '电商',
   'source.group.social': '社媒',
   'form.advancedDefault': '高级设置 · 默认值',
@@ -140,6 +141,7 @@ export const en: Record<string, string> = {
   'extension.hint':
     'While the extension is disconnected, started tasks wait as “Waiting for browser” and continue after it connects.',
 
+  'form.viewTask': 'View task',
   'source.group.marketplace': 'Marketplaces',
   'source.group.social': 'Social',
   'form.advancedDefault': 'Advanced settings · defaults',
