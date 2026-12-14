@@ -94,6 +94,8 @@ export const zh: Record<string, string> = {
   'dashboard.collection.disconnected': '采集器未连接',
   'dashboard.collection.connected': '采集器已连接',
   'dashboard.collection.pending': '待处理任务 {count} 个',
+  'dashboard.collection.viewResults': '查看采集结果',
+  'dashboard.collection.configureExtension': '配置浏览器扩展',
   'dashboard.score': '评分 {score}',
   'dashboard.products.provisional.title': '待确认产品',
   'dashboard.products.provisional.description': '从采集结果中提升、等待确认的产品。',
@@ -246,6 +248,8 @@ export const en: Record<string, string> = {
   'dashboard.collection.disconnected': 'Collector disconnected',
   'dashboard.collection.connected': 'Collector connected',
   'dashboard.collection.pending': '{count} pending tasks',
+  'dashboard.collection.viewResults': 'View collected listings',
+  'dashboard.collection.configureExtension': 'Configure browser extension',
   'dashboard.score': 'score {score}',
   'dashboard.products.provisional.title': 'Products to review',
   'dashboard.products.provisional.description':

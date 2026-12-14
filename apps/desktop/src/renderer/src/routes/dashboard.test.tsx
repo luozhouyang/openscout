@@ -64,6 +64,24 @@ describe('DashboardPage', () => {
     expect(screen.getByRole('heading', { level: 2, name: '最近的研究任务' })).toBeInTheDocument();
   });
 
+  it('links the connected collection card to captured listings', () => {
+    mockSummary({ ...emptySummary, collectionStatus: { connected: true, pendingTasks: 0 } });
+    render(<DashboardPage />);
+    expect(screen.getByRole('link', { name: '查看采集结果' })).toHaveAttribute(
+      'href',
+      '#/listings',
+    );
+  });
+
+  it('links the disconnected collection card to extension settings', () => {
+    mockSummary(emptySummary);
+    render(<DashboardPage />);
+    expect(screen.getByRole('link', { name: '配置浏览器扩展' })).toHaveAttribute(
+      'href',
+      '#/settings/extension',
+    );
+  });
+
   it('never renders non-zero IPC counts as inferred metrics', () => {
     mockSummary({
       ...emptySummary,

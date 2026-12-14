@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { NAV_ITEMS, SETTINGS_NAV_ITEM } from '../components/app-sidebar';
+import { ListingsPage } from '../routes/listings';
 import { NotFoundPage } from '../routes/not-found';
 import { readHashPath, readProductId, resolveRoute } from './router';
 
@@ -27,6 +28,10 @@ describe('navigation/route parity', () => {
   it('routes product detail paths to the product page component', () => {
     expect(resolveRoute('/products/p1')).not.toBe(NotFoundPage);
     expect(resolveRoute('/products/p1')).not.toBe(resolveRoute('/products'));
+  });
+
+  it('routes listings back to the collected-listings page', () => {
+    expect(resolveRoute('/listings')).toBe(ListingsPage);
   });
 
   it('reads a product id from a product detail hash', () => {

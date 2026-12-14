@@ -157,6 +157,18 @@ describe('ProductsPage', () => {
     expect(screen.getByText('31%')).toBeInTheDocument();
   });
 
+  it('links to the collected-listings page from the product header', () => {
+    render(
+      <I18nProvider initialLocale="en">
+        <ProductsPage />
+      </I18nProvider>,
+    );
+    expect(screen.getByRole('link', { name: 'Collected listings' })).toHaveAttribute(
+      'href',
+      '#/listings',
+    );
+  });
+
   it('shows an honest empty state', () => {
     useIpcQueryMock.mockImplementation((channel: string) =>
       channel === 'products.list'
@@ -480,7 +492,9 @@ describe('ProductsPage', () => {
 
     // Dismiss the inert sheet, then confirm the profit drawer's empty state.
     await userEvent.click(screen.getByRole('button', { name: 'Close' }));
-    await userEvent.click(await screen.findByRole('button', { name: 'View margin for Linen tote' }));
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'View margin for Linen tote' }),
+    );
     expect(await screen.findByText('No profit scenarios')).toBeInTheDocument();
   });
 });

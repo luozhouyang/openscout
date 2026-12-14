@@ -2,6 +2,7 @@
 export const zh: Record<string, string> = {
   title: '产品',
   description: '跨平台产品工作集：合并、评估、推进。',
+  'header.collectedListings': '采集结果',
 
   'empty.title': '还没有产品',
   'empty.description': '采集 listing 后会自动生成待确认产品。',
@@ -357,6 +358,7 @@ export const zh: Record<string, string> = {
 export const en: Record<string, string> = {
   title: 'Products',
   description: 'Cross-platform product workspace: merge, evaluate and pursue.',
+  'header.collectedListings': 'Collected listings',
 
   'empty.title': 'No products yet',
   'empty.description': 'Pending products appear automatically once listings are collected.',

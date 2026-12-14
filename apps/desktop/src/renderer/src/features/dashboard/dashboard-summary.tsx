@@ -156,7 +156,17 @@ function CollectionStatus({ status }: { status: DashboardCollectionStatus | unde
     return <EmptyMessage>{t('common.dashboard.collection.unavailable')}</EmptyMessage>;
   }
   if (!status.connected) {
-    return <EmptyMessage>{t('common.dashboard.collection.disconnected')}</EmptyMessage>;
+    return (
+      <div className="flex flex-col gap-1">
+        <EmptyMessage>{t('common.dashboard.collection.disconnected')}</EmptyMessage>
+        <a
+          className="text-sm font-medium text-primary underline-offset-4 hover:underline"
+          href="#/settings/extension"
+        >
+          {t('common.dashboard.collection.configureExtension')}
+        </a>
+      </div>
+    );
   }
   return (
     <div className="flex flex-col gap-1">
@@ -169,6 +179,12 @@ function CollectionStatus({ status }: { status: DashboardCollectionStatus | unde
           {t('common.dashboard.collection.pending', { count: status.pendingTasks })}
         </p>
       ) : null}
+      <a
+        className="text-sm font-medium text-primary underline-offset-4 hover:underline"
+        href="#/listings"
+      >
+        {t('common.dashboard.collection.viewResults')}
+      </a>
     </div>
   );
 }

@@ -1,7 +1,7 @@
 /** Collected-listings feature namespace. */
 export const zh: Record<string, string> = {
   title: '采集结果',
-  description: '浏览器扩展与采集任务写入本地的商品。这里只展示已经入库的刊登。',
+  description: '采集由浏览器扩展发起；这里只展示已经入库的 Listing 与商品。',
 
   'filters.platform': '平台',
   'filters.allPlatforms': '全部平台',
@@ -9,6 +9,8 @@ export const zh: Record<string, string> = {
   'filters.searchPlaceholder': '输入商品标题…',
   'filters.apply': '搜索',
   'filters.refresh': '刷新',
+
+  extensionSettings: '浏览器扩展设置',
 
   count: '共 {count} 条',
   countLimited: '共 {count} 条，显示前 {shown} 条',
@@ -34,7 +36,7 @@ export const zh: Record<string, string> = {
 export const en: Record<string, string> = {
   title: 'Captured listings',
   description:
-    'Products saved by the browser extension and collection tasks. Only rows already persisted locally are shown.',
+    'Collection starts in the browser extension; this page lists only listings already saved locally.',
 
   'filters.platform': 'Platform',
   'filters.allPlatforms': 'All platforms',
@@ -42,6 +44,8 @@ export const en: Record<string, string> = {
   'filters.searchPlaceholder': 'Type a product title…',
   'filters.apply': 'Search',
   'filters.refresh': 'Refresh',
+
+  extensionSettings: 'Browser extension settings',
 
   count: '{count} listings',
   countLimited: '{count} listings, showing the first {shown}',

@@ -5,6 +5,7 @@ import { SettingsLayout } from '../components/settings-layout';
 import { RootLayout } from '../routes/__root';
 import { DashboardPage } from '../routes/dashboard';
 import { DiscoveryPage } from '../routes/discovery';
+import { ListingsPage } from '../routes/listings';
 import { NotFoundPage } from '../routes/not-found';
 import { ProductDetailPage } from '../routes/product-detail';
 import { ProductsPage } from '../routes/products';
@@ -56,7 +57,7 @@ const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/settings/skills': SkillsSettingsPage,
   '/settings/database': DatabaseSettingsPage,
   '/settings/about': AboutSettingsPage,
-  '/listings': () => <RedirectTo to="/products" />,
+  '/listings': ListingsPage,
   '/profit': () => <RedirectTo to="/products" />,
   '/sourcing': () => <RedirectTo to="/suppliers" />,
   '/social': () => <RedirectTo to="/discovery/social" />,

@@ -290,6 +290,12 @@ export function ProductsPage() {
                 <Badge variant="secondary">{pendingTotal}</Badge>
               </Button>
             )}
+            <a
+              href="#/listings"
+              className="inline-flex h-8 items-center rounded-md border border-input px-3 text-sm font-medium hover:bg-muted"
+            >
+              {t('products.header.collectedListings')}
+            </a>
             <Button type="button" variant="outline" size="sm" onClick={refetchAll}>
               <RefreshCw aria-hidden="true" />
               {t('products.filters.refresh')}

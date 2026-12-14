@@ -134,16 +134,24 @@ export function ListingsPage() {
         title={t('listings.title')}
         description={t('listings.description')}
         actions={
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              void listQuery.refetch();
-            }}
-          >
-            {t('listings.filters.refresh')}
-          </Button>
+          <>
+            <a
+              href="#/settings/extension"
+              className="inline-flex h-8 items-center rounded-md border border-input px-3 text-sm font-medium hover:bg-muted"
+            >
+              {t('listings.extensionSettings')}
+            </a>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                void listQuery.refetch();
+              }}
+            >
+              {t('listings.filters.refresh')}
+            </Button>
+          </>
         }
       />
 
