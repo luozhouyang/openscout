@@ -28,6 +28,7 @@ import type { ProfitIpcHandlers } from './handlers/profit';
 import { PRODUCT_IPC_CHANNELS, type ProductsIpcHandlers } from './handlers/products';
 import type { ReportsIpcHandlers } from './handlers/reports';
 import type { ResearchIpcHandlers } from './handlers/research';
+import type { SellersIpcHandlers } from './handlers/sellers';
 import type { SocialIpcHandlers } from './handlers/social';
 import type { SourcingIpcHandlers } from './handlers/sourcing';
 import { getDashboardSummary, type DashboardService } from './handlers/dashboard';
@@ -170,6 +171,8 @@ export interface IpcServices {
   listings?: ListingsIpcHandlers;
   /** `products.*` workspace channels (list, detail, merge, links, suggestions). */
   products?: ProductsIpcHandlers;
+  /** `sellers.get` (shop detail drawer). */
+  sellers?: SellersIpcHandlers;
   /** `social.*` (capture workspace, run history and comments). */
   social?: SocialIpcHandlers;
   /** `profit.*` calculate, simulate and saveScenario. */
@@ -428,6 +431,11 @@ function buildHandlers(services: IpcServices): Record<IpcChannel, IpcHandler> {
     handlers['listings.list'] = fromMap('listings.list', (input) =>
       listings['listings.list'](input),
     );
+  }
+
+  if (services.sellers !== undefined) {
+    const sellers = services.sellers;
+    handlers['sellers.get'] = fromMap('sellers.get', (input) => sellers['sellers.get'](input));
   }
 
   if (services.products !== undefined) {

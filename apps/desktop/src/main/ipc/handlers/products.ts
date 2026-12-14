@@ -15,6 +15,7 @@ import type {
   ProductOpportunityLink,
   ProductRecord,
   ProductResolveMatchInput,
+  ProductReviewSummary,
   ProductSuggestion,
   ProductUpdateCompetitorsInput,
   ProductUpdateInput,
@@ -58,6 +59,7 @@ export const PRODUCT_IPC_CHANNELS = [
   'products.getDemandAnalysis',
   'products.getCompetitionAnalysis',
   'products.getCustomerAnalysis',
+  'products.getReviewSummary',
 ] as const;
 
 export type ProductIpcChannel = (typeof PRODUCT_IPC_CHANNELS)[number];
@@ -117,6 +119,7 @@ export interface ProductsAnalysisPort {
     productId: string;
     market: Market;
   }): Promise<ProductCustomerAnalysis>;
+  getReviewSummary(productId: string): Promise<ProductReviewSummary>;
 }
 
 export function createProductsIpcHandlers(deps: {
@@ -181,5 +184,7 @@ export function createProductsIpcHandlers(deps: {
         productId: input.productId,
         market: resolveMarket(input.marketId),
       }),
+    'products.getReviewSummary': async (input) =>
+      requireAnalysis().getReviewSummary(input.productId),
   };
 }

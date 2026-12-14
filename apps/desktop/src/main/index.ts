@@ -49,6 +49,7 @@ import { createProductsIpcHandlers } from './ipc/handlers/products';
 import { createProfitIpcHandlers } from './ipc/handlers/profit';
 import { createReportsIpcHandlers } from './ipc/handlers/reports';
 import { createResearchIpcHandlers } from './ipc/handlers/research';
+import { createSellersIpcHandlers } from './ipc/handlers/sellers';
 import { createSocialIpcHandlers } from './ipc/handlers/social';
 import { createSourcingIpcHandlers } from './ipc/handlers/sourcing';
 import { registerIpcHandlers } from './ipc/router';
@@ -632,6 +633,9 @@ async function bootstrap(): Promise<void> {
       products: createProductsIpcHandlers({
         products: container.core.products,
         analysis: container.core.productAnalysis,
+      }),
+      sellers: createSellersIpcHandlers({
+        sellers: container.core.repositories.sellers,
       }),
       social: createSocialIpcHandlers({
         posts: container.core.repositories.socialPosts,

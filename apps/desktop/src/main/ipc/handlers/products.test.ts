@@ -60,11 +60,11 @@ function createService(overrides: Partial<ProductsServicePort> = {}): ProductsSe
 }
 
 describe('products IPC handlers', () => {
-  it('registers exactly the eighteen product channels', () => {
+  it('registers exactly the nineteen product channels', () => {
     const handlers = createProductsIpcHandlers({ products: createService() });
 
     expect(Object.keys(handlers).sort()).toEqual([...PRODUCT_IPC_CHANNELS].sort());
-    expect(Object.keys(handlers)).toHaveLength(18);
+    expect(Object.keys(handlers)).toHaveLength(19);
   });
 
   it('delegates list filters without inventing defaults', async () => {
@@ -216,6 +216,7 @@ describe('products IPC handlers', () => {
         getDemandAnalysis,
         getCompetitionAnalysis: vi.fn(),
         getCustomerAnalysis: vi.fn(),
+        getReviewSummary: vi.fn(),
       },
     });
 
@@ -240,6 +241,7 @@ describe('products IPC handlers', () => {
         getDemandAnalysis,
         getCompetitionAnalysis: vi.fn(),
         getCustomerAnalysis: vi.fn(),
+        getReviewSummary: vi.fn(),
       },
     });
 
@@ -282,6 +284,7 @@ describe('products IPC handlers', () => {
         getDemandAnalysis: vi.fn(),
         getCompetitionAnalysis,
         getCustomerAnalysis,
+        getReviewSummary: vi.fn(),
       },
     });
 
@@ -296,6 +299,29 @@ describe('products IPC handlers', () => {
       productId: 'p1',
       market: expect.objectContaining({ id: 'UK', countryCode: 'GB' }),
     });
+  });
+
+  it('delegates review summary requests to the analysis service', async () => {
+    const getReviewSummary = vi.fn(async () => ({
+      status: 'ok' as const,
+      collectedReviewCount: 1,
+      ratingDistribution: [{ rating: 5, count: 1 }],
+      themes: [],
+      warnings: [],
+      evidenceIds: [],
+    }));
+    const handlers = createProductsIpcHandlers({
+      products: createService(),
+      analysis: {
+        getDemandAnalysis: vi.fn(),
+        getCompetitionAnalysis: vi.fn(),
+        getCustomerAnalysis: vi.fn(),
+        getReviewSummary,
+      },
+    });
+
+    await handlers['products.getReviewSummary']({ productId: 'p1' });
+    expect(getReviewSummary).toHaveBeenCalledWith('p1');
   });
 
   it('fails analysis channels closed when no analysis service is wired', async () => {
