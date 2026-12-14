@@ -2,10 +2,7 @@
 export const zh: Record<string, string> = {
   title: '数据采集',
   description:
-    '手动发起并监控电商与社媒采集。电商采集由浏览器扩展在你本机的浏览器中执行，桌面端只负责排队、推进和入库。',
-
-  'tabs.ecommerce': '电商平台',
-  'tabs.social': '社媒平台',
+    '手动发起并监控电商与社媒采集。采集由浏览器扩展在你本机的浏览器中执行，桌面端只负责排队、推进和入库。',
 
   'extension.title': '浏览器扩展',
   'extension.description': '电商采集依赖浏览器扩展打开平台页面并读取公开数据。',
@@ -18,8 +15,7 @@ export const zh: Record<string, string> = {
   'extension.version': '版本 {version}',
   'extension.lastSeen': '最近连接 {date}',
   'extension.manage': '扩展设置',
-  'extension.banner.hint':
-    '浏览器扩展已配对但未连接，采集会停在「等待浏览器」，连接后自动继续。',
+  'extension.banner.hint': '浏览器扩展已配对但未连接，采集会停在「等待浏览器」，连接后自动继续。',
   'extension.banner.pending': '浏览器扩展正在等待授权，请在扩展弹窗中确认。',
   'extension.banner.notPaired': '还没有配对浏览器扩展，电商采集需要它打开平台页面。',
   'extension.hint': '扩展未连接时，已发起的任务会停在「等待浏览器」，连接后自动继续。',
@@ -116,18 +112,12 @@ export const zh: Record<string, string> = {
   'status.partial': '部分完成',
   'status.failed': '失败',
   'status.cancelled': '已取消',
-
-  'social.title': '社媒采集',
-  'social.description': '与社媒工作台相同的采集表单与批次列表，数据保存在本机。',
 };
 
 export const en: Record<string, string> = {
   title: 'Data collection',
   description:
-    'Start and monitor e-commerce and social collection by hand. E-commerce runs happen in your own browser through the extension; the desktop only queues, advances and stores results.',
-
-  'tabs.ecommerce': 'Marketplaces',
-  'tabs.social': 'Social',
+    'Start and monitor marketplace and social collection by hand. Runs happen in your own browser through the extension; the desktop only queues, advances and stores results.',
 
   'extension.title': 'Browser extension',
   'extension.description':
@@ -197,7 +187,8 @@ export const en: Record<string, string> = {
   'tasks.refresh': 'Refresh',
   'tasks.loading': 'Loading collection tasks…',
   'tasks.empty.title': 'No collection tasks yet',
-  'tasks.empty.description': 'Start a keyword, link or social capture and its progress appears here.',
+  'tasks.empty.description':
+    'Start a keyword, link or social capture and its progress appears here.',
   'tasks.filter.all': 'All',
   'tasks.filter.running': 'Running',
   'tasks.filter.marketplace': 'Marketplaces',
@@ -245,8 +236,4 @@ export const en: Record<string, string> = {
   'status.partial': 'Partial',
   'status.failed': 'Failed',
   'status.cancelled': 'Cancelled',
-
-  'social.title': 'Social collection',
-  'social.description':
-    'The same capture form and run list as the social workspace; data stays on this machine.',
 };

@@ -294,40 +294,40 @@ export function CollectionTaskTable({ refreshToken, highlightKey }: CollectionTa
                   </TableCell>
                   <TableCell>
                     <div className="flex justify-end gap-1">
-                      {row.kind === 'marketplace'
-                        ? marketplaceActions(row.status as TaskStatus).map((action) => (
-                            <Button
-                              key={action}
-                              type="button"
-                              size="sm"
-                              variant={action === 'cancel' ? 'destructive' : 'outline'}
-                              disabled={pendingAction !== undefined}
-                              aria-label={`${t(ACTION_LABEL_KEYS[action])} ${rowId(row)}`}
-                              onClick={() => {
-                                void handleMarketplaceAction(action, row);
-                              }}
-                            >
-                              {pendingAction?.key === row.key && pendingAction.action === action
-                                ? t(ACTION_PENDING_KEYS[action])
-                                : t(ACTION_LABEL_KEYS[action])}
-                            </Button>
-                          ))
-                        : row.status === 'pending' || row.status === 'running' ? (
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="destructive"
-                              disabled={pendingAction !== undefined}
-                              aria-label={`${t('collection.tasks.cancel')} ${rowId(row)}`}
-                              onClick={() => {
-                                void handleCancelRun(rowId(row));
-                              }}
-                            >
-                              {pendingAction?.key === row.key
-                                ? t('collection.tasks.cancelling')
-                                : t('collection.tasks.cancel')}
-                            </Button>
-                          ) : null}
+                      {row.kind === 'marketplace' ? (
+                        marketplaceActions(row.status as TaskStatus).map((action) => (
+                          <Button
+                            key={action}
+                            type="button"
+                            size="sm"
+                            variant={action === 'cancel' ? 'destructive' : 'outline'}
+                            disabled={pendingAction !== undefined}
+                            aria-label={`${t(ACTION_LABEL_KEYS[action])} ${rowId(row)}`}
+                            onClick={() => {
+                              void handleMarketplaceAction(action, row);
+                            }}
+                          >
+                            {pendingAction?.key === row.key && pendingAction.action === action
+                              ? t(ACTION_PENDING_KEYS[action])
+                              : t(ACTION_LABEL_KEYS[action])}
+                          </Button>
+                        ))
+                      ) : row.status === 'pending' || row.status === 'running' ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="destructive"
+                          disabled={pendingAction !== undefined}
+                          aria-label={`${t('collection.tasks.cancel')} ${rowId(row)}`}
+                          onClick={() => {
+                            void handleCancelRun(rowId(row));
+                          }}
+                        >
+                          {pendingAction?.key === row.key
+                            ? t('collection.tasks.cancelling')
+                            : t('collection.tasks.cancel')}
+                        </Button>
+                      ) : null}
                     </div>
                   </TableCell>
                 </TableRow>

@@ -404,9 +404,7 @@ export function CollectionComposer({ onStarted }: CollectionComposerProps) {
             {mode === 'search' ? (
               <div className="flex flex-col gap-1.5">
                 <Label htmlFor="collection-keyword">
-                  {family === 'marketplace'
-                    ? t('collection.form.keyword')
-                    : t('social.form.query')}
+                  {family === 'marketplace' ? t('collection.form.keyword') : t('social.form.query')}
                 </Label>
                 <Input
                   id="collection-keyword"
