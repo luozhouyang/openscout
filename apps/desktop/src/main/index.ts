@@ -606,6 +606,7 @@ async function bootstrap(): Promise<void> {
         }),
       },
       channel,
+      dashboard: container.core.dashboard,
       toolsetSettings,
       update: updateController,
       research: createResearchIpcHandlers({

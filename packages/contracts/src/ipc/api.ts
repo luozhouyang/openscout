@@ -284,11 +284,28 @@ export const DashboardCountsSchema = z.object({
 
 export type DashboardCounts = z.infer<typeof DashboardCountsSchema>;
 
+export const DashboardNamedItemSchema = z.object({
+  id: IdSchema,
+  name: z.string().min(1),
+  description: z.string().optional(),
+});
+export type DashboardNamedItem = z.infer<typeof DashboardNamedItemSchema>;
+
+export const DashboardCollectionStatusSchema = z.object({
+  connected: z.boolean(),
+  pendingTasks: NonNegativeIntSchema,
+});
+
 export const DashboardSummarySchema = z.object({
   available: z.boolean(),
   counts: DashboardCountsSchema,
   recentTasks: z.array(ResearchTaskSchema),
   topOpportunities: z.array(OpportunitySchema),
+  newOpportunities: z.array(OpportunitySchema).optional(),
+  growingNiches: z.array(DashboardNamedItemSchema).optional(),
+  competitionChanges: z.array(DashboardNamedItemSchema).optional(),
+  profitableOpportunities: z.array(OpportunitySchema).optional(),
+  collectionStatus: DashboardCollectionStatusSchema.optional(),
   warnings: z.array(z.string()),
 });
 
