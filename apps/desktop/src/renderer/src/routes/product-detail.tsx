@@ -219,7 +219,11 @@ export function ProductDetailPage({ productId }: ProductDetailPageProps = {}) {
             />
             <ProductQuotesPanel
               productId={product.product.id}
-              onUseQuote={(quote) => setSelectedQuote(quote)}
+              onUseQuote={(quote) =>
+                // A fresh object makes every click an explicit "use quote"
+                // action, even when the same quote is chosen twice.
+                setSelectedQuote({ ...quote })
+              }
             />
           </div>
         );

@@ -713,25 +713,34 @@ export function ProfitCalculator({
   const [scenarioListVersion, setScenarioListVersion] = useState(0);
   const [quoteWarning, setQuoteWarning] = useState<string | undefined>(undefined);
   const [appliedQuote, setAppliedQuote] = useState<SupplierQuote | undefined>(undefined);
-  const appliedQuoteId = useRef<string | undefined>(undefined);
+  /**
+   * Identity of the quote the effect last handled, and whether automatic
+   * application is suppressed (after a manual cost edit, a loaded scenario or
+   * a currency change). A new quote object is an explicit "use quote" action
+   * and always resets the suppression.
+   */
+  const handledQuote = useRef<SupplierQuote | undefined>(undefined);
+  const quoteSuppressed = useRef(false);
 
   const setField = (key: keyof FormState, value: string): void => {
     setForm((current) => ({ ...current, [key]: value }));
   };
 
   useEffect(() => {
-    // 'manual' means the user edited the purchase cost, so a re-applied quote
-    // must never overwrite their number — not even after a currency change.
-    if (
-      initialQuote === undefined ||
-      appliedQuoteId.current === 'manual' ||
-      appliedQuoteId.current === initialQuote.id
-    ) {
+    if (initialQuote === undefined) {
       return;
     }
+
+    // A different quote object (including a fresh copy passed by an explicit
+    // "use quote" click) wins over an earlier manual edit or loaded scenario.
+    if (initialQuote !== handledQuote.current) {
+      handledQuote.current = initialQuote;
+      quoteSuppressed.current = false;
+    }
+
     if (initialQuote.currency.toUpperCase() !== form.currency.toUpperCase()) {
-      // No implicit conversion: keep the cost untouched and say why.
-      appliedQuoteId.current = undefined;
+      // No implicit conversion: the filled cost would silently be relabelled
+      // in another currency, so drop its attribution and say why.
       setAppliedQuote(undefined);
       setQuoteWarning(
         t('profit.quote.currencyMismatch', {
@@ -741,11 +750,16 @@ export function ProfitCalculator({
       );
       return;
     }
-    appliedQuoteId.current = initialQuote.id;
+
+    // A previous warning no longer applies once the currencies match again.
     setQuoteWarning(undefined);
+    if (quoteSuppressed.current) {
+      return;
+    }
+
     setAppliedQuote(initialQuote);
     setForm((current) => ({ ...current, purchaseCost: String(initialQuote.unitPrice) }));
-  }, [initialQuote, form.currency, t]);
+  }, [initialQuote, form.currency, appliedQuote, t]);
 
   /**
    * Manual purchase-cost edits drop the attribution: the saved scenario must
@@ -753,7 +767,7 @@ export function ProfitCalculator({
    */
   const handleCostChange = (key: CostFieldKey, value: string): void => {
     if (key === 'purchaseCost') {
-      appliedQuoteId.current = 'manual';
+      quoteSuppressed.current = true;
       setAppliedQuote(undefined);
     }
     setField(key, value);
@@ -911,6 +925,12 @@ export function ProfitCalculator({
   };
 
   const handleLoadScenario = (scenario: ProfitScenario): void => {
+    // The loaded input replaces the form, so a quote applied earlier no longer
+    // owns the purchase cost. Drop its provenance and keep the effect from
+    // re-applying it over the restored numbers.
+    quoteSuppressed.current = true;
+    setAppliedQuote(undefined);
+    setQuoteWarning(undefined);
     setForm(formFromInput(scenario.input));
     setResult(undefined);
     setCalculateError(undefined);

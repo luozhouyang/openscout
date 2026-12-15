@@ -464,6 +464,36 @@ describe('product detail profit tab', () => {
     expect(screen.getByText(/MOQ 100/)).toBeInTheDocument();
   });
 
+  it('re-applies the quote when the user clicks use quote again after a manual edit', async () => {
+    const user = userEvent.setup();
+    useIpcQueryMock.mockImplementation((channel: string) => {
+      if (channel === 'products.get') {
+        return {
+          data: { ...detail, listings: [listing()] },
+          isLoading: false,
+          error: null,
+          refetch: vi.fn(),
+        };
+      }
+      if (channel === 'sourcing.getQuotes') {
+        return { data: [QUOTE], isLoading: false, error: null, refetch: vi.fn() };
+      }
+      return { data: undefined, isLoading: false, error: null, refetch: vi.fn() };
+    });
+    renderDetail();
+
+    await user.click(screen.getByRole('tab', { name: 'Profit & sourcing' }));
+    await user.click(screen.getByRole('button', { name: 'Use quote from s1' }));
+    expect(screen.getByLabelText('Purchase cost')).toHaveValue(8.5);
+
+    await user.clear(screen.getByLabelText('Purchase cost'));
+    await user.type(screen.getByLabelText('Purchase cost'), '9');
+    await user.click(screen.getByRole('button', { name: 'Use quote from s1' }));
+
+    expect(screen.getByLabelText('Purchase cost')).toHaveValue(8.5);
+    expect(screen.getByText(/MOQ 100/)).toBeInTheDocument();
+  });
+
   it('saves product scenarios with the productId and refreshes the detail', async () => {
     const user = userEvent.setup();
     const refetch = vi.fn();
