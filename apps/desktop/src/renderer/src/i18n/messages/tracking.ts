@@ -26,6 +26,7 @@ export const zh: Record<string, string> = {
   'columns.lastRefresh': '最近刷新',
   'columns.nextRefresh': '下次刷新',
   'columns.nextAction': '下一步',
+  'columns.cadence': '刷新频率',
   'columns.actions': '操作',
 
   'primaryListing.label': '主 Listing',
@@ -56,6 +57,17 @@ export const zh: Record<string, string> = {
   'nextAction.refreshListing': '刷新主 Listing',
   'nextAction.openEntryStrategy': '查看进入策略',
   'nextAction.openReport': '查看报告',
+
+  'cadence.label': '刷新频率',
+  'cadence.manual': '手动',
+  'cadence.daily': '每日',
+  'cadence.weekly': '每周',
+  'cadence.confirmTitle': '开启自动刷新？',
+  'cadence.confirmDescription':
+    '自动刷新只在 App 打开且浏览器扩展已连接时运行，会打开浏览器标签页；关闭 App 后不会刷新。',
+  'cadence.confirm': '确认',
+  'cadence.cancel': '取消',
+  'cadence.updateError': '无法更新刷新频率。',
 
   'notice.title': '刷新限制',
   'notice.description':
@@ -109,6 +121,7 @@ export const en: Record<string, string> = {
   'columns.lastRefresh': 'Last refresh',
   'columns.nextRefresh': 'Next refresh',
   'columns.nextAction': 'Next action',
+  'columns.cadence': 'Cadence',
   'columns.actions': 'Actions',
 
   'primaryListing.label': 'Primary listing',
@@ -139,6 +152,17 @@ export const en: Record<string, string> = {
   'nextAction.refreshListing': 'Refresh listing',
   'nextAction.openEntryStrategy': 'Open entry strategy',
   'nextAction.openReport': 'Open report',
+
+  'cadence.label': 'Refresh cadence',
+  'cadence.manual': 'Manual',
+  'cadence.daily': 'Daily',
+  'cadence.weekly': 'Weekly',
+  'cadence.confirmTitle': 'Enable automatic refresh?',
+  'cadence.confirmDescription':
+    'Automatic refresh only runs while the app is open and the browser extension is connected. It opens browser tabs, and does not refresh after the app closes.',
+  'cadence.confirm': 'Confirm',
+  'cadence.cancel': 'Cancel',
+  'cadence.updateError': 'Could not update refresh cadence.',
 
   'notice.title': 'Refresh limits',
   'notice.description':

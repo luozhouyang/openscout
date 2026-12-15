@@ -311,6 +311,30 @@ export class TrackingService {
     }
   }
 
+  /** Reconciles running tasks and returns watch/pursue product ids whose auto cadence is due. */
+  listDueProductIds(now: Date): string[] {
+    this.reconcile(now);
+    return this.deps.settings.listDue(now.toISOString()).flatMap((settings) => {
+      const detail = this.deps.products.get(settings.productId);
+      if (detail === undefined) return [];
+      const { decision, status } = detail.product;
+      if (status === 'archived') return [];
+      return decision === 'watch' || decision === 'pursue' ? [settings.productId] : [];
+    });
+  }
+
+  /** Scheduler path when the browser extension is not connected. */
+  markWaitingForBrowser(productId: string, now: Date): void {
+    const settings = this.deps.settings.find(productId);
+    if (settings === undefined) return;
+    this.deps.settings.upsert({
+      productId,
+      lastRefreshStatus: 'waiting_for_browser',
+      lastRefreshError: TRACKING_ERROR.extensionDisconnected,
+      nextRefreshAt: settings.cadence === 'manual' ? null : plusMinutes(now, 15),
+    });
+  }
+
   private recordFailure(
     productId: string,
     now: Date,

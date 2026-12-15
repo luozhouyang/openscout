@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { I18nProvider } from '../../i18n';
+import { chooseOption } from '../../test-support/select';
 import { TrackingTable } from './tracking-table';
 
 const { invokeIpcMock } = vi.hoisted(() => ({ invokeIpcMock: vi.fn() }));
@@ -271,6 +272,69 @@ describe('TrackingTable', () => {
     );
     await user.click(screen.getByRole('button', { name: 'Refresh listing' }));
     expect(onRefresh).toHaveBeenCalledWith('p1');
+  });
+
+  it('renders a cadence select per row and keeps manual unscheduled', () => {
+    renderTable();
+    expect(screen.getByRole('columnheader', { name: 'Cadence' })).toBeInTheDocument();
+    const trigger = screen.getByRole('combobox', { name: 'Refresh cadence' });
+    expect(trigger).toHaveTextContent('Manual');
+  });
+
+  it('asks for confirmation before enabling daily refresh and does nothing on cancel', async () => {
+    const user = userEvent.setup();
+    const props = renderTable();
+    const trigger = screen.getByRole('combobox', { name: 'Refresh cadence' });
+    await chooseOption(user, trigger, 'Daily');
+    expect(
+      screen.getByText(/Automatic refresh only runs while the app is open/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/It opens browser tabs, and does not refresh after the app closes/),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(invokeIpcMock).not.toHaveBeenCalled();
+    expect(props.onChanged).not.toHaveBeenCalled();
+
+    await chooseOption(user, screen.getByRole('combobox', { name: 'Refresh cadence' }), 'Daily');
+    await user.click(screen.getByRole('button', { name: 'Confirm' }));
+    await waitFor(() => {
+      expect(invokeIpcMock).toHaveBeenCalledWith('tracking.updateSettings', {
+        productId: 'p1',
+        cadence: 'daily',
+      });
+    });
+    expect(props.onChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it('switches back to manual immediately without confirmation', async () => {
+    const user = userEvent.setup();
+    const props = renderTable({
+      items: [baseItem({ tracking: { cadence: 'daily', primaryListingId: 'l1' } })],
+    });
+    await chooseOption(
+      user,
+      screen.getByRole('combobox', { name: 'Refresh cadence' }),
+      'Manual',
+    );
+    expect(screen.queryByRole('button', { name: 'Confirm' })).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(invokeIpcMock).toHaveBeenCalledWith('tracking.updateSettings', {
+        productId: 'p1',
+        cadence: 'manual',
+      });
+    });
+    expect(props.onChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows a redacted error when updating cadence fails', async () => {
+    const user = userEvent.setup();
+    invokeIpcMock.mockRejectedValueOnce(new Error('write failed'));
+    renderTable();
+    await chooseOption(user, screen.getByRole('combobox', { name: 'Refresh cadence' }), 'Weekly');
+    await user.click(screen.getByRole('button', { name: 'Confirm' }));
+    expect(await screen.findByText('write failed')).toBeInTheDocument();
+    expect(screen.getByText('Could not update refresh cadence.')).toBeInTheDocument();
   });
 
   it('renders only real non-zero deltas and the first observation label', () => {

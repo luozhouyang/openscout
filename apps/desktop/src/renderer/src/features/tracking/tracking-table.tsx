@@ -1,11 +1,19 @@
 import type {
   TrackedProduct,
+  TrackingCadence,
   TrackingDelta,
   TrackingErrorCode,
 } from '@product-scout/contracts';
 import { Alert, AlertDescription, AlertTitle } from '@product-scout/ui/components/alert';
 import { Badge } from '@product-scout/ui/components/badge';
 import { Button, buttonVariants } from '@product-scout/ui/components/button';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@product-scout/ui/components/select';
 import {
   Table,
   TableBody,
@@ -137,6 +145,13 @@ export function TrackingTable({
   const [actionError, setActionError] = useState<
     { productId: string; decision: 'pursue' | 'undecided'; message: string } | undefined
   >(undefined);
+  const [pendingCadence, setPendingCadence] = useState<
+    { productId: string; cadence: TrackingCadence } | undefined
+  >(undefined);
+  const [cadencePendingId, setCadencePendingId] = useState<string | undefined>(undefined);
+  const [cadenceError, setCadenceError] = useState<
+    { productId: string; message: string } | undefined
+  >(undefined);
 
   const changeDecision = async (productId: string, decision: 'pursue' | 'undecided'): Promise<void> => {
     setPendingId(productId);
@@ -153,6 +168,33 @@ export function TrackingTable({
     } finally {
       setPendingId(undefined);
     }
+  };
+
+  const updateCadence = async (productId: string, cadence: TrackingCadence): Promise<void> => {
+    setCadencePendingId(productId);
+    setCadenceError(undefined);
+    try {
+      await invokeIpc('tracking.updateSettings', { productId, cadence });
+      setPendingCadence(undefined);
+      onChanged();
+    } catch (cause) {
+      const raw = cause instanceof Error ? cause.message : undefined;
+      setCadenceError({
+        productId,
+        message: redactFailureReason(raw) ?? t('tracking.error.fallback'),
+      });
+    } finally {
+      setCadencePendingId(undefined);
+    }
+  };
+
+  const changeCadence = (item: TrackedProduct, next: TrackingCadence): void => {
+    if (next === item.tracking.cadence) return;
+    if (item.tracking.cadence === 'manual' && next !== 'manual') {
+      setPendingCadence({ productId: item.productId, cadence: next });
+      return;
+    }
+    void updateCadence(item.productId, next);
   };
 
   const errorLabel = (code: string): string => {
@@ -183,6 +225,41 @@ export function TrackingTable({
               </a>
             </AlertDescription>
           ) : null}
+        </Alert>
+      )}
+      {cadenceError === undefined ? null : (
+        <Alert variant="destructive">
+          <AlertTitle>{t('tracking.cadence.updateError')}</AlertTitle>
+          <AlertDescription>{cadenceError.message}</AlertDescription>
+        </Alert>
+      )}
+      {pendingCadence === undefined ? null : (
+        <Alert>
+          <AlertTitle>{t('tracking.cadence.confirmTitle')}</AlertTitle>
+          <AlertDescription className="flex flex-col gap-2">
+            <span>{t('tracking.cadence.confirmDescription')}</span>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                size="xs"
+                onClick={() => {
+                  void updateCadence(pendingCadence.productId, pendingCadence.cadence);
+                }}
+              >
+                {t('tracking.cadence.confirm')}
+              </Button>
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                onClick={() => {
+                  setPendingCadence(undefined);
+                }}
+              >
+                {t('tracking.cadence.cancel')}
+              </Button>
+            </div>
+          </AlertDescription>
         </Alert>
       )}
       {actionError === undefined ? null : (
@@ -219,6 +296,7 @@ export function TrackingTable({
               <TableHead>{t('tracking.columns.lastRefresh')}</TableHead>
               <TableHead>{t('tracking.columns.nextRefresh')}</TableHead>
               <TableHead>{t('tracking.columns.nextAction')}</TableHead>
+              <TableHead>{t('tracking.columns.cadence')}</TableHead>
               <TableHead>{t('tracking.columns.actions')}</TableHead>
             </TableRow>
           </TableHeader>
@@ -303,6 +381,34 @@ export function TrackingTable({
                         ? t('tracking.value.manual')
                         : t('tracking.value.notScheduled')
                       : formatDate(item.tracking.nextRefreshAt)}
+                  </TableCell>
+                  <TableCell>
+                    <Select
+                      value={item.tracking.cadence}
+                      onValueChange={(value) => {
+                        changeCadence(item, value as TrackingCadence);
+                      }}
+                    >
+                      <SelectTrigger
+                        className="h-7 w-28"
+                        aria-label={t('tracking.cadence.label')}
+                        disabled={cadencePendingId === item.productId}
+                      >
+                        <SelectValue>
+                          {(selected) => {
+                            const value = String(selected);
+                            return value === 'manual' || value === 'daily' || value === 'weekly'
+                              ? t(`tracking.cadence.${value}`)
+                              : value;
+                          }}
+                        </SelectValue>
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="manual">{t('tracking.cadence.manual')}</SelectItem>
+                        <SelectItem value="daily">{t('tracking.cadence.daily')}</SelectItem>
+                        <SelectItem value="weekly">{t('tracking.cadence.weekly')}</SelectItem>
+                      </SelectContent>
+                    </Select>
                   </TableCell>
                   <TableCell className="min-w-44 whitespace-normal">
                     <TrackingNextActions

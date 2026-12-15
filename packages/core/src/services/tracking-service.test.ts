@@ -61,7 +61,20 @@ function harness(overrides: Record<string, unknown> = {}) {
       settings.set(input.productId, cleaned);
       return cleaned;
     },
-    listDue: () => [],
+    listDue: (nowIso: string) =>
+      [...settings.values()]
+        .filter(
+          (row) =>
+            row.cadence !== 'manual' &&
+            row.nextRefreshAt !== undefined &&
+            row.nextRefreshAt <= nowIso &&
+            row.lastRefreshStatus !== 'running',
+        )
+        .sort(
+          (left, right) =>
+            String(left.nextRefreshAt).localeCompare(String(right.nextRefreshAt)) ||
+            String(left.productId).localeCompare(String(right.productId)),
+        ),
     listRunning: () => [...settings.values()].filter((row) => row.lastRefreshStatus === 'running'),
   };
   const deps = {
@@ -426,6 +439,108 @@ describe('TrackingService', () => {
     });
     expect(parsed.nextActions).toEqual([]);
     expect(parsed.observationCount).toBe(0);
+  });
+
+  it('lists due tracked product ids after reconciling and excludes manual/future/running/untracked rows', () => {
+    const details: Record<string, { decision: string; status: string }> = {
+      p1: { decision: 'watch', status: 'confirmed' },
+      p2: { decision: 'reject', status: 'confirmed' },
+      p3: { decision: 'pursue', status: 'confirmed' },
+      p4: { decision: 'watch', status: 'archived' },
+      p5: { decision: 'pursue', status: 'confirmed' },
+      p6: { decision: 'pursue', status: 'confirmed' },
+    };
+    const h = harness({
+      products: {
+        list: vi.fn(() => ({ items: [], total: 0 })),
+        get: vi.fn((id: string) => {
+          const entry = details[id];
+          if (entry === undefined) return undefined;
+          return {
+            product: { id, canonicalName: id, ...entry },
+            summary: summary({ id, ...entry }),
+            listings: [],
+          };
+        }),
+      },
+    });
+    h.settings.set('p1', { productId: 'p1', cadence: 'daily', nextRefreshAt: '2026-12-15T00:00:00.000Z' });
+    h.settings.set('p2', { productId: 'p2', cadence: 'daily', nextRefreshAt: '2026-12-15T00:00:00.000Z' });
+    h.settings.set('p3', { productId: 'p3', cadence: 'weekly', nextRefreshAt: '2026-12-16T00:00:00.000Z' });
+    h.settings.set('p4', { productId: 'p4', cadence: 'daily', nextRefreshAt: '2026-12-15T00:00:00.000Z' });
+    h.settings.set('p5', { productId: 'p5', cadence: 'manual', nextRefreshAt: '2026-12-15T00:00:00.000Z' });
+    h.settings.set('p6', {
+      productId: 'p6',
+      cadence: 'daily',
+      nextRefreshAt: '2026-12-15T00:00:00.000Z',
+      lastRefreshStatus: 'running',
+      lastRefreshTaskId: 'task-running',
+    });
+    h.research.get.mockReturnValue({ id: 'task-running', status: 'running' } as never);
+
+    expect(h.service.listDueProductIds(new Date('2026-12-15T12:00:00.000Z'))).toEqual(['p1']);
+  });
+
+  it('reconciles terminal tasks and computes the next cadence time before listing due ids', () => {
+    const h = harness();
+    h.settings.set('p1', {
+      productId: 'p1',
+      cadence: 'daily',
+      lastRefreshStatus: 'running',
+      lastRefreshTaskId: 'task-1',
+      nextRefreshAt: '2026-12-14T00:00:00.000Z',
+    });
+    h.research.get.mockReturnValue({
+      id: 'task-1',
+      status: 'completed',
+      completedAt: '2026-12-15T02:00:00.000Z',
+    } as never);
+    const due = h.service.listDueProductIds(new Date('2026-12-15T03:00:00.000Z'));
+    expect(due).toEqual([]);
+    expect(h.settings.get('p1')).toMatchObject({
+      lastRefreshStatus: 'completed',
+      nextRefreshAt: '2026-12-16T02:00:00.000Z',
+    });
+  });
+
+  it('marks waiting for the browser and defers auto cadence while keeping manual unscheduled', () => {
+    const h = harness();
+    h.settings.set('p1', { productId: 'p1', cadence: 'daily' });
+    h.service.markWaitingForBrowser('p1', new Date('2026-12-15T00:00:00.000Z'));
+    expect(h.settings.get('p1')).toMatchObject({
+      lastRefreshStatus: 'waiting_for_browser',
+      lastRefreshError: 'tracking_extension_disconnected',
+      nextRefreshAt: '2026-12-15T00:15:00.000Z',
+    });
+
+    h.settings.set('p2', { productId: 'p2', cadence: 'manual' });
+    h.service.markWaitingForBrowser('p2', new Date('2026-12-15T00:00:00.000Z'));
+    expect(h.settings.get('p2')).toMatchObject({
+      lastRefreshStatus: 'waiting_for_browser',
+      lastRefreshError: 'tracking_extension_disconnected',
+    });
+    expect(h.settings.get('p2')?.nextRefreshAt).toBeUndefined();
+
+    h.service.markWaitingForBrowser('missing', new Date('2026-12-15T00:00:00.000Z'));
+    expect(h.settings.has('missing')).toBe(false);
+  });
+
+  it('backs off 30 minutes after a failed auto-cadence refresh start', async () => {
+    const h = harness({
+      research: {
+        create: vi.fn(async (input: any) => ({ id: 'task-1', status: 'pending', input, platforms: input.platforms, name: input.goal, progress: 0, createdAt: '2026-12-15T00:00:00.000Z' })),
+        start: vi.fn(async () => { throw new Error('boom'); }),
+        get: vi.fn(() => undefined),
+      },
+    });
+    h.settings.set('p1', { productId: 'p1', cadence: 'daily' });
+    const result = await h.service.refresh({ productId: 'p1' });
+    expect(result).toMatchObject({ status: 'failed', message: 'tracking_refresh_start_failed' });
+    expect(h.settings.get('p1')).toMatchObject({
+      lastRefreshStatus: 'failed',
+      lastRefreshError: 'tracking_refresh_start_failed',
+      nextRefreshAt: '2026-12-15T00:30:00.000Z',
+    });
   });
 
   it('records waiting_for_browser when research.start reports a disconnected transport', async () => {
