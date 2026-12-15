@@ -44,12 +44,12 @@ import {
   type ProductRecord as StoredProductRecord,
   type SellerRecord,
 } from '@product-scout/database';
+import { keywordTokens } from '@product-scout/intelligence';
 import { AppError, newId } from '@product-scout/shared';
 
 import {
   suggestCompetitorLinks,
   suggestKeywordLinks,
-  tokens,
   type CompetitorSuggestionCandidate,
 } from './product-link-suggestions.ts';
 
@@ -258,7 +258,7 @@ export class ProductService {
       keywordId = keyword.id;
     }
 
-    const keywordTokens = [...new Set(tokens(term))];
+    const termTokens = [...new Set(keywordTokens(term))];
     const keywordKey = keywordId === '' ? '__pending_keyword__' : keywordId;
     const linkStatuses = new Map<string, Map<string, 'proposed' | 'confirmed' | 'ignored'>>();
     const linksFor = (productId: string): Map<string, 'proposed' | 'confirmed' | 'ignored'> => {
@@ -290,13 +290,11 @@ export class ProductService {
       if (product === undefined) {
         continue;
       }
-      const titleTokens = new Set(tokens(listing.title));
-      const matched = keywordTokens.filter((token) => titleTokens.has(token)).length;
-      const confirmed = keywordTokens.length > 0 && matched === keywordTokens.length;
+      const titleTokens = new Set(keywordTokens(listing.title));
+      const matched = termTokens.filter((token) => titleTokens.has(token)).length;
+      const confirmed = termTokens.length > 0 && matched === termTokens.length;
       const confidence =
-        keywordTokens.length === 0
-          ? 0
-          : Math.round((matched / keywordTokens.length) * 10000) / 10000;
+        termTokens.length === 0 ? 0 : Math.round((matched / termTokens.length) * 10000) / 10000;
 
       const currentLinks = linksFor(product.id);
       const existingStatus = currentLinks.get(keywordKey);
@@ -331,6 +329,7 @@ export class ProductService {
         keywordId,
         origin: 'derived',
         status: confirmed ? 'confirmed' : 'proposed',
+        sourceKind: 'search_query',
         confidence,
       });
     }

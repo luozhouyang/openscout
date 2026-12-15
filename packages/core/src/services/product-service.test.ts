@@ -301,6 +301,40 @@ describe('ProductService collected listings', () => {
     ]);
   });
 
+  it('matches singular and plural forms and skips stopword-only terms when linking', () => {
+    seedListing('l1', 'Ceramic Mug');
+    seedListing('l2', 'The best mugs');
+
+    service.linkCollectedListings({
+      term: 'mugs',
+      marketId: 'US',
+      platform: 'etsy',
+      listingExternalIds: ['ext-l1', 'ext-l2'],
+    });
+    const page = service.list({ limit: 10, offset: 0 });
+    expect(page.total).toBe(2);
+    for (const product of page.items) {
+      expect(product.keywords).toEqual([
+        expect.objectContaining({ term: 'mugs', status: 'confirmed' }),
+      ]);
+      expect(detailOf(product.id).keywords[0]?.sourceKind).toBe('search_query');
+    }
+
+    seedListing('l3', 'Linen tote');
+    service.linkCollectedListings({
+      term: 'the and',
+      marketId: 'US',
+      platform: 'etsy',
+      listingExternalIds: ['ext-l3'],
+    });
+    const stopwordProduct = service
+      .list({ limit: 10, offset: 0 })
+      .items.find((item) => item.id === deriveProductId('etsy', 'ext-l3'));
+    expect(stopwordProduct?.keywords).toEqual([
+      expect.objectContaining({ term: 'the and', status: 'proposed' }),
+    ]);
+  });
+
   it('projects the declared rating into list rows', () => {
     seedListing('l1', 'Linen tote');
     const product = service.ensureProductForListing(

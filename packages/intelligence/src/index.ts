@@ -52,3 +52,5 @@ export {
 export * from './social/metrics.ts';
 export * from './social/signals.ts';
 export * from './social/comment-signals.ts';
+export * from './keywords/normalize.ts';
+export * from './keywords/extraction.ts';

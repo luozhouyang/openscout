@@ -9,6 +9,10 @@
  * engine only turns clusters of at least two listings into niches.
  */
 
+import { keywordTokens } from '../keywords/normalize.ts';
+
+export { keywordTokens as normalizeTokens } from '../keywords/normalize.ts';
+
 export interface ClusterableListing {
   id: string;
   title: string;
@@ -36,78 +40,6 @@ export interface ListingCluster {
 
 const DEFAULT_SIMILARITY_THRESHOLD = 0.35;
 const MAX_LABEL_TOKENS = 6;
-
-const DEFAULT_STOP_WORDS: ReadonlySet<string> = new Set([
-  'a',
-  'an',
-  'and',
-  'are',
-  'as',
-  'at',
-  'be',
-  'by',
-  'for',
-  'from',
-  'in',
-  'into',
-  'is',
-  'it',
-  'its',
-  'of',
-  'on',
-  'or',
-  'our',
-  'that',
-  'the',
-  'their',
-  'this',
-  'to',
-  'with',
-  'your',
-]);
-
-/** Simple English singularization; intentionally conservative. */
-function singularize(token: string): string {
-  if (token.length <= 3) {
-    return token;
-  }
-  if (token.endsWith('ies') && token.length > 4) {
-    return `${token.slice(0, -3)}y`;
-  }
-  if (
-    token.endsWith('sses') ||
-    token.endsWith('shes') ||
-    token.endsWith('ches') ||
-    token.endsWith('xes') ||
-    token.endsWith('zes')
-  ) {
-    return token.slice(0, -2);
-  }
-  if (token.endsWith('ss') || token.endsWith('us') || token.endsWith('is')) {
-    return token;
-  }
-  if (token.endsWith('s')) {
-    return token.slice(0, -1);
-  }
-  return token;
-}
-
-/** Normalizes free text into comparable tokens. */
-export function normalizeTokens(text: string, extraStopWords: readonly string[] = []): string[] {
-  const stopWords =
-    extraStopWords.length > 0
-      ? new Set([...DEFAULT_STOP_WORDS, ...extraStopWords.map((word) => word.toLowerCase())])
-      : DEFAULT_STOP_WORDS;
-
-  return text
-    .toLowerCase()
-    .normalize('NFKD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .split(/[^a-z0-9]+/)
-    .filter((token) => token.length > 0)
-    .filter((token) => !stopWords.has(token))
-    .map(singularize);
-}
 
 /** Jaccard similarity between two token sets. */
 export function jaccardSimilarity(left: ReadonlySet<string>, right: ReadonlySet<string>): number {
@@ -204,10 +136,10 @@ export function clusterListings(
   const threshold = normalizeThreshold(options.threshold);
   const minClusterSize = normalizeMinClusterSize(options.minClusterSize);
   const tokenSets = listings.map(
-    (listing) => new Set(normalizeTokens(listing.title, options.stopWords)),
+    (listing) => new Set(keywordTokens(listing.title, options.stopWords)),
   );
 
-  const visited = new Array<boolean>(listings.length).fill(false);
+  const visited = Array.from({ length: listings.length }, () => false);
   const components: number[][] = [];
 
   for (let start = 0; start < listings.length; start += 1) {
