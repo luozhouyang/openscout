@@ -225,6 +225,7 @@ export const zh: Record<string, string> = {
 
   'detail.tabs.label': '产品分区',
   'detail.tabs.overview': '概览',
+  'detail.tabs.keywords': '关键词',
   'detail.tabs.demand': '需求与趋势',
   'detail.tabs.competition': '竞争',
   'detail.tabs.customer': '客户',
@@ -799,6 +800,7 @@ export const en: Record<string, string> = {
 
   'detail.tabs.label': 'Product sections',
   'detail.tabs.overview': 'Overview',
+  'detail.tabs.keywords': 'Keywords',
   'detail.tabs.demand': 'Demand & trends',
   'detail.tabs.competition': 'Competition',
   'detail.tabs.customer': 'Customers',

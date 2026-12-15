@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -62,7 +63,7 @@ beforeEach(() => {
 });
 
 describe('ProductDetailPage', () => {
-  it('renders the product header and all nine tabs', () => {
+  it('renders the product header and all ten tabs including keywords', () => {
     render(
       <I18nProvider initialLocale="en">
         <ProductDetailPage productId="p1" />
@@ -76,6 +77,7 @@ describe('ProductDetailPage', () => {
     );
     for (const tab of [
       'Overview',
+      'Keywords',
       'Reviews',
       'Demand & trends',
       'Competition',
@@ -272,6 +274,52 @@ describe('ProductDetailPage', () => {
     expect(screen.queryByRole('group', { name: 'Period' })).not.toBeInTheDocument();
   });
 
+  it('renders the keywords tab with grouped product keywords', async () => {
+    const user = userEvent.setup();
+    useIpcQueryMock.mockImplementation((channel: string) => {
+      if (channel === 'products.get') {
+        return { data: detail, isLoading: false, error: null, refetch: vi.fn() };
+      }
+      if (channel === 'keywords.getProductKeywords') {
+        return {
+          data: {
+            productId: 'p1',
+            keywords: [
+              {
+                keywordId: 'k1',
+                term: 'linen tote',
+                sourceKind: 'search_query',
+                status: 'confirmed',
+                latestSearchVolume: 1200,
+              },
+            ],
+            observed: [],
+          },
+          isLoading: false,
+          error: null,
+          refetch: vi.fn(),
+        };
+      }
+      return { data: undefined, isLoading: false, error: null, refetch: vi.fn() };
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <I18nProvider initialLocale="en">
+          <ProductDetailPage productId="p1" />
+        </I18nProvider>
+      </QueryClientProvider>,
+    );
+
+    await user.click(screen.getByRole('tab', { name: 'Keywords' }));
+
+    expect(screen.getByText('Source search terms')).toBeInTheDocument();
+    expect(screen.getByText('linen tote')).toBeInTheDocument();
+    expect(useIpcQueryMock).toHaveBeenCalledWith('keywords.getProductKeywords', {
+      productId: 'p1',
+    });
+  });
+
   it('shows an honest missing state when the product does not exist', () => {
     useIpcQueryMock.mockImplementation(() => ({
       data: undefined,
@@ -330,6 +378,7 @@ describe('product detail profit tab', () => {
   it('reads the tab from the hash and falls back to overview', () => {
     expect(readProductDetailTab('#/products/p1?tab=profit')).toBe('profit');
     expect(readProductDetailTab('#/products/p1?tab=entry')).toBe('entry');
+    expect(readProductDetailTab('#/products/p1?tab=keywords')).toBe('keywords');
     expect(readProductDetailTab('#/products/p1?tab=unknown')).toBe('overview');
     expect(readProductDetailTab('#/products/p1')).toBe('overview');
     expect(readProductDetailTab('')).toBe('overview');

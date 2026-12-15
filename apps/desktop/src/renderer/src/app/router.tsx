@@ -6,6 +6,7 @@ import { RootLayout } from '../routes/__root';
 import { CollectionPage } from '../routes/collection/page';
 import { DashboardPage } from '../routes/dashboard';
 import { DiscoveryPage } from '../routes/discovery';
+import { KeywordsPage } from '../routes/keywords';
 import { ListingsPage } from '../routes/listings';
 import { NotFoundPage } from '../routes/not-found';
 import { ProductDetailPage } from '../routes/product-detail';
@@ -43,6 +44,7 @@ const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/discovery/market': DiscoveryPage,
   '/discovery/social': DiscoveryPage,
   '/products': ProductsPage,
+  '/keywords': KeywordsPage,
   '/tracking': TrackingPage,
   '/suppliers': SourcingPage,
   '/reports': ReportsPage,
