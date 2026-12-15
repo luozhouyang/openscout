@@ -9,7 +9,7 @@ import { EmptyState } from '../../components/empty-state';
 import { LoadingState } from '../../components/loading-state';
 import { useIpcQuery } from '../../hooks/use-ipc-query';
 import { useT } from '../../i18n';
-import { EvidenceDrawer } from '../evidence/evidence-drawer';
+import { EvidenceButton } from '../evidence/evidence-button';
 import { describeCaptureError } from './capture-errors';
 import { formatSocialDate } from './format';
 
@@ -22,13 +22,7 @@ function queryErrorText(error: Error | null | undefined, fallback: string): stri
   return error === null || error === undefined ? undefined : describeCaptureError(error, fallback);
 }
 
-function CommentRow({
-  comment,
-  onOpenEvidence,
-}: {
-  comment: SocialCommentSummary;
-  onOpenEvidence: (evidenceId: string) => void;
-}) {
+function CommentRow({ comment }: { comment: SocialCommentSummary }) {
   const t = useT();
   const publishedAt = formatSocialDate(comment.publishedAt);
   const collectedAt = formatSocialDate(comment.collectedAt) ?? comment.collectedAt;
@@ -57,35 +51,18 @@ function CommentRow({
       </p>
 
       {comment.evidenceIds.length === 0 ? null : (
-        <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1">
-          <span className="text-xs text-muted-foreground">
-            {t('social.posts.comments.evidence')}
-          </span>
-          {comment.evidenceIds.map((evidenceId) => (
-            <Button
-              key={evidenceId}
-              type="button"
-              variant="link"
-              size="sm"
-              className="h-auto p-0 text-xs"
-              onClick={() => onOpenEvidence(evidenceId)}
-            >
-              {t('social.posts.comments.evidenceId', { id: evidenceId })}
-            </Button>
-          ))}
+        <div className="mt-2">
+          <EvidenceButton
+            size="sm"
+            items={comment.evidenceIds.map((evidenceId) => ({ evidenceId }))}
+          />
         </div>
       )}
     </li>
   );
 }
 
-function PostComments({
-  postId,
-  onOpenEvidence,
-}: {
-  postId: string;
-  onOpenEvidence: (evidenceId: string) => void;
-}) {
+function PostComments({ postId }: { postId: string }) {
   const t = useT();
   const query = useIpcQuery('social.listComments', { postId, limit: COMMENT_LIMIT });
   const comments = query.data?.comments ?? [];
@@ -127,7 +104,7 @@ function PostComments({
       ) : (
         <ul className="mt-2 flex flex-col gap-2">
           {comments.map((comment) => (
-            <CommentRow key={comment.id} comment={comment} onOpenEvidence={onOpenEvidence} />
+            <CommentRow key={comment.id} comment={comment} />
           ))}
         </ul>
       )}
@@ -147,12 +124,10 @@ function PostRow({
   post,
   selected,
   onToggle,
-  onOpenEvidence,
 }: {
   post: SocialPostSummary;
   selected: boolean;
   onToggle: () => void;
-  onOpenEvidence: (evidenceId: string) => void;
 }) {
   const t = useT();
   const publishedAt = formatSocialDate(post.publishedAt);
@@ -202,7 +177,7 @@ function PostRow({
 
       {selected ? (
         <div id={commentsPanelId} className="mt-3">
-          <PostComments postId={post.id} onOpenEvidence={onOpenEvidence} />
+          <PostComments postId={post.id} />
         </div>
       ) : null}
     </li>
@@ -220,7 +195,6 @@ export function SocialPostFeed() {
   const t = useT();
   const query = useIpcQuery('social.listPosts', { limit: POST_LIMIT });
   const [selectedPostId, setSelectedPostId] = useState<string | undefined>(undefined);
-  const [evidenceId, setEvidenceId] = useState<string | undefined>(undefined);
 
   const posts = query.data?.items ?? [];
   const total = query.data?.total ?? 0;
@@ -311,21 +285,10 @@ export function SocialPostFeed() {
               onToggle={() =>
                 setSelectedPostId((current) => (current === post.id ? undefined : post.id))
               }
-              onOpenEvidence={setEvidenceId}
             />
           ))}
         </ul>
       )}
-
-      <EvidenceDrawer
-        open={evidenceId !== undefined}
-        evidenceId={evidenceId}
-        onOpenChange={(open) => {
-          if (!open) {
-            setEvidenceId(undefined);
-          }
-        }}
-      />
     </section>
   );
 }

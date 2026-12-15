@@ -1,4 +1,5 @@
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
 import { I18nProvider } from '../../i18n';
@@ -45,13 +46,19 @@ describe('product detail tabs', () => {
     expect(screen.getByText('No reports for this product yet')).toBeInTheDocument();
   });
 
-  it('lists persisted evidence', () => {
-    useIpcQueryMock.mockReturnValue({
-      data: [
-        { id: 'ev1', sourceType: 'listing', collectedAt: '2026-12-01T00:00:00.000Z', metadata: {} },
-      ],
-      isLoading: false,
-      error: null,
+  it('lists persisted evidence and opens the shared evidence drawer', async () => {
+    const user = userEvent.setup();
+    const evidence = {
+      id: 'ev1',
+      sourceType: 'listing',
+      collectedAt: '2026-12-01T00:00:00.000Z',
+      metadata: {},
+    };
+    useIpcQueryMock.mockImplementation((channel: string) => {
+      if (channel === 'evidence.get') {
+        return { data: evidence, isLoading: false, error: null };
+      }
+      return { data: [evidence], isLoading: false, error: null };
     });
     render(
       <I18nProvider initialLocale="en">
@@ -59,5 +66,14 @@ describe('product detail tabs', () => {
       </I18nProvider>,
     );
     expect(screen.getByText('ev1')).toBeInTheDocument();
+    const viewButton = screen.getByRole('button', { name: 'View evidence ev1' });
+    expect(viewButton).toHaveTextContent('Evidence');
+    expect(screen.queryByRole('button', { name: 'View' })).not.toBeInTheDocument();
+
+    await user.click(viewButton);
+    expect(await screen.findByRole('heading', { name: 'Evidence' })).toBeInTheDocument();
+    expect(screen.getByRole('list', { name: 'Evidence list' })).toBeInTheDocument();
+    expect(screen.getAllByText('ev1').length).toBeGreaterThan(0);
+    expect(useIpcQueryMock).toHaveBeenCalledWith('evidence.get', { evidenceId: 'ev1' });
   });
 });

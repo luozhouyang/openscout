@@ -42,7 +42,7 @@ const COMMENT: SocialCommentSummary = {
   authorHandle: 'buyer',
   publishedAt: '2026-12-02T00:00:00.000Z',
   collectedAt: '2026-12-10T00:00:00.000Z',
-  evidenceIds: ['ev-1'],
+  evidenceIds: ['ev-1', 'ev-2'],
 };
 
 interface CommentsResult {
@@ -65,7 +65,19 @@ function mockFeed(state: FeedState = {}): {
 } {
   const postsRefetch = vi.fn().mockResolvedValue(undefined);
   const commentsRefetch = vi.fn().mockResolvedValue(undefined);
-  useIpcQueryMock.mockImplementation((channel: unknown) => {
+  useIpcQueryMock.mockImplementation((channel: unknown, input?: { evidenceId?: string }) => {
+    if (channel === 'evidence.get') {
+      return {
+        data: {
+          id: input?.evidenceId ?? 'ev-1',
+          sourceType: 'social',
+          collectedAt: '2026-12-10T00:00:00.000Z',
+          metadata: {},
+        },
+        isLoading: false,
+        error: null,
+      };
+    }
     if (channel === 'social.listPosts') {
       return {
         data: 'posts' in state ? state.posts : { items: [POST], total: 1, warnings: [] },
@@ -115,7 +127,17 @@ describe('SocialPostFeed', () => {
     });
     expect(await screen.findByText('The handle broke after a week.')).toBeInTheDocument();
     expect(screen.getByText('@buyer')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Evidence ev-1' })).toBeInTheDocument();
+    const evidenceButtons = screen.getAllByRole('button', { name: 'Evidence' });
+    expect(evidenceButtons).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: 'Evidence ev-1' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Evidence ev-2' })).not.toBeInTheDocument();
+
+    await user.click(evidenceButtons[0]!);
+    expect(await screen.findByRole('heading', { name: 'Evidence' })).toBeInTheDocument();
+    expect(screen.getByRole('list', { name: 'Evidence list' })).toBeInTheDocument();
+    expect(screen.getAllByText('ev-1').length).toBeGreaterThan(0);
+    expect(screen.getByText('ev-2')).toBeInTheDocument();
+    expect(useIpcQueryMock).toHaveBeenCalledWith('evidence.get', { evidenceId: 'ev-1' });
   });
 
   it('renders an honest empty comment state', async () => {

@@ -1,5 +1,4 @@
 import type { Evidence } from '@product-scout/contracts';
-import { Button } from '@product-scout/ui/components/button';
 import {
   Table,
   TableBody,
@@ -8,13 +7,12 @@ import {
   TableHeader,
   TableRow,
 } from '@product-scout/ui/components/table';
-import { useState } from 'react';
 
 import { EmptyState } from '../../components/empty-state';
 import { LoadingState } from '../../components/loading-state';
 import { useIpcQuery } from '../../hooks/use-ipc-query';
 import { useT } from '../../i18n';
-import { EvidenceDrawer } from '../evidence/evidence-drawer';
+import { EvidenceButton } from '../evidence/evidence-button';
 
 function formatCollectedAt(value: string): string {
   const date = new Date(value);
@@ -28,7 +26,6 @@ export interface ProductEvidencePanelProps {
 /** Persisted evidence for one product, opening the shared evidence drawer. */
 export function ProductEvidencePanel({ productId }: ProductEvidencePanelProps) {
   const t = useT();
-  const [evidenceId, setEvidenceId] = useState<string | undefined>(undefined);
   const query = useIpcQuery('products.getEvidence', { productId, limit: 200 });
   const rows: readonly Evidence[] = Array.isArray(query.data) ? query.data : [];
 
@@ -68,15 +65,11 @@ export function ProductEvidencePanel({ productId }: ProductEvidencePanelProps) {
                   <TableCell>{evidence.sourceType}</TableCell>
                   <TableCell>{formatCollectedAt(evidence.collectedAt)}</TableCell>
                   <TableCell>
-                    <Button
-                      type="button"
+                    <EvidenceButton
                       size="sm"
-                      variant="outline"
-                      aria-label={t('products.detail.evidence.viewAria', { id: evidence.id })}
-                      onClick={() => setEvidenceId(evidence.id)}
-                    >
-                      {t('products.detail.evidence.view')}
-                    </Button>
+                      items={[{ evidenceId: evidence.id }]}
+                      ariaLabel={t('products.detail.evidence.viewAria', { id: evidence.id })}
+                    />
                   </TableCell>
                 </TableRow>
               ))}
@@ -84,16 +77,6 @@ export function ProductEvidencePanel({ productId }: ProductEvidencePanelProps) {
           </Table>
         </div>
       )}
-
-      <EvidenceDrawer
-        open={evidenceId !== undefined}
-        evidenceId={evidenceId}
-        onOpenChange={(open) => {
-          if (!open) {
-            setEvidenceId(undefined);
-          }
-        }}
-      />
     </section>
   );
 }
