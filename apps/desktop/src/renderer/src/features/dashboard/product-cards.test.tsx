@@ -60,8 +60,8 @@ describe('ProductCards', () => {
     expect(hrefs).toEqual([
       '#/products',
       '#/products',
-      '#/products?view=watch',
-      '#/products?view=pursue',
+      '#/tracking?stage=watch',
+      '#/tracking?stage=pursue',
     ]);
   });
 

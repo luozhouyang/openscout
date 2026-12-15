@@ -29,3 +29,4 @@ export * from './repositories/social-post-listing-repository.ts';
 export * from './repositories/social-post-repository.ts';
 export * from './repositories/social-signal-repository.ts';
 export * from './repositories/social-trend-repository.ts';
+export * from './repositories/tracking-repository.ts';

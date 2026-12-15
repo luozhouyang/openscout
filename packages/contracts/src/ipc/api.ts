@@ -79,6 +79,14 @@ import {
 import { SocialContentKindSchema, SocialPlatformSchema } from '../domain/social.ts';
 import { PricingStrategySchema, SupplierQuoteSchema, SupplierSchema } from '../domain/supplier.ts';
 import {
+  TrackedProductSchema,
+  TrackingListInputSchema,
+  TrackingListResultSchema,
+  TrackingRefreshInputSchema,
+  TrackingRefreshResultSchema,
+  TrackingUpdateSettingsInputSchema,
+} from '../domain/tracking.ts';
+import {
   ConfidenceSchema,
   CurrencySchema,
   IdSchema,
@@ -977,6 +985,12 @@ export const IpcMap = {
     input: ProfitScenarioIdInputSchema,
     output: z.object({ deleted: z.boolean() }),
   },
+  'tracking.list': { input: TrackingListInputSchema, output: TrackingListResultSchema },
+  'tracking.updateSettings': {
+    input: TrackingUpdateSettingsInputSchema,
+    output: TrackedProductSchema,
+  },
+  'tracking.refresh': { input: TrackingRefreshInputSchema, output: TrackingRefreshResultSchema },
   'sellers.get': {
     input: z.object({ sellerId: IdSchema }),
     output: SellerDetailSchema,

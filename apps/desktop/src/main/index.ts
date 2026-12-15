@@ -47,6 +47,7 @@ import { createListingsIpcHandlers } from './ipc/handlers/listings';
 import { createMarketIpcHandlers, resolveMarket } from './ipc/handlers/market';
 import { createOpportunitiesIpcHandlers } from './ipc/handlers/opportunities';
 import { createProductsIpcHandlers } from './ipc/handlers/products';
+import { createTrackingIpcHandlers } from './ipc/handlers/tracking';
 import { createProfitIpcHandlers } from './ipc/handlers/profit';
 import { createReportsIpcHandlers } from './ipc/handlers/reports';
 import { createResearchIpcHandlers } from './ipc/handlers/research';
@@ -63,6 +64,7 @@ import { installPermissionHandlers } from './security/permissions';
 import { acquireSingleInstanceLock } from './single-instance';
 import { createDesktopContainer, type DesktopContainer } from './services/container';
 import { ReportService, createReportWriter } from './services/report-service';
+import { TrackingScheduler } from './services/tracking-scheduler';
 import { withResearchRunEvents } from './services/research-run-events';
 import { UpdateService } from './updater/update-service';
 import { AiProviderService } from './services/ai-provider-service';
@@ -155,6 +157,7 @@ let unsubscribeEvents: (() => void) | undefined;
 let appLogger: Logger | undefined;
 let shuttingDown = false;
 let updateService: UpdateService | undefined;
+let trackingScheduler: TrackingScheduler | undefined;
 /** Set once MCP resources exist so the quit hook can release them. */
 let shutdownMcp: () => void = () => undefined;
 
@@ -179,6 +182,8 @@ app.on('before-quit', (event) => {
   event.preventDefault();
   shuttingDown = true;
   updateService?.dispose();
+  trackingScheduler?.stop();
+  trackingScheduler = undefined;
   unsubscribeEvents?.();
   shutdownMcp();
   void desktopContainer.stop().finally(() => {
@@ -307,6 +312,8 @@ async function bootstrap(): Promise<void> {
       try {
         await withTimeout(
           (async () => {
+            trackingScheduler?.stop();
+            trackingScheduler = undefined;
             unsubscribeEvents?.();
             unsubscribeEvents = undefined;
             shutdownMcp();
@@ -660,6 +667,7 @@ async function bootstrap(): Promise<void> {
         },
         backfillKeywords: (input) => container.core.keywordBackfill.backfill(input),
       }),
+      tracking: createTrackingIpcHandlers({ tracking: container.core.tracking }),
       sellers: createSellersIpcHandlers({
         sellers: container.core.repositories.sellers,
       }),
@@ -775,6 +783,12 @@ async function bootstrap(): Promise<void> {
     logger.error({ err: error }, 'browser channel server failed to start');
     forwardChannelStatus();
   }
+
+  trackingScheduler = new TrackingScheduler({
+    tracking: container.core.tracking,
+    isBrowserConnected: () => container.channelStatus.connected,
+  });
+  trackingScheduler.start();
 
   updateController.start();
 }

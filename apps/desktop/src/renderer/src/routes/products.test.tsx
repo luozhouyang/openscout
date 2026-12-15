@@ -150,26 +150,50 @@ beforeEach(() => {
 });
 
 describe('ProductsPage', () => {
-  it('opens the watch view from a dashboard deep link', () => {
-    window.location.hash = '#/products?view=watch';
+  it('defaults to the inbox (undecided) view and links to tracking', () => {
+    render(
+      <I18nProvider initialLocale="en">
+        <ProductsPage />
+      </I18nProvider>,
+    );
+    expect(screen.getByRole('tab', { name: 'To evaluate' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    expect(screen.queryByRole('tab', { name: 'Watch' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Pursue' })).not.toBeInTheDocument();
+    expect(useIpcQueryMock).toHaveBeenCalledWith(
+      'products.list',
+      expect.objectContaining({ decision: 'undecided', limit: 50, offset: 0 }),
+      expect.anything(),
+    );
+    expect(screen.getByRole('link', { name: 'Open tracking' })).toHaveAttribute(
+      'href',
+      '#/tracking?stage=watch',
+    );
+  });
+
+  it.each([
+    ['watch', '#/tracking?stage=watch'],
+    ['pursue', '#/tracking?stage=pursue'],
+  ])('redirects the legacy %s product view to tracking', async (view, target) => {
+    window.location.hash = `#/products?view=${view}`;
     try {
-      render(
+      const { container } = render(
         <I18nProvider initialLocale="en">
           <ProductsPage />
         </I18nProvider>,
       );
-      expect(screen.getByRole('tab', { name: 'Watch' })).toHaveAttribute('aria-selected', 'true');
-      expect(useIpcQueryMock).toHaveBeenCalledWith(
-        'products.list',
-        expect.objectContaining({ decision: 'watch' }),
-        expect.anything(),
-      );
+      await waitFor(() => {
+        expect(window.location.hash).toBe(target);
+      });
+      expect(container).toBeEmptyDOMElement();
     } finally {
       window.location.hash = '';
     }
   });
 
-  it('falls back to all products for an unknown view parameter', () => {
+  it('falls back to the inbox view for an unknown view parameter', () => {
     window.location.hash = '#/products?view=unknown';
     try {
       render(
@@ -177,13 +201,16 @@ describe('ProductsPage', () => {
           <ProductsPage />
         </I18nProvider>,
       );
-      expect(screen.getByRole('tab', { name: 'All' })).toHaveAttribute('aria-selected', 'true');
+      expect(screen.getByRole('tab', { name: 'To evaluate' })).toHaveAttribute(
+        'aria-selected',
+        'true',
+      );
       const listCalls = useIpcQueryMock.mock.calls.filter(
         ([channel]) => channel === 'products.list',
       );
       expect(listCalls.length).toBeGreaterThan(0);
       for (const [, input] of listCalls) {
-        expect(input).not.toHaveProperty('decision');
+        expect(input).toMatchObject({ decision: 'undecided' });
       }
     } finally {
       window.location.hash = '';
@@ -447,6 +474,25 @@ describe('ProductsPage', () => {
     });
     // The failed batch keeps the selection so the user can retry.
     expect(screen.getByRole('checkbox', { name: 'Select Linen tote' })).toBeChecked();
+  });
+
+  it('shows a tracking feedback link after adding a decision', async () => {
+    const user = userEvent.setup();
+    invokeIpcMock.mockResolvedValue({});
+    render(
+      <I18nProvider initialLocale="en">
+        <ProductsPage />
+      </I18nProvider>,
+    );
+    await user.click(screen.getByRole('checkbox', { name: 'Select Linen tote' }));
+    const bulk = screen.getByRole('group', { name: 'Bulk actions' });
+    await user.click(within(bulk).getByRole('button', { name: 'Watch' }));
+    const feedback = await screen.findByRole('alert');
+    expect(within(feedback).getByText('Added to tracking')).toBeInTheDocument();
+    expect(within(feedback).getByRole('link', { name: 'Open tracking' })).toHaveAttribute(
+      'href',
+      '#/tracking?stage=watch',
+    );
   });
 
   it('shows the keyword chip and declared rating, and filters by the chip', async () => {

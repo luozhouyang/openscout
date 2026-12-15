@@ -70,6 +70,10 @@ describe('ProductDetailPage', () => {
     );
     expect(screen.getByRole('heading', { name: 'Linen tote' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Linen tote' })).toHaveClass('line-clamp-2');
+    expect(screen.getByRole('link', { name: 'Open tracking' })).toHaveAttribute(
+      'href',
+      '#/tracking?stage=watch',
+    );
     for (const tab of [
       'Overview',
       'Reviews',

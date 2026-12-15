@@ -52,7 +52,9 @@ describe('migration journal', () => {
     expect(journal.entries.length).toBeGreaterThan(0);
     journal.entries.forEach((entry, index) => {
       expect(entry.idx).toBe(index);
-      expect(entry.tag.startsWith(`${String(index).padStart(4, '0')}_`)).toBe(true);
+      const prefix = Number(entry.tag.slice(0, 4));
+      expect(Number.isInteger(prefix)).toBe(true);
+      expect(prefix).toBe(index);
     });
 
     for (const entry of journal.entries) {

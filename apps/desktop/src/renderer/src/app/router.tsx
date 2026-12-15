@@ -22,6 +22,7 @@ import { McpServersSettingsPage } from '../routes/settings/mcp-servers';
 import { PlatformsSettingsPage } from '../routes/settings/platforms';
 import { SkillsSettingsPage } from '../routes/settings/skills';
 import { SourcingPage } from '../routes/sourcing';
+import { TrackingPage } from '../routes/tracking';
 
 const DEFAULT_PATH = '/dashboard';
 
@@ -42,6 +43,7 @@ const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/discovery/market': DiscoveryPage,
   '/discovery/social': DiscoveryPage,
   '/products': ProductsPage,
+  '/tracking': TrackingPage,
   '/suppliers': SourcingPage,
   '/reports': ReportsPage,
   '/research': ResearchPage,

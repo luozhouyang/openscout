@@ -37,6 +37,7 @@ import {
   SellerRepository,
   SocialPostListingRepository,
   type DatabaseClient,
+  type TrackingRepository,
   type ListingRecord,
   type ProductListQuery,
   type ProductListRowRecord,
@@ -74,6 +75,7 @@ export interface ProductServiceDeps {
   reviews?: ReviewRepository;
   sellers?: SellerRepository | undefined;
   socialLinks?: SocialPostListingRepository;
+  tracking?: Pick<TrackingRepository, 'ensureTracked' | 'resetForUntracked' | 'mergeSettings'>;
   now?: () => string;
   createId?: () => string;
 }
@@ -149,6 +151,9 @@ export class ProductService {
   private readonly reviews: ReviewRepository;
   private readonly sellers: SellerRepository;
   private readonly socialLinks: SocialPostListingRepository;
+  private readonly tracking:
+    | Pick<TrackingRepository, 'ensureTracked' | 'resetForUntracked' | 'mergeSettings'>
+    | undefined;
   private readonly now: () => string;
   private readonly createId: () => string;
 
@@ -167,6 +172,7 @@ export class ProductService {
     this.reviews = deps.reviews ?? new ReviewRepository(deps.db);
     this.sellers = deps.sellers ?? new SellerRepository(deps.db);
     this.socialLinks = deps.socialLinks ?? new SocialPostListingRepository(deps.db);
+    this.tracking = deps.tracking;
     this.now = deps.now ?? (() => new Date().toISOString());
     this.createId = deps.createId ?? newId;
   }
@@ -400,10 +406,22 @@ export class ProductService {
       this.assertStatusChange(product, patch.status);
     }
 
-    const updated = this.products.update(id, patch);
-    if (updated === undefined) {
-      throw new AppError('INTERNAL_ERROR', `product ${id} disappeared during update`);
-    }
+    const updated = this.db.transaction(() => {
+      const row = this.products.update(id, patch);
+      if (row === undefined) {
+        throw new AppError('INTERNAL_ERROR', `product ${id} disappeared during update`);
+      }
+      if (patch.decision !== undefined && patch.decision !== product.decision) {
+        const nowTracked = patch.decision === 'watch' || patch.decision === 'pursue';
+        const wasTracked = product.decision === 'watch' || product.decision === 'pursue';
+        if (nowTracked) {
+          this.tracking?.ensureTracked(id, this.now());
+        } else if (wasTracked) {
+          this.tracking?.resetForUntracked(id);
+        }
+      }
+      return row;
+    });
     return toProductRecord(updated);
   }
 
@@ -523,6 +541,10 @@ export class ProductService {
         this.reassignProfitRows(targetId, source.id);
         this.products.update(source.id, { status: 'archived', mergedIntoId: targetId });
       }
+      this.tracking?.mergeSettings(
+        targetId,
+        sources.map((source) => source.id),
+      );
       this.markMatchesReviewed(mergedListingIds, this.now());
     });
 
@@ -728,6 +750,7 @@ export class ProductService {
   archive(id: string): ProductRecord {
     const product = this.requireProduct(id);
     if (product.status === 'archived') {
+      this.tracking?.resetForUntracked(id);
       return toProductRecord(product);
     }
 
@@ -738,10 +761,14 @@ export class ProductService {
       );
     }
 
-    const updated = this.products.update(id, { status: 'archived' });
-    if (updated === undefined) {
-      throw new AppError('INTERNAL_ERROR', `product ${id} disappeared during archive`);
-    }
+    const updated = this.db.transaction(() => {
+      const row = this.products.update(id, { status: 'archived' });
+      if (row === undefined) {
+        throw new AppError('INTERNAL_ERROR', `product ${id} disappeared during archive`);
+      }
+      this.tracking?.resetForUntracked(id);
+      return row;
+    });
     return toProductRecord(updated);
   }
 

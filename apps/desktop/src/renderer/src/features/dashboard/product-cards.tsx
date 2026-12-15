@@ -183,7 +183,7 @@ export function ProductCards() {
         emptyMessage={t('common.dashboard.products.merges.empty')}
       />
       <ProductCountCard
-        viewAllHref="#/products?view=watch"
+        viewAllHref="#/tracking?stage=watch"
         title={t('common.dashboard.products.watch.title')}
         description={t('common.dashboard.products.watch.description')}
         icon={Eye}
@@ -193,7 +193,7 @@ export function ProductCards() {
         emptyMessage={t('common.dashboard.products.watch.empty')}
       />
       <ProductCountCard
-        viewAllHref="#/products?view=pursue"
+        viewAllHref="#/tracking?stage=pursue"
         title={t('common.dashboard.products.pursue.title')}
         description={t('common.dashboard.products.pursue.description')}
         icon={Rocket}
