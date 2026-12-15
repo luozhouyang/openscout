@@ -24,6 +24,7 @@ export * from './domain/seller.ts';
 export * from './domain/social-capture.ts';
 export * from './domain/social.ts';
 export * from './domain/supplier.ts';
+export * from './domain/tracking.ts';
 
 export * from './messaging/channel.ts';
 export * from './messaging/collect.ts';

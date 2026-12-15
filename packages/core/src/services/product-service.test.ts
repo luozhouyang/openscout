@@ -12,6 +12,7 @@ import {
   ProfitRepository,
   SellerRepository,
   SocialPostListingRepository,
+  TrackingRepository,
 } from '@product-scout/database';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
@@ -31,6 +32,7 @@ let evidence: EvidenceRepository;
 let profits: ProfitRepository;
 let sellers: SellerRepository;
 let socialLinks: SocialPostListingRepository;
+let tracking: TrackingRepository;
 
 beforeEach(() => {
   handle = createDatabase({ path: ':memory:', runMigrations: true });
@@ -46,6 +48,7 @@ beforeEach(() => {
   profits = new ProfitRepository(handle.db);
   sellers = new SellerRepository(handle.db);
   socialLinks = new SocialPostListingRepository(handle.db);
+  tracking = new TrackingRepository(handle.db);
   service = new ProductService({
     db: handle.db,
     products,
@@ -60,6 +63,7 @@ beforeEach(() => {
     observations,
     sellers,
     socialLinks,
+    tracking,
   });
 });
 
@@ -576,6 +580,73 @@ describe('ProductService merge', () => {
     const promoted = service.promoteOpportunity(seedOpportunity('op-x', 'Idea').id);
     service.archive(promoted.id);
     expect(() => service.merge(a.id, [promoted.id])).toThrow(/PRODUCT_ARCHIVED/);
+  });
+});
+
+describe('ProductService tracking lifecycle', () => {
+  it('resets cadence when leaving watch and records startedAt when returning', () => {
+    products.create({ id: 'tracked', canonicalName: 'Tracked product' });
+    service.update('tracked', { decision: 'watch' });
+    expect(tracking.find('tracked')).toMatchObject({ cadence: 'manual' });
+    expect(tracking.find('tracked')?.startedAt).toBeDefined();
+
+    tracking.upsert({
+      productId: 'tracked',
+      cadence: 'daily',
+      primaryListingId: 'l1',
+      nextRefreshAt: '2026-12-16T00:00:00.000Z',
+      lastRefreshStatus: 'running',
+      lastRefreshTaskId: 'task-1',
+    });
+    service.update('tracked', { decision: 'undecided' });
+    expect(tracking.find('tracked')).toMatchObject({ cadence: 'manual' });
+    expect(tracking.find('tracked')?.nextRefreshAt).toBeUndefined();
+    expect(tracking.find('tracked')?.primaryListingId).toBeUndefined();
+    expect(tracking.find('tracked')?.lastRefreshTaskId).toBeUndefined();
+    expect(tracking.find('tracked')?.startedAt).toBeUndefined();
+
+    service.update('tracked', { decision: 'watch' });
+    expect(tracking.find('tracked')).toMatchObject({ cadence: 'manual' });
+    expect(tracking.find('tracked')?.startedAt).toBeDefined();
+  });
+
+  it('resets tracking settings when a product is archived', () => {
+    products.create({ id: 'archive-me', canonicalName: 'Archive me' });
+    service.update('archive-me', { decision: 'pursue' });
+    tracking.upsert({
+      productId: 'archive-me',
+      cadence: 'weekly',
+      nextRefreshAt: '2026-12-22T00:00:00.000Z',
+    });
+
+    service.archive('archive-me');
+
+    expect(tracking.find('archive-me')).toMatchObject({ cadence: 'manual' });
+    expect(tracking.find('archive-me')?.nextRefreshAt).toBeUndefined();
+    expect(tracking.find('archive-me')?.startedAt).toBeUndefined();
+  });
+
+  it('moves tracking settings from merged sources onto the target', () => {
+    const a = service.ensureProductForListing(seedListing('l1'));
+    const b = service.ensureProductForListing(seedListing('l2'));
+    tracking.upsert({ productId: a.id, cadence: 'manual', startedAt: '2026-12-01T00:00:00.000Z' });
+    tracking.upsert({
+      productId: b.id,
+      cadence: 'daily',
+      primaryListingId: 'l2',
+      startedAt: '2026-12-02T00:00:00.000Z',
+      nextRefreshAt: '2026-12-16T00:00:00.000Z',
+    });
+
+    service.merge(a.id, [b.id]);
+
+    expect(tracking.find(b.id)).toBeUndefined();
+    expect(tracking.find(a.id)).toMatchObject({
+      cadence: 'daily',
+      primaryListingId: 'l2',
+      startedAt: '2026-12-01T00:00:00.000Z',
+      nextRefreshAt: '2026-12-16T00:00:00.000Z',
+    });
   });
 });
 

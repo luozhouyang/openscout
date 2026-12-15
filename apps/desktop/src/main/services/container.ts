@@ -666,6 +666,7 @@ export function createDesktopContainer(options: DesktopContainerOptions = {}): D
     transport,
     marketplaceGateway,
     socialCaptureTransport,
+    isBrowserConnected: () => holder.server?.getStatus().connected ?? false,
   });
 
   // Built after the core container because the gateway re-reads the run the

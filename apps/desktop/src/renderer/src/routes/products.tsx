@@ -49,14 +49,12 @@ const PAGE_SIZE = 50;
 const MATCH_QUEUE_LIMIT = 100;
 
 /** Workflow tabs. Pending merges is a queue with its own header entry. */
-const VIEWS: readonly ProductView[] = [
-  'all',
-  'provisional',
-  'watch',
-  'pursue',
-  'reject',
-  'archived',
-];
+const VIEWS: readonly ProductView[] = ['inbox', 'all', 'provisional', 'reject', 'archived'];
+
+export interface InitialProductView {
+  view: ProductView;
+  redirectTo?: string;
+}
 
 const MERGE_VIEW: ProductView = 'pendingMerges';
 
@@ -69,14 +67,12 @@ interface ViewFilters {
 
 function viewFilters(view: ProductView): ViewFilters {
   switch (view) {
+    case 'inbox':
+      return { decision: 'undecided' };
     case 'provisional':
       return { status: 'provisional' };
     case 'archived':
       return { status: 'archived', includeArchived: true };
-    case 'watch':
-      return { decision: 'watch' };
-    case 'pursue':
-      return { decision: 'pursue' };
     case 'reject':
       return { decision: 'reject' };
     default:
@@ -84,12 +80,14 @@ function viewFilters(view: ProductView): ViewFilters {
   }
 }
 
-export function readProductViewFromHash(hash: string): ProductView {
-  const query = hash.split('?')[1] ?? '';
-  const value = new URLSearchParams(query).get('view');
+export function readProductViewFromHash(hash: string): InitialProductView {
+  const value = new URLSearchParams(hash.split('?')[1] ?? '').get('view');
+  if (value === 'watch' || value === 'pursue') {
+    return { view: 'inbox', redirectTo: `#/tracking?stage=${value}` };
+  }
   return value !== null && (VIEWS as readonly string[]).includes(value)
-    ? (value as ProductView)
-    : 'all';
+    ? { view: value as ProductView }
+    : { view: 'inbox' };
 }
 
 function errorText(error: Error | null | undefined, fallback: string): string {
@@ -190,9 +188,12 @@ function ProductPager({
  */
 export function ProductsPage() {
   const t = useT();
-  const [view, setView] = useState<ProductView>(() =>
-    readProductViewFromHash(window.location.hash),
+  const initialView = useState(() => readProductViewFromHash(window.location.hash))[0];
+  const [view, setView] = useState<ProductView>(initialView.view);
+  const [trackingFeedback, setTrackingFeedback] = useState<'watch' | 'pursue' | undefined>(
+    undefined,
   );
+  const redirectTo = initialView.redirectTo;
   const [platformId, setPlatformId] = useState('');
   const [keywordId, setKeywordId] = useState('');
   const [query, setQuery] = useState<string | undefined>(undefined);
@@ -203,6 +204,12 @@ export function ProductsPage() {
   const [drawerTarget, setDrawerTarget] = useState<EntityDrawerTarget | null>(null);
   const [pageIndex, setPageIndex] = useState(0);
   const [exporting, setExporting] = useState(false);
+
+  useEffect(() => {
+    if (redirectTo !== undefined) {
+      window.location.hash = redirectTo;
+    }
+  }, [redirectTo]);
 
   // Hidden ids from another page or filter must not survive a navigation.
   useEffect(() => {
@@ -300,7 +307,7 @@ export function ProductsPage() {
   const runBatchAction = async (
     action: () => Promise<unknown>,
     errorKey: string,
-  ): Promise<void> => {
+  ): Promise<boolean> => {
     setActionError(null);
     try {
       await action();
@@ -310,26 +317,33 @@ export function ProductsPage() {
           message: caughtMessage(caught, t('products.actions.error.fallback')),
         }),
       );
-      return;
+      return false;
     }
     setSelectedIds(new Set());
     refetchAll();
+    return true;
   };
 
-  const applyDecision = (decision: ProductDecision): Promise<void> =>
-    runBatchAction(
+  const applyDecision = async (decision: ProductDecision): Promise<void> => {
+    setTrackingFeedback(undefined);
+    const ok = await runBatchAction(
       () =>
         Promise.all(
           selectedRows.map((row) => invokeIpc('products.update', { id: row.id, decision })),
         ),
       'products.actions.error.decision',
     );
+    if (ok && (decision === 'watch' || decision === 'pursue')) {
+      setTrackingFeedback(decision);
+    }
+  };
 
-  const archiveSelected = (): Promise<void> =>
-    runBatchAction(
+  const archiveSelected = async (): Promise<void> => {
+    await runBatchAction(
       () => Promise.all(selectedRows.map((row) => invokeIpc('products.archive', { id: row.id }))),
       'products.actions.error.archive',
     );
+  };
 
   const resolveMatch = async (input: MergeResolveInput): Promise<unknown> => {
     const result = await invokeIpc('products.resolveMatch', input);
@@ -439,6 +453,9 @@ export function ProductsPage() {
 
   const hasFilters = platformId !== '' || keywordId !== '' || query !== undefined;
   const [mergeFirst, ...mergeRest] = mergeSelection ?? [];
+  if (redirectTo !== undefined) {
+    return null;
+  }
   const manualGroups: MergeReviewGroup[] =
     mergeFirst === undefined
       ? []
@@ -473,6 +490,12 @@ export function ProductsPage() {
                 <Badge variant="secondary">{pendingTotal}</Badge>
               </Button>
             )}
+            <a
+              className={buttonVariants({ variant: 'outline', size: 'sm' })}
+              href="#/tracking?stage=watch"
+            >
+              {t('products.header.tracking')}
+            </a>
             <a className={buttonVariants({ variant: 'outline', size: 'sm' })} href="#/listings">
               {t('products.header.collectedListings')}
             </a>
@@ -491,6 +514,7 @@ export function ProductsPage() {
           setPageIndex(0);
           setMergeSelection(null);
           setActionError(null);
+          setTrackingFeedback(undefined);
         }}
       >
         <TabsList
@@ -591,6 +615,20 @@ export function ProductsPage() {
               <CircleAlert />
               <AlertTitle>{t('products.actions.error.title')}</AlertTitle>
               <AlertDescription>{actionError}</AlertDescription>
+            </Alert>
+          )}
+
+          {trackingFeedback === undefined ? null : (
+            <Alert>
+              <AlertTitle>{t('products.actions.addedToTracking')}</AlertTitle>
+              <AlertDescription>
+                <a
+                  className="underline underline-offset-3"
+                  href={`#/tracking?stage=${trackingFeedback}`}
+                >
+                  {t('products.actions.openTracking')}
+                </a>
+              </AlertDescription>
             </Alert>
           )}
 
@@ -719,7 +757,7 @@ export function ProductsPage() {
                   </Button>
                 }
               />
-            ) : view !== 'all' ? (
+            ) : view !== 'all' && view !== 'inbox' ? (
               <EmptyState
                 title={t('products.empty.viewTitle')}
                 description={t('products.empty.viewDescription')}

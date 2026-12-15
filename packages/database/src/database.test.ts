@@ -826,6 +826,7 @@ describe('database', () => {
       'product_keywords',
       'product_matches',
       'product_opportunities',
+      'product_tracking_settings',
       'products',
       'profit_scenarios',
       'research_artifacts',

@@ -34,6 +34,7 @@ import {
   SocialPostRepository,
   SocialSignalRepository,
   SocialTrendRepository,
+  TrackingRepository,
   type DatabaseHandle,
 } from '@product-scout/database';
 import {
@@ -99,6 +100,7 @@ import {
 } from './services/social-capture-service.ts';
 import { createSocialProductLinkResolver } from './services/social-product-link-resolver.ts';
 import { SocialSubjectResolver } from './services/social-subject-resolver.ts';
+import { TrackingService } from './services/tracking-service.ts';
 
 /**
  * Composition root for the non-Electron application services.
@@ -124,6 +126,8 @@ export interface CoreContainerOptions {
   marketplaceGateway?: CollectionGateway;
   now?: () => Date;
   createId?: () => string;
+  /** Whether the browser extension is currently connected for tracking refreshes. */
+  isBrowserConnected?: () => boolean;
   pipeline?: CollectionServiceOptions['pipeline'];
   /** Persists finalized research documents; defaults to a throwing stub. */
   reportWriter?: ReportWriterPort;
@@ -211,6 +215,7 @@ export interface CoreRepositories {
   socialPosts: SocialPostRepository;
   socialSignals: SocialSignalRepository;
   socialTrends: SocialTrendRepository;
+  tracking: TrackingRepository;
 }
 
 export interface CoreContainer {
@@ -229,6 +234,8 @@ export interface CoreContainer {
   socialIngestService: SocialIngestService;
   socialCaptureService: SocialCaptureService;
   products: ProductService;
+  /** Watch/pursue tracking workspace over persisted observations. */
+  tracking: TrackingService;
   /** Local-data aggregation behind the dashboard summary. */
   dashboard: DashboardService;
   keywordBackfill: KeywordBackfillService;
@@ -330,6 +337,7 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
       socialPosts: new SocialPostRepository(database.db),
       socialSignals: new SocialSignalRepository(database.db),
       socialTrends: new SocialTrendRepository(database.db),
+      tracking: new TrackingRepository(database.db),
     };
 
     // Publish the registered marketplaces into the local catalogue so the
@@ -424,8 +432,21 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
       keywords: repositories.keywords,
       niches: repositories.niches,
       sellers: repositories.sellers,
+      tracking: repositories.tracking,
     });
     productServiceRef = productService;
+    const tracking = new TrackingService({
+      products: productService,
+      listings: repositories.listings,
+      observations: repositories.observations,
+      links: repositories.productLinks,
+      settings: repositories.tracking,
+      research: researchService,
+      ...(options.isBrowserConnected === undefined
+        ? {}
+        : { isBrowserConnected: options.isBrowserConnected }),
+      ...(options.now === undefined ? {} : { now: options.now }),
+    });
     const keywordBackfill = new KeywordBackfillService({
       research: repositories.research,
       chunks: repositories.collectionChunks,
@@ -545,6 +566,7 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
       socialIngestService,
       socialCaptureService,
       products: productService,
+      tracking,
       dashboard,
       keywordBackfill,
       keywordTrendService,

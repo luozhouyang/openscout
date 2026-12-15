@@ -3,11 +3,12 @@ import { describe, expect, it } from 'vitest';
 import { NAV_ITEMS, SETTINGS_NAV_ITEM, findNavItem, isNavItemActive } from './app-sidebar.tsx';
 
 describe('sidebar navigation', () => {
-  it('has seven primary entries and one settings entry', () => {
+  it('has eight primary entries including tracking after products', () => {
     expect(NAV_ITEMS.map((item) => item.to)).toEqual([
       '/dashboard',
       '/discovery/opportunities',
       '/products',
+      '/tracking',
       '/suppliers',
       '/reports',
       '/research',

@@ -27,6 +27,7 @@ import type { MarketIpcHandlers } from './handlers/market';
 import type { OpportunitiesIpcHandlers } from './handlers/opportunities';
 import type { ProfitIpcHandlers } from './handlers/profit';
 import { PRODUCT_IPC_CHANNELS, type ProductsIpcHandlers } from './handlers/products';
+import { TRACKING_IPC_CHANNELS, type TrackingIpcHandlers } from './handlers/tracking';
 import type { ReportsIpcHandlers } from './handlers/reports';
 import type { ResearchIpcHandlers } from './handlers/research';
 import type { SellersIpcHandlers } from './handlers/sellers';
@@ -174,6 +175,8 @@ export interface IpcServices {
   listings?: ListingsIpcHandlers;
   /** `products.*` workspace channels (list, detail, merge, links, suggestions). */
   products?: ProductsIpcHandlers;
+  /** `tracking.*` watch/pursue workspace channels. */
+  tracking?: TrackingIpcHandlers;
   /** `sellers.get` (shop detail drawer). */
   sellers?: SellersIpcHandlers;
   /** `social.*` (capture workspace, run history and comments). */
@@ -448,6 +451,16 @@ function buildHandlers(services: IpcServices): Record<IpcChannel, IpcHandler> {
       // access, so dispatch through the channel's own contract types; the
       // router still validates every input and output via `fromMap`.
       const dispatch = products[channel] as unknown as (
+        input: IpcInput<typeof channel>,
+      ) => IpcOutput<typeof channel>;
+      handlers[channel] = fromMap(channel, (input) => dispatch(input));
+    }
+  }
+
+  if (services.tracking !== undefined) {
+    const tracking = services.tracking;
+    for (const channel of TRACKING_IPC_CHANNELS) {
+      const dispatch = tracking[channel] as unknown as (
         input: IpcInput<typeof channel>,
       ) => IpcOutput<typeof channel>;
       handlers[channel] = fromMap(channel, (input) => dispatch(input));
