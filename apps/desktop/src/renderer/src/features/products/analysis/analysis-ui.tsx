@@ -81,6 +81,8 @@ export const ANALYSIS_WARNING_KEYS: Readonly<Record<string, string>> = Object.fr
   'product.priceSignalsMissing': 'products.detail.analysis.warning.priceSignalsMissing',
   'product.marketCurrencyMismatch': 'products.detail.analysis.warning.marketCurrencyMismatch',
   'product.mixedCurrencies': 'products.detail.analysis.warning.mixedCurrencies',
+  'product.customerCompetitorCohort': 'products.detail.analysis.warning.customerCompetitorCohort',
+  'product.socialCommentsIncluded': 'products.detail.analysis.warning.socialCommentsIncluded',
 });
 
 /**
@@ -112,6 +114,8 @@ export const CUSTOMER_WARNING_CODES = Object.freeze([
   'product.reviewsMissing',
   'product.reviewsWithoutEvidence',
   'product.priceSignalsMissing',
+  'product.customerCompetitorCohort',
+  'product.socialCommentsIncluded',
 ]);
 
 /**

@@ -34,6 +34,7 @@ import {
   ResearchTaskStepSchema,
   TaskStatusSchema,
 } from '../domain/research.ts';
+import { CountryDistributionEntrySchema } from '../domain/customer.ts';
 import { PlatformListingSchema } from '../domain/product.ts';
 import { SellerDetailSchema } from '../domain/seller.ts';
 import {
@@ -472,6 +473,7 @@ export const CustomerAnalysisSchema = z.object({
   segments: z.array(CustomerAnalysisSegmentSchema),
   painPoints: z.array(z.string()),
   motivations: z.array(z.string()),
+  countryDistribution: z.array(CountryDistributionEntrySchema).default([]),
   confidence: ConfidenceSchema,
   warnings: z.array(MarketWarningSchema),
 });

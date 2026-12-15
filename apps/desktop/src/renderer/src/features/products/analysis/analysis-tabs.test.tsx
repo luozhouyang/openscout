@@ -151,4 +151,60 @@ describe('CustomerTab', () => {
     ).toBeInTheDocument();
     expect(screen.queryByText('0')).not.toBeInTheDocument();
   });
+
+  it('renders evidence source, reviewer countries and separate social themes', () => {
+    mockDemand({
+      status: 'partial',
+      marketId: 'US',
+      segments: [{ name: 'Review-driven customer segment' }],
+      painPoints: [],
+      motivations: [],
+      countryDistribution: [{ country: 'GB', count: 2, evidenceIds: ['ev-1', 'ev-2'] }],
+      socialThemes: [{ theme: 'cozy gift', count: 2, evidenceIds: ['ev-c1', 'ev-c2'] }],
+      evidenceSource: 'competitor_reviews',
+      confidence: 0.5,
+      warnings: ['product.customerCompetitorCohort', 'product.socialCommentsIncluded'],
+      evidenceIds: ['ev-1', 'ev-2', 'ev-c1', 'ev-c2'],
+    });
+    render(
+      <I18nProvider initialLocale="en">
+        <CustomerTab productId="p1" marketId="US" />
+      </I18nProvider>,
+    );
+    expect(screen.getByText(/Competitor reviews \(separate cohort\)/)).toBeInTheDocument();
+    expect(screen.getByText('Reviewer country distribution')).toBeInTheDocument();
+    expect(screen.getByText('GB')).toBeInTheDocument();
+    expect(screen.getByText('2 reviews')).toBeInTheDocument();
+    expect(screen.getByText('Social comment themes')).toBeInTheDocument();
+    expect(screen.getByText('cozy gift')).toBeInTheDocument();
+    expect(
+      screen.getByText(/customer analysis uses confirmed competitor reviews as a separate cohort/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Social comment themes were included as a separate source/),
+    ).toBeInTheDocument();
+  });
+
+  it('shows the empty country state and tolerates missing new fields', () => {
+    mockDemand({
+      status: 'partial',
+      marketId: 'US',
+      segments: [{ name: 'Review-driven sample' }],
+      painPoints: [],
+      motivations: [],
+      evidenceSource: 'own_reviews',
+      confidence: 0.5,
+      warnings: [],
+      evidenceIds: [],
+    });
+    render(
+      <I18nProvider initialLocale="en">
+        <CustomerTab productId="p1" marketId="US" />
+      </I18nProvider>,
+    );
+    expect(
+      screen.getByText('No country distribution yet (reviews carry no country information)'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('Social comment themes')).not.toBeInTheDocument();
+  });
 });

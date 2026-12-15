@@ -27,3 +27,18 @@ export const CustomerSegmentSchema = z.object({
 });
 
 export type CustomerSegment = z.infer<typeof CustomerSegmentSchema>;
+
+/** Country attribution of review rows; count is the number of rows. */
+export const CountryDistributionEntrySchema = z.object({
+  country: z.string().min(1),
+  count: z.number().int().nonnegative(),
+  evidenceIds: z.array(IdSchema),
+});
+export type CountryDistributionEntry = z.infer<typeof CountryDistributionEntrySchema>;
+
+export const SocialThemeEntrySchema = z.object({
+  theme: z.string().min(1),
+  count: z.number().int().nonnegative(),
+  evidenceIds: z.array(IdSchema),
+});
+export type SocialThemeEntry = z.infer<typeof SocialThemeEntrySchema>;

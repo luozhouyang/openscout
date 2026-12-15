@@ -85,6 +85,8 @@ const customer: ProductCustomerAnalysis = {
   segments: [{ name: 'Gift buyers' }],
   painPoints: [],
   motivations: [],
+  countryDistribution: [],
+  socialThemes: [],
   confidence: 0.6,
   warnings: [],
   evidenceIds: ['ev-1'],

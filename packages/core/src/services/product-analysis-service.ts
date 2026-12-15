@@ -31,6 +31,10 @@ import {
   type SocialPostRecord,
   type SocialPostRepository,
 } from '@product-scout/database';
+import {
+  extractCommentThemes as extractCommentThemesDefault,
+  normalizeCountry,
+} from '@product-scout/intelligence';
 import type {
   analyzeCompetition,
   analyzeCustomerSegmentsDetailed,
@@ -38,6 +42,7 @@ import type {
   CompetitionResult,
   CompetitionReview,
   CountrySignal,
+  extractCommentThemes,
   extractReviewThemes,
   KeywordSignal,
   KeywordObservationInput,
@@ -64,6 +69,7 @@ export interface ProductAnalysisIntelligence {
   validateMarket: typeof validateMarket;
   analyzeCompetition: typeof analyzeCompetition;
   extractReviewThemes: typeof extractReviewThemes;
+  extractCommentThemes?: typeof extractCommentThemes | undefined;
   analyzeCustomerSegmentsDetailed: typeof analyzeCustomerSegmentsDetailed;
 }
 
@@ -125,6 +131,8 @@ export const PRODUCT_ANALYSIS_WARNINGS = {
   priceSignalsMissing: 'product.priceSignalsMissing',
   marketCurrencyMismatch: 'product.marketCurrencyMismatch',
   mixedCurrencies: 'product.mixedCurrencies',
+  customerCompetitorCohort: 'product.customerCompetitorCohort',
+  socialCommentsIncluded: 'product.socialCommentsIncluded',
 } as const;
 
 /** Upper bound on reviews analyzed per drawer request; the UI is a summary, not a dump. */
@@ -531,17 +539,38 @@ export class ProductAnalysisService {
       (review): review is ReviewRecord & { evidenceId: string } =>
         review.evidenceId !== undefined && review.evidenceId.trim().length > 0,
     );
-    if (groundedReviews.length < scope.ownReviews.length) {
+    const competitorGrounded = scope.competitorReviews.filter(
+      (review): review is ReviewRecord & { evidenceId: string } =>
+        review.evidenceId !== undefined && review.evidenceId.trim().length > 0,
+    );
+    if (
+      groundedReviews.length < scope.ownReviews.length ||
+      competitorGrounded.length < scope.competitorReviews.length
+    ) {
       warnings.push(PRODUCT_ANALYSIS_WARNINGS.reviewsWithoutEvidence);
     }
 
-    if (groundedReviews.length === 0) {
+    // Own reviews always win; competitor reviews are only used as an explicit
+    // cohort fallback when there are no grounded own reviews, never mixed in.
+    const useCompetitor = groundedReviews.length === 0 && competitorGrounded.length > 0;
+    const selectedReviews = useCompetitor ? competitorGrounded : groundedReviews;
+    const evidenceSource: 'own_reviews' | 'competitor_reviews' = useCompetitor
+      ? 'competitor_reviews'
+      : 'own_reviews';
+    if (useCompetitor) {
+      warnings.push(PRODUCT_ANALYSIS_WARNINGS.customerCompetitorCohort);
+    }
+
+    if (selectedReviews.length === 0) {
       return {
         status: 'insufficient_data',
         marketId: input.market.id,
         segments: [],
         painPoints: [],
         motivations: [],
+        countryDistribution: [],
+        socialThemes: [],
+        evidenceSource,
         confidence: 0,
         warnings: uniqueStrings(warnings),
         evidenceIds: [],
@@ -549,7 +578,7 @@ export class ProductAnalysisService {
     }
 
     const reviewThemes = this.deps.intelligence.extractReviewThemes(
-      groundedReviews.map((review) => ({
+      selectedReviews.map((review) => ({
         id: review.id,
         content: review.content,
         rating: review.rating,
@@ -557,24 +586,37 @@ export class ProductAnalysisService {
       })),
     );
 
-    const countryGroups = new Map<string, { country: string; evidenceIds: string[] }>();
-    for (const review of groundedReviews) {
-      const country = review.country?.trim();
-      if (country === undefined || country.length === 0) {
+    const countryGroups = new Map<
+      string,
+      { country: string; count: number; evidenceIds: string[] }
+    >();
+    for (const review of selectedReviews) {
+      const country = normalizeCountry(review.country);
+      if (country === undefined) {
         continue;
       }
       const existing = countryGroups.get(country);
       if (existing === undefined) {
-        countryGroups.set(country, { country, evidenceIds: [review.evidenceId] });
+        countryGroups.set(country, {
+          country,
+          count: 1,
+          evidenceIds: [review.evidenceId],
+        });
       } else {
+        existing.count += 1;
         existing.evidenceIds.push(review.evidenceId);
       }
     }
-    const countrySignals: CountrySignal[] = [...countryGroups.values()].map((group) => ({
-      country: group.country,
-      count: group.evidenceIds.length,
-      evidenceIds: uniqueEvidenceIds(group.evidenceIds),
-    }));
+    const countryDistribution = [...countryGroups.values()]
+      .map((group) => ({
+        country: group.country,
+        count: group.count,
+        evidenceIds: uniqueEvidenceIds(group.evidenceIds),
+      }))
+      .sort((left, right) => right.count - left.count || left.country.localeCompare(right.country));
+    const countrySignals: CountrySignal[] = countryDistribution.map(
+      ({ country, count, evidenceIds }) => ({ country, count, evidenceIds }),
+    );
 
     const confirmedKeywords = scope.keywords.confirmed;
     const keywordIds = uniqueStrings(confirmedKeywords.map((link) => link.keywordId));
@@ -602,12 +644,29 @@ export class ProductAnalysisService {
       });
     }
 
+    const socialInputs = scope.comments
+      .filter(
+        (comment): comment is SocialCommentRecord & { text: string; evidenceId: string } =>
+          typeof comment.text === 'string' &&
+          comment.text.trim().length > 0 &&
+          typeof comment.evidenceId === 'string' &&
+          comment.evidenceId.trim().length > 0,
+      )
+      .map((comment) => ({ content: comment.text, evidenceId: comment.evidenceId }));
+    const extractCommentThemes =
+      this.deps.intelligence.extractCommentThemes ?? extractCommentThemesDefault;
+    const socialThemes = socialInputs.length === 0 ? [] : extractCommentThemes(socialInputs);
+    if (socialThemes.length > 0) {
+      warnings.push(PRODUCT_ANALYSIS_WARNINGS.socialCommentsIncluded);
+    }
+
     const analysis = this.deps.intelligence.analyzeCustomerSegmentsDetailed({
       countrySignals,
-      reviewThemes,
+      reviewThemes: [...reviewThemes, ...socialThemes],
       keywordSignals,
       evidenceIds: uniqueEvidenceIds([
-        ...groundedReviews.map((review) => review.evidenceId),
+        ...selectedReviews.map((review) => review.evidenceId),
+        ...socialThemes.flatMap((theme) => theme.evidenceIds),
         ...keywordSignals.flatMap((signal) => signal.evidenceIds),
       ]),
       priceSignals: [],
@@ -621,9 +680,17 @@ export class ProductAnalysisService {
     const motivations = uniqueStrings(
       analysis.segments.flatMap((segment) => segment.purchaseMotivations),
     );
-    const evidenceIds = uniqueEvidenceIds(
-      analysis.segments.flatMap((segment) => segment.evidenceIds),
-    );
+    const outputSocialThemes = socialThemes.map(({ theme, count, evidenceIds }) => ({
+      theme,
+      count,
+      evidenceIds,
+    }));
+    const evidenceIds = uniqueEvidenceIds([
+      ...selectedReviews.map((review) => review.evidenceId),
+      ...outputSocialThemes.flatMap((theme) => theme.evidenceIds),
+      ...keywordSignals.flatMap((signal) => signal.evidenceIds),
+      ...analysis.segments.flatMap((segment) => segment.evidenceIds),
+    ]);
     const confidence =
       analysis.segments.length === 0
         ? 0
@@ -640,6 +707,9 @@ export class ProductAnalysisService {
       segments,
       painPoints,
       motivations,
+      countryDistribution,
+      socialThemes: outputSocialThemes,
+      evidenceSource,
       confidence,
       warnings: allWarnings,
       evidenceIds,

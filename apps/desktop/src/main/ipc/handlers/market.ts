@@ -18,6 +18,7 @@ import {
   resolveMarketDefinition,
   type MarketDefinition,
 } from '@product-scout/core';
+import { normalizeCountry } from '@product-scout/core';
 import { AppError } from '@product-scout/shared';
 
 /**
@@ -66,6 +67,7 @@ export interface MarketReview {
   id: string;
   rating: number;
   content: string;
+  country?: string | undefined;
   evidenceId?: string | undefined;
 }
 
@@ -276,13 +278,20 @@ function uniqueWarnings(warnings: readonly MarketWarning[]): MarketWarning[] {
   return result;
 }
 
+const REVIEWER_DISTRIBUTION_WARNING: MarketWarning = {
+  code: 'customer.reviewerDistribution',
+  message:
+    'Country distribution describes reviewers who left persisted reviews, not all buyers of the market.',
+};
+
 function emptyCustomerAnalysis(warnings: MarketWarning[]): CustomerAnalysis {
   return {
     segments: [],
     painPoints: [],
     motivations: [],
+    countryDistribution: [],
     confidence: 0,
-    warnings,
+    warnings: uniqueWarnings([...warnings, REVIEWER_DISTRIBUTION_WARNING]),
   };
 }
 
@@ -529,6 +538,46 @@ export function createMarketIpcHandlers(dependencies: MarketIpcDependencies): Ma
         });
       }
 
+      const countryGroups = new Map<
+        string,
+        { country: string; count: number; evidenceIds: string[] }
+      >();
+      for (const review of sample) {
+        const country = normalizeCountry(review.country);
+        if (country === undefined) {
+          continue;
+        }
+        const existing = countryGroups.get(country);
+        const evidenceId = review.evidenceId?.trim();
+        if (existing === undefined) {
+          countryGroups.set(country, {
+            country,
+            count: 1,
+            evidenceIds: evidenceId === undefined || evidenceId.length === 0 ? [] : [evidenceId],
+          });
+        } else {
+          existing.count += 1;
+          if (
+            evidenceId !== undefined &&
+            evidenceId.length > 0 &&
+            !existing.evidenceIds.includes(evidenceId)
+          ) {
+            existing.evidenceIds.push(evidenceId);
+          }
+        }
+      }
+      const countryDistribution = [...countryGroups.values()].sort(
+        (left, right) => right.count - left.count || left.country.localeCompare(right.country),
+      );
+      if (countryDistribution.length === 0) {
+        warnings.push({
+          code: 'customer.countryDistributionUnavailable',
+          message:
+            'Reviews are persisted but none carry a normalizable country field; country distribution stays unavailable.',
+        });
+      }
+      warnings.push(REVIEWER_DISTRIBUTION_WARNING);
+
       const themes = extractReviewThemes(
         grounded.map((review) => ({
           content: review.content,
@@ -546,7 +595,7 @@ export function createMarketIpcHandlers(dependencies: MarketIpcDependencies): Ma
       }
 
       const analysis = analyzeCustomerSegmentsDetailed({
-        countrySignals: [],
+        countrySignals: countryDistribution,
         reviewThemes: themes,
         keywordSignals: [],
         evidenceIds: uniqueStrings(grounded.map((review) => review.evidenceId ?? '')),
@@ -579,6 +628,7 @@ export function createMarketIpcHandlers(dependencies: MarketIpcDependencies): Ma
         segments: analysis.segments.map(toCustomerAnalysisSegment),
         painPoints,
         motivations,
+        countryDistribution,
         confidence,
         warnings: uniqueWarnings(warnings),
       } satisfies CustomerAnalysis;

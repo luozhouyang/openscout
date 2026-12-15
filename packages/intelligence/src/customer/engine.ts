@@ -10,6 +10,7 @@
 
 import type { CustomerSegment } from '@product-scout/contracts';
 
+import { normalizeCountry } from './countries.ts';
 import type { ReviewTheme } from './themes.ts';
 
 export type { CustomerSegment } from '@product-scout/contracts';
@@ -124,20 +125,6 @@ const SENTIMENTS: readonly ReviewTheme['sentiment'][] = [
   'mixed',
 ];
 
-const PLACEHOLDER_COUNTRIES = new Set([
-  'all',
-  'any',
-  'global',
-  'international',
-  'n/a',
-  'na',
-  'none',
-  'other',
-  'unknown',
-  'world',
-  'worldwide',
-]);
-
 function isPositiveCount(value: number): boolean {
   return Number.isFinite(value) && value > 0;
 }
@@ -150,15 +137,6 @@ function normalizeEvidenceIds(ids: readonly string[] | undefined): Set<string> {
     }
   }
   return result;
-}
-
-function normalizeCountry(country: string): string {
-  const trimmed = country.trim();
-  return trimmed.length === 2 ? trimmed.toUpperCase() : trimmed;
-}
-
-function isPlaceholderCountry(country: string): boolean {
-  return country.length === 0 || PLACEHOLDER_COUNTRIES.has(country.toLowerCase());
 }
 
 function normalizeLabel(label: string): string {
@@ -189,8 +167,8 @@ function collectCountries(signals: readonly CountrySignal[]): Collection<UsableC
   const byCountry = new Map<string, UsableCountry>();
 
   for (const signal of signals) {
-    const country = normalizeCountry(signal.country ?? '');
-    if (!isPositiveCount(signal.count) || isPlaceholderCountry(country)) {
+    const country = normalizeCountry(signal.country);
+    if (!isPositiveCount(signal.count) || country === undefined) {
       result.malformed += 1;
       continue;
     }

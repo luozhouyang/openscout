@@ -40,6 +40,7 @@ import {
   analyzeCustomerSegments,
   analyzeCustomerSegmentsDetailed,
   discoverProductOpportunities,
+  extractCommentThemes,
   extractReviewThemes,
   validateMarket,
 } from '@product-scout/intelligence';
@@ -158,7 +159,9 @@ export {
   analyzeCustomerSegments,
   analyzeCustomerSegmentsDetailed,
   discoverProductOpportunities,
+  extractCommentThemes,
   extractReviewThemes,
+  normalizeCountry,
   validateMarket,
   type ReviewInput,
   type ReviewTheme,
@@ -451,6 +454,7 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
         validateMarket,
         analyzeCompetition,
         extractReviewThemes,
+        extractCommentThemes,
         analyzeCustomerSegmentsDetailed,
       },
     });
