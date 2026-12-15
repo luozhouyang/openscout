@@ -50,6 +50,13 @@ const RESULT: ProfitResultLike = {
 function stubEngine(overrides: Partial<ProfitEnginePort> = {}): ProfitEnginePort {
   return {
     calculateProfit: vi.fn(() => RESULT),
+    calculatePayback: vi.fn(() => ({
+      inventoryInvestment: 0,
+      totalUpfrontCost: 0,
+      warnings: [],
+      assumptions: [],
+      method: 'unit_economics_payback_v1' as const,
+    })),
     simulateProfit: vi.fn(() => ({ scenarios: [] })),
     ...overrides,
   };
@@ -102,6 +109,37 @@ describe('profit.calculate', () => {
       code: 'INVALID_INPUT',
       context: { reason: 'FeeRuleRequiresConfigurationError' },
     });
+  });
+});
+
+describe('profit.calculatePayback', () => {
+  it('delegates the payback request to the engine and returns its result', async () => {
+    const paybackInput = {
+      netProfitPerUnit: 5,
+      purchaseCostPerUnit: 8,
+      fixedCosts: 1000,
+      minimumOrderQuantity: 100,
+      expectedMonthlyUnits: 40,
+      currency: 'USD' as const,
+      reportingExchangeRate: 0.9,
+    };
+    const paybackResult = {
+      breakEvenUnits: 200,
+      inventoryInvestment: 800,
+      totalUpfrontCost: 1800,
+      reportingTotalUpfrontCost: 1620,
+      paybackMonths: 5,
+      warnings: [],
+      assumptions: ['reportingExchangeRate=0.9 is an explicit display assumption'],
+      method: 'unit_economics_payback_v1' as const,
+    };
+    const engine = stubEngine({
+      calculatePayback: vi.fn(() => paybackResult),
+    });
+    const handlers = createProfitIpcHandlers({ profitEngine: engine, profits: stubStore() });
+
+    await expect(handlers['profit.calculatePayback'](paybackInput)).resolves.toEqual(paybackResult);
+    expect(engine.calculatePayback).toHaveBeenCalledWith(paybackInput);
   });
 });
 

@@ -653,4 +653,113 @@ describe('ProfitCalculator', () => {
 
     expect(await screen.findByRole('button', { name: 'Calculating…' })).toBeDisabled();
   });
+  it('disables payback until a unit-profit result exists and does not invent inputs', async () => {
+    renderCalculator();
+
+    expect(screen.getByLabelText('Fixed costs')).toHaveValue(null);
+    expect(screen.getByLabelText('Minimum order quantity (MOQ)')).toHaveValue(null);
+    expect(screen.getByLabelText('Expected monthly units')).toHaveValue(null);
+    expect(screen.getByLabelText('Reporting exchange rate (optional)')).toHaveValue(null);
+    expect(screen.getByRole('button', { name: 'Calculate payback' })).toBeDisabled();
+    expect(screen.getByText('Calculate unit profit first')).toBeInTheDocument();
+  });
+
+  it('calls profit.calculatePayback with the last net profit and shows explicit reporting-rate assumption', async () => {
+    const user = userEvent.setup();
+    const computed = {
+      breakEvenUnits: 109,
+      inventoryInvestment: 800,
+      totalUpfrontCost: 1800,
+      reportingTotalUpfrontCost: 1620,
+      paybackMonths: 4.864864864864865,
+      warnings: ['expected monthly demand is an assumption'],
+      assumptions: [
+        'reportingExchangeRate=0.9 is an explicit display assumption only; costs remain in USD and are not converted implicitly',
+      ],
+      method: 'unit_economics_payback_v1' as const,
+    };
+    invokeIpcMock.mockImplementation(async (channel: string) => {
+      if (channel === 'profit.calculate') return RESULT;
+      if (channel === 'profit.calculatePayback') return computed;
+      return [];
+    });
+    renderCalculator();
+
+    await fillRequiredBase(user);
+    await user.click(screen.getByRole('button', { name: 'Calculate profit' }));
+    await screen.findByText('USD 9.25');
+
+    const paybackButton = screen.getByRole('button', { name: 'Calculate payback' });
+    expect(paybackButton).toBeEnabled();
+    await user.type(screen.getByLabelText('Fixed costs'), '1000');
+    await user.type(screen.getByLabelText('Minimum order quantity (MOQ)'), '100');
+    await user.type(screen.getByLabelText('Expected monthly units'), '40');
+    await user.type(screen.getByLabelText('Reporting exchange rate (optional)'), '0.9');
+    await user.click(paybackButton);
+
+    await waitFor(() =>
+      expect(invokeIpcMock).toHaveBeenCalledWith('profit.calculatePayback', {
+        netProfitPerUnit: 9.25,
+        purchaseCostPerUnit: 8,
+        fixedCosts: 1000,
+        minimumOrderQuantity: 100,
+        expectedMonthlyUnits: 40,
+        reportingExchangeRate: 0.9,
+        currency: 'USD',
+      }),
+    );
+
+    expect(await screen.findByText('109')).toBeInTheDocument();
+    expect(screen.getByText('USD 800.00')).toBeInTheDocument();
+    expect(screen.getByText('USD 1800.00')).toBeInTheDocument();
+    expect(screen.getByText('USD 1620.00')).toBeInTheDocument();
+    expect(screen.getByText('4.86')).toBeInTheDocument();
+    expect(screen.getByText(/explicit display assumption only/)).toBeInTheDocument();
+    expect(screen.getByText('expected monthly demand is an assumption')).toBeInTheDocument();
+    expect(screen.getByText(/converted implicitly/).textContent).toContain('USD');
+  });
+
+  it('omits optional payback fields when left empty and validates required ones locally', async () => {
+    const user = userEvent.setup();
+    invokeIpcMock.mockImplementation(async (channel: string) => {
+      if (channel === 'profit.calculate') return RESULT;
+      if (channel === 'profit.calculatePayback') {
+        return {
+          inventoryInvestment: 800,
+          totalUpfrontCost: 1800,
+          warnings: ['expected monthly units is required to estimate payback months'],
+          assumptions: [],
+          method: 'unit_economics_payback_v1' as const,
+        };
+      }
+      return [];
+    });
+    renderCalculator();
+
+    await fillRequiredBase(user);
+    await user.click(screen.getByRole('button', { name: 'Calculate profit' }));
+    await screen.findByText('USD 9.25');
+
+    await user.click(screen.getByRole('button', { name: 'Calculate payback' }));
+    expect(screen.getByText('Fixed costs is required.')).toBeInTheDocument();
+    expect(invokeIpcMock).not.toHaveBeenCalledWith('profit.calculatePayback', expect.anything());
+
+    await user.type(screen.getByLabelText('Fixed costs'), '1000');
+    await user.type(screen.getByLabelText('Minimum order quantity (MOQ)'), '100');
+    await user.click(screen.getByRole('button', { name: 'Calculate payback' }));
+
+    await waitFor(() => {
+      const payload = invokeIpcMock.mock.calls.find(
+        ([channel]) => channel === 'profit.calculatePayback',
+      )?.[1];
+      expect(payload).toEqual({
+        netProfitPerUnit: 9.25,
+        purchaseCostPerUnit: 8,
+        fixedCosts: 1000,
+        minimumOrderQuantity: 100,
+        currency: 'USD',
+      });
+    });
+    expect(await screen.findByText(/expected monthly units is required/)).toBeInTheDocument();
+  });
 });

@@ -541,6 +541,9 @@ function buildHandlers(services: IpcServices): Record<IpcChannel, IpcHandler> {
     handlers['profit.calculate'] = fromMap('profit.calculate', (input) =>
       profit['profit.calculate'](input),
     );
+    handlers['profit.calculatePayback'] = fromMap('profit.calculatePayback', (input) =>
+      profit['profit.calculatePayback'](input),
+    );
     handlers['profit.simulate'] = fromMap('profit.simulate', (input) =>
       profit['profit.simulate'](input),
     );

@@ -3,6 +3,7 @@ import type {
   ProductCostProfile,
   ProfitCalculationInput,
   ProfitCalculationResult,
+  ProfitPaybackResult,
   ProfitScenario,
   ProfitSimulationInput,
   ProfitSimulationResult,
@@ -625,6 +626,10 @@ function createEmptySimulationForm(): SimulationFormState {
   };
 }
 
+function formatMonths(value: number): string {
+  return String(Math.round(value * 100) / 100);
+}
+
 function resultMetrics(
   result: ProfitCalculationResult | undefined,
   currency: string,
@@ -698,6 +703,13 @@ export function ProfitCalculator({
   const [resultCurrency, setResultCurrency] = useState('USD');
   const [calculateError, setCalculateError] = useState<ActionError | undefined>(undefined);
   const [calculating, setCalculating] = useState(false);
+  const [fixedCosts, setFixedCosts] = useState('');
+  const [paybackMoq, setPaybackMoq] = useState('');
+  const [monthlyUnits, setMonthlyUnits] = useState('');
+  const [reportingExchangeRate, setReportingExchangeRate] = useState('');
+  const [payback, setPayback] = useState<ProfitPaybackResult | undefined>(undefined);
+  const [paybackError, setPaybackError] = useState<string | undefined>(undefined);
+  const [calculatingPayback, setCalculatingPayback] = useState(false);
   const [simulationRows, setSimulationRows] = useState<
     readonly ProfitSimulationResult[] | undefined
   >(undefined);
@@ -788,10 +800,108 @@ export function ProfitCalculator({
         const calculated = await invokeIpc('profit.calculate', input);
         setResult(calculated);
         setResultCurrency(input.costs.currency);
+        setPayback(undefined);
+        setPaybackError(undefined);
       } catch (error) {
         setCalculateError(describeActionError(error, t('profit.error.calculateFailed')));
       } finally {
         setCalculating(false);
+      }
+    })();
+  };
+
+  const handleCalculatePayback = (): void => {
+    if (result === undefined || calculatingPayback) {
+      return;
+    }
+
+    const fixedCostsTrimmed = fixedCosts.trim();
+    if (fixedCostsTrimmed === '') {
+      setPaybackError(
+        t('profit.payback.validation.required', { field: t('profit.payback.fixedCosts') }),
+      );
+      return;
+    }
+    const fixedCostsValue = Number(fixedCostsTrimmed);
+    if (!Number.isFinite(fixedCostsValue) || fixedCostsValue < 0) {
+      setPaybackError(
+        t('profit.payback.validation.nonNegative', { field: t('profit.payback.fixedCosts') }),
+      );
+      return;
+    }
+
+    const moqTrimmed = paybackMoq.trim();
+    if (moqTrimmed === '') {
+      setPaybackError(t('profit.payback.validation.required', { field: t('profit.payback.moq') }));
+      return;
+    }
+    const moqValue = Number(moqTrimmed);
+    if (!Number.isInteger(moqValue) || moqValue <= 0) {
+      setPaybackError(
+        t('profit.payback.validation.positiveInteger', { field: t('profit.payback.moq') }),
+      );
+      return;
+    }
+
+    let expectedMonthlyUnits: number | undefined;
+    const monthlyTrimmed = monthlyUnits.trim();
+    if (monthlyTrimmed !== '') {
+      const monthlyValue = Number(monthlyTrimmed);
+      if (!Number.isFinite(monthlyValue) || monthlyValue <= 0) {
+        setPaybackError(
+          t('profit.payback.validation.positive', { field: t('profit.payback.monthlyUnits') }),
+        );
+        return;
+      }
+      expectedMonthlyUnits = monthlyValue;
+    }
+
+    let reportingRate: number | undefined;
+    const rateTrimmed = reportingExchangeRate.trim();
+    if (rateTrimmed !== '') {
+      const rateValue = Number(rateTrimmed);
+      if (!Number.isFinite(rateValue) || rateValue <= 0) {
+        setPaybackError(
+          t('profit.payback.validation.positive', {
+            field: t('profit.payback.reportingExchangeRate'),
+          }),
+        );
+        return;
+      }
+      reportingRate = rateValue;
+    }
+
+    const purchaseCostValue = Number(form.purchaseCost);
+    if (!Number.isFinite(purchaseCostValue) || purchaseCostValue < 0) {
+      setPaybackError(
+        t('profit.payback.validation.nonNegative', {
+          field: t('profit.form.cost.purchaseCost'),
+        }),
+      );
+      return;
+    }
+
+    const paybackInput = {
+      netProfitPerUnit: result.netProfit,
+      purchaseCostPerUnit: purchaseCostValue,
+      fixedCosts: fixedCostsValue,
+      minimumOrderQuantity: Math.trunc(moqValue),
+      ...(expectedMonthlyUnits === undefined ? {} : { expectedMonthlyUnits }),
+      ...(reportingRate === undefined ? {} : { reportingExchangeRate: reportingRate }),
+      currency: form.currency.trim().toUpperCase(),
+    };
+
+    setPaybackError(undefined);
+    setCalculatingPayback(true);
+    void (async () => {
+      try {
+        const computed = await invokeIpc('profit.calculatePayback', paybackInput);
+        setPayback(computed);
+      } catch (error) {
+        setPayback(undefined);
+        setPaybackError(describeActionError(error, t('profit.error.paybackFailed')).message);
+      } finally {
+        setCalculatingPayback(false);
       }
     })();
   };
@@ -934,6 +1044,8 @@ export function ProfitCalculator({
     setForm(formFromInput(scenario.input));
     setResult(undefined);
     setCalculateError(undefined);
+    setPayback(undefined);
+    setPaybackError(undefined);
     setSimulationRows(undefined);
     setSimulationError(undefined);
     setSaveError(undefined);
@@ -1240,6 +1352,153 @@ export function ProfitCalculator({
           ))}
         </div>
       </section>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>{t('profit.payback.title')}</CardTitle>
+          <CardDescription>{t('profit.payback.description')}</CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-4">
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <Field
+              id="profit-payback-fixed-costs"
+              label={t('profit.payback.fixedCosts')}
+              type="number"
+              min="0"
+              step="0.01"
+              value={fixedCosts}
+              onChange={setFixedCosts}
+            />
+            <Field
+              id="profit-payback-moq"
+              label={t('profit.payback.moq')}
+              type="number"
+              min="1"
+              step="1"
+              value={paybackMoq}
+              onChange={setPaybackMoq}
+            />
+            <Field
+              id="profit-payback-monthly-units"
+              label={t('profit.payback.monthlyUnits')}
+              type="number"
+              min="0"
+              step="1"
+              value={monthlyUnits}
+              onChange={setMonthlyUnits}
+            />
+            <Field
+              id="profit-payback-reporting-exchange-rate"
+              label={t('profit.payback.reportingExchangeRate')}
+              type="number"
+              min="0"
+              step="0.0001"
+              value={reportingExchangeRate}
+              onChange={setReportingExchangeRate}
+              hint={t('profit.payback.reportingExchangeRateHint')}
+            />
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={result === undefined || calculatingPayback}
+              onClick={handleCalculatePayback}
+            >
+              {calculatingPayback ? t('profit.payback.calculating') : t('profit.payback.calculate')}
+            </Button>
+            {result === undefined ? (
+              <p className="text-sm text-muted-foreground">{t('profit.payback.requiresResult')}</p>
+            ) : null}
+          </div>
+
+          {paybackError === undefined ? null : (
+            <Alert variant="destructive">
+              <CircleAlert />
+              <AlertTitle>{t('profit.payback.error.title')}</AlertTitle>
+              <AlertDescription>{paybackError}</AlertDescription>
+            </Alert>
+          )}
+
+          {payback === undefined ? null : (
+            <section aria-label={t('profit.payback.result.title')} className="flex flex-col gap-3">
+              <h3 className="text-base font-semibold">{t('profit.payback.result.title')}</h3>
+              <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                <div className="min-w-0">
+                  <dt className="text-xs text-muted-foreground">
+                    {t('profit.payback.result.breakEvenUnits')}
+                  </dt>
+                  <dd className="truncate text-sm tabular-nums">
+                    {payback.breakEvenUnits === undefined ? '—' : String(payback.breakEvenUnits)}
+                  </dd>
+                </div>
+                <div className="min-w-0">
+                  <dt className="text-xs text-muted-foreground">
+                    {t('profit.payback.result.inventory')}
+                  </dt>
+                  <dd className="truncate text-sm tabular-nums">
+                    {formatMoney(payback.inventoryInvestment, resultCurrency)}
+                  </dd>
+                </div>
+                <div className="min-w-0">
+                  <dt className="text-xs text-muted-foreground">
+                    {t('profit.payback.result.totalUpfront')}
+                  </dt>
+                  <dd className="truncate text-sm tabular-nums">
+                    {formatMoney(payback.totalUpfrontCost, resultCurrency)}
+                  </dd>
+                </div>
+                <div className="min-w-0">
+                  <dt className="text-xs text-muted-foreground">
+                    {t('profit.payback.result.months')}
+                  </dt>
+                  <dd className="truncate text-sm tabular-nums">
+                    {payback.paybackMonths === undefined
+                      ? '—'
+                      : formatMonths(payback.paybackMonths)}
+                  </dd>
+                </div>
+                {payback.reportingTotalUpfrontCost === undefined ? null : (
+                  <div className="min-w-0 sm:col-span-2 xl:col-span-4">
+                    <dt className="text-xs text-muted-foreground">
+                      {t('profit.payback.result.reportingTotalUpfront')}
+                    </dt>
+                    <dd className="text-sm tabular-nums">
+                      {formatMoney(payback.reportingTotalUpfrontCost, resultCurrency)}
+                    </dd>
+                    <p className="text-xs text-muted-foreground">
+                      {t('profit.payback.result.reportingNote', {
+                        rate: reportingExchangeRate.trim(),
+                        currency: resultCurrency,
+                      })}
+                    </p>
+                  </div>
+                )}
+              </dl>
+
+              {payback.warnings.length === 0 ? null : (
+                <div>
+                  <h4 className="text-sm font-medium">{t('profit.payback.result.warnings')}</h4>
+                  <ul className="list-disc pl-5 text-sm text-muted-foreground">
+                    {payback.warnings.map((warning) => (
+                      <li key={warning}>{warning}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              <div>
+                <h4 className="text-sm font-medium">{t('profit.payback.result.assumptions')}</h4>
+                <ul className="list-disc pl-5 text-sm text-muted-foreground">
+                  {payback.assumptions.map((assumption) => (
+                    <li key={assumption}>{assumption}</li>
+                  ))}
+                </ul>
+              </div>
+            </section>
+          )}
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader>
