@@ -1,16 +1,27 @@
-import type { ResearchTask, ResearchTaskStep, TaskStatus } from '@product-scout/contracts';
+import type {
+  CollectionFailure,
+  ResearchTask,
+  ResearchTaskStep,
+  TaskStatus,
+} from '@product-scout/contracts';
 import {
+  type CreateResearchTaskInput,
+  type CreateResearchTaskStepInput,
   type DatabaseClient,
   ResearchRepository,
+  type UpdateResearchTaskInput,
+  type UpdateResearchTaskStepInput,
   researchTaskSteps,
   researchTasks,
 } from '@product-scout/database';
 import { and, asc, eq, inArray } from 'drizzle-orm';
 
+import { computeBackoffDelayMs } from '../retry-policy.ts';
 import { transition } from '../state-machine.ts';
 import type {
   CreateStepInput,
   CreateTaskInput,
+  RecoverTaskOptions,
   RecoverTaskResult,
   TaskStore,
   UpdateStepInput,
@@ -18,7 +29,16 @@ import type {
 } from './task-store.ts';
 
 /** Statuses that are not terminal; recovery and scheduling may still touch them. */
-const NON_TERMINAL_STATUSES: TaskStatus[] = ['pending', 'running', 'waiting_for_browser', 'paused'];
+const NON_TERMINAL_STATUSES: TaskStatus[] = [
+  'pending',
+  'running',
+  'waiting_for_browser',
+  'paused',
+  'retry_scheduled',
+  'blocked',
+];
+
+const RETRYABLE_FAILURE_KINDS = new Set(['transient', 'rate_limited', 'ingestion']);
 
 /**
  * SQLite-backed task store. The research repository already owns the
@@ -42,7 +62,8 @@ export class SqliteTaskStore implements TaskStore {
       startedAt: input.startedAt,
       completedAt: input.completedAt,
       createdAt: input.createdAt,
-    });
+      ...taskRuntimeFields(input),
+    } as CreateResearchTaskInput);
   }
 
   createTaskWithSteps(input: CreateTaskInput, steps: CreateStepInput[]): ResearchTask {
@@ -57,7 +78,8 @@ export class SqliteTaskStore implements TaskStore {
         startedAt: input.startedAt,
         completedAt: input.completedAt,
         createdAt: input.createdAt,
-      },
+        ...taskRuntimeFields(input),
+      } as CreateResearchTaskInput,
       steps.map((step) => ({
         id: step.id,
         taskId: step.taskId,
@@ -70,7 +92,8 @@ export class SqliteTaskStore implements TaskStore {
         error: step.error,
         retryCount: step.retryCount,
         createdAt: step.createdAt,
-      })),
+        ...stepRuntimeFields(step),
+      })) as CreateResearchTaskStepInput[],
     );
   }
 
@@ -86,7 +109,10 @@ export class SqliteTaskStore implements TaskStore {
       }
     }
 
-    this.repository.updateTask(id, patch);
+    this.repository.updateTask(id, {
+      ...patch,
+      ...taskRuntimeFields(patch),
+    } as UpdateResearchTaskInput);
   }
 
   createStep(input: CreateStepInput): ResearchTaskStep {
@@ -102,7 +128,8 @@ export class SqliteTaskStore implements TaskStore {
       error: input.error,
       retryCount: input.retryCount,
       createdAt: input.createdAt,
-    });
+      ...stepRuntimeFields(input),
+    } as CreateResearchTaskStepInput);
   }
 
   updateStep(id: string, patch: UpdateStepInput): void {
@@ -113,7 +140,17 @@ export class SqliteTaskStore implements TaskStore {
       }
     }
 
-    this.repository.updateStep(id, patch);
+    this.repository.updateStep(id, {
+      status: patch.status,
+      name: patch.name,
+      input: patch.input,
+      output: patch.output,
+      startedAt: patch.startedAt,
+      completedAt: patch.completedAt,
+      error: patch.error,
+      retryCount: patch.retryCount,
+      ...stepRuntimeFields(patch),
+    } as UpdateResearchTaskStepInput);
   }
 
   listSteps(taskId: string): ResearchTaskStep[] {
@@ -172,7 +209,9 @@ export class SqliteTaskStore implements TaskStore {
       .filter((task): task is ResearchTask => task !== undefined);
   }
 
-  recoverTask(taskId: string): RecoverTaskResult {
+  recoverTask(taskId: string, options: RecoverTaskOptions = {}): RecoverTaskResult {
+    const existing = this.repository.findTask(taskId);
+
     return this.db.transaction((tx) => {
       const task = tx
         .select({ status: researchTasks.status })
@@ -184,8 +223,9 @@ export class SqliteTaskStore implements TaskStore {
         return { paused: false, requeuedStepIds: [] };
       }
 
-      // Requeue first, then pause, inside the same transaction. A crash rolls
-      // both writes back instead of leaving a paused task with running steps.
+      // Requeue first, then update the task, inside the same transaction. A
+      // crash rolls both writes back instead of leaving a paused task with
+      // running steps.
       const requeued = tx
         .update(researchTaskSteps)
         .set({ status: 'pending' })
@@ -195,12 +235,31 @@ export class SqliteTaskStore implements TaskStore {
 
       let paused = false;
       if (task.status === 'running') {
-        transition(task.status, 'paused');
-        tx.update(researchTasks)
-          .set({ status: 'paused' })
-          .where(eq(researchTasks.id, taskId))
-          .run();
-        paused = true;
+        const shouldScheduleRetry =
+          options.scheduleRetry === true || failureAllowsRetry(existing?.lastFailure);
+        if (shouldScheduleRetry) {
+          const nextAttemptAt =
+            options.nextAttemptAt ??
+            new Date(
+              normalizeNow(options.now).getTime() +
+                computeBackoffDelayMs(
+                  (existing?.attemptCount ?? 0) + 1,
+                  options.random === undefined ? {} : { random: options.random },
+                ),
+            ).toISOString();
+          transition(task.status, 'retry_scheduled');
+          tx.update(researchTasks)
+            .set({ status: 'retry_scheduled', nextAttemptAt })
+            .where(eq(researchTasks.id, taskId))
+            .run();
+        } else {
+          transition(task.status, 'paused');
+          tx.update(researchTasks)
+            .set({ status: 'paused' })
+            .where(eq(researchTasks.id, taskId))
+            .run();
+          paused = true;
+        }
       }
 
       return {
@@ -209,6 +268,43 @@ export class SqliteTaskStore implements TaskStore {
       };
     });
   }
+}
+
+function taskRuntimeFields(input: UpdateTaskInput | CreateTaskInput) {
+  return {
+    lastFailure: input.lastFailure,
+    lastStage: input.lastStage,
+    lastProgressMessage: input.lastProgressMessage,
+    lastActivityAt: input.lastActivityAt,
+    nextAttemptAt: input.nextAttemptAt,
+    attemptCount: input.attemptCount,
+    leaseOwner: input.leaseOwner,
+    leaseExpiresAt: input.leaseExpiresAt,
+    heartbeatAt: input.heartbeatAt,
+  };
+}
+
+function stepRuntimeFields(input: UpdateStepInput | CreateStepInput) {
+  return {
+    errorCode: input.errorCode,
+    failure: input.failure,
+  };
+}
+
+function failureAllowsRetry(failure: CollectionFailure | undefined): boolean {
+  return (
+    failure !== undefined &&
+    failure.retryable &&
+    RETRYABLE_FAILURE_KINDS.has(failure.kind)
+  );
+}
+
+function normalizeNow(value: Date | string | undefined): Date {
+  const date = value === undefined ? new Date() : value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    throw new TypeError('recoverTask received an invalid timestamp');
+  }
+  return date;
 }
 
 function nowIso(): string {

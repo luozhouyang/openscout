@@ -1,11 +1,26 @@
 import type {
+  CollectionFailure,
   ResearchTask,
   ResearchTaskInput,
   ResearchTaskStep,
   TaskStatus,
 } from '@product-scout/contracts';
 
-export interface CreateTaskInput {
+/** Runtime summary and lease fields persisted on `research_tasks`. */
+export interface TaskRuntimeFields {
+  /** `null` clears a previously recorded failure. */
+  lastFailure?: CollectionFailure | null;
+  lastStage?: string | null;
+  lastProgressMessage?: string | null;
+  lastActivityAt?: string | null;
+  nextAttemptAt?: string | null;
+  attemptCount?: number;
+  leaseOwner?: string | null;
+  leaseExpiresAt?: string | null;
+  heartbeatAt?: string | null;
+}
+
+export interface CreateTaskInput extends TaskRuntimeFields {
   id: string;
   name: string;
   input: ResearchTaskInput;
@@ -17,7 +32,7 @@ export interface CreateTaskInput {
   createdAt?: string;
 }
 
-export interface UpdateTaskInput {
+export interface UpdateTaskInput extends TaskRuntimeFields {
   name?: string;
   status?: TaskStatus;
   input?: ResearchTaskInput;
@@ -37,6 +52,8 @@ export interface CreateStepInput {
   startedAt?: string;
   completedAt?: string;
   error?: string;
+  errorCode?: string | null;
+  failure?: CollectionFailure | null;
   retryCount?: number;
   createdAt?: string;
 }
@@ -49,7 +66,22 @@ export interface UpdateStepInput {
   startedAt?: string;
   completedAt?: string;
   error?: string;
+  errorCode?: string | null;
+  failure?: CollectionFailure | null;
   retryCount?: number;
+}
+
+export interface RecoverTaskOptions {
+  /**
+   * Move an interrupted `running` task to `retry_scheduled` instead of
+   * pausing it. Defaults to false for conservative, manual recovery.
+   */
+  scheduleRetry?: boolean;
+  /** Explicit next attempt time; defaults to now + backoff. */
+  nextAttemptAt?: string;
+  /** Clock used when computing the default next attempt time. */
+  now?: Date | string;
+  random?: () => number;
 }
 
 export interface RecoverTaskResult {
@@ -91,15 +123,19 @@ export interface TaskStore {
   claimNextStep(taskId?: string): ResearchTaskStep | undefined;
 
   /**
-   * Non-terminal tasks (pending, running, waiting_for_browser, paused), oldest
-   * first. Scheduling decides which of those are actually startable.
+   * Non-terminal tasks (pending, running, waiting_for_browser, paused,
+   * retry_scheduled, blocked), oldest first. Scheduling decides which of
+   * those are actually startable.
    */
   listRunnableTasks(limit?: number, offset?: number): ResearchTask[];
 
   /**
    * Recovery primitive: in one transaction, requeue every `running` step of
-   * the task and pause the task if it is `running`. Terminal tasks are not
-   * paused, but their running steps are still requeued. Idempotent.
+   * the task. An interrupted `running` task is paused (or moved to
+   * `retry_scheduled` when `options.scheduleRetry` is set / a retryable
+   * failure is recorded); `retry_scheduled` and `blocked` tasks keep their
+   * status. Terminal tasks are not paused, but their running steps are still
+   * requeued. Idempotent.
    */
-  recoverTask(taskId: string): RecoverTaskResult;
+  recoverTask(taskId: string, options?: RecoverTaskOptions): RecoverTaskResult;
 }

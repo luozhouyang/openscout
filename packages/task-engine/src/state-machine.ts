@@ -22,6 +22,8 @@ export const taskMachine = createMachine({
       on: {
         waiting_for_browser: { target: 'waiting_for_browser' },
         paused: { target: 'paused' },
+        blocked: { target: 'blocked' },
+        retry_scheduled: { target: 'retry_scheduled' },
         completed: { target: 'completed' },
         partial: { target: 'partial' },
         failed: { target: 'failed' },
@@ -31,8 +33,23 @@ export const taskMachine = createMachine({
     waiting_for_browser: {
       on: {
         running: { target: 'running' },
+        retry_scheduled: { target: 'retry_scheduled' },
         paused: { target: 'paused' },
+        cancelled: { target: 'cancelled' },
+      },
+    },
+    retry_scheduled: {
+      on: {
+        running: { target: 'running' },
+        paused: { target: 'paused' },
+        cancelled: { target: 'cancelled' },
         failed: { target: 'failed' },
+      },
+    },
+    blocked: {
+      on: {
+        running: { target: 'running' },
+        paused: { target: 'paused' },
         cancelled: { target: 'cancelled' },
       },
     },

@@ -25,26 +25,51 @@ describe('task state machine', () => {
     expect(() => transition('paused', 'completed')).toThrow('Invalid task transition');
   });
 
-  it('allows waiting_for_browser -> running and -> paused', () => {
+  it('allows waiting_for_browser -> running, retry_scheduled and -> paused', () => {
     expect(transition('waiting_for_browser', 'running')).toBe('running');
+    expect(transition('waiting_for_browser', 'retry_scheduled')).toBe('retry_scheduled');
     expect(transition('waiting_for_browser', 'paused')).toBe('paused');
   });
 
-  it('pins every allowed transition from the brief table', () => {
+  it('allows retry_scheduled lifecycle transitions', () => {
+    expect(transition('running', 'retry_scheduled')).toBe('retry_scheduled');
+    expect(transition('retry_scheduled', 'running')).toBe('running');
+    expect(transition('retry_scheduled', 'paused')).toBe('paused');
+    expect(transition('retry_scheduled', 'cancelled')).toBe('cancelled');
+    expect(transition('retry_scheduled', 'failed')).toBe('failed');
+  });
+
+  it('allows blocked lifecycle transitions', () => {
+    expect(transition('running', 'blocked')).toBe('blocked');
+    expect(transition('blocked', 'running')).toBe('running');
+    expect(transition('blocked', 'paused')).toBe('paused');
+    expect(transition('blocked', 'cancelled')).toBe('cancelled');
+  });
+
+  it('pins every allowed transition from the design table', () => {
     expect(transition('running', 'completed')).toBe('completed');
     expect(transition('running', 'partial')).toBe('partial');
     expect(transition('running', 'failed')).toBe('failed');
     expect(transition('running', 'cancelled')).toBe('cancelled');
+    expect(transition('running', 'paused')).toBe('paused');
     expect(transition('paused', 'cancelled')).toBe('cancelled');
-    expect(transition('waiting_for_browser', 'failed')).toBe('failed');
     expect(transition('waiting_for_browser', 'cancelled')).toBe('cancelled');
   });
 
-  it('rejects transitions missing from the brief table', () => {
+  it('rejects transitions missing from the design table', () => {
     expect(() => transition('pending', 'completed')).toThrow('Invalid task transition');
     expect(() => transition('pending', 'paused')).toThrow('Invalid task transition');
+    expect(() => transition('pending', 'retry_scheduled')).toThrow('Invalid task transition');
+    expect(() => transition('pending', 'blocked')).toThrow('Invalid task transition');
     expect(() => transition('waiting_for_browser', 'completed')).toThrow('Invalid task transition');
+    expect(() => transition('waiting_for_browser', 'failed')).toThrow('Invalid task transition');
     expect(() => transition('paused', 'failed')).toThrow('Invalid task transition');
+    expect(() => transition('paused', 'blocked')).toThrow('Invalid task transition');
+    expect(() => transition('paused', 'retry_scheduled')).toThrow('Invalid task transition');
+    expect(() => transition('blocked', 'failed')).toThrow('Invalid task transition');
+    expect(() => transition('blocked', 'completed')).toThrow('Invalid task transition');
+    expect(() => transition('retry_scheduled', 'completed')).toThrow('Invalid task transition');
+    expect(() => transition('retry_scheduled', 'blocked')).toThrow('Invalid task transition');
   });
 
   it('treats terminal states as immutable', () => {
@@ -54,6 +79,8 @@ describe('task state machine', () => {
         'running',
         'waiting_for_browser',
         'paused',
+        'retry_scheduled',
+        'blocked',
         'completed',
         'partial',
         'failed',
@@ -70,6 +97,8 @@ describe('task state machine', () => {
       'running',
       'waiting_for_browser',
       'paused',
+      'retry_scheduled',
+      'blocked',
       'completed',
       'partial',
       'failed',

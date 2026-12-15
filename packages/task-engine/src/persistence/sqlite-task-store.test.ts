@@ -227,4 +227,98 @@ describe('SqliteTaskStore', () => {
     expect(store.listRunnableTasks(2, 2).map((task) => task.id)).toEqual(['task-2', 'task-3']);
     expect(store.listRunnableTasks(Number.NaN, Number.NaN)).toHaveLength(5);
   });
+
+  it('passes through runtime summary, lease and structured step failure fields', () => {
+    const failure = {
+      code: 'RATE_LIMITED',
+      kind: 'rate_limited' as const,
+      message: 'slow down',
+      stage: 'collecting',
+      retryable: true,
+      retryAfterMs: 60_000,
+      attempt: 2,
+      pageIndex: 3,
+      platform: 'etsy',
+    };
+
+    store.createTask({
+      id: 'task-runtime',
+      name: 'Runtime',
+      status: 'running',
+      input: { goal: 'goal', platforms: ['etsy'] },
+      lastFailure: failure,
+      lastStage: 'collecting',
+      lastProgressMessage: 'page 3',
+      lastActivityAt: '2026-12-16T00:00:00.000Z',
+      nextAttemptAt: '2026-12-16T00:01:00.000Z',
+      attemptCount: 2,
+      leaseOwner: 'attempt-1',
+      leaseExpiresAt: '2026-12-16T00:02:00.000Z',
+      heartbeatAt: '2026-12-16T00:00:30.000Z',
+    });
+
+    expect(store.getTask('task-runtime')).toMatchObject({
+      lastFailure: failure,
+      lastStage: 'collecting',
+      lastProgressMessage: 'page 3',
+      lastActivityAt: '2026-12-16T00:00:00.000Z',
+      nextAttemptAt: '2026-12-16T00:01:00.000Z',
+      attemptCount: 2,
+    });
+
+    store.updateTask('task-runtime', {
+      status: 'retry_scheduled',
+      lastFailure: null,
+      nextAttemptAt: null,
+    });
+    expect(store.getTask('task-runtime')).toMatchObject({
+      status: 'retry_scheduled',
+      nextAttemptAt: undefined,
+    });
+    expect(store.getTask('task-runtime')?.lastFailure).toBeUndefined();
+
+    store.createStep({
+      id: 'step-runtime',
+      taskId: 'task-runtime',
+      name: 'collect',
+    });
+    store.updateStep('step-runtime', {
+      status: 'running',
+      errorCode: null,
+      failure: null,
+    });
+    store.updateStep('step-runtime', {
+      status: 'failed',
+      error: 'slow down',
+      errorCode: 'RATE_LIMITED',
+      failure,
+    });
+
+    expect(store.listSteps('task-runtime')[0]).toMatchObject({
+      status: 'failed',
+      errorCode: 'RATE_LIMITED',
+      failure,
+    });
+  });
+
+  it('allows the blocked and retry_scheduled lifecycle through the state machine', () => {
+    store.createTask({
+      id: 'task-lifecycle',
+      name: 'Lifecycle',
+      status: 'running',
+      input: { goal: 'goal', platforms: ['etsy'] },
+    });
+
+    store.updateTask('task-lifecycle', { status: 'blocked' });
+    expect(store.getTask('task-lifecycle')?.status).toBe('blocked');
+    expect(() => store.updateTask('task-lifecycle', { status: 'failed' })).toThrow(
+      'Invalid task transition',
+    );
+
+    store.updateTask('task-lifecycle', { status: 'running' });
+    store.updateTask('task-lifecycle', { status: 'retry_scheduled', nextAttemptAt: '2026-12-16T00:01:00.000Z' });
+    expect(store.getTask('task-lifecycle')?.status).toBe('retry_scheduled');
+    store.updateTask('task-lifecycle', { status: 'failed' });
+    expect(store.getTask('task-lifecycle')?.status).toBe('failed');
+  });
 });

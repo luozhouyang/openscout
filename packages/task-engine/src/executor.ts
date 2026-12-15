@@ -217,7 +217,13 @@ export class TaskExecutor {
 }
 
 function resumableTaskStatus(status: TaskStatus): boolean {
-  return status === 'pending' || status === 'paused' || status === 'waiting_for_browser';
+  return (
+    status === 'pending' ||
+    status === 'paused' ||
+    status === 'waiting_for_browser' ||
+    status === 'retry_scheduled' ||
+    status === 'blocked'
+  );
 }
 
 function nowIso(): string {

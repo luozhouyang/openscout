@@ -23,6 +23,8 @@ function seedTask(
     | 'running'
     | 'waiting_for_browser'
     | 'paused'
+    | 'retry_scheduled'
+    | 'blocked'
     | 'completed'
     | 'partial'
     | 'failed'
@@ -196,6 +198,53 @@ describe('recoverTasks', () => {
     expect(report.pausedTaskIds).toHaveLength(105);
     expect(report.skippedTaskIds).toEqual([]);
     expect(store.getTask('running-104')?.status).toBe('paused');
+  });
+
+  it('requeues running steps on retry_scheduled and blocked tasks without pausing them', async () => {
+    seedTask('retry-1', 'retry_scheduled');
+    store.createStep({
+      id: 'retry-step',
+      taskId: 'retry-1',
+      name: 'collect',
+      status: 'running',
+    });
+    seedTask('blocked-1', 'blocked');
+    store.createStep({
+      id: 'blocked-step',
+      taskId: 'blocked-1',
+      name: 'collect',
+      status: 'running',
+    });
+
+    const report = await recoverTasks(store, new Date('2026-12-07T02:00:00.000Z'));
+
+    expect(report.pausedTaskIds).toEqual([]);
+    expect([...report.requeuedStepIds].sort()).toEqual(['blocked-step', 'retry-step']);
+    expect(store.getTask('retry-1')?.status).toBe('retry_scheduled');
+    expect(store.getTask('blocked-1')?.status).toBe('blocked');
+    expect(store.listSteps('retry-1')[0]?.status).toBe('pending');
+    expect(store.listSteps('blocked-1')[0]?.status).toBe('pending');
+  });
+
+  it('can schedule a retry for an interrupted running task instead of pausing it', async () => {
+    seedTask('running-1', 'running');
+    store.createStep({
+      id: 'running-step',
+      taskId: 'running-1',
+      name: 'collect',
+      status: 'running',
+    });
+
+    const result = store.recoverTask('running-1', {
+      scheduleRetry: true,
+      nextAttemptAt: '2026-12-07T02:05:00.000Z',
+    });
+
+    expect(result).toEqual({ paused: false, requeuedStepIds: ['running-step'] });
+    expect(store.getTask('running-1')).toMatchObject({
+      status: 'retry_scheduled',
+      nextAttemptAt: '2026-12-07T02:05:00.000Z',
+    });
   });
 
   it('accepts an ISO timestamp and rejects an invalid one', async () => {
