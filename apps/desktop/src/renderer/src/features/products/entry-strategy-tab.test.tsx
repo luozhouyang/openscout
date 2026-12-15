@@ -32,6 +32,8 @@ describe('EntryStrategyTab', () => {
     );
     expect(screen.getByText('Conditional plan')).toBeInTheDocument();
     expect(screen.getByText(/price_distribution/)).toBeInTheDocument();
+    expect(screen.getByText('Evidence')).toBeInTheDocument();
+    expect(screen.getByText(/ev-1/)).toBeInTheDocument();
   });
 
   it('renders pricing, sourcing, differentiation and risks for an available strategy', () => {
@@ -41,7 +43,7 @@ describe('EntryStrategyTab', () => {
         marketId: 'US',
         status: 'available',
         missing: ['marketing_plan'],
-        warnings: [],
+        warnings: ['review coverage low'],
         evidenceIds: ['ev-1'],
         strategy: {
           opportunityId: 'op-1',
@@ -102,5 +104,63 @@ describe('EntryStrategyTab', () => {
     expect(screen.getByText('USD 25')).toBeInTheDocument();
     expect(screen.getByText('Linen tote')).toBeInTheDocument();
     expect(screen.getByText(/s1/)).toBeInTheDocument();
+    expect(screen.getByText('Data quality warnings')).toBeInTheDocument();
+    expect(screen.getByText('review coverage low')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Marketing inputs are still missing; no marketing plan has been generated yet.',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('renders explicit empty placeholders for sections without data', () => {
+    useIpcQueryMock.mockReturnValue({
+      data: {
+        productId: 'p1',
+        marketId: 'US',
+        status: 'available',
+        missing: ['marketing_plan', 'differentiation_opportunities'],
+        warnings: [],
+        evidenceIds: [],
+        strategy: {
+          opportunityId: 'op-1',
+          targetMarkets: ['US'],
+          productConcepts: [],
+          differentiationStrategies: [],
+          sourcingRecommendations: [],
+          pricingStrategy: {
+            currency: 'USD',
+            targetPrice: 25,
+            evidenceIds: ['ev-1'],
+          },
+          listingStrategy: {
+            keywords: [],
+            descriptionPoints: [],
+            imageGuidance: [],
+            evidenceIds: [],
+          },
+          marketingStrategy: { channels: [], messaging: [], launchPlan: [], evidenceIds: [] },
+          risks: [],
+          actionPlan: [],
+        },
+      },
+      isLoading: false,
+      error: null,
+    });
+    render(
+      <I18nProvider initialLocale="en">
+        <EntryStrategyTab productId="p1" marketId="US" />
+      </I18nProvider>,
+    );
+    expect(screen.getByText('No evidence-backed product concepts yet.')).toBeInTheDocument();
+    expect(screen.getByText('No differentiation strategies yet.')).toBeInTheDocument();
+    expect(screen.getByText('No supplier quotes with evidence yet.')).toBeInTheDocument();
+    expect(screen.getByText('No risks recorded yet.')).toBeInTheDocument();
+    expect(screen.getByText('No action items yet.')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Marketing inputs are still missing; no marketing plan has been generated yet.',
+      ),
+    ).toBeInTheDocument();
   });
 });

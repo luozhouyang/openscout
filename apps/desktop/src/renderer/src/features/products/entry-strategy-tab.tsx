@@ -31,20 +31,34 @@ export function EntryStrategyTab({ productId, marketId }: { productId: string; m
 
   if (data.status === 'conditional' || data.strategy === undefined) {
     return (
-      <Alert>
-        <AlertTitle>{t('products.detail.entry.conditionalTitle')}</AlertTitle>
-        <AlertDescription>
-          <p>{t('products.detail.entry.conditionalDescription')}</p>
-          <ul className="mt-2 list-disc pl-4">
-            {data.missing.map((item) => (
-              <li key={item}>{item}</li>
-            ))}
-            {data.warnings.map((item, index) => (
-              <li key={`w-${index}`}>{item}</li>
-            ))}
-          </ul>
-        </AlertDescription>
-      </Alert>
+      <div className="flex flex-col gap-4">
+        <Alert>
+          <AlertTitle>{t('products.detail.entry.conditionalTitle')}</AlertTitle>
+          <AlertDescription>
+            <p>{t('products.detail.entry.conditionalDescription')}</p>
+            <ul className="mt-2 list-disc pl-4">
+              {data.missing.map((item) => (
+                <li key={item}>{item}</li>
+              ))}
+              {data.warnings.map((item, index) => (
+                <li key={`w-${index}`}>{item}</li>
+              ))}
+            </ul>
+          </AlertDescription>
+        </Alert>
+        {data.evidenceIds.length > 0 ? (
+          <Card size="sm">
+            <CardHeader>
+              <CardTitle>{t('products.detail.entry.evidence.title')}</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <p className="font-mono text-xs text-muted-foreground">
+                {data.evidenceIds.join(' · ')}
+              </p>
+            </CardContent>
+          </Card>
+        ) : null}
+      </div>
     );
   }
 
@@ -61,6 +75,18 @@ export function EntryStrategyTab({ productId, marketId }: { productId: string; m
         <Alert>
           <AlertTitle>{t('products.detail.entry.gapsTitle')}</AlertTitle>
           <AlertDescription>{data.missing.join(' · ')}</AlertDescription>
+        </Alert>
+      ) : null}
+      {data.warnings.length > 0 ? (
+        <Alert>
+          <AlertTitle>{t('products.detail.entry.warnings.title')}</AlertTitle>
+          <AlertDescription>
+            <ul className="list-disc pl-4">
+              {data.warnings.map((item, index) => (
+                <li key={`w-${index}`}>{item}</li>
+              ))}
+            </ul>
+          </AlertDescription>
         </Alert>
       ) : null}
       <Card size="sm">
@@ -88,16 +114,22 @@ export function EntryStrategyTab({ productId, marketId }: { productId: string; m
             <CardTitle>{t('products.detail.entry.concepts.title')}</CardTitle>
           </CardHeader>
           <CardContent>
-            <ul className="flex flex-col gap-2 text-sm">
-              {strategy.productConcepts.map((concept) => (
-                <li key={concept.name}>
-                  <span className="font-medium">{concept.name}</span> — {concept.description}
-                  {concept.differentiation === undefined ? null : (
-                    <p className="text-muted-foreground">{concept.differentiation}</p>
-                  )}
-                </li>
-              ))}
-            </ul>
+            {strategy.productConcepts.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                {t('products.detail.entry.concepts.empty')}
+              </p>
+            ) : (
+              <ul className="flex flex-col gap-2 text-sm">
+                {strategy.productConcepts.map((concept) => (
+                  <li key={concept.name}>
+                    <span className="font-medium">{concept.name}</span> — {concept.description}
+                    {concept.differentiation === undefined ? null : (
+                      <p className="text-muted-foreground">{concept.differentiation}</p>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
           </CardContent>
         </Card>
         <Card size="sm">
@@ -105,11 +137,17 @@ export function EntryStrategyTab({ productId, marketId }: { productId: string; m
             <CardTitle>{t('products.detail.entry.differentiation.title')}</CardTitle>
           </CardHeader>
           <CardContent>
-            <ul className="list-disc pl-4 text-sm">
-              {strategy.differentiationStrategies.map((item) => (
-                <li key={item}>{item}</li>
-              ))}
-            </ul>
+            {strategy.differentiationStrategies.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                {t('products.detail.entry.differentiation.empty')}
+              </p>
+            ) : (
+              <ul className="list-disc pl-4 text-sm">
+                {strategy.differentiationStrategies.map((item) => (
+                  <li key={item}>{item}</li>
+                ))}
+              </ul>
+            )}
           </CardContent>
         </Card>
         <Card size="sm">
@@ -117,13 +155,19 @@ export function EntryStrategyTab({ productId, marketId }: { productId: string; m
             <CardTitle>{t('products.detail.entry.sourcing.title')}</CardTitle>
           </CardHeader>
           <CardContent>
-            <ul className="flex flex-col gap-2 text-sm">
-              {strategy.sourcingRecommendations.map((item) => (
-                <li key={`${item.supplierId}-${item.quoteId ?? ''}`}>
-                  <span className="font-mono text-xs">{item.supplierId}</span> — {item.rationale}
-                </li>
-              ))}
-            </ul>
+            {strategy.sourcingRecommendations.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                {t('products.detail.entry.sourcing.empty')}
+              </p>
+            ) : (
+              <ul className="flex flex-col gap-2 text-sm">
+                {strategy.sourcingRecommendations.map((item) => (
+                  <li key={`${item.supplierId}-${item.quoteId ?? ''}`}>
+                    <span className="font-mono text-xs">{item.supplierId}</span> — {item.rationale}
+                  </li>
+                ))}
+              </ul>
+            )}
           </CardContent>
         </Card>
         <Card size="sm">
@@ -148,15 +192,25 @@ export function EntryStrategyTab({ productId, marketId }: { productId: string; m
             <CardTitle>{t('products.detail.entry.marketing.title')}</CardTitle>
           </CardHeader>
           <CardContent className="flex flex-col gap-1 text-sm">
-            <ul className="list-disc pl-4">
-              {[
-                ...strategy.marketingStrategy.channels,
-                ...strategy.marketingStrategy.messaging,
-                ...strategy.marketingStrategy.launchPlan,
-              ].map((item, index) => (
-                <li key={`${index}-${item}`}>{item}</li>
-              ))}
-            </ul>
+            {[
+              ...strategy.marketingStrategy.channels,
+              ...strategy.marketingStrategy.messaging,
+              ...strategy.marketingStrategy.launchPlan,
+            ].length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                {t('products.detail.entry.marketing.empty')}
+              </p>
+            ) : (
+              <ul className="list-disc pl-4">
+                {[
+                  ...strategy.marketingStrategy.channels,
+                  ...strategy.marketingStrategy.messaging,
+                  ...strategy.marketingStrategy.launchPlan,
+                ].map((item, index) => (
+                  <li key={`${index}-${item}`}>{item}</li>
+                ))}
+              </ul>
+            )}
           </CardContent>
         </Card>
       </div>
@@ -166,21 +220,33 @@ export function EntryStrategyTab({ productId, marketId }: { productId: string; m
           <CardTitle>{t('products.detail.entry.risks.title')}</CardTitle>
         </CardHeader>
         <CardContent>
-          <ul className="flex flex-col gap-2 text-sm">
-            {strategy.risks.map((risk, index) => (
-              <li key={`${risk.category}-${index}`}>
-                <span className="font-medium">{risk.category}</span> ({risk.severity}) —{' '}
-                {risk.description}
-              </li>
-            ))}
-          </ul>
-          <ul className="mt-3 flex flex-col gap-1 text-sm">
-            {strategy.actionPlan.map((action) => (
-              <li key={action.id}>
-                {action.title} · {action.status}
-              </li>
-            ))}
-          </ul>
+          {strategy.risks.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              {t('products.detail.entry.risks.empty')}
+            </p>
+          ) : (
+            <ul className="flex flex-col gap-2 text-sm">
+              {strategy.risks.map((risk, index) => (
+                <li key={`${risk.category}-${index}`}>
+                  <span className="font-medium">{risk.category}</span> ({risk.severity}) —{' '}
+                  {risk.description}
+                </li>
+              ))}
+            </ul>
+          )}
+          {strategy.actionPlan.length === 0 ? (
+            <p className="mt-3 text-sm text-muted-foreground">
+              {t('products.detail.entry.actionPlan.empty')}
+            </p>
+          ) : (
+            <ul className="mt-3 flex flex-col gap-1 text-sm">
+              {strategy.actionPlan.map((action) => (
+                <li key={action.id}>
+                  {action.title} · {action.status}
+                </li>
+              ))}
+            </ul>
+          )}
         </CardContent>
       </Card>
 
