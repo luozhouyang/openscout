@@ -26,6 +26,54 @@ import {
   shouldSendTaskEnvelope,
 } from './entrypoints/background';
 
+vi.mock('wxt/browser', () => {
+  const noop = (): void => undefined;
+  return {
+    browser: {
+      storage: {
+        local: {
+          get: async () => ({}),
+          set: async () => undefined,
+          remove: async () => undefined,
+        },
+      },
+      runtime: {
+        id: 'test-extension',
+        lastError: undefined,
+        getManifest: () => ({ version: '0.0.0' }),
+        sendMessage: async () => undefined,
+        onMessage: { addListener: noop, removeListener: noop },
+        onInstalled: { addListener: noop },
+        onStartup: { addListener: noop },
+      },
+      alarms: {
+        create: noop,
+        clear: noop,
+        onAlarm: { addListener: noop, removeListener: noop },
+      },
+      tabs: {
+        query: async () => [],
+        get: async (tabId: number) => ({ id: tabId, url: '' }),
+        sendMessage: async () => undefined,
+        update: async () => undefined,
+        remove: async () => undefined,
+        create: async () => ({ id: 1 }),
+        onRemoved: { addListener: noop },
+      },
+      contextMenus: {
+        create: noop,
+        removeAll: noop,
+        update: noop,
+        onClicked: { addListener: noop },
+      },
+      action: {
+        setBadgeText: async () => undefined,
+        setBadgeBackgroundColor: async () => undefined,
+      },
+    },
+  };
+});
+
 describe('pacingFailureCode', () => {
   it('maps adapter captcha and challenge reasons to CAPTCHA', () => {
     const captcha = new AppError('EXTRACTION_FAILED', 'Etsy returned a blocked page', {
@@ -507,6 +555,7 @@ async function createDesktopRuntime() {
   seams.started = Promise.resolve();
   seams.initialized = false;
   seams.connection = { status: 'connected' };
+  seams.channelClient = client as unknown as ChannelClient;
   seams.store = store;
   seams.results = results;
   seams.messenger = messenger;
@@ -890,6 +939,147 @@ describe('collection task protocol handling', () => {
     await internals.handleDesktopMessage(desktopEnvelope('collect.pause', { taskId }, taskId));
   });
 
+  it('re-emits task.completed for collect.resume after the task finished', async () => {
+    const { seams, internals, sent, store } = await createDesktopRuntime();
+    const kick = vi.fn(async () => undefined);
+    seams.scheduler = { kick, release: async () => undefined };
+    const taskId = 'task-resume-completed';
+    await store.put({
+      taskId,
+      status: 'completed',
+      platform: 'etsy',
+      action: 'search',
+      url: 'https://www.etsy.com/search?q=mug',
+      recordsCollected: 1,
+      updatedAt: RUNTIME_TIMESTAMP,
+    });
+    sent.length = 0;
+
+    await internals.handleDesktopMessage(desktopEnvelope('collect.resume', { taskId }, taskId));
+
+    expect(sent.filter((message) => message.type === 'task.completed')).toEqual([
+      expect.objectContaining({ correlationId: taskId, payload: { taskId } }),
+    ]);
+    expect(sent.some((message) => message.type === 'task.accepted')).toBe(false);
+    expect((await store.get(taskId))?.status).toBe('completed');
+    expect(kick).not.toHaveBeenCalled();
+  });
+
+  it('re-emits task.failed for collect.resume after the task failed', async () => {
+    const { internals, sent, store } = await createDesktopRuntime();
+    const taskId = 'task-resume-failed';
+    await store.put({
+      taskId,
+      status: 'failed',
+      platform: 'etsy',
+      action: 'search',
+      url: 'https://www.etsy.com/search?q=mug',
+      recordsCollected: 0,
+      error: 'page blocked',
+      errorCode: 'FORBIDDEN',
+      attemptId: 'attempt-failed',
+      updatedAt: RUNTIME_TIMESTAMP,
+    });
+    sent.length = 0;
+
+    await internals.handleDesktopMessage(desktopEnvelope('collect.resume', { taskId }, taskId));
+
+    const failed = sent.filter((message) => message.type === 'task.failed');
+    expect(failed).toHaveLength(1);
+    expect(failed[0]?.payload).toMatchObject({
+      taskId,
+      error: 'page blocked',
+      errorCode: 'FORBIDDEN',
+      attemptId: 'attempt-failed',
+    });
+    expect(sent.some((message) => message.type === 'task.accepted')).toBe(false);
+    expect((await store.get(taskId))?.status).toBe('failed');
+  });
+
+  it('still resumes paused tasks on collect.resume', async () => {
+    const { seams, internals, sent, store } = await createDesktopRuntime();
+    const kick = vi.fn(async () => undefined);
+    seams.scheduler = { kick, release: async () => undefined };
+    const taskId = 'task-resume-paused-envelope';
+    await store.put({
+      taskId,
+      status: 'paused',
+      platform: 'etsy',
+      action: 'search',
+      url: 'https://www.etsy.com/search?q=mug',
+      checkpoint: 'page:1',
+      recordsCollected: 1,
+      updatedAt: RUNTIME_TIMESTAMP,
+    });
+    sent.length = 0;
+
+    await internals.handleDesktopMessage(desktopEnvelope('collect.resume', { taskId }, taskId));
+
+    expect(await store.get(taskId)).toMatchObject({ status: 'accepted', checkpoint: 'page:1' });
+    const accepted = sent.filter((message) => message.type === 'task.accepted');
+    expect(accepted).toHaveLength(1);
+    expect(accepted[0]?.payload).toMatchObject({ taskId });
+    expect(kick).toHaveBeenCalledTimes(1);
+
+    await internals.handleDesktopMessage(desktopEnvelope('collect.pause', { taskId }, taskId));
+  });
+
+  it('does not re-emit terminal envelopes for local, quick, session or cancelled tasks', async () => {
+    const { internals, sent, store } = await createDesktopRuntime();
+    const tasks: TaskRecord[] = [
+      {
+        taskId: 'task-resume-local',
+        status: 'completed',
+        platform: 'etsy',
+        action: 'search',
+        url: 'https://www.etsy.com/search?q=mug',
+        scheduleId: 'schedule:00000000-0000-4000-8000-000000000001',
+        localOnly: true,
+        recordsCollected: 1,
+        updatedAt: RUNTIME_TIMESTAMP,
+      },
+      {
+        taskId: 'task-resume-quick',
+        status: 'failed',
+        kind: 'quick',
+        error: 'quick failed',
+        recordsCollected: 0,
+        updatedAt: RUNTIME_TIMESTAMP,
+      },
+      {
+        taskId: 'task-resume-session',
+        status: 'completed',
+        kind: 'session',
+        platform: 'etsy',
+        action: 'search',
+        url: 'https://www.etsy.com/search?q=mug',
+        recordsCollected: 1,
+        updatedAt: RUNTIME_TIMESTAMP,
+      },
+      {
+        taskId: 'task-resume-cancelled',
+        status: 'cancelled',
+        platform: 'etsy',
+        action: 'search',
+        url: 'https://www.etsy.com/search?q=mug',
+        recordsCollected: 0,
+        updatedAt: RUNTIME_TIMESTAMP,
+      },
+    ];
+    for (const record of tasks) {
+      await store.put(record);
+    }
+    sent.length = 0;
+
+    for (const record of tasks) {
+      await internals.handleDesktopMessage(
+        desktopEnvelope('collect.resume', { taskId: record.taskId }, record.taskId),
+      );
+    }
+
+    expect(sent).toEqual([]);
+  });
+
   it('marks acknowledged results delivered and skips them on replay', async () => {
     const { internals, sent, store, results } = await createDesktopRuntime();
     const taskId = 'task-result-ack';
@@ -977,6 +1167,57 @@ describe('collection task protocol handling', () => {
       attemptId: 'attempt-terminal',
       checkpoint: 'page:1',
       retryAfterMs: 5_000,
+    });
+  });
+});
+
+describe('startup replay', () => {
+  it('replays only undelivered persisted results during bootstrap', async () => {
+    const taskId = 'task-startup-replay';
+    const store = await TaskStore.open();
+    const results = await ResultStore.open();
+    await store.put({
+      taskId,
+      status: 'completed',
+      platform: 'etsy',
+      action: 'search',
+      url: 'https://www.etsy.com/search?q=mug',
+      recordsCollected: 2,
+      resultCount: 2,
+      updatedAt: RUNTIME_TIMESTAMP,
+    });
+    for (const chunkIndex of [0, 1]) {
+      await results.ingest({
+        taskId,
+        platform: 'etsy',
+        pageUrl: 'https://www.etsy.com/search?q=mug',
+        records: [{ platform: 'etsy', externalId: `chunk-${chunkIndex}` }],
+        extractedAt: RUNTIME_TIMESTAMP,
+        pageIndex: 0,
+        chunkIndex,
+        warnings: [],
+      });
+    }
+    await results.markDelivered(`${taskId}:0:0`, '2026-12-16T00:01:00.000Z');
+
+    const channel = new FakeChannelClient();
+    const runtime = new ExtensionRuntime({
+      createChannel: () => channel as unknown as ChannelClient,
+    });
+
+    await runtime.start();
+
+    const replay = channel.send.mock.calls
+      .map(([envelope]) => envelope as MessageEnvelope)
+      .filter((envelope) => envelope.type === 'collect.result');
+    expect(replay).toHaveLength(1);
+    expect(replay[0]?.correlationId).toBe(taskId);
+    expect(replay[0]?.payload).toMatchObject({
+      taskId,
+      platform: 'etsy',
+      pageIndex: 0,
+      chunkIndex: 1,
+      records: [{ platform: 'etsy', externalId: 'chunk-1' }],
     });
   });
 });

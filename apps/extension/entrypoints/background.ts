@@ -650,6 +650,9 @@ export class ExtensionRuntime {
 
     this.bindChannel();
     await this.channelClient?.connect();
+    // A worker that died after committing a result chunk but before its
+    // envelope left the outbox heals here; duplicates are idempotent.
+    await this.replayPersistedResults();
     // A worker that died after persisting a terminal state but before its
     // envelope left the outbox heals here; the desktop ignores duplicates.
     await this.replayTerminalEnvelopes();
@@ -1449,6 +1452,21 @@ export class ExtensionRuntime {
         case 'collect.resume': {
           const taskId = readTaskId(envelope);
           if (taskId !== undefined) {
+            const existing = await this.store.get(taskId);
+            if (
+              existing !== undefined &&
+              (existing.status === 'completed' || existing.status === 'failed')
+            ) {
+              // The desktop may re-ask to resume after its ingestion recovery
+              // settle path fired for a task that already finished. Re-emit
+              // the persisted terminal state so its gateway promise settles;
+              // local/scheduled/quick/session tasks stay out of the desktop
+              // protocol entirely.
+              if (shouldReplayTerminalTask(existing)) {
+                this.announceTerminal(existing, existing.status, true);
+              }
+              break;
+            }
             // Any desktop-supplied checkpoint is deliberately ignored: the
             // extension commits a checkpoint before/after every page, so its
             // stored cursor is authoritative and newer than the desktop's copy.
