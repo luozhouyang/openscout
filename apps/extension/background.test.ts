@@ -657,6 +657,249 @@ describe('collection task protocol handling', () => {
     }
   });
 
+  it('heartbeats queued accepted tasks without duplicate timers and stops on pause/cancel', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      const { internals, sent, store } = await createDesktopRuntime();
+      const taskId = 'task-queued-heartbeat';
+      const payload = {
+        taskId,
+        platform: 'etsy',
+        action: 'search',
+        url: 'https://www.etsy.com/search?q=mug',
+        mode: 'resume',
+        attemptId: 'attempt-queued',
+        leaseMs: 60_000,
+      };
+      await internals.handleDesktopMessage(
+        desktopEnvelope('collect.task', payload, taskId),
+      );
+      expect((await store.get(taskId))?.status).toBe('accepted');
+      sent.length = 0;
+
+      await vi.advanceTimersByTimeAsync(TASK_HEARTBEAT_INTERVAL_MS);
+      const first = sent.filter((message) => message.type === 'task.heartbeat');
+      expect(first).toHaveLength(1);
+      expect(first[0]?.payload).toEqual({
+        taskId,
+        attemptId: 'attempt-queued',
+        at: RUNTIME_TIMESTAMP,
+        phase: 'opening_tab',
+        pageIndex: 0,
+        recordsCollected: 0,
+      });
+
+      // A duplicate delivery re-acks but must not create a second interval.
+      await internals.handleDesktopMessage(
+        desktopEnvelope('collect.task', payload, taskId),
+      );
+      sent.length = 0;
+      await vi.advanceTimersByTimeAsync(TASK_HEARTBEAT_INTERVAL_MS);
+      expect(sent.filter((message) => message.type === 'task.heartbeat')).toHaveLength(1);
+
+      await internals.handleDesktopMessage(
+        desktopEnvelope('collect.pause', { taskId }, taskId),
+      );
+      expect((await store.get(taskId))?.status).toBe('paused');
+      sent.length = 0;
+      await vi.advanceTimersByTimeAsync(TASK_HEARTBEAT_INTERVAL_MS * 2);
+      expect(sent.filter((message) => message.type === 'task.heartbeat')).toHaveLength(0);
+
+      const cancelId = 'task-queued-cancel';
+      await internals.handleDesktopMessage(
+        desktopEnvelope(
+          'collect.task',
+          {
+            taskId: cancelId,
+            platform: 'etsy',
+            action: 'search',
+            url: 'https://www.etsy.com/search?q=mug',
+            mode: 'resume',
+            attemptId: 'attempt-cancel',
+            leaseMs: 60_000,
+          },
+          cancelId,
+        ),
+      );
+      sent.length = 0;
+      await internals.handleDesktopMessage(
+        desktopEnvelope('collect.cancel', { taskId: cancelId }, cancelId),
+      );
+      expect((await store.get(cancelId))?.status).toBe('cancelled');
+      sent.length = 0;
+      await vi.advanceTimersByTimeAsync(TASK_HEARTBEAT_INTERVAL_MS * 2);
+      expect(sent.filter((message) => message.type === 'task.heartbeat')).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('re-accepts a paused task on mode resume and kicks the scheduler', async () => {
+    const { seams, internals, sent, store, results } = await createDesktopRuntime();
+    const kick = vi.fn(async () => undefined);
+    seams.scheduler = { kick, release: async () => undefined };
+    const taskId = 'task-resume-paused';
+    await store.put({
+      taskId,
+      status: 'paused',
+      platform: 'etsy',
+      action: 'search',
+      url: 'https://www.etsy.com/search?q=mug',
+      checkpoint: 'page:2',
+      recordsCollected: 1,
+      resultCount: 1,
+      error: 'paused after a failure',
+      errorCode: 'RATE_LIMITED',
+      failure: {
+        code: 'RATE_LIMITED',
+        kind: 'rate_limited',
+        message: 'slow down',
+        stage: 'pacing',
+        retryable: true,
+        attempt: 1,
+      },
+      attemptId: 'attempt-old',
+      acceptedAt: '2026-12-15T00:00:00.000Z',
+      updatedAt: RUNTIME_TIMESTAMP,
+    });
+    await results.ingest({
+      taskId,
+      platform: 'etsy',
+      pageUrl: 'https://www.etsy.com/search?q=mug',
+      records: [{ platform: 'etsy', externalId: 'a' }],
+      extractedAt: RUNTIME_TIMESTAMP,
+      pageIndex: 0,
+      chunkIndex: 0,
+      warnings: [],
+    });
+    sent.length = 0;
+
+    await internals.handleDesktopMessage(
+      desktopEnvelope(
+        'collect.task',
+        {
+          taskId,
+          platform: 'etsy',
+          action: 'search',
+          url: 'https://www.etsy.com/search?q=mug',
+          mode: 'resume',
+          attemptId: 'attempt-resume',
+          checkpoint: 'page:0',
+          leaseMs: 60_000,
+        },
+        taskId,
+      ),
+    );
+
+    const stored = await store.get(taskId);
+    expect(stored).toMatchObject({
+      status: 'accepted',
+      checkpoint: 'page:2',
+      recordsCollected: 1,
+      resultCount: 1,
+      attemptId: 'attempt-resume',
+      acceptedAt: RUNTIME_TIMESTAMP,
+    });
+    expect(stored?.error).toBeUndefined();
+    expect(stored?.errorCode).toBeUndefined();
+    expect(stored?.failure).toBeUndefined();
+    expect(await results.listByTask(taskId)).toHaveLength(1);
+    const accepted = sent.filter((message) => message.type === 'task.accepted');
+    expect(accepted).toHaveLength(1);
+    expect(accepted[0]?.payload).toMatchObject({
+      taskId,
+      attemptId: 'attempt-resume',
+      acceptedAt: RUNTIME_TIMESTAMP,
+    });
+    expect(kick).toHaveBeenCalledTimes(1);
+
+    await internals.handleDesktopMessage(
+      desktopEnvelope('collect.pause', { taskId }, taskId),
+    );
+  });
+
+  it('honours explicit rerun for a paused task and clears persisted results', async () => {
+    const { seams, internals, sent, store, results } = await createDesktopRuntime();
+    const kick = vi.fn(async () => undefined);
+    seams.scheduler = { kick, release: async () => undefined };
+    const taskId = 'task-rerun-paused';
+    await store.put({
+      taskId,
+      status: 'paused',
+      platform: 'etsy',
+      action: 'search',
+      url: 'https://www.etsy.com/search?q=mug',
+      checkpoint: 'page:2',
+      recordsCollected: 1,
+      resultCount: 1,
+      error: 'old failure',
+      errorCode: 'EXTRACTION_FAILED',
+      failure: {
+        code: 'EXTRACTION_FAILED',
+        kind: 'transient',
+        message: 'old failure',
+        stage: 'extracting',
+        retryable: true,
+        attempt: 1,
+      },
+      attemptId: 'attempt-old',
+      updatedAt: RUNTIME_TIMESTAMP,
+    });
+    await results.ingest({
+      taskId,
+      platform: 'etsy',
+      pageUrl: 'https://www.etsy.com/search?q=mug',
+      records: [{ platform: 'etsy', externalId: 'old' }],
+      extractedAt: RUNTIME_TIMESTAMP,
+      pageIndex: 0,
+      chunkIndex: 0,
+      warnings: [],
+    });
+    sent.length = 0;
+
+    await internals.handleDesktopMessage(
+      desktopEnvelope(
+        'collect.task',
+        {
+          taskId,
+          platform: 'etsy',
+          action: 'search',
+          url: 'https://www.etsy.com/search?q=mug',
+          mode: 'rerun',
+          attemptId: 'attempt-rerun',
+          leaseMs: 60_000,
+        },
+        taskId,
+      ),
+    );
+
+    const stored = await store.get(taskId);
+    expect(stored).toMatchObject({
+      status: 'accepted',
+      recordsCollected: 0,
+      resultCount: 0,
+      attemptId: 'attempt-rerun',
+      acceptedAt: RUNTIME_TIMESTAMP,
+    });
+    expect(stored?.checkpoint).toBeUndefined();
+    expect(stored?.error).toBeUndefined();
+    expect(stored?.errorCode).toBeUndefined();
+    expect(stored?.failure).toBeUndefined();
+    expect(await results.listByTask(taskId)).toEqual([]);
+    const accepted = sent.filter((message) => message.type === 'task.accepted');
+    expect(accepted).toHaveLength(1);
+    expect(accepted[0]?.payload).toMatchObject({
+      taskId,
+      attemptId: 'attempt-rerun',
+      acceptedAt: RUNTIME_TIMESTAMP,
+    });
+    expect(kick).toHaveBeenCalledTimes(1);
+
+    await internals.handleDesktopMessage(
+      desktopEnvelope('collect.pause', { taskId }, taskId),
+    );
+  });
+
   it('marks acknowledged results delivered and skips them on replay', async () => {
     const { internals, sent, store, results } = await createDesktopRuntime();
     const taskId = 'task-result-ack';

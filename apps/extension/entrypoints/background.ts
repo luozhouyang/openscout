@@ -633,6 +633,18 @@ export class ExtensionRuntime {
     });
 
     await recoverInterruptedTasks({ store: this.store, checkpoints: this.checkpoints });
+    // Recovered/queued tasks may wait behind another platform; restart their
+    // lease-refresh intervals on worker bootstrap, not only when they start.
+    for (const task of await this.store.list()) {
+      if (
+        (task.status === 'accepted' || task.status === 'running') &&
+        task.kind !== 'quick' &&
+        task.kind !== 'session' &&
+        shouldSendTaskEnvelope(task)
+      ) {
+        this.startHeartbeat(task.taskId);
+      }
+    }
     await this.schedules.reconcile(await this.store.list());
     await this.schedules.catchUp(180);
 
@@ -886,6 +898,10 @@ export class ExtensionRuntime {
   private publishTaskChange(task: TaskRecord): void {
     this.recordScheduleOutcome(task);
 
+    if (task.status === 'paused' || TERMINAL_TASK_STATUSES.has(task.status)) {
+      this.stopHeartbeat(task.taskId);
+    }
+
     if (task.status === 'accepted') {
       // A terminal task re-accepted by `rerunStep` (or a paused task resumed)
       // must be announced again so a fresh gateway promise is acknowledged.
@@ -896,8 +912,19 @@ export class ExtensionRuntime {
     if (!shouldSendTaskEnvelope(task)) {
       // Local schedules still want popup/options state, but the desktop never
       // saw their taskId and would drop accepted/progress/completed envelopes.
+      this.stopHeartbeat(task.taskId);
       void this.publish();
       return;
+    }
+
+    if (task.kind === 'quick' || task.kind === 'session') {
+      this.stopHeartbeat(task.taskId);
+    } else if (task.status === 'accepted' || task.status === 'running') {
+      // Start the lease-refresh interval as soon as the task is accepted so a
+      // queued task waiting behind another platform still heartbeats while it
+      // sits in the accepted queue. `startHeartbeat` is idempotent per task,
+      // so repeated transitions never leak duplicate intervals.
+      this.startHeartbeat(task.taskId);
     }
 
     if (task.status === 'completed' || task.status === 'failed') {
@@ -984,8 +1011,17 @@ export class ExtensionRuntime {
           await this.failTask(task.taskId, failure.message, failure.code, failure);
         });
       } finally {
-        this.stopHeartbeat(task.taskId);
         const latest = await this.store.get(task.taskId);
+        // A yielded review task returns to the accepted queue; keep its
+        // heartbeat alive while it waits behind higher-priority work. Only a
+        // terminal/paused/missing task loses its lease-refresh interval here.
+        if (
+          latest === undefined ||
+          latest.status === 'paused' ||
+          TERMINAL_TASK_STATUSES.has(latest.status)
+        ) {
+          this.stopHeartbeat(task.taskId);
+        }
         if (latest === undefined || TERMINAL_TASK_STATUSES.has(latest.status)) {
           await this.closeActiveTab(task.taskId);
         }
@@ -1027,9 +1063,16 @@ export class ExtensionRuntime {
 
   private async emitHeartbeat(taskId: string): Promise<void> {
     const task = await this.store.get(taskId);
+    if (task === undefined) {
+      this.stopHeartbeat(taskId);
+      return;
+    }
+    if (task.status === 'paused' || TERMINAL_TASK_STATUSES.has(task.status)) {
+      this.stopHeartbeat(taskId);
+      return;
+    }
     if (
-      task === undefined ||
-      task.status !== 'running' ||
+      (task.status !== 'running' && task.status !== 'accepted') ||
       task.kind === 'quick' ||
       task.kind === 'session' ||
       !shouldSendTaskEnvelope(task) ||
@@ -1340,12 +1383,15 @@ export class ExtensionRuntime {
             shouldSendTaskEnvelope(accepted) &&
             this.messenger !== null &&
             existing !== undefined &&
-            (existing.status === 'running' || existing.status === 'paused')
+            ((existing.status === 'running' && accepted.status === 'running') ||
+              accepted.status === 'paused')
           ) {
-            // Duplicate delivery of a task that is already running/paused does
-            // not traverse publishTaskChange's accepted branch, but every
-            // non-terminal collect.task must still re-acknowledge so the
-            // gateway's accept timeout cannot fire.
+            // Duplicate delivery of a task that is still running (or paused
+            // with a non-resume mode) does not traverse publishTaskChange's
+            // accepted branch; it must still re-acknowledge so the gateway's
+            // accept timeout cannot fire. A paused task resumed to accepted or
+            // a rerun running task already announced task.accepted via
+            // publishTaskChange.
             this.messenger.taskAccepted({
               ...accepted,
               ...(attemptId === undefined ? {} : { attemptId }),

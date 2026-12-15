@@ -297,6 +297,14 @@ export class TaskDispatcher {
     string,
     { phase: CollectionTaskHeartbeatPhase; pageIndex: number; attempt?: number; stage?: string }
   >();
+  /**
+   * Monotonic per-task run generation. Explicit reruns (and resuming a paused
+   * task with an old runner still unwinding) bump it so an in-flight runner
+   * cannot persist stale results/checkpoints over the reset task.
+   */
+  private readonly runGenerations = new Map<string, number>();
+  /** Serializes a rerun reset with the active runner's commit section. */
+  private readonly taskLocks = new Map<string, Promise<void>>();
 
   constructor(options: TaskDispatcherOptions) {
     this.store = options.store;
@@ -319,16 +327,110 @@ export class TaskDispatcher {
    * Idempotent accept keyed by `taskId`.
    *
    * - duplicate active tasks are returned and re-broadcast (acknowledgement);
-   * - `rerun` is the only path that deletes persisted results/checkpoints;
-   * - `resume` resets a failed task to accepted while preserving checkpoint
-   *   and results, clearing the previous error/failure.
+   * - `rerun` is the only path that deletes persisted results/checkpoints and
+   *   resets both terminal and nonterminal tasks to a fresh accepted pass;
+   * - `resume` resets a failed or paused task to accepted while preserving
+   *   checkpoint and results, clearing the previous error/failure.
    */
   async accept(input: AcceptTaskInput): Promise<TaskRecord> {
     const taskId = input.taskId ?? newId();
     const mode = input.mode ?? (input.rerun === true ? 'rerun' : 'resume');
     const existing = await this.store.get(taskId);
     if (existing !== undefined) {
+      const timestamp = this.now();
+
+      if (mode === 'rerun') {
+        // Explicit rerun wipes persisted results/checkpoints and restarts the
+        // task from page 0 for both terminal and nonterminal states. The reset
+        // is serialized with the runner's commit section inside the task lock,
+        // and the generation bump invalidates any in-flight runner so a stale
+        // page cannot write into the fresh pass.
+        const reset = await this.withTaskLock(taskId, async () => {
+          this.bumpGeneration(taskId);
+          await this.results?.deleteByTask(taskId);
+          await this.checkpoints?.delete(taskId);
+          const {
+            error: _error,
+            errorCode: _errorCode,
+            failure: _failure,
+            checkpoint: _checkpoint,
+            resultCount: _count,
+            attemptId: _attemptId,
+            acceptedAt: _acceptedAt,
+            ...rest
+          } = existing;
+          const fresh: TaskRecord = {
+            ...rest,
+            taskId,
+            status: 'accepted',
+            recordsCollected: 0,
+            resultCount: 0,
+            updatedAt: timestamp,
+            acceptedAt: timestamp,
+            ...(input.attemptId === undefined ? {} : { attemptId: input.attemptId }),
+            ...(input.checkpoint === undefined ? {} : { checkpoint: input.checkpoint }),
+          };
+          await this.store.put(fresh);
+          return fresh;
+        });
+        this.notify(reset);
+        return reset;
+      }
+
       if (!TERMINAL.has(existing.status)) {
+        if (mode === 'resume' && existing.status === 'paused') {
+          // A desktop lease-recovery retry sends mode:'resume' for a task
+          // that was paused by collect.pause. Re-accept the paused row so the
+          // scheduler picks it up again, preserving results and checkpoints
+          // and clearing the previous failure/error state.
+          const resumed = await this.withTaskLock(taskId, async () => {
+            const current = await this.store.get(taskId);
+            if (current === undefined) {
+              return undefined;
+            }
+            if (current.status !== 'paused') {
+              const updated: TaskRecord =
+                input.attemptId === undefined || input.attemptId === current.attemptId
+                  ? current
+                  : { ...current, attemptId: input.attemptId, updatedAt: timestamp };
+              if (updated !== current) {
+                await this.store.put(updated);
+              }
+              return updated;
+            }
+            this.bumpGeneration(taskId);
+            const {
+              error: _error,
+              errorCode: _errorCode,
+              failure: _failure,
+              acceptedAt: _acceptedAt,
+              ...rest
+            } = current;
+            const reset: TaskRecord = {
+              ...rest,
+              taskId,
+              status: 'accepted',
+              updatedAt: timestamp,
+              acceptedAt: timestamp,
+              ...(input.attemptId !== undefined
+                ? { attemptId: input.attemptId }
+                : current.attemptId === undefined
+                  ? {}
+                  : { attemptId: current.attemptId }),
+              ...(current.checkpoint !== undefined || input.checkpoint === undefined
+                ? {}
+                : { checkpoint: input.checkpoint }),
+            };
+            await this.store.put(reset);
+            return reset;
+          });
+          if (resumed === undefined) {
+            return existing;
+          }
+          this.notify(resumed);
+          return resumed;
+        }
+
         // Duplicate delivery of an active task: re-acknowledge without
         // restarting or discarding progress. A fresh delivery attempt id is
         // remembered so accepted/heartbeat/failed events echo the desktop's
@@ -336,47 +438,12 @@ export class TaskDispatcher {
         const updated: TaskRecord =
           input.attemptId === undefined || input.attemptId === existing.attemptId
             ? existing
-            : { ...existing, attemptId: input.attemptId, updatedAt: this.now() };
+            : { ...existing, attemptId: input.attemptId, updatedAt: timestamp };
         if (updated !== existing) {
           await this.store.put(updated);
         }
         this.notify(updated);
         return updated;
-      }
-
-      const timestamp = this.now();
-      if (mode === 'rerun') {
-        // A terminal id is restarted only with an explicit rerun semantic
-        // (new protocol `mode: 'rerun'` or legacy `rerun: true`). Plain
-        // duplicate `collect.task` deliveries return the finished task
-        // unchanged so a lost envelope cannot re-scrape a completed
-        // collection.
-        await this.results?.deleteByTask(taskId);
-        await this.checkpoints?.delete(taskId);
-        const {
-          error: _error,
-          errorCode: _errorCode,
-          failure: _failure,
-          checkpoint: _checkpoint,
-          resultCount: _count,
-          attemptId: _attemptId,
-          acceptedAt: _acceptedAt,
-          ...rest
-        } = existing;
-        const reset: TaskRecord = {
-          ...rest,
-          taskId,
-          status: 'accepted',
-          recordsCollected: 0,
-          resultCount: 0,
-          updatedAt: timestamp,
-          acceptedAt: timestamp,
-          ...(input.attemptId === undefined ? {} : { attemptId: input.attemptId }),
-          ...(input.checkpoint === undefined ? {} : { checkpoint: input.checkpoint }),
-        };
-        await this.store.put(reset);
-        this.notify(reset);
-        return reset;
       }
 
       if (mode === 'resume' && existing.status === 'failed') {
@@ -527,6 +594,7 @@ export class TaskDispatcher {
       return this.store.get(taskId);
     }
 
+    const generation = this.generationOf(taskId);
     const task = await this.store.get(taskId);
     if (task === undefined || STOPPED.has(task.status)) {
       return task;
@@ -535,19 +603,23 @@ export class TaskDispatcher {
     this.running.add(taskId);
     try {
       if (task.status === 'accepted') {
-        const running = await this.markRunning(taskId);
+        const running = await this.runCommit(taskId, generation, () => this.markRunning(taskId));
         if (running === undefined) {
           return this.store.get(taskId);
         }
       }
-      await this.execute(taskId);
+      await this.execute(taskId, generation);
     } catch (error) {
       if (error instanceof TaskStoppedError) {
         return this.store.get(taskId);
       }
 
       const current = await this.store.get(taskId);
-      if (current === undefined || STOPPED.has(current.status)) {
+      if (
+        current === undefined ||
+        STOPPED.has(current.status) ||
+        !this.isCurrentGeneration(taskId, generation)
+      ) {
         return current;
       }
 
@@ -559,13 +631,69 @@ export class TaskDispatcher {
         ...(current.platform === undefined ? {} : { platform: current.platform }),
         taskId,
       });
-      await this.failOnce(taskId, failure.message, failure.code, failure);
+      try {
+        await this.runCommit(taskId, generation, async () => {
+          await this.failOnce(taskId, failure.message, failure.code, failure);
+        });
+      } catch (commitError) {
+        if (commitError instanceof TaskStoppedError) {
+          return this.store.get(taskId);
+        }
+        throw commitError;
+      }
     } finally {
       this.running.delete(taskId);
       this.runStates.delete(taskId);
     }
 
     return this.store.get(taskId);
+  }
+
+  private bumpGeneration(taskId: string): void {
+    this.runGenerations.set(taskId, this.generationOf(taskId) + 1);
+  }
+
+  private generationOf(taskId: string): number {
+    return this.runGenerations.get(taskId) ?? 0;
+  }
+
+  private isCurrentGeneration(taskId: string, generation: number): boolean {
+    return this.generationOf(taskId) === generation;
+  }
+
+  /** Serializes task-scoped writes (rerun reset vs runner commits). */
+  private async withTaskLock<T>(taskId: string, operation: () => Promise<T>): Promise<T> {
+    const previous = this.taskLocks.get(taskId) ?? Promise.resolve();
+    const next = previous.then(operation, operation);
+    const tail = next.then(
+      () => undefined,
+      () => undefined,
+    );
+    this.taskLocks.set(taskId, tail);
+    try {
+      return await next;
+    } finally {
+      if (this.taskLocks.get(taskId) === tail) {
+        this.taskLocks.delete(taskId);
+      }
+    }
+  }
+
+  /**
+   * Runs a persistence section only while the caller's run generation is
+   * current. A superseded runner throws TaskStoppedError without writing.
+   */
+  private async runCommit<T>(
+    taskId: string,
+    generation: number,
+    operation: () => Promise<T>,
+  ): Promise<T> {
+    return this.withTaskLock(taskId, async () => {
+      if (!this.isCurrentGeneration(taskId, generation)) {
+        throw new TaskStoppedError();
+      }
+      return operation();
+    });
   }
 
   /** Current phase/page position for one active run, if any. */
@@ -646,7 +774,7 @@ export class TaskDispatcher {
     return this.store.list();
   }
 
-  private async execute(taskId: string): Promise<void> {
+  private async execute(taskId: string, generation: number): Promise<void> {
     const initial = await this.store.get(taskId);
     if (initial === undefined) {
       return;
@@ -683,27 +811,35 @@ export class TaskDispatcher {
 
     try {
       if (resume?.done === true || isDoneCheckpoint(initial.checkpoint)) {
-        await this.finishRunnable(taskId);
+        await this.finishRunnable(taskId, generation);
         return;
       }
 
       for (;;) {
+        if (!this.isCurrentGeneration(taskId, generation)) {
+          return;
+        }
         const current = await this.store.get(taskId);
         if (current === undefined || STOPPED.has(current.status)) {
+          return;
+        }
+        if (!this.isCurrentGeneration(taskId, generation)) {
           return;
         }
 
         // Yield between pages, never mid-page: the previous page's records and
         // checkpoint are already committed, so re-queueing is replay-safe.
         if (this.shouldYield !== undefined && (await this.shouldYield(current))) {
-          const requeued = await this.store.mutate(taskId, (latest) =>
-            latest.status === 'running' || latest.status === 'accepted'
-              ? { ...latest, status: 'accepted', updatedAt: this.now() }
-              : null,
-          );
-          if (requeued.changed && requeued.record !== undefined) {
-            this.notify({ ...requeued.record, taskId });
-          }
+          await this.runCommit(taskId, generation, async () => {
+            const requeued = await this.store.mutate(taskId, (latest) =>
+              latest.status === 'running' || latest.status === 'accepted'
+                ? { ...latest, status: 'accepted', updatedAt: this.now() }
+                : null,
+            );
+            if (requeued.changed && requeued.record !== undefined) {
+              this.notify({ ...requeued.record, taskId });
+            }
+          });
           return;
         }
 
@@ -712,11 +848,13 @@ export class TaskDispatcher {
         const maxPages = current.maxPages ?? this.maxPages;
         if (pageIndex >= maxPages) {
           const lastPage = Math.max(0, pageIndex - 1);
-          await manager?.commitDone(taskId, lastPage, { url });
-          const progress = await this.recordProgress(taskId, {
-            recordsCollected: collected,
-            resultCount,
-            checkpoint: encodeDoneCheckpoint(lastPage),
+          const progress = await this.runCommit(taskId, generation, async () => {
+            await manager?.commitDone(taskId, lastPage, { url });
+            return this.recordProgress(taskId, {
+              recordsCollected: collected,
+              resultCount,
+              checkpoint: encodeDoneCheckpoint(lastPage),
+            });
           });
           if (progress !== undefined && STOPPED.has(progress.status)) {
             return;
@@ -725,17 +863,21 @@ export class TaskDispatcher {
         }
 
         if (current.status === 'accepted') {
-          const running = await this.markRunning(taskId);
+          const running = await this.runCommit(taskId, generation, () =>
+            this.markRunning(taskId),
+          );
           if (running === undefined) {
             return;
           }
         }
         if (current.maxItems !== undefined && collected >= current.maxItems) {
-          await manager?.commitDone(taskId, Math.max(0, pageIndex - 1), { url });
-          const progress = await this.recordProgress(taskId, {
-            recordsCollected: collected,
-            resultCount,
-            checkpoint: encodeDoneCheckpoint(Math.max(0, pageIndex - 1)),
+          const progress = await this.runCommit(taskId, generation, async () => {
+            await manager?.commitDone(taskId, Math.max(0, pageIndex - 1), { url });
+            return this.recordProgress(taskId, {
+              recordsCollected: collected,
+              resultCount,
+              checkpoint: encodeDoneCheckpoint(Math.max(0, pageIndex - 1)),
+            });
           });
           if (progress !== undefined && STOPPED.has(progress.status)) {
             return;
@@ -760,13 +902,15 @@ export class TaskDispatcher {
           (await this.results.get(`${taskId}:${pageIndex}:0`)) !== undefined
         ) {
           if (persistedDecision.done) {
-            await manager?.commitDone(taskId, pageIndex, {
-              url: persistedDecision.pageUrl ?? url,
-            });
-            const progress = await this.recordProgress(taskId, {
-              recordsCollected: collected,
-              resultCount,
-              checkpoint: encodeDoneCheckpoint(pageIndex),
+            const progress = await this.runCommit(taskId, generation, async () => {
+              await manager?.commitDone(taskId, pageIndex, {
+                url: persistedDecision.pageUrl ?? url,
+              });
+              return this.recordProgress(taskId, {
+                recordsCollected: collected,
+                resultCount,
+                checkpoint: encodeDoneCheckpoint(pageIndex),
+              });
             });
             if (progress !== undefined && STOPPED.has(progress.status)) {
               return;
@@ -784,14 +928,16 @@ export class TaskDispatcher {
           if (hasPersistedNext && decisionNext > pageIndex) {
             const nextCursor =
               persistedDecision.nextCheckpoint ?? encodePageCheckpoint(decisionNext);
-            await manager?.commitPage(taskId, decisionNext, {
-              cursor: nextCursor,
-              url: persistedDecision.nextUrl ?? persistedDecision.pageUrl ?? url,
-            });
-            const progress = await this.recordProgress(taskId, {
-              recordsCollected: collected,
-              resultCount,
-              checkpoint: nextCursor,
+            const progress = await this.runCommit(taskId, generation, async () => {
+              await manager?.commitPage(taskId, decisionNext, {
+                cursor: nextCursor,
+                url: persistedDecision.nextUrl ?? persistedDecision.pageUrl ?? url,
+              });
+              return this.recordProgress(taskId, {
+                recordsCollected: collected,
+                resultCount,
+                checkpoint: nextCursor,
+              });
             });
             if (progress !== undefined && STOPPED.has(progress.status)) {
               return;
@@ -803,13 +949,15 @@ export class TaskDispatcher {
           }
         }
 
-        await manager?.beginPage(taskId, pageIndex, {
-          url,
-          ...(cursor === undefined ? {} : { cursor }),
+        await this.runCommit(taskId, generation, async () => {
+          await manager?.beginPage(taskId, pageIndex, {
+            url,
+            ...(cursor === undefined ? {} : { cursor }),
+          });
         });
 
         this.updateRunState(taskId, { phase: 'waiting_pacing', pageIndex });
-        const result = await this.extractWithRetry(taskId, {
+        const result = await this.extractWithRetry(taskId, generation, {
           task: current,
           taskId,
           platform: (current.platform ?? 'etsy') as CollectPlatform,
@@ -886,61 +1034,64 @@ export class TaskDispatcher {
 
         // Write the pagination decision before the chunk. A crash between the
         // two writes is recovered by re-extracting this page (same pageIndex),
-        // never by inventing `page:N+1`.
-        await manager?.saveDecision(taskId, pageIndex, decision, {
-          cursor,
-          url: pageUrl,
-        });
-
+        // never by inventing `page:N+1`. The whole commit runs under the task
+        // lock so an explicit rerun cannot interleave its reset.
         // Legacy tasks may carry an action outside the contract enum; omitting
         // it preserves the old listing behavior instead of poisoning the
         // collect.result payload (which the desktop would reject wholesale).
         const resultAction = collectActionOf(current.action);
-
-        if (this.results !== undefined) {
-          const outcome = await this.results.ingest({
-            taskId,
-            platform: current.platform ?? 'unknown',
-            pageUrl,
-            records: pageRecords,
-            extractedAt,
-            pageIndex,
-            chunkIndex: result.chunkIndex ?? 0,
-            warnings: result.warnings ?? [],
-            ...(result.totalChunks === undefined ? {} : { totalChunks: result.totalChunks }),
-            ...(decision.nextCheckpoint === undefined
-              ? {}
-              : { checkpoint: decision.nextCheckpoint }),
-            ...(resultAction === undefined ? {} : { action: resultAction }),
-            ...(result.authState === undefined ? {} : { authState: result.authState }),
-          });
-          collected = outcome.recordsCollected;
-          resultCount = outcome.resultCount;
-          this.onResult?.(outcome);
-        } else {
-          collected += pageRecords.length;
-          resultCount += 1;
-        }
-
         const resumeCursor = done
           ? encodeDoneCheckpoint(pageIndex)
           : (result.nextCheckpoint ?? encodePageCheckpoint(nextPage));
-        if (done) {
-          await manager?.commitDone(taskId, pageIndex, {
-            url: result.nextUrl ?? pageUrl,
+        const stoppedDuringCommit = await this.runCommit(taskId, generation, async () => {
+          await manager?.saveDecision(taskId, pageIndex, decision, {
+            cursor,
+            url: pageUrl,
           });
-        } else {
-          await manager?.commitPage(taskId, nextPage, {
-            url: result.nextUrl ?? pageUrl,
-            cursor: result.nextCheckpoint ?? encodePageCheckpoint(nextPage),
+
+          if (this.results !== undefined) {
+            const outcome = await this.results.ingest({
+              taskId,
+              platform: current.platform ?? 'unknown',
+              pageUrl,
+              records: pageRecords,
+              extractedAt,
+              pageIndex,
+              chunkIndex: result.chunkIndex ?? 0,
+              warnings: result.warnings ?? [],
+              ...(result.totalChunks === undefined ? {} : { totalChunks: result.totalChunks }),
+              ...(decision.nextCheckpoint === undefined
+                ? {}
+                : { checkpoint: decision.nextCheckpoint }),
+              ...(resultAction === undefined ? {} : { action: resultAction }),
+              ...(result.authState === undefined ? {} : { authState: result.authState }),
+            });
+            collected = outcome.recordsCollected;
+            resultCount = outcome.resultCount;
+            this.onResult?.(outcome);
+          } else {
+            collected += pageRecords.length;
+            resultCount += 1;
+          }
+
+          if (done) {
+            await manager?.commitDone(taskId, pageIndex, {
+              url: result.nextUrl ?? pageUrl,
+            });
+          } else {
+            await manager?.commitPage(taskId, nextPage, {
+              url: result.nextUrl ?? pageUrl,
+              cursor: result.nextCheckpoint ?? encodePageCheckpoint(nextPage),
+            });
+          }
+          const progress = await this.recordProgress(taskId, {
+            recordsCollected: collected,
+            resultCount,
+            checkpoint: resumeCursor,
           });
-        }
-        const progress = await this.recordProgress(taskId, {
-          recordsCollected: collected,
-          resultCount,
-          checkpoint: resumeCursor,
+          return progress === undefined || STOPPED.has(progress.status);
         });
-        if (progress === undefined || STOPPED.has(progress.status)) {
+        if (stoppedDuringCommit) {
           return;
         }
         if (done) {
@@ -954,7 +1105,7 @@ export class TaskDispatcher {
         this.updateRunState(taskId, { phase: 'navigating', pageIndex });
       }
 
-      await this.finishRunnable(taskId);
+      await this.finishRunnable(taskId, generation);
     } catch (error) {
       if (error instanceof TaskStoppedError) {
         return;
@@ -963,15 +1114,18 @@ export class TaskDispatcher {
     }
   }
 
-  private async finishRunnable(taskId: string): Promise<void> {
-    const current = await this.store.get(taskId);
-    if (current?.status === 'running' || current?.status === 'accepted') {
-      await this.completeOnce(taskId);
-    }
+  private async finishRunnable(taskId: string, generation: number): Promise<void> {
+    await this.runCommit(taskId, generation, async () => {
+      const current = await this.store.get(taskId);
+      if (current?.status === 'running' || current?.status === 'accepted') {
+        await this.completeOnce(taskId);
+      }
+    });
   }
 
   private async extractWithRetry(
     taskId: string,
+    generation: number,
     input: ExtractPageInput,
   ): Promise<ExtractPageResult> {
     const extract = this.extract;
@@ -981,6 +1135,9 @@ export class TaskDispatcher {
 
     let attempt = 0;
     for (;;) {
+      if (!this.isCurrentGeneration(taskId, generation)) {
+        throw new TaskStoppedError();
+      }
       attempt += 1;
       this.updateRunState(taskId, {
         phase: 'waiting_pacing',
@@ -992,6 +1149,9 @@ export class TaskDispatcher {
       // bypass pacing. A rejection here is terminal for the page and is not
       // recorded as an extraction failure.
       await this.beforePage?.(input);
+      if (!this.isCurrentGeneration(taskId, generation)) {
+        throw new TaskStoppedError();
+      }
       this.updateRunState(taskId, {
         phase: 'extracting',
         pageIndex: input.pageIndex,
@@ -999,21 +1159,45 @@ export class TaskDispatcher {
         stage: 'extracting',
       });
       try {
-        return await extract(input);
+        const result = await extract(input);
+        if (!this.isCurrentGeneration(taskId, generation)) {
+          throw new TaskStoppedError();
+        }
+        return result;
       } catch (error) {
+        if (error instanceof TaskStoppedError) {
+          throw error;
+        }
+        if (!this.isCurrentGeneration(taskId, generation)) {
+          throw new TaskStoppedError();
+        }
         // Only an attempt that actually reached the platform can produce a
         // shared cooldown / requires-user state.
         await this.afterPageFailure?.(input, error);
+        if (!this.isCurrentGeneration(taskId, generation)) {
+          throw new TaskStoppedError();
+        }
         const current = await this.store.get(taskId);
-        if (current === undefined || STOPPED.has(current.status)) {
+        if (
+          current === undefined ||
+          STOPPED.has(current.status) ||
+          !this.isCurrentGeneration(taskId, generation)
+        ) {
           throw new TaskStoppedError();
         }
         if (attempt >= this.maxAttempts || !isRetryable(error)) {
           throw error;
         }
         await this.sleep(this.retryBaseDelayMs * 2 ** (attempt - 1));
+        if (!this.isCurrentGeneration(taskId, generation)) {
+          throw new TaskStoppedError();
+        }
         const afterWait = await this.store.get(taskId);
-        if (afterWait === undefined || STOPPED.has(afterWait.status)) {
+        if (
+          afterWait === undefined ||
+          STOPPED.has(afterWait.status) ||
+          !this.isCurrentGeneration(taskId, generation)
+        ) {
           throw new TaskStoppedError();
         }
       }

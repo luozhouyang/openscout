@@ -104,6 +104,38 @@ describe('buildCollectionFailure', () => {
     });
   });
 
+  it('maps explicit non-retryable transient failures to permanent while preserving code', () => {
+    expect(
+      buildCollectionFailure(
+        new AppError('EXTRACTION_FAILED', 'not retryable', { retryable: false }),
+      ),
+    ).toMatchObject({
+      code: 'EXTRACTION_FAILED',
+      kind: 'permanent',
+      retryable: false,
+    });
+    expect(
+      buildCollectionFailure(
+        new AppError('BROWSER_DISCONNECTED', 'tab closed permanently', { retryable: false }),
+      ),
+    ).toMatchObject({
+      code: 'BROWSER_DISCONNECTED',
+      kind: 'permanent',
+      retryable: false,
+    });
+    expect(
+      buildCollectionFailure({
+        code: 'INGESTION_FAILED',
+        message: 'chunk rejected permanently',
+        retryable: false,
+      }),
+    ).toMatchObject({
+      code: 'INGESTION_FAILED',
+      kind: 'permanent',
+      retryable: false,
+    });
+  });
+
   it('falls back to a stable message, stage and attempt', () => {
     const failure = buildCollectionFailure('plain failure');
     expect(CollectionFailureSchema.safeParse(failure).success).toBe(true);

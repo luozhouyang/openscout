@@ -99,7 +99,10 @@ function classify(
     return { kind: 'needs_user', retryable: false };
   }
   if (code === 'INGESTION_FAILED') {
-    return { kind: 'ingestion', retryable: retryableFlag !== false };
+    if (retryableFlag === false) {
+      return { kind: 'permanent', retryable: false };
+    }
+    return { kind: 'ingestion', retryable: true };
   }
   if (INVALID_INPUT_CODES.has(code)) {
     return { kind: 'invalid_input', retryable: false };
@@ -108,7 +111,12 @@ function classify(
     return { kind: 'permanent', retryable: false };
   }
   if (TRANSIENT_CODES.has(code)) {
-    return { kind: 'transient', retryable: retryableFlag !== false };
+    // The desktop retry policy switches on `kind`; an explicit
+    // `retryable: false` must become permanent so it is not auto-retried.
+    if (retryableFlag === false) {
+      return { kind: 'permanent', retryable: false };
+    }
+    return { kind: 'transient', retryable: true };
   }
   if (retryableFlag === false) {
     return { kind: 'permanent', retryable: false };

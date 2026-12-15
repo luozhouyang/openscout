@@ -162,6 +162,232 @@ describe('TaskDispatcher', () => {
     expect(await checkpoints.get(taskId)).toBeUndefined();
   });
 
+  it('resumes a paused task preserving results/checkpoint and clearing failure state', async () => {
+    const results = await ResultStore.open('dispatcher-test');
+    const checkpoints = await CheckpointStore.open('dispatcher-test');
+    const taskId = 'resume-paused';
+    const failure = {
+      code: 'RATE_LIMITED',
+      kind: 'rate_limited' as const,
+      message: 'slow down',
+      stage: 'pacing',
+      retryable: true,
+      retryAfterMs: 5_000,
+      attempt: 1,
+    };
+    await store.put({
+      taskId,
+      status: 'paused',
+      platform: 'etsy',
+      action: 'search',
+      url: 'https://www.etsy.com/search?q=art',
+      checkpoint: 'page:2',
+      recordsCollected: 1,
+      resultCount: 1,
+      error: 'paused after a failure',
+      errorCode: 'RATE_LIMITED',
+      failure,
+      attemptId: 'attempt-old',
+      acceptedAt: '2026-12-06T00:00:00.000Z',
+      updatedAt: NOW,
+    });
+    await results.ingest({
+      taskId,
+      platform: 'etsy',
+      pageUrl: 'https://www.etsy.com/search?q=art',
+      records: [{ platform: 'etsy', externalId: 'a' }],
+      extractedAt: NOW,
+      pageIndex: 0,
+      chunkIndex: 0,
+      warnings: [],
+    });
+    await checkpoints.save({ taskId, updatedAt: NOW, pageIndex: 2, cursor: 'page:2' });
+
+    const notifications: TaskRecord[] = [];
+    const runner = new TaskDispatcher({
+      store,
+      results,
+      checkpoints,
+      now: () => NOW,
+      onChange: (task) => {
+        notifications.push(task);
+      },
+    });
+
+    const resumed = await runner.accept({
+      ...input(taskId),
+      mode: 'resume',
+      attemptId: 'attempt-new',
+      checkpoint: 'page:0',
+    });
+
+    expect(resumed).toMatchObject({
+      status: 'accepted',
+      recordsCollected: 1,
+      resultCount: 1,
+      checkpoint: 'page:2',
+      attemptId: 'attempt-new',
+      acceptedAt: NOW,
+      updatedAt: NOW,
+    });
+    expect(resumed.error).toBeUndefined();
+    expect(resumed.errorCode).toBeUndefined();
+    expect(resumed.failure).toBeUndefined();
+    expect(notifications).toHaveLength(1);
+    expect(notifications[0]).toMatchObject({ status: 'accepted', attemptId: 'attempt-new' });
+    expect(await results.listByTask(taskId)).toHaveLength(1);
+    expect(await checkpoints.get(taskId)).toMatchObject({ pageIndex: 2, cursor: 'page:2' });
+  });
+
+  it('explicit rerun resets paused and accepted tasks and clears results/checkpoints', async () => {
+    const results = await ResultStore.open('dispatcher-test');
+    const checkpoints = await CheckpointStore.open('dispatcher-test');
+    const runner = new TaskDispatcher({
+      store,
+      results,
+      checkpoints,
+      now: () => NOW,
+    });
+
+    for (const status of ['paused', 'accepted'] as const) {
+      const taskId = `rerun-${status}`;
+      const failure = {
+        code: 'EXTRACTION_FAILED',
+        kind: 'transient' as const,
+        message: 'old failure',
+        stage: 'extracting',
+        retryable: true,
+        attempt: 1,
+      };
+      await store.put({
+        taskId,
+        status,
+        platform: 'etsy',
+        action: 'search',
+        url: 'https://www.etsy.com/search?q=art',
+        checkpoint: 'page:2',
+        recordsCollected: 3,
+        resultCount: 1,
+        error: 'old failure',
+        errorCode: 'EXTRACTION_FAILED',
+        failure,
+        attemptId: 'attempt-old',
+        updatedAt: NOW,
+      });
+      await results.ingest({
+        taskId,
+        platform: 'etsy',
+        pageUrl: 'https://www.etsy.com/search?q=art',
+        records: [{ platform: 'etsy', externalId: 'a' }],
+        extractedAt: NOW,
+        pageIndex: 0,
+        chunkIndex: 0,
+        warnings: [],
+      });
+      await checkpoints.save({ taskId, updatedAt: NOW, pageIndex: 2, cursor: 'page:2' });
+
+      const reset = await runner.accept({
+        ...input(taskId),
+        mode: 'rerun',
+        attemptId: 'attempt-new',
+      });
+
+      expect(reset).toMatchObject({
+        taskId,
+        status: 'accepted',
+        recordsCollected: 0,
+        resultCount: 0,
+        attemptId: 'attempt-new',
+        acceptedAt: NOW,
+        updatedAt: NOW,
+      });
+      expect(reset.checkpoint).toBeUndefined();
+      expect(reset.error).toBeUndefined();
+      expect(reset.errorCode).toBeUndefined();
+      expect(reset.failure).toBeUndefined();
+      expect(await results.listByTask(taskId)).toEqual([]);
+      expect(await checkpoints.get(taskId)).toBeUndefined();
+    }
+  });
+
+  it('rerun while running invalidates the old runner so it cannot write into the reset pass', async () => {
+    const results = await ResultStore.open('dispatcher-test');
+    const checkpoints = await CheckpointStore.open('dispatcher-test');
+    const taskId = 'rerun-running';
+    let signalStarted: (() => void) | undefined;
+    const started = new Promise<void>((resolve) => {
+      signalStarted = resolve;
+    });
+    let releaseExtract: (() => void) | undefined;
+    const extract = vi.fn(async () => {
+      signalStarted?.();
+      await new Promise<void>((resolve) => {
+        releaseExtract = resolve;
+      });
+      return {
+        records: [{ platform: 'etsy', externalId: 'stale' }],
+        warnings: [],
+        nextCheckpoint: 'page:1',
+      };
+    });
+    await store.put({
+      taskId,
+      status: 'accepted',
+      platform: 'etsy',
+      action: 'search',
+      url: 'https://www.etsy.com/search?q=art',
+      checkpoint: 'page:1',
+      recordsCollected: 1,
+      resultCount: 1,
+      attemptId: 'attempt-old',
+      updatedAt: NOW,
+    });
+    await results.ingest({
+      taskId,
+      platform: 'etsy',
+      pageUrl: 'https://www.etsy.com/search?q=art',
+      records: [{ platform: 'etsy', externalId: 'old' }],
+      extractedAt: NOW,
+      pageIndex: 0,
+      chunkIndex: 0,
+      warnings: [],
+    });
+    await checkpoints.save({ taskId, updatedAt: NOW, pageIndex: 1, cursor: 'page:1' });
+    const runner = new TaskDispatcher({
+      store,
+      results,
+      checkpoints,
+      now: () => NOW,
+      extract,
+    });
+
+    const oldRun = runner.run(taskId);
+    await started;
+    expect((await store.get(taskId))?.status).toBe('running');
+
+    const reset = await runner.accept({
+      ...input(taskId),
+      mode: 'rerun',
+      attemptId: 'attempt-new',
+    });
+    expect(reset).toMatchObject({
+      status: 'accepted',
+      recordsCollected: 0,
+      resultCount: 0,
+      attemptId: 'attempt-new',
+    });
+    expect(reset.checkpoint).toBeUndefined();
+    expect(await results.listByTask(taskId)).toEqual([]);
+    expect(await checkpoints.get(taskId)).toBeUndefined();
+
+    releaseExtract?.();
+    const afterOldRun = await oldRun;
+    expect(afterOldRun).toMatchObject({ status: 'accepted', recordsCollected: 0 });
+    expect(await results.listByTask(taskId)).toEqual([]);
+    expect(await checkpoints.get(taskId)).toBeUndefined();
+    expect((await store.get(taskId))?.checkpoint).toBeUndefined();
+  });
+
   it('stores a structured failure for extraction errors', async () => {
     await store.put({
       taskId: 'structured-fail',
