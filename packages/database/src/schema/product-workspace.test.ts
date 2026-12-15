@@ -48,4 +48,24 @@ describe('product workspace schema', () => {
     expect(columns('profit_scenarios')).toContain('product_id');
     expect(columns('research_reports')).toContain('product_ids_json');
   });
+
+  it('creates keyword research tables and the product_keywords source kind', () => {
+    expect(tables()).toEqual(
+      expect.arrayContaining([
+        'keyword_serp_snapshots',
+        'keyword_serp_results',
+        'keyword_metric_estimates',
+      ]),
+    );
+    expect(columns('product_keywords')).toContain('source_kind');
+    expect(columns('keyword_serp_snapshots')).toEqual(
+      expect.arrayContaining(['keyword_id', 'platform_id', 'observed_at', 'source_task_id']),
+    );
+    expect(columns('keyword_serp_results')).toEqual(
+      expect.arrayContaining(['snapshot_id', 'position', 'result_type', 'listing_id']),
+    );
+    expect(columns('keyword_metric_estimates')).toEqual(
+      expect.arrayContaining(['keyword_id', 'metric', 'value', 'source_id', 'method']),
+    );
+  });
 });

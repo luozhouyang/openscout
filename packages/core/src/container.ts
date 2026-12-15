@@ -11,7 +11,9 @@ import {
   createDatabase,
   DiscoveryRunRepository,
   EvidenceRepository,
+  KeywordMetricEstimateRepository,
   KeywordRepository,
+  KeywordSerpRepository,
   ListingRepository,
   MatchRepository,
   NicheRepository,
@@ -84,6 +86,7 @@ import { DiscoveryService } from './services/discovery-service.ts';
 import { syncPlatformCatalogue } from './services/platform-catalogue.ts';
 import { EntryStrategyService } from './services/entry-strategy-service.ts';
 import { KeywordBackfillService } from './services/keyword-backfill-service.ts';
+import { KeywordService } from './services/keyword-service.ts';
 import { KeywordTrendService } from './services/keyword-trend-service.ts';
 import { ProductAnalysisService } from './services/product-analysis-service.ts';
 import { ProductReportService } from './services/product-report-service.ts';
@@ -207,6 +210,8 @@ export interface CoreRepositories {
   collectionChunks: CollectionChunkRepository;
   discoveryRuns: DiscoveryRunRepository;
   evidence: EvidenceRepository;
+  keywordMetricEstimates: KeywordMetricEstimateRepository;
+  keywordSerp: KeywordSerpRepository;
   keywords: KeywordRepository;
   listings: ListingRepository;
   niches: NicheRepository;
@@ -253,6 +258,8 @@ export interface CoreContainer {
   /** Local-data aggregation behind the dashboard summary. */
   dashboard: DashboardService;
   keywordBackfill: KeywordBackfillService;
+  /** Keyword library, product keywords and search-results snapshots. */
+  keywordService: KeywordService;
   /** Evidence-backed keyword/trend observation writer and reader. */
   keywordTrendService: KeywordTrendService;
   /** Evidence-backed dimension assessments and opportunity score recomputation. */
@@ -311,6 +318,7 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
     // search-ingest callback only runs after a task has been dispatched, so a
     // late-bound reference is safe and avoids reordering the container.
     let productServiceRef: ProductService | undefined;
+    let keywordServiceRef: KeywordService | undefined;
     let reviewAnalysisServiceRef: ReviewAnalysisService | undefined;
     const collectionService = new CollectionService({
       database,
@@ -331,12 +339,24 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
       onReviewsIngested: (batch) => {
         reviewAnalysisServiceRef?.handleReviewsIngested(batch);
       },
+      keywordSnapshots: {
+        recordSearchSnapshot: (input) => keywordServiceRef?.recordSearchSnapshot(input),
+      },
     });
 
     const repositories: CoreRepositories = {
       collectionChunks: new CollectionChunkRepository(database.db),
       discoveryRuns: new DiscoveryRunRepository(database.db),
       evidence: new EvidenceRepository(database.db),
+      keywordMetricEstimates: new KeywordMetricEstimateRepository(
+        database.db,
+        options.now === undefined ? undefined : () => options.now!().toISOString(),
+      ),
+      keywordSerp: new KeywordSerpRepository(
+        database.db,
+        options.createId ?? newId,
+        options.now === undefined ? undefined : () => options.now!().toISOString(),
+      ),
       keywords: new KeywordRepository(database.db),
       listings: new ListingRepository(database.db),
       niches: new NicheRepository(database.db),
@@ -361,6 +381,19 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
       socialTrends: new SocialTrendRepository(database.db),
       tracking: new TrackingRepository(database.db),
     };
+
+    const keywordService = new KeywordService({
+      keywords: repositories.keywords,
+      serp: repositories.keywordSerp,
+      metrics: repositories.keywordMetricEstimates,
+      products: repositories.products,
+      links: repositories.productLinks,
+      listings: repositories.listings,
+      evidence: repositories.evidence,
+      ...(options.createId === undefined ? {} : { createId: options.createId }),
+      ...(options.now === undefined ? {} : { now: () => options.now!().toISOString() }),
+    });
+    keywordServiceRef = keywordService;
 
     // Publish the registered marketplaces into the local catalogue so the
     // settings page is never empty on a fresh install. `ensure` keeps an
@@ -602,6 +635,7 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
       tracking,
       dashboard,
       keywordBackfill,
+      keywordService,
       keywordTrendService,
       opportunityScoring,
       productAnalysis,

@@ -41,6 +41,7 @@ import { AppError, newId } from '@product-scout/shared';
 import { SqliteTaskStore, type TaskStore } from '@product-scout/task-engine';
 
 import type { EventBus } from '../events/event-bus.ts';
+import type { RecordSearchSnapshotInput } from './keyword-service.ts';
 import type { CollectedReviewBatch } from './review-analysis-service.ts';
 
 /**
@@ -135,6 +136,13 @@ export interface CollectionTransport {
   sendControl?(request: CollectionControlRequest): Promise<void>;
 }
 
+interface SearchIngestContext {
+  term: string;
+  taskId: string;
+  pageIndex: number;
+  marketId?: string | undefined;
+}
+
 /** Listings just persisted by a search collection task. */
 export interface CollectedListingBatch {
   taskId: string;
@@ -142,6 +150,12 @@ export interface CollectedListingBatch {
   term: string;
   marketId?: string | undefined;
   listingExternalIds: string[];
+}
+
+export interface KeywordSnapshotsPort {
+  recordSearchSnapshot(
+    input: RecordSearchSnapshotInput,
+  ): { snapshotId: string; resultCount: number } | undefined;
 }
 
 export interface CollectionServiceOptions {
@@ -155,6 +169,11 @@ export interface CollectionServiceOptions {
    * to roll back an already-committed ingest.
    */
   onListingsIngested?: (batch: CollectedListingBatch) => void;
+  /**
+   * Called inside the ingestion transaction for a research search page that
+   * carried result positions. Errors roll the chunk back.
+   */
+  keywordSnapshots?: KeywordSnapshotsPort;
   /**
    * Called after a review chunk commits so review analysis can be scheduled in
    * the background. Errors are logged and never roll back the ingest.
@@ -246,6 +265,19 @@ function toAdapterListing(
     return undefined;
   }
 
+  const searchPosition =
+    typeof record.searchPosition === 'number' &&
+    Number.isInteger(record.searchPosition) &&
+    record.searchPosition > 0
+      ? record.searchPosition
+      : undefined;
+  const searchResultType =
+    record.searchResultType === 'organic' ||
+    record.searchResultType === 'sponsored' ||
+    record.searchResultType === 'unknown'
+      ? record.searchResultType
+      : undefined;
+
   const images = stringArray(record.images) ?? stringArray(record.imageUrls);
   const seller = sellerRef(record.seller);
   const attributes = asRecord(record.attributes);
@@ -281,6 +313,8 @@ function toAdapterListing(
     ...(typeof record.rating === 'number' ? { rating: record.rating } : {}),
     ...(typeof record.reviewCount === 'number' ? { reviewCount: record.reviewCount } : {}),
     ...(typeof record.category === 'string' ? { category: record.category } : {}),
+    ...(searchPosition === undefined ? {} : { searchPosition }),
+    ...(searchResultType === undefined ? {} : { searchResultType }),
     ...(images === undefined ? {} : { images }),
     ...(seller === undefined ? {} : { seller }),
     ...(attributes === undefined ? {} : { attributes }),
@@ -518,6 +552,7 @@ export class CollectionService {
   private readonly transport: CollectionTransport | undefined;
   private readonly onListingsIngested: ((batch: CollectedListingBatch) => void) | undefined;
   private readonly onReviewsIngested: ((batch: CollectedReviewBatch) => void) | undefined;
+  private readonly keywordSnapshots: KeywordSnapshotsPort | undefined;
   private readonly runPipeline: NonNullable<CollectionServiceOptions['pipeline']>;
   private readonly now: () => Date;
   private readonly createId: () => string;
@@ -543,6 +578,7 @@ export class CollectionService {
     this.transport = options.transport;
     this.onListingsIngested = options.onListingsIngested;
     this.onReviewsIngested = options.onReviewsIngested;
+    this.keywordSnapshots = options.keywordSnapshots;
     this.runPipeline = options.pipeline ?? runDataPipeline;
     this.now = options.now ?? (() => new Date());
     this.createId = options.createId ?? newId;
@@ -1359,12 +1395,28 @@ export class CollectionService {
       }
     }
 
+    const searchContext: SearchIngestContext | undefined =
+      taskBefore !== undefined &&
+      (taskBefore.input.mode ?? 'search') === 'search' &&
+      !researchTaskId.startsWith('quick:') &&
+      !isSessionTaskId(researchTaskId)
+        ? {
+            term: taskBefore.input.goal,
+            taskId: researchTaskId,
+            pageIndex,
+            ...(taskBefore.input.marketId === undefined
+              ? {}
+              : { marketId: taskBefore.input.marketId }),
+          }
+        : undefined;
+
     const pipelineResult = await this.ingestInTransaction(
       result,
       items,
       reviews,
       sellersOrUndefined,
       taskMarketId,
+      searchContext,
     );
 
     if (lateSessionChunk) {
@@ -1474,6 +1526,7 @@ export class CollectionService {
     reviews?: PipelineRawReview[],
     sellers?: PipelineSellerDetail[],
     marketId?: string,
+    searchContext?: SearchIngestContext,
   ): Promise<PipelineResult> {
     const pageIndex = result.pageIndex ?? 0;
     const chunkIndex = result.chunkIndex ?? 0;
@@ -1493,6 +1546,7 @@ export class CollectionService {
         },
         this.pipelineDependencies(result.platform, result.extractedAt, marketId),
       );
+      this.recordKeywordSnapshot(result, pipelineResult, searchContext);
       this.chunks.markProcessed(extensionTask, pageIndex, chunkIndex, this.timestamp());
       sqlite.exec('COMMIT');
       return pipelineResult;
@@ -1502,6 +1556,56 @@ export class CollectionService {
       }
       throw error;
     }
+  }
+
+  /**
+   * Persist a search-results snapshot for normalized listings that carry a
+   * position. Results without a position are not invented as ranks.
+   */
+  private recordKeywordSnapshot(
+    result: CollectResultPayload,
+    pipelineResult: PipelineResult,
+    searchContext: SearchIngestContext | undefined,
+  ): void {
+    if (searchContext === undefined || this.keywordSnapshots === undefined) {
+      return;
+    }
+
+    const results = pipelineResult.listings.flatMap((listing) => {
+      if (listing.searchPosition === undefined) {
+        return [];
+      }
+      return [
+        {
+          externalId: listing.externalId,
+          position: listing.searchPosition,
+          resultType: listing.searchResultType ?? 'unknown',
+          title: listing.title,
+          url: listing.url,
+          ...(listing.price === undefined
+            ? {}
+            : { price: listing.price.amount, currency: listing.price.currency }),
+          ...(listing.rating === undefined ? {} : { rating: listing.rating }),
+          ...(listing.reviewCount === undefined ? {} : { reviewCount: listing.reviewCount }),
+        },
+      ];
+    });
+
+    if (results.length === 0) {
+      return;
+    }
+
+    this.keywordSnapshots.recordSearchSnapshot({
+      term: searchContext.term,
+      ...(searchContext.marketId === undefined ? {} : { marketId: searchContext.marketId }),
+      platform: result.platform,
+      queryText: searchContext.term,
+      observedAt: result.extractedAt,
+      sourceUrl: result.pageUrl,
+      sourceTaskId: searchContext.taskId,
+      pageIndex: searchContext.pageIndex,
+      results,
+    });
   }
 
   /** Handles a `task.completed` event from the extension. */

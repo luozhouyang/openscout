@@ -20,6 +20,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { createEmptyDashboardSummary, EMPTY_DASHBOARD_SUMMARY } from './handlers/dashboard';
 import { createEvidenceIpcHandlers } from './handlers/evidence';
+import { createKeywordsIpcHandlers } from './handlers/keywords';
 import { createDataSourcesIpcHandlers, type DataSourceStoreInput } from './handlers/data-sources';
 import { createMarketIpcHandlers } from './handlers/market';
 import { createOpportunitiesIpcHandlers } from './handlers/opportunities';
@@ -805,6 +806,50 @@ describe('createIpcRouter', () => {
       code: 'INVALID_INPUT',
       context: { reason: 'not_found', productId: 'missing' },
     });
+  });
+
+  it('wires the keyword channels through the router', async () => {
+    const detail = {
+      keyword: { id: 'k1', term: 'linen tote', normalizedTerm: 'linen tote', marketId: 'US' },
+      snapshots: [],
+      products: [],
+      observations: [],
+      trendPoints: [],
+      estimates: [],
+    };
+    const productKeywords = { productId: 'p1', keywords: [], observed: [] };
+    const keywords = {
+      list: vi.fn(() => ({ items: [], total: 0 })),
+      get: vi.fn((id: string) => (id === 'k1' ? detail : undefined)),
+      getProductKeywords: vi.fn(() => productKeywords),
+      extractProductKeywords: vi.fn(() => productKeywords),
+      importMetrics: vi.fn(() => ({
+        inserted: 1,
+        updated: 0,
+        unchanged: 0,
+        skipped: 0,
+        warnings: [],
+      })),
+    };
+    const router = trustedRouter({ keywords: createKeywordsIpcHandlers({ keywords }) });
+
+    await expect(
+      router.invoke('keywords.list', FILE_EVENT, { query: 'linen', limit: 10 }),
+    ).resolves.toEqual({ items: [], total: 0 });
+    expect(keywords.list).toHaveBeenCalledWith({ query: 'linen', limit: 10 });
+
+    await expect(router.invoke('keywords.get', FILE_EVENT, { id: 'k1' })).resolves.toEqual(detail);
+    await expect(
+      router.invoke('keywords.get', FILE_EVENT, { id: 'missing' }),
+    ).rejects.toMatchObject({
+      code: 'INVALID_INPUT',
+      context: { reason: 'not_found', keywordId: 'missing' },
+    });
+
+    await expect(
+      router.invoke('keywords.getProductKeywords', FILE_EVENT, { productId: 'p1' }),
+    ).resolves.toEqual(productKeywords);
+    expect(keywords.getProductKeywords).toHaveBeenCalledWith('p1');
   });
 
   it('keeps analysis channels NOT_IMPLEMENTED without services', async () => {

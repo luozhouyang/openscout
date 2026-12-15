@@ -91,6 +91,17 @@ export interface TrendSourceSummaryRow {
 
 type KeywordRow = typeof keywords.$inferSelect;
 type KeywordObservationRow = typeof keywordObservations.$inferSelect;
+
+interface RawKeywordObservationRow {
+  id: string;
+  keyword_id: string;
+  observed_at: string;
+  search_volume: number | null;
+  trend_index: number | null;
+  source_id: string;
+  evidence_id: string | null;
+  created_at: string;
+}
 type TrendObservationRow = typeof trendObservations.$inferSelect;
 
 /**
@@ -175,6 +186,54 @@ export class KeywordRepository {
       throw new Error(`keyword ${normalizedTerm} could not be ensured`);
     }
     return created;
+  }
+
+  /** Keyword rows by id, ordered by id for deterministic callers. */
+  listByIds(ids: readonly string[]): Keyword[] {
+    const unique = [...new Set(ids.filter((id) => id.trim().length > 0))];
+    if (unique.length === 0) {
+      return [];
+    }
+    return this.db
+      .select()
+      .from(keywords)
+      .where(inArray(keywords.id, unique))
+      .orderBy(asc(keywords.id))
+      .all()
+      .map(toKeyword);
+  }
+
+  /**
+   * Latest observation per keyword that carries at least one metric value.
+   *
+   * Observations whose search volume and trend index are both absent are
+   * skipped so callers never read a blank row as the latest metric.
+   */
+  latestObservationsByKeywordIds(
+    ids: readonly string[],
+    field: 'searchVolume' | 'trendIndex' = 'searchVolume',
+  ): KeywordObservation[] {
+    const unique = [...new Set(ids.filter((id) => id.trim().length > 0))];
+    if (unique.length === 0) {
+      return [];
+    }
+    const column = field === 'searchVolume' ? 'search_volume' : 'trend_index';
+    const placeholders = unique.map(() => '?').join(', ');
+    return this.db.$client
+      .prepare(
+        `SELECT * FROM keyword_observations ko
+          WHERE ko.keyword_id IN (${placeholders})
+            AND ko.${column} IS NOT NULL
+            AND ko.id = (
+              SELECT ko2.id FROM keyword_observations ko2
+               WHERE ko2.keyword_id = ko.keyword_id AND ko2.${column} IS NOT NULL
+               ORDER BY ko2.observed_at DESC, ko2.id DESC
+               LIMIT 1
+            )
+          ORDER BY ko.keyword_id ASC`,
+      )
+      .all(...unique)
+      .map((row) => toKeywordObservationFromRaw(row as RawKeywordObservationRow));
   }
 
   listKeywords(marketId?: string): Keyword[] {
@@ -433,10 +492,7 @@ export class KeywordRepository {
         ) {
           result.unchanged += 1;
         } else {
-          tx.update(trendObservations)
-            .set(next)
-            .where(eq(trendObservations.id, entry.id))
-            .run();
+          tx.update(trendObservations).set(next).where(eq(trendObservations.id, entry.id)).run();
           result.updated += 1;
         }
       }
@@ -452,9 +508,7 @@ export class KeywordRepository {
       .from(evidence)
       .where(inArray(evidence.id, unique))
       .all();
-    return Object.fromEntries(
-      rows.map((row) => [row.id, row.sourceType as EvidenceSourceType]),
-    );
+    return Object.fromEntries(rows.map((row) => [row.id, row.sourceType as EvidenceSourceType]));
   }
 
   summarizeTrendSources(): TrendSourceSummaryRow[] {
@@ -576,6 +630,18 @@ function toKeyword(row: KeywordRow): Keyword {
     term: row.term,
     normalizedTerm: row.normalizedTerm,
     ...(row.marketId === null ? {} : { marketId: row.marketId }),
+  };
+}
+
+function toKeywordObservationFromRaw(row: RawKeywordObservationRow): KeywordObservation {
+  return {
+    id: row.id,
+    keywordId: row.keyword_id,
+    observedAt: row.observed_at,
+    ...(row.search_volume === null ? {} : { searchVolume: row.search_volume }),
+    ...(row.trend_index === null ? {} : { trendIndex: row.trend_index }),
+    sourceId: row.source_id,
+    ...(row.evidence_id === null ? {} : { evidenceId: row.evidence_id }),
   };
 }
 

@@ -44,6 +44,7 @@ import { createDiscoveryIpcHandlers } from './ipc/handlers/discovery';
 import { createMcpServersIpcHandlers } from './ipc/handlers/mcp-servers';
 import { createSkillsIpcHandlers } from './ipc/handlers/skills';
 import { createEvidenceIpcHandlers } from './ipc/handlers/evidence';
+import { createKeywordsIpcHandlers } from './ipc/handlers/keywords';
 import { createListingsIpcHandlers } from './ipc/handlers/listings';
 import { createMarketIpcHandlers, resolveMarket } from './ipc/handlers/market';
 import { createOpportunitiesIpcHandlers } from './ipc/handlers/opportunities';
@@ -702,6 +703,9 @@ async function bootstrap(): Promise<void> {
           getEntryStrategy: (input) => container.core.entryStrategy.getEntryStrategy(input),
         },
         backfillKeywords: (input) => container.core.keywordBackfill.backfill(input),
+      }),
+      keywords: createKeywordsIpcHandlers({
+        keywords: container.core.keywordService,
       }),
       tracking: createTrackingIpcHandlers({ tracking: container.core.tracking }),
       sellers: createSellersIpcHandlers({

@@ -4,6 +4,17 @@ import { AgentMessageSchema, AgentPlanSchema, AgentSessionSchema } from '../doma
 import { AnalysisScopeSchema, MetricDefinitionsSchema } from '../domain/analysis.ts';
 import { ReasoningEffortSchema } from '../domain/ai.ts';
 import { EvidenceSchema } from '../domain/evidence.ts';
+import {
+  KeywordDetailSchema,
+  KeywordExtractProductInputSchema,
+  KeywordIdInputSchema,
+  KeywordListInputSchema,
+  KeywordListResultSchema,
+  KeywordMetricImportRequestSchema,
+  KeywordMetricImportResultSchema,
+  ProductKeywordsInputSchema,
+  ProductKeywordsResultSchema,
+} from '../domain/keyword.ts';
 import { MarketSchema, TrendObservationSchema } from '../domain/market.ts';
 import {
   OpportunityDimensionAssessmentSchema,
@@ -890,6 +901,20 @@ export const IpcMap = {
   'products.backfillKeywords': {
     input: z.object({ dryRun: z.boolean().optional() }).optional(),
     output: ProductBackfillKeywordsResultSchema,
+  },
+  'keywords.list': { input: KeywordListInputSchema, output: KeywordListResultSchema },
+  'keywords.get': { input: KeywordIdInputSchema, output: KeywordDetailSchema },
+  'keywords.getProductKeywords': {
+    input: ProductKeywordsInputSchema,
+    output: ProductKeywordsResultSchema,
+  },
+  'keywords.extractProductKeywords': {
+    input: KeywordExtractProductInputSchema,
+    output: ProductKeywordsResultSchema,
+  },
+  'keywords.importMetrics': {
+    input: KeywordMetricImportRequestSchema,
+    output: KeywordMetricImportResultSchema,
   },
   'social.listPosts': { input: SocialPostsListInputSchema, output: SocialPostsListResultSchema },
   'social.startCapture': {

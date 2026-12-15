@@ -7,6 +7,7 @@ import {
   NonNegativeIntSchema,
   ScoreSchema,
 } from '../schemas/primitives.ts';
+import { KeywordSourceKindSchema } from './keyword.ts';
 import {
   ListingSellerSummarySchema,
   PlatformListingSchema,
@@ -26,7 +27,7 @@ export type ProductDecision = z.infer<typeof ProductDecisionSchema>;
 export const ProductLinkOriginSchema = z.enum(['inherited', 'derived', 'manual', 'promoted']);
 export type ProductLinkOrigin = z.infer<typeof ProductLinkOriginSchema>;
 
-export const ProductLinkStatusSchema = z.enum(['proposed', 'confirmed']);
+export const ProductLinkStatusSchema = z.enum(['proposed', 'confirmed', 'ignored']);
 export type ProductLinkStatus = z.infer<typeof ProductLinkStatusSchema>;
 
 /** Persisted product row with review workflow fields layered over `Product`. */
@@ -96,6 +97,8 @@ export const ProductKeywordLinkSchema = z.object({
   term: z.string().min(1),
   origin: ProductLinkOriginSchema,
   status: ProductLinkStatusSchema,
+  /** Where the keyword text was derived from; absent on legacy links. */
+  sourceKind: KeywordSourceKindSchema.optional(),
   confidence: ConfidenceSchema.optional(),
 });
 export type ProductKeywordLink = z.infer<typeof ProductKeywordLinkSchema>;
@@ -220,6 +223,8 @@ export const ProductUpdateKeywordsInputSchema = z.object({
     .optional(),
   confirm: z.array(IdSchema).optional(),
   remove: z.array(IdSchema).optional(),
+  /** Links to hide without deleting the underlying keyword or observation rows. */
+  ignore: z.array(IdSchema).optional(),
 });
 export type ProductUpdateKeywordsInput = z.infer<typeof ProductUpdateKeywordsInputSchema>;
 

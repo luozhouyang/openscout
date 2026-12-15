@@ -260,13 +260,13 @@ export class ProductService {
 
     const keywordTokens = [...new Set(tokens(term))];
     const keywordKey = keywordId === '' ? '__pending_keyword__' : keywordId;
-    const linkStatuses = new Map<string, Map<string, 'proposed' | 'confirmed'>>();
-    const linksFor = (productId: string): Map<string, 'proposed' | 'confirmed'> => {
+    const linkStatuses = new Map<string, Map<string, 'proposed' | 'confirmed' | 'ignored'>>();
+    const linksFor = (productId: string): Map<string, 'proposed' | 'confirmed' | 'ignored'> => {
       const cached = linkStatuses.get(productId);
       if (cached !== undefined) {
         return cached;
       }
-      const current = new Map<string, 'proposed' | 'confirmed'>();
+      const current = new Map<string, 'proposed' | 'confirmed' | 'ignored'>();
       if (keywordId !== '') {
         for (const row of this.links.listKeywords(productId)) {
           if (row.keywordId === keywordId) {
@@ -307,12 +307,19 @@ export class ProductService {
         } else {
           result.linksProposed += 1;
         }
+      } else if (existingStatus === 'ignored') {
+        // An ignored link stays ignored through a derived upsert; it is not
+        // counted as new work or as a confirmation.
       } else if (existingStatus !== 'confirmed' && confirmed) {
         result.linksConfirmed += 1;
       }
       currentLinks.set(
         keywordKey,
-        existingStatus === 'confirmed' || confirmed ? 'confirmed' : 'proposed',
+        existingStatus === 'ignored'
+          ? 'ignored'
+          : existingStatus === 'confirmed' || confirmed
+            ? 'confirmed'
+            : 'proposed',
       );
 
       if (dryRun) {
@@ -773,6 +780,7 @@ export class ProductService {
         'reviews',
         'social_post_listings',
         'niche_listings',
+        'keyword_serp_results',
         'product_competitors',
       ]) {
         this.db.$client
@@ -875,6 +883,9 @@ export class ProductService {
     }
     for (const keywordId of input.remove ?? []) {
       this.links.removeKeyword(input.productId, keywordId);
+    }
+    for (const keywordId of input.ignore ?? []) {
+      this.links.ignoreKeyword(input.productId, keywordId);
     }
 
     return this.keywordLinks(input.productId, []);
@@ -1280,6 +1291,9 @@ export class ProductService {
   private keywordLinks(productId: string, warnings: string[]): ProductKeywordLink[] {
     const links: ProductKeywordLink[] = [];
     for (const link of this.links.listKeywords(productId)) {
+      if (link.status === 'ignored') {
+        continue;
+      }
       const keyword = this.keywords.findById(link.keywordId);
       if (keyword === undefined) {
         warnings.push(`keyword ${link.keywordId} is missing; the link was skipped`);
@@ -1291,6 +1305,7 @@ export class ProductService {
         term: keyword.term,
         origin: link.origin,
         status: link.status,
+        sourceKind: link.sourceKind,
         ...(link.confidence === undefined ? {} : { confidence: link.confidence }),
       });
     }
