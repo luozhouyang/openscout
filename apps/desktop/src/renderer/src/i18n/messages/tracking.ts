@@ -73,8 +73,8 @@ export const zh: Record<string, string> = {
   'notice.description':
     '这里只刷新每个产品的主 Listing；需要打开并配对浏览器扩展；不绕过登录、验证码或平台频率限制；默认手动刷新，自动刷新需显式选择频率，且关闭 App 后不会继续。',
   loadMore: '加载更多',
-  'loadMoreCap': '最多显示前 200 条。',
-  'addedToTracking': '已加入追踪',
+  loadMoreCap: '最多显示前 200 条。',
+  addedToTracking: '已加入追踪',
   'feedback.advanced': '已推进到「推进」阶段。',
   'feedback.removed': '已移出追踪，刷新频率已重置为手动。',
   'feedback.openTracking': '打开追踪',
@@ -96,7 +96,8 @@ export const zh: Record<string, string> = {
 
 export const en: Record<string, string> = {
   'page.title': 'Tracking',
-  'page.description': 'Review watched and pursued products, compare observed changes and pick the next action.',
+  'page.description':
+    'Review watched and pursued products, compare observed changes and pick the next action.',
   'tabs.aria': 'Tracking stage',
   'tabs.watch': 'Watch',
   'tabs.pursue': 'Pursue',
@@ -109,7 +110,8 @@ export const en: Record<string, string> = {
   'empty.description': 'Mark a product as Watch or Pursue in the product library to see it here.',
   'empty.watchTitle': 'No products in Watch',
   'empty.pursueTitle': 'No products in Pursue',
-  'empty.stageDescription': 'Adjust a product stage in the product library or switch to the other stage.',
+  'empty.stageDescription':
+    'Adjust a product stage in the product library or switch to the other stage.',
   'empty.pickFromProducts': 'Pick from the product library',
 
   'columns.product': 'Product & primary listing',
@@ -168,8 +170,8 @@ export const en: Record<string, string> = {
   'notice.description':
     'Only each product’s primary listing is refreshed; the browser extension must be open and paired; login, CAPTCHAs and platform rate limits are never bypassed; refresh is manual by default, automatic cadence must be chosen explicitly, and nothing runs after the app closes.',
   loadMore: 'Load more',
-  'loadMoreCap': 'Showing at most the first 200 items.',
-  'addedToTracking': 'Added to tracking',
+  loadMoreCap: 'Showing at most the first 200 items.',
+  addedToTracking: 'Added to tracking',
   'feedback.advanced': 'Advanced to Pursue.',
   'feedback.removed': 'Removed from tracking; refresh cadence was reset to Manual.',
   'feedback.openTracking': 'Open tracking',
@@ -177,7 +179,8 @@ export const en: Record<string, string> = {
   'feedback.actionError': 'Action failed: {message}',
 
   'refresh.started': 'Refresh task started.',
-  'refresh.startedDescription': 'Refreshing the primary listing; the list updates when it finishes.',
+  'refresh.startedDescription':
+    'Refreshing the primary listing; the list updates when it finishes.',
   'refresh.waitingTitle': 'Browser extension required',
   'refresh.extensionSettingsLink': 'Open extension settings',
   'refresh.failedTitle': 'Refresh failed',

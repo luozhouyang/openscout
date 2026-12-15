@@ -43,8 +43,13 @@ function harness(overrides: Record<string, unknown> = {}) {
   const settings = new Map<string, any>();
   const research = {
     create: vi.fn(async (input: any) => ({
-      id: 'task-1', name: input.goal, status: 'pending', input, platforms: input.platforms,
-      progress: 0, createdAt: '2026-12-15T00:00:00.000Z',
+      id: 'task-1',
+      name: input.goal,
+      status: 'pending',
+      input,
+      platforms: input.platforms,
+      progress: 0,
+      createdAt: '2026-12-15T00:00:00.000Z',
     })),
     start: vi.fn(async (id: string) => ({ id, status: 'running' })),
     get: vi.fn((_id: string) => undefined),
@@ -56,7 +61,11 @@ function harness(overrides: Record<string, unknown> = {}) {
       const cleaned = {
         productId: input.productId,
         cadence: merged.cadence ?? 'manual',
-        ...Object.fromEntries(Object.entries(merged).filter(([key, value]) => key !== 'productId' && value !== undefined && value !== null)),
+        ...Object.fromEntries(
+          Object.entries(merged).filter(
+            ([key, value]) => key !== 'productId' && value !== undefined && value !== null,
+          ),
+        ),
       };
       settings.set(input.productId, cleaned);
       return cleaned;
@@ -80,19 +89,38 @@ function harness(overrides: Record<string, unknown> = {}) {
   const deps = {
     products: {
       list: vi.fn(() => ({ items: [], total: 0 })),
-      get: vi.fn((id: string) => id === 'p1' ? {
-        product: { id: 'p1', canonicalName: 'Ceramic mug', status: 'confirmed', decision: 'watch' },
-        summary: summary(),
-        listings: [],
-      } : undefined),
+      get: vi.fn((id: string) =>
+        id === 'p1'
+          ? {
+              product: {
+                id: 'p1',
+                canonicalName: 'Ceramic mug',
+                status: 'confirmed',
+                decision: 'watch',
+              },
+              summary: summary(),
+              listings: [],
+            }
+          : undefined,
+      ),
     },
     listings: {
       listByProduct: vi.fn(() => [listing()]),
     },
     observations: {
       listByListing: vi.fn(() => [
-        obs('o1', '2026-12-01T00:00:00.000Z', { price: 20, currency: 'USD', reviewCount: 10, rating: 4.4 }),
-        obs('o2', '2026-12-10T00:00:00.000Z', { price: 23, currency: 'USD', reviewCount: 22, rating: 4.2 }),
+        obs('o1', '2026-12-01T00:00:00.000Z', {
+          price: 20,
+          currency: 'USD',
+          reviewCount: 10,
+          rating: 4.4,
+        }),
+        obs('o2', '2026-12-10T00:00:00.000Z', {
+          price: 23,
+          currency: 'USD',
+          reviewCount: 22,
+          rating: 4.2,
+        }),
       ]),
     },
     settings: repo,
@@ -106,7 +134,13 @@ function harness(overrides: Record<string, unknown> = {}) {
     now: () => new Date('2026-12-15T00:00:00.000Z'),
     ...overrides,
   };
-  return { service: new TrackingService(deps as never), deps, settings, research, links: deps.links };
+  return {
+    service: new TrackingService(deps as never),
+    deps,
+    settings,
+    research,
+    links: deps.links,
+  };
 }
 
 describe('TrackingService', () => {
@@ -115,13 +149,26 @@ describe('TrackingService', () => {
       products: {
         list: vi.fn((query: any) => {
           if (query.decision === 'watch') return { items: [summary()], total: 1 };
-          if (query.decision === 'pursue') return { items: [summary({ id: 'p2', decision: 'pursue', canonicalName: 'Mug B' })], total: 1 };
+          if (query.decision === 'pursue')
+            return {
+              items: [summary({ id: 'p2', decision: 'pursue', canonicalName: 'Mug B' })],
+              total: 1,
+            };
           return { items: [], total: 0 };
         }),
-        get: (id: string) => (id === 'p1' ? {
-          product: { id: 'p1', canonicalName: 'Ceramic mug', status: 'confirmed', decision: 'watch' },
-          summary: summary(), listings: [],
-        } : undefined),
+        get: (id: string) =>
+          id === 'p1'
+            ? {
+                product: {
+                  id: 'p1',
+                  canonicalName: 'Ceramic mug',
+                  status: 'confirmed',
+                  decision: 'watch',
+                },
+                summary: summary(),
+                listings: [],
+              }
+            : undefined,
       },
     });
     const result = h.service.list({ stage: 'watch' });
@@ -143,10 +190,12 @@ describe('TrackingService', () => {
   it('omits price delta on currency change and keeps first observation delta free', () => {
     const changed = harness({
       products: { list: vi.fn(() => ({ items: [summary()], total: 1 })), get: vi.fn() },
-      observations: { listByListing: () => [
-        obs('o1', '2026-12-01T00:00:00.000Z', { price: 20, currency: 'USD' }),
-        obs('o2', '2026-12-10T00:00:00.000Z', { price: 20, currency: 'SGD' }),
-      ] },
+      observations: {
+        listByListing: () => [
+          obs('o1', '2026-12-01T00:00:00.000Z', { price: 20, currency: 'USD' }),
+          obs('o2', '2026-12-10T00:00:00.000Z', { price: 20, currency: 'SGD' }),
+        ],
+      },
     });
     const result = changed.service.list({ stage: 'watch' });
     expect(result.items[0]?.delta?.price).toBeUndefined();
@@ -154,7 +203,11 @@ describe('TrackingService', () => {
 
     const first = harness({
       products: { list: vi.fn(() => ({ items: [summary()], total: 1 })), get: vi.fn() },
-      observations: { listByListing: () => [obs('o1', '2026-12-01T00:00:00.000Z', { price: 20, currency: 'USD' })] },
+      observations: {
+        listByListing: () => [
+          obs('o1', '2026-12-01T00:00:00.000Z', { price: 20, currency: 'USD' }),
+        ],
+      },
     });
     const single = first.service.list({ stage: 'watch' });
     expect(single.items[0]?.latestObservation).toMatchObject({ price: 20 });
@@ -172,8 +225,13 @@ describe('TrackingService', () => {
     h.service.updateSettings({ productId: 'p1', cadence: 'manual' });
     expect(h.settings.get('p1')?.nextRefreshAt).toBeUndefined();
 
-    const missing = new TrackingService({ ...h.deps, products: { ...h.deps.products, get: () => undefined } } as never);
-    expect(() => missing.updateSettings({ productId: 'p1', cadence: 'daily' })).toThrow(/TRACKING_NOT_TRACKED|PRODUCT_NOT_FOUND/);
+    const missing = new TrackingService({
+      ...h.deps,
+      products: { ...h.deps.products, get: () => undefined },
+    } as never);
+    expect(() => missing.updateSettings({ productId: 'p1', cadence: 'daily' })).toThrow(
+      /TRACKING_NOT_TRACKED|PRODUCT_NOT_FOUND/,
+    );
   });
 
   it('creates+starts a link task through ResearchService and records task id', async () => {
@@ -187,7 +245,10 @@ describe('TrackingService', () => {
       url: 'https://example.com/e1',
     });
     expect(h.research.start).toHaveBeenCalledWith('task-1');
-    expect(h.settings.get('p1')).toMatchObject({ lastRefreshStatus: 'running', lastRefreshTaskId: 'task-1' });
+    expect(h.settings.get('p1')).toMatchObject({
+      lastRefreshStatus: 'running',
+      lastRefreshTaskId: 'task-1',
+    });
   });
 
   it('returns waiting_for_browser when the extension is disconnected and does not start', async () => {
@@ -202,12 +263,24 @@ describe('TrackingService', () => {
     const noListing = harness({
       listings: { listByProduct: () => [] },
     });
-    await expect(noListing.service.refresh({ productId: 'p1' })).rejects.toThrow(/TRACKING_NO_LISTING/);
+    await expect(noListing.service.refresh({ productId: 'p1' })).rejects.toThrow(
+      /TRACKING_NO_LISTING/,
+    );
 
     const failed = harness({
       research: {
-        create: vi.fn(async (input: any) => ({ id: 'task-1', status: 'pending', input, platforms: input.platforms, name: input.goal, progress: 0, createdAt: '2026-12-15T00:00:00.000Z' })),
-        start: vi.fn(async () => { throw new Error('boom'); }),
+        create: vi.fn(async (input: any) => ({
+          id: 'task-1',
+          status: 'pending',
+          input,
+          platforms: input.platforms,
+          name: input.goal,
+          progress: 0,
+          createdAt: '2026-12-15T00:00:00.000Z',
+        })),
+        start: vi.fn(async () => {
+          throw new Error('boom');
+        }),
         get: vi.fn(() => undefined),
       },
     });
@@ -220,8 +293,17 @@ describe('TrackingService', () => {
 
   it('reconciles running tasks into completed, failed, paused and missing states', () => {
     const h = harness();
-    h.settings.set('p1', { productId: 'p1', cadence: 'daily', lastRefreshStatus: 'running', lastRefreshTaskId: 'task-1' });
-    h.research.get.mockReturnValue({ id: 'task-1', status: 'completed', completedAt: '2026-12-15T01:00:00.000Z' } as never);
+    h.settings.set('p1', {
+      productId: 'p1',
+      cadence: 'daily',
+      lastRefreshStatus: 'running',
+      lastRefreshTaskId: 'task-1',
+    });
+    h.research.get.mockReturnValue({
+      id: 'task-1',
+      status: 'completed',
+      completedAt: '2026-12-15T01:00:00.000Z',
+    } as never);
     h.service.reconcile(new Date('2026-12-15T02:00:00.000Z'));
     expect(h.settings.get('p1')).toMatchObject({
       lastRefreshStatus: 'completed',
@@ -229,13 +311,27 @@ describe('TrackingService', () => {
       nextRefreshAt: '2026-12-16T01:00:00.000Z',
     });
 
-    h.settings.set('p1', { productId: 'p1', cadence: 'manual', lastRefreshStatus: 'running', lastRefreshTaskId: 'task-1' });
-    h.research.get.mockReturnValue({ id: 'task-1', status: 'partial', completedAt: '2026-12-15T01:00:00.000Z' } as never);
+    h.settings.set('p1', {
+      productId: 'p1',
+      cadence: 'manual',
+      lastRefreshStatus: 'running',
+      lastRefreshTaskId: 'task-1',
+    });
+    h.research.get.mockReturnValue({
+      id: 'task-1',
+      status: 'partial',
+      completedAt: '2026-12-15T01:00:00.000Z',
+    } as never);
     h.service.reconcile(new Date('2026-12-15T02:00:00.000Z'));
     expect(h.settings.get('p1')).toMatchObject({ lastRefreshStatus: 'completed' });
     expect(h.settings.get('p1')?.nextRefreshAt).toBeUndefined();
 
-    h.settings.set('p1', { productId: 'p1', cadence: 'daily', lastRefreshStatus: 'running', lastRefreshTaskId: 'task-1' });
+    h.settings.set('p1', {
+      productId: 'p1',
+      cadence: 'daily',
+      lastRefreshStatus: 'running',
+      lastRefreshTaskId: 'task-1',
+    });
     h.research.get.mockReturnValue({ id: 'task-1', status: 'paused' } as never);
     h.service.reconcile(new Date('2026-12-15T02:00:00.000Z'));
     expect(h.settings.get('p1')).toMatchObject({
@@ -244,7 +340,12 @@ describe('TrackingService', () => {
       nextRefreshAt: '2026-12-15T02:30:00.000Z',
     });
 
-    h.settings.set('p1', { productId: 'p1', cadence: 'daily', lastRefreshStatus: 'running', lastRefreshTaskId: 'task-missing' });
+    h.settings.set('p1', {
+      productId: 'p1',
+      cadence: 'daily',
+      lastRefreshStatus: 'running',
+      lastRefreshTaskId: 'task-missing',
+    });
     h.research.get.mockReturnValue(undefined);
     h.service.reconcile(new Date('2026-12-15T02:00:00.000Z'));
     expect(h.settings.get('p1')).toMatchObject({
@@ -253,7 +354,12 @@ describe('TrackingService', () => {
       nextRefreshAt: '2026-12-15T02:30:00.000Z',
     });
 
-    h.settings.set('p1', { productId: 'p1', cadence: 'daily', lastRefreshStatus: 'running', lastRefreshTaskId: 'task-2' });
+    h.settings.set('p1', {
+      productId: 'p1',
+      cadence: 'daily',
+      lastRefreshStatus: 'running',
+      lastRefreshTaskId: 'task-2',
+    });
     h.research.get.mockReturnValue({ id: 'task-2', status: 'failed' } as never);
     h.service.reconcile(new Date('2026-12-15T02:00:00.000Z'));
     expect(h.settings.get('p1')?.lastRefreshStatus).toBe('failed');
@@ -262,27 +368,56 @@ describe('TrackingService', () => {
   });
 
   it('fixes the primary listing to the earliest listing and always refreshes that one', async () => {
-    const later = listing({ id: 'l2', title: 'Later listing', url: 'https://example.com/e2', firstSeenAt: '2026-12-05T00:00:00.000Z', lastSeenAt: '2026-12-11T00:00:00.000Z' });
-    const earliest = listing({ id: 'l1', title: 'Earliest listing', url: 'https://example.com/e1', firstSeenAt: '2026-12-01T00:00:00.000Z', lastSeenAt: '2026-12-09T00:00:00.000Z' });
+    const later = listing({
+      id: 'l2',
+      title: 'Later listing',
+      url: 'https://example.com/e2',
+      firstSeenAt: '2026-12-05T00:00:00.000Z',
+      lastSeenAt: '2026-12-11T00:00:00.000Z',
+    });
+    const earliest = listing({
+      id: 'l1',
+      title: 'Earliest listing',
+      url: 'https://example.com/e1',
+      firstSeenAt: '2026-12-01T00:00:00.000Z',
+      lastSeenAt: '2026-12-09T00:00:00.000Z',
+    });
     const h = harness({
       products: {
         list: vi.fn(() => ({ items: [summary()], total: 1 })),
-        get: vi.fn((id: string) => id === 'p1' ? {
-          product: { id: 'p1', canonicalName: 'Ceramic mug', status: 'confirmed', decision: 'watch' },
-          summary: summary(), listings: [],
-        } : undefined),
+        get: vi.fn((id: string) =>
+          id === 'p1'
+            ? {
+                product: {
+                  id: 'p1',
+                  canonicalName: 'Ceramic mug',
+                  status: 'confirmed',
+                  decision: 'watch',
+                },
+                summary: summary(),
+                listings: [],
+              }
+            : undefined,
+        ),
       },
       listings: { listByProduct: vi.fn(() => [later, earliest]) },
     });
     const listed = h.service.list({ stage: 'watch' });
-    expect(listed.items[0]?.primaryListing).toEqual({ id: 'l1', title: 'Earliest listing', platformId: 'etsy', url: 'https://example.com/e1' });
+    expect(listed.items[0]?.primaryListing).toEqual({
+      id: 'l1',
+      title: 'Earliest listing',
+      platformId: 'etsy',
+      url: 'https://example.com/e1',
+    });
     expect(listed.items[0]?.tracking.primaryListingId).toBe('l1');
 
     h.settings.set('p1', { productId: 'p1', cadence: 'manual', primaryListingId: 'l2' });
     const overridden = h.service.list({ stage: 'watch' });
     expect(overridden.items[0]?.primaryListing?.id).toBe('l2');
     await h.service.refresh({ productId: 'p1' });
-    expect(h.research.create).toHaveBeenCalledWith(expect.objectContaining({ url: 'https://example.com/e2' }));
+    expect(h.research.create).toHaveBeenCalledWith(
+      expect.objectContaining({ url: 'https://example.com/e2' }),
+    );
 
     h.settings.set('p1', { productId: 'p1', cadence: 'manual', primaryListingId: 'gone' });
     const invalid = h.service.list({ stage: 'watch' });
@@ -291,7 +426,12 @@ describe('TrackingService', () => {
 
   it('reuses pending/waiting tasks without creating duplicates', async () => {
     const h = harness();
-    h.settings.set('p1', { productId: 'p1', cadence: 'manual', lastRefreshStatus: 'waiting_for_browser', lastRefreshTaskId: 'task-1' });
+    h.settings.set('p1', {
+      productId: 'p1',
+      cadence: 'manual',
+      lastRefreshStatus: 'waiting_for_browser',
+      lastRefreshTaskId: 'task-1',
+    });
     h.research.get.mockReturnValue({ id: 'task-1', status: 'waiting_for_browser' } as never);
     const started = await h.service.refresh({ productId: 'p1' });
     expect(started).toEqual({ status: 'started', taskId: 'task-1' });
@@ -299,10 +439,22 @@ describe('TrackingService', () => {
     expect(h.research.start).toHaveBeenCalledWith('task-1');
 
     const disconnected = harness({ isBrowserConnected: () => false });
-    disconnected.settings.set('p1', { productId: 'p1', cadence: 'manual', lastRefreshStatus: 'waiting_for_browser', lastRefreshTaskId: 'task-1' });
-    disconnected.research.get.mockReturnValue({ id: 'task-1', status: 'waiting_for_browser' } as never);
+    disconnected.settings.set('p1', {
+      productId: 'p1',
+      cadence: 'manual',
+      lastRefreshStatus: 'waiting_for_browser',
+      lastRefreshTaskId: 'task-1',
+    });
+    disconnected.research.get.mockReturnValue({
+      id: 'task-1',
+      status: 'waiting_for_browser',
+    } as never);
     const waiting = await disconnected.service.refresh({ productId: 'p1' });
-    expect(waiting).toMatchObject({ status: 'waiting_for_browser', taskId: 'task-1', message: 'tracking_extension_disconnected' });
+    expect(waiting).toMatchObject({
+      status: 'waiting_for_browser',
+      taskId: 'task-1',
+      message: 'tracking_extension_disconnected',
+    });
     expect(disconnected.research.create).not.toHaveBeenCalled();
   });
 
@@ -311,23 +463,39 @@ describe('TrackingService', () => {
       products: {
         list: vi.fn(() => ({ items: [], total: 0 })),
         get: vi.fn(() => ({
-          product: { id: 'p1', canonicalName: 'Ceramic mug', status: 'confirmed', decision: 'reject' },
-          summary: summary({ decision: 'reject' }), listings: [],
+          product: {
+            id: 'p1',
+            canonicalName: 'Ceramic mug',
+            status: 'confirmed',
+            decision: 'reject',
+          },
+          summary: summary({ decision: 'reject' }),
+          listings: [],
         })),
       },
     });
-    expect(() => h.service.updateSettings({ productId: 'p1', cadence: 'daily' })).toThrow(/TRACKING_NOT_TRACKED/);
+    expect(() => h.service.updateSettings({ productId: 'p1', cadence: 'daily' })).toThrow(
+      /TRACKING_NOT_TRACKED/,
+    );
 
     const pursue = harness({
       products: {
         list: vi.fn(() => ({ items: [], total: 0 })),
         get: vi.fn(() => ({
-          product: { id: 'p1', canonicalName: 'Ceramic mug', status: 'confirmed', decision: 'pursue' },
-          summary: summary({ decision: 'pursue' }), listings: [],
+          product: {
+            id: 'p1',
+            canonicalName: 'Ceramic mug',
+            status: 'confirmed',
+            decision: 'pursue',
+          },
+          summary: summary({ decision: 'pursue' }),
+          listings: [],
         })),
       },
     });
-    expect(() => pursue.service.updateSettings({ productId: 'p1', cadence: 'weekly' })).not.toThrow();
+    expect(() =>
+      pursue.service.updateSettings({ productId: 'p1', cadence: 'weekly' }),
+    ).not.toThrow();
     expect(pursue.settings.get('p1')?.cadence).toBe('weekly');
   });
 
@@ -338,7 +506,13 @@ describe('TrackingService', () => {
           if (query.decision === 'watch') {
             return { items: [summary(), summary({ id: 'pX', decision: 'reject' })], total: 1 };
           }
-          if (query.decision === 'pursue') return { items: [summary({ id: 'p2', decision: 'pursue', lastSeenAt: '2026-12-11T00:00:00.000Z' })], total: 1 };
+          if (query.decision === 'pursue')
+            return {
+              items: [
+                summary({ id: 'p2', decision: 'pursue', lastSeenAt: '2026-12-11T00:00:00.000Z' }),
+              ],
+              total: 1,
+            };
           return { items: [], total: 0 };
         }),
         get: vi.fn(),
@@ -346,7 +520,9 @@ describe('TrackingService', () => {
     });
     const result = h.service.list({ limit: 2, offset: 0 });
     expect(result.items.map((item) => item.productId)).toEqual(['p2', 'p1']);
-    expect(result.items.every((item) => item.decision === 'watch' || item.decision === 'pursue')).toBe(true);
+    expect(
+      result.items.every((item) => item.decision === 'watch' || item.decision === 'pursue'),
+    ).toBe(true);
     expect(result.total).toBe(2);
     const next = h.service.list({ limit: 2, offset: 2 });
     expect(next.items).toEqual([]);
@@ -375,12 +551,18 @@ describe('TrackingService', () => {
 
     const linksExcept = (missing: 'keywords' | 'opportunities' | 'competitors') => ({
       listKeywords: vi.fn(() => (missing === 'keywords' ? [] : [{ keywordId: 'k1' }])),
-      listOpportunities: vi.fn(() => (missing === 'opportunities' ? [] : [{ opportunityId: 'op1' }])),
+      listOpportunities: vi.fn(() =>
+        missing === 'opportunities' ? [] : [{ opportunityId: 'op1' }],
+      ),
       listCompetitors: vi.fn(() => (missing === 'competitors' ? [] : [{ listingId: 'c1' }])),
     });
     const noKeywords = withSummary({ profitMargin: 0.3 });
     noKeywords.deps.links = linksExcept('keywords') as never;
-    noKeywords.settings.set('p1', { productId: 'p1', cadence: 'manual', lastRefreshAt: '2026-12-10T00:00:00.000Z' });
+    noKeywords.settings.set('p1', {
+      productId: 'p1',
+      cadence: 'manual',
+      lastRefreshAt: '2026-12-10T00:00:00.000Z',
+    });
     const noKeywordsService = new TrackingService(noKeywords.deps as never);
     expect(noKeywordsService.list({ stage: 'watch' }).items[0]?.nextActions).toEqual([
       { code: 'add_keywords' },
@@ -388,44 +570,67 @@ describe('TrackingService', () => {
 
     const noOpportunity = withSummary({ profitMargin: 0.3 });
     noOpportunity.deps.links = linksExcept('opportunities') as never;
-    noOpportunity.settings.set('p1', { productId: 'p1', cadence: 'manual', lastRefreshAt: '2026-12-10T00:00:00.000Z' });
-    expect(new TrackingService(noOpportunity.deps as never).list({ stage: 'watch' }).items[0]?.nextActions).toEqual([
-      { code: 'link_opportunity' },
-    ]);
+    noOpportunity.settings.set('p1', {
+      productId: 'p1',
+      cadence: 'manual',
+      lastRefreshAt: '2026-12-10T00:00:00.000Z',
+    });
+    expect(
+      new TrackingService(noOpportunity.deps as never).list({ stage: 'watch' }).items[0]
+        ?.nextActions,
+    ).toEqual([{ code: 'link_opportunity' }]);
 
     const noProfit = withSummary({ profitMargin: undefined });
     noProfit.deps.links = linksExcept('competitors') as never;
-    noProfit.settings.set('p1', { productId: 'p1', cadence: 'manual', lastRefreshAt: '2026-12-10T00:00:00.000Z' });
-    expect(new TrackingService(noProfit.deps as never).list({ stage: 'watch' }).items[0]?.nextActions).toEqual([
-      { code: 'calculate_profit' },
-      { code: 'confirm_competitors' },
-    ]);
+    noProfit.settings.set('p1', {
+      productId: 'p1',
+      cadence: 'manual',
+      lastRefreshAt: '2026-12-10T00:00:00.000Z',
+    });
+    expect(
+      new TrackingService(noProfit.deps as never).list({ stage: 'watch' }).items[0]?.nextActions,
+    ).toEqual([{ code: 'calculate_profit' }, { code: 'confirm_competitors' }]);
 
     const noCompetitors = withSummary({ profitMargin: 0.3 });
     noCompetitors.deps.links = linksExcept('competitors') as never;
-    noCompetitors.settings.set('p1', { productId: 'p1', cadence: 'manual', lastRefreshAt: '2026-12-10T00:00:00.000Z' });
-    expect(new TrackingService(noCompetitors.deps as never).list({ stage: 'watch' }).items[0]?.nextActions).toEqual([
-      { code: 'confirm_competitors' },
-    ]);
+    noCompetitors.settings.set('p1', {
+      productId: 'p1',
+      cadence: 'manual',
+      lastRefreshAt: '2026-12-10T00:00:00.000Z',
+    });
+    expect(
+      new TrackingService(noCompetitors.deps as never).list({ stage: 'watch' }).items[0]
+        ?.nextActions,
+    ).toEqual([{ code: 'confirm_competitors' }]);
 
     const neverRefreshed = withSummary({ profitMargin: 0.3 });
     neverRefreshed.deps.links = linksExcept('none' as never) as never;
-    expect(new TrackingService(neverRefreshed.deps as never).list({ stage: 'watch' }).items[0]?.nextActions).toEqual([
-      { code: 'refresh_listing' },
-    ]);
+    expect(
+      new TrackingService(neverRefreshed.deps as never).list({ stage: 'watch' }).items[0]
+        ?.nextActions,
+    ).toEqual([{ code: 'refresh_listing' }]);
 
     const watchReady = withSummary({ profitMargin: 0.3 });
     watchReady.deps.links = linksExcept('none' as never) as never;
-    watchReady.settings.set('p1', { productId: 'p1', cadence: 'manual', lastRefreshAt: '2026-12-10T00:00:00.000Z' });
-    expect(new TrackingService(watchReady.deps as never).list({ stage: 'watch' }).items[0]?.nextActions).toEqual([]);
+    watchReady.settings.set('p1', {
+      productId: 'p1',
+      cadence: 'manual',
+      lastRefreshAt: '2026-12-10T00:00:00.000Z',
+    });
+    expect(
+      new TrackingService(watchReady.deps as never).list({ stage: 'watch' }).items[0]?.nextActions,
+    ).toEqual([]);
 
     const pursueReady = withSummary({ decision: 'pursue', profitMargin: 0.3 });
     pursueReady.deps.links = linksExcept('none' as never) as never;
-    pursueReady.settings.set('p1', { productId: 'p1', cadence: 'manual', lastRefreshAt: '2026-12-10T00:00:00.000Z' });
-    expect(new TrackingService(pursueReady.deps as never).list({ stage: 'watch' }).items[0]?.nextActions).toEqual([
-      { code: 'open_entry_strategy' },
-      { code: 'open_report' },
-    ]);
+    pursueReady.settings.set('p1', {
+      productId: 'p1',
+      cadence: 'manual',
+      lastRefreshAt: '2026-12-10T00:00:00.000Z',
+    });
+    expect(
+      new TrackingService(pursueReady.deps as never).list({ stage: 'watch' }).items[0]?.nextActions,
+    ).toEqual([{ code: 'open_entry_strategy' }, { code: 'open_report' }]);
   });
 
   it('keeps TrackedProductSchema backward compatible when nextActions is absent', () => {
@@ -464,11 +669,31 @@ describe('TrackingService', () => {
         }),
       },
     });
-    h.settings.set('p1', { productId: 'p1', cadence: 'daily', nextRefreshAt: '2026-12-15T00:00:00.000Z' });
-    h.settings.set('p2', { productId: 'p2', cadence: 'daily', nextRefreshAt: '2026-12-15T00:00:00.000Z' });
-    h.settings.set('p3', { productId: 'p3', cadence: 'weekly', nextRefreshAt: '2026-12-16T00:00:00.000Z' });
-    h.settings.set('p4', { productId: 'p4', cadence: 'daily', nextRefreshAt: '2026-12-15T00:00:00.000Z' });
-    h.settings.set('p5', { productId: 'p5', cadence: 'manual', nextRefreshAt: '2026-12-15T00:00:00.000Z' });
+    h.settings.set('p1', {
+      productId: 'p1',
+      cadence: 'daily',
+      nextRefreshAt: '2026-12-15T00:00:00.000Z',
+    });
+    h.settings.set('p2', {
+      productId: 'p2',
+      cadence: 'daily',
+      nextRefreshAt: '2026-12-15T00:00:00.000Z',
+    });
+    h.settings.set('p3', {
+      productId: 'p3',
+      cadence: 'weekly',
+      nextRefreshAt: '2026-12-16T00:00:00.000Z',
+    });
+    h.settings.set('p4', {
+      productId: 'p4',
+      cadence: 'daily',
+      nextRefreshAt: '2026-12-15T00:00:00.000Z',
+    });
+    h.settings.set('p5', {
+      productId: 'p5',
+      cadence: 'manual',
+      nextRefreshAt: '2026-12-15T00:00:00.000Z',
+    });
     h.settings.set('p6', {
       productId: 'p6',
       cadence: 'daily',
@@ -528,8 +753,18 @@ describe('TrackingService', () => {
   it('backs off 30 minutes after a failed auto-cadence refresh start', async () => {
     const h = harness({
       research: {
-        create: vi.fn(async (input: any) => ({ id: 'task-1', status: 'pending', input, platforms: input.platforms, name: input.goal, progress: 0, createdAt: '2026-12-15T00:00:00.000Z' })),
-        start: vi.fn(async () => { throw new Error('boom'); }),
+        create: vi.fn(async (input: any) => ({
+          id: 'task-1',
+          status: 'pending',
+          input,
+          platforms: input.platforms,
+          name: input.goal,
+          progress: 0,
+          createdAt: '2026-12-15T00:00:00.000Z',
+        })),
+        start: vi.fn(async () => {
+          throw new Error('boom');
+        }),
         get: vi.fn(() => undefined),
       },
     });
@@ -546,13 +781,26 @@ describe('TrackingService', () => {
   it('records waiting_for_browser when research.start reports a disconnected transport', async () => {
     const h = harness({
       research: {
-        create: vi.fn(async (input: any) => ({ id: 'task-1', status: 'pending', input, platforms: input.platforms, name: input.goal, progress: 0, createdAt: '2026-12-15T00:00:00.000Z' })),
-        start: vi.fn(async () => { throw new Error('Collection transport is not configured'); }),
+        create: vi.fn(async (input: any) => ({
+          id: 'task-1',
+          status: 'pending',
+          input,
+          platforms: input.platforms,
+          name: input.goal,
+          progress: 0,
+          createdAt: '2026-12-15T00:00:00.000Z',
+        })),
+        start: vi.fn(async () => {
+          throw new Error('Collection transport is not configured');
+        }),
         get: vi.fn(() => undefined),
       },
     });
     const result = await h.service.refresh({ productId: 'p1' });
-    expect(result).toMatchObject({ status: 'waiting_for_browser', message: 'tracking_extension_disconnected' });
+    expect(result).toMatchObject({
+      status: 'waiting_for_browser',
+      message: 'tracking_extension_disconnected',
+    });
     expect(h.settings.get('p1')?.lastRefreshStatus).toBe('waiting_for_browser');
   });
 });

@@ -613,7 +613,11 @@ describe('ProductService tracking lifecycle', () => {
   it('resets tracking settings when a product is archived', () => {
     products.create({ id: 'archive-me', canonicalName: 'Archive me' });
     service.update('archive-me', { decision: 'pursue' });
-    tracking.upsert({ productId: 'archive-me', cadence: 'weekly', nextRefreshAt: '2026-12-22T00:00:00.000Z' });
+    tracking.upsert({
+      productId: 'archive-me',
+      cadence: 'weekly',
+      nextRefreshAt: '2026-12-22T00:00:00.000Z',
+    });
 
     service.archive('archive-me');
 

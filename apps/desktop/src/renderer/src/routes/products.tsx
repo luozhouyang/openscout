@@ -49,13 +49,7 @@ const PAGE_SIZE = 50;
 const MATCH_QUEUE_LIMIT = 100;
 
 /** Workflow tabs. Pending merges is a queue with its own header entry. */
-const VIEWS: readonly ProductView[] = [
-  'inbox',
-  'all',
-  'provisional',
-  'reject',
-  'archived',
-];
+const VIEWS: readonly ProductView[] = ['inbox', 'all', 'provisional', 'reject', 'archived'];
 
 export interface InitialProductView {
   view: ProductView;

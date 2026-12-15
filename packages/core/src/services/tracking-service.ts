@@ -76,11 +76,7 @@ function plusMinutes(iso: Date, minutes: number): string {
   return new Date(iso.getTime() + minutes * 60_000).toISOString();
 }
 
-function addWarning(
-  warnings: Map<string, Set<string>>,
-  productId: string,
-  code: string,
-): void {
+function addWarning(warnings: Map<string, Set<string>>, productId: string, code: string): void {
   const current = warnings.get(productId) ?? new Set<string>();
   current.add(code);
   warnings.set(productId, current);
@@ -122,8 +118,16 @@ export class TrackingService {
         return built === undefined ? [] : [built];
       });
     } else {
-      const watch = this.deps.products.list({ decision: 'watch', limit: offset + limit, offset: 0 }).items;
-      const pursue = this.deps.products.list({ decision: 'pursue', limit: offset + limit, offset: 0 }).items;
+      const watch = this.deps.products.list({
+        decision: 'watch',
+        limit: offset + limit,
+        offset: 0,
+      }).items;
+      const pursue = this.deps.products.list({
+        decision: 'pursue',
+        limit: offset + limit,
+        offset: 0,
+      }).items;
       const combined = [...watch, ...pursue].sort((left, right) => {
         const bySeen = (right.lastSeenAt ?? '').localeCompare(left.lastSeenAt ?? '');
         return bySeen !== 0 ? bySeen : left.id.localeCompare(right.id);
@@ -147,7 +151,7 @@ export class TrackingService {
       existing?.primaryListingId,
     );
     const nextRefreshAt =
-      input.cadence === 'manual' ? null : nextCadenceAt(input.cadence, now.toISOString()) ?? null;
+      input.cadence === 'manual' ? null : (nextCadenceAt(input.cadence, now.toISOString()) ?? null);
     this.deps.settings.upsert({
       productId: input.productId,
       cadence: input.cadence,
@@ -157,9 +161,11 @@ export class TrackingService {
     });
     const detail = this.deps.products.get(input.productId);
     const summary = detail?.summary;
-    if (summary === undefined) throw new AppError('INVALID_INPUT', `TRACKING_NOT_TRACKED: ${input.productId}`);
+    if (summary === undefined)
+      throw new AppError('INVALID_INPUT', `TRACKING_NOT_TRACKED: ${input.productId}`);
     const built = this.buildTracked(summary, now, new Map());
-    if (built === undefined) throw new AppError('INVALID_INPUT', `TRACKING_NOT_TRACKED: ${input.productId}`);
+    if (built === undefined)
+      throw new AppError('INVALID_INPUT', `TRACKING_NOT_TRACKED: ${input.productId}`);
     return built;
   }
 
@@ -173,7 +179,10 @@ export class TrackingService {
       existing?.primaryListingId,
     );
     if (listing === undefined) {
-      throw new AppError('INVALID_INPUT', `TRACKING_NO_LISTING: product ${input.productId} has no listing`);
+      throw new AppError(
+        'INVALID_INPUT',
+        `TRACKING_NO_LISTING: product ${input.productId} has no listing`,
+      );
     }
     const now = this.now();
     const cadence = existing?.cadence ?? 'manual';
@@ -404,7 +413,8 @@ export class TrackingService {
           ...(latest.stockStatus === undefined ? {} : { stockStatus: latest.stockStatus }),
         };
         const previous = ordered.at(-2);
-        if (previous !== undefined) delta = this.computeDelta(previous, latest, summary.id, warnings);
+        if (previous !== undefined)
+          delta = this.computeDelta(previous, latest, summary.id, warnings);
       }
     } else {
       addWarning(warnings, summary.id, 'tracking_no_listing');
@@ -413,18 +423,22 @@ export class TrackingService {
       productId: summary.id,
       name: summary.canonicalName,
       decision: summary.decision,
-      ...(listing === undefined ? {} : {
-        primaryListing: {
-          id: listing.id,
-          title: listing.title,
-          platformId: listing.platformId,
-          url: listing.url,
-        },
-      }),
+      ...(listing === undefined
+        ? {}
+        : {
+            primaryListing: {
+              id: listing.id,
+              title: listing.title,
+              platformId: listing.platformId,
+              url: listing.url,
+            },
+          }),
       platforms: [...summary.platforms],
       listingCount: summary.listingCount,
       ...(summary.thumbnailUrl === undefined ? {} : { thumbnailUrl: summary.thumbnailUrl }),
-      ...(summary.opportunityScore === undefined ? {} : { opportunityScore: summary.opportunityScore }),
+      ...(summary.opportunityScore === undefined
+        ? {}
+        : { opportunityScore: summary.opportunityScore }),
       ...(summary.profitMargin === undefined ? {} : { profitMargin: summary.profitMargin }),
       tracking: {
         cadence,
@@ -432,9 +446,15 @@ export class TrackingService {
         ...(settings?.startedAt === undefined ? {} : { startedAt: settings.startedAt }),
         ...(settings?.lastRefreshAt === undefined ? {} : { lastRefreshAt: settings.lastRefreshAt }),
         ...(settings?.nextRefreshAt === undefined ? {} : { nextRefreshAt: settings.nextRefreshAt }),
-        ...(settings?.lastRefreshStatus === undefined ? {} : { lastRefreshStatus: settings.lastRefreshStatus }),
-        ...(settings?.lastRefreshError === undefined ? {} : { lastRefreshError: settings.lastRefreshError }),
-        ...(settings?.lastRefreshTaskId === undefined ? {} : { lastRefreshTaskId: settings.lastRefreshTaskId }),
+        ...(settings?.lastRefreshStatus === undefined
+          ? {}
+          : { lastRefreshStatus: settings.lastRefreshStatus }),
+        ...(settings?.lastRefreshError === undefined
+          ? {}
+          : { lastRefreshError: settings.lastRefreshError }),
+        ...(settings?.lastRefreshTaskId === undefined
+          ? {}
+          : { lastRefreshTaskId: settings.lastRefreshTaskId }),
       },
       ...(latestObservation === undefined ? {} : { latestObservation }),
       observationCount,
@@ -455,7 +475,8 @@ export class TrackingService {
     settings: TrackingSettingsRecord | undefined,
   ): TrackingNextAction[] {
     const actions: TrackingNextAction[] = [];
-    if (this.deps.links.listKeywords(productId).length === 0) actions.push({ code: 'add_keywords' });
+    if (this.deps.links.listKeywords(productId).length === 0)
+      actions.push({ code: 'add_keywords' });
     if (this.deps.links.listOpportunities(productId).length === 0) {
       actions.push({ code: 'link_opportunity' });
     }
@@ -490,25 +511,47 @@ export class TrackingService {
     if (previous.price !== undefined && current.price !== undefined) {
       const prevCurrency = previous.currency?.trim().toUpperCase();
       const currCurrency = current.currency?.trim().toUpperCase();
-      if (prevCurrency === undefined || currCurrency === undefined || prevCurrency !== currCurrency) {
+      if (
+        prevCurrency === undefined ||
+        currCurrency === undefined ||
+        prevCurrency !== currCurrency
+      ) {
         addWarning(warnings, productId, 'tracking_price_currency_mismatch');
       } else {
         const diff = Math.round((current.price - previous.price) * 100) / 100;
         if (diff !== 0) {
-          delta = { ...delta, price: { previous: previous.price, current: current.price, delta: diff, currency: currCurrency } };
+          delta = {
+            ...delta,
+            price: {
+              previous: previous.price,
+              current: current.price,
+              delta: diff,
+              currency: currCurrency,
+            },
+          };
         }
       }
     }
     if (previous.rating !== undefined && current.rating !== undefined) {
       const diff = Math.round((current.rating - previous.rating) * 10) / 10;
       if (diff !== 0) {
-        delta = { ...delta, rating: { previous: previous.rating, current: current.rating, delta: diff } };
+        delta = {
+          ...delta,
+          rating: { previous: previous.rating, current: current.rating, delta: diff },
+        };
       }
     }
     if (previous.reviewCount !== undefined && current.reviewCount !== undefined) {
       const diff = current.reviewCount - previous.reviewCount;
       if (diff !== 0) {
-        delta = { ...delta, reviewCount: { previous: previous.reviewCount, current: current.reviewCount, delta: diff } };
+        delta = {
+          ...delta,
+          reviewCount: {
+            previous: previous.reviewCount,
+            current: current.reviewCount,
+            delta: diff,
+          },
+        };
       }
     }
     return Object.keys(delta).length === 0 ? undefined : delta;

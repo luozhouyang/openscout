@@ -14,13 +14,7 @@ import { useEffect, useState } from 'react';
 import { useT } from '../../i18n';
 
 /** One workflow view of the product list. */
-export type ProductView =
-  | 'inbox'
-  | 'all'
-  | 'provisional'
-  | 'reject'
-  | 'archived'
-  | 'pendingMerges';
+export type ProductView = 'inbox' | 'all' | 'provisional' | 'reject' | 'archived' | 'pendingMerges';
 
 export type ProductSort = 'lastSeen' | 'opportunityScore' | 'profitMargin' | 'reviewCount' | 'name';
 

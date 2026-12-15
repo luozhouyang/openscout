@@ -67,7 +67,8 @@ function latestBase(
   if (rows.length === 0) return undefined;
   return [...rows].sort(
     (left, right) =>
-      right.updatedAt.localeCompare(left.updatedAt) || left.productId.localeCompare(right.productId),
+      right.updatedAt.localeCompare(left.updatedAt) ||
+      left.productId.localeCompare(right.productId),
   )[0];
 }
 
@@ -136,7 +137,8 @@ export class TrackingRepository {
       this.upsert({ productId, startedAt });
     }
     const found = this.find(productId);
-    if (found === undefined) throw new Error(`tracking settings for ${productId} could not be persisted`);
+    if (found === undefined)
+      throw new Error(`tracking settings for ${productId} could not be persisted`);
     return found;
   }
 
@@ -182,7 +184,10 @@ export class TrackingRepository {
           .filter((value): value is string => value !== undefined)
           .sort()[0] ?? null,
       primaryListingId: target?.primaryListingId ?? winner.primaryListingId ?? null,
-      lastRefreshAt: latestIso(target?.lastRefreshAt, ...sourceRows.map((row) => row.lastRefreshAt)),
+      lastRefreshAt: latestIso(
+        target?.lastRefreshAt,
+        ...sourceRows.map((row) => row.lastRefreshAt),
+      ),
       nextRefreshAt: winner.cadence === 'manual' ? null : (winner.nextRefreshAt ?? null),
       lastRefreshStatus: latest?.lastRefreshStatus ?? null,
       lastRefreshError: latest?.lastRefreshError ?? null,
