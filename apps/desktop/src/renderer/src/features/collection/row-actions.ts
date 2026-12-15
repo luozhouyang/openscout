@@ -2,14 +2,7 @@ import type { TaskStatus } from '@product-scout/contracts';
 
 import { invokeIpc } from '../../lib/ipc';
 
-export type TaskAction =
-  | 'start'
-  | 'pause'
-  | 'resume'
-  | 'cancel'
-  | 'retry'
-  | 'rerun'
-  | 'continue';
+export type TaskAction = 'start' | 'pause' | 'resume' | 'cancel' | 'retry' | 'rerun' | 'continue';
 
 export const ACTION_LABEL_KEYS: Record<TaskAction, string> = {
   start: 'collection.tasks.start',

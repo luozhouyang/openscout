@@ -671,9 +671,7 @@ describe('collection task protocol handling', () => {
         attemptId: 'attempt-queued',
         leaseMs: 60_000,
       };
-      await internals.handleDesktopMessage(
-        desktopEnvelope('collect.task', payload, taskId),
-      );
+      await internals.handleDesktopMessage(desktopEnvelope('collect.task', payload, taskId));
       expect((await store.get(taskId))?.status).toBe('accepted');
       sent.length = 0;
 
@@ -690,16 +688,12 @@ describe('collection task protocol handling', () => {
       });
 
       // A duplicate delivery re-acks but must not create a second interval.
-      await internals.handleDesktopMessage(
-        desktopEnvelope('collect.task', payload, taskId),
-      );
+      await internals.handleDesktopMessage(desktopEnvelope('collect.task', payload, taskId));
       sent.length = 0;
       await vi.advanceTimersByTimeAsync(TASK_HEARTBEAT_INTERVAL_MS);
       expect(sent.filter((message) => message.type === 'task.heartbeat')).toHaveLength(1);
 
-      await internals.handleDesktopMessage(
-        desktopEnvelope('collect.pause', { taskId }, taskId),
-      );
+      await internals.handleDesktopMessage(desktopEnvelope('collect.pause', { taskId }, taskId));
       expect((await store.get(taskId))?.status).toBe('paused');
       sent.length = 0;
       await vi.advanceTimersByTimeAsync(TASK_HEARTBEAT_INTERVAL_MS * 2);
@@ -813,9 +807,7 @@ describe('collection task protocol handling', () => {
     });
     expect(kick).toHaveBeenCalledTimes(1);
 
-    await internals.handleDesktopMessage(
-      desktopEnvelope('collect.pause', { taskId }, taskId),
-    );
+    await internals.handleDesktopMessage(desktopEnvelope('collect.pause', { taskId }, taskId));
   });
 
   it('honours explicit rerun for a paused task and clears persisted results', async () => {
@@ -895,9 +887,7 @@ describe('collection task protocol handling', () => {
     });
     expect(kick).toHaveBeenCalledTimes(1);
 
-    await internals.handleDesktopMessage(
-      desktopEnvelope('collect.pause', { taskId }, taskId),
-    );
+    await internals.handleDesktopMessage(desktopEnvelope('collect.pause', { taskId }, taskId));
   });
 
   it('marks acknowledged results delivered and skips them on replay', async () => {
@@ -938,9 +928,7 @@ describe('collection task protocol handling', () => {
       ),
     );
 
-    expect((await results.get(`${taskId}:0:0`))?.deliveredAt).toBe(
-      '2026-12-16T00:01:00.000Z',
-    );
+    expect((await results.get(`${taskId}:0:0`))?.deliveredAt).toBe('2026-12-16T00:01:00.000Z');
     expect((await results.get(`${taskId}:0:1`))?.deliveredAt).toBeUndefined();
 
     sent.length = 0;
@@ -992,4 +980,3 @@ describe('collection task protocol handling', () => {
     });
   });
 });
-

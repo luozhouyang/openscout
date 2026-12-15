@@ -387,9 +387,7 @@ function TaskDetailContent({
               <span className="break-words">{failureMessage ?? MISSING}</span>
             </Field>
             {failure.pageIndex === undefined ? null : (
-              <Field label={t('collection.tasks.detail.failure.page')}>
-                {failure.pageIndex}
-              </Field>
+              <Field label={t('collection.tasks.detail.failure.page')}>{failure.pageIndex}</Field>
             )}
           </dl>
         )}

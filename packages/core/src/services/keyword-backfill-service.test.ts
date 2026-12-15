@@ -115,7 +115,7 @@ describe('KeywordBackfillService', () => {
                   chunkIndex: 0,
                   payload: payload([{ externalId: 'e1' }], 'etsy'),
                   hash: 'h1',
-                attemptCount: 0,
+                  attemptCount: 0,
                   createdAt: '2026-12-14T10:00:00.000Z',
                 },
                 {
@@ -125,7 +125,7 @@ describe('KeywordBackfillService', () => {
                   chunkIndex: 0,
                   payload: payload([{ externalId: 'a1' }], 'amazon'),
                   hash: 'h2',
-                attemptCount: 0,
+                  attemptCount: 0,
                   createdAt: '2026-12-14T10:00:01.000Z',
                 },
               ]
@@ -181,7 +181,7 @@ describe('KeywordBackfillService', () => {
                   chunkIndex: 0,
                   payload: { bad: true },
                   hash: 'h1',
-                attemptCount: 0,
+                  attemptCount: 0,
                   createdAt: '2026-12-14T10:00:00.000Z',
                 },
               ]

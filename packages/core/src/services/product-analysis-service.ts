@@ -451,9 +451,7 @@ export class ProductAnalysisService {
             ...(observation.searchVolume === undefined
               ? {}
               : { searchVolume: observation.searchVolume }),
-            ...(observation.trendIndex === undefined
-              ? {}
-              : { trendIndex: observation.trendIndex }),
+            ...(observation.trendIndex === undefined ? {} : { trendIndex: observation.trendIndex }),
             ...(observation.evidenceId === undefined
               ? {}
               : { evidenceIds: [observation.evidenceId] }),

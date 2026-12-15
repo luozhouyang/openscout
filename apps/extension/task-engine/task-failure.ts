@@ -84,7 +84,9 @@ function normalizeCode(rawCode: string | undefined, reason: string | undefined):
   if (code !== undefined && code.length > 0 && code !== 'EXTRACTION_FAILED') {
     return code;
   }
-  return codeFromReason(reason) ?? (code !== undefined && code.length > 0 ? code : 'EXTRACTION_FAILED');
+  return (
+    codeFromReason(reason) ?? (code !== undefined && code.length > 0 ? code : 'EXTRACTION_FAILED')
+  );
 }
 
 function classify(
@@ -172,7 +174,8 @@ export function buildCollectionFailure(
   info: CollectionFailureInfo = {},
 ): CollectionFailure {
   const record = isRecord(error) ? error : undefined;
-  const errorContext = record !== undefined && isRecord(record['context']) ? record['context'] : undefined;
+  const errorContext =
+    record !== undefined && isRecord(record['context']) ? record['context'] : undefined;
 
   const rawCode =
     info.code ??
@@ -185,7 +188,8 @@ export function buildCollectionFailure(
   const code = normalizeCode(rawCode, reason);
 
   const retryableFlag =
-    info.retryable ?? (typeof record?.['retryable'] === 'boolean' ? record['retryable'] : undefined);
+    info.retryable ??
+    (typeof record?.['retryable'] === 'boolean' ? record['retryable'] : undefined);
   const { kind, retryable } = classify(code, retryableFlag);
 
   const errorMessage =

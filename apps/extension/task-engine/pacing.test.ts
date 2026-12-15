@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { DEFAULT_PACING_POLICIES, PacingService, type PacingPolicy, type PacingState } from './pacing';
+import {
+  DEFAULT_PACING_POLICIES,
+  PacingService,
+  type PacingPolicy,
+  type PacingState,
+} from './pacing';
 import { buildCollectionFailure } from './task-failure';
 
 function createService(policyOverrides: Partial<PacingPolicy> = {}) {

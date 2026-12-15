@@ -471,7 +471,9 @@ describe('ExtensionGateway', () => {
       attemptId: payload.attemptId,
       acceptedAt: ISO,
     });
-    gateway.handleEnvelope(makeEnvelope('completed-1', 'task.completed', { taskId: payload.taskId }));
+    gateway.handleEnvelope(
+      makeEnvelope('completed-1', 'task.completed', { taskId: payload.taskId }),
+    );
   });
 
   it('treats duplicate task.accepted as idempotent while emitting each event', async () => {
@@ -612,9 +614,7 @@ describe('ExtensionGateway', () => {
       },
     });
     expect(
-      sent.some(
-        (message) => message.type === 'collect.pause' && message.correlationId === taskId,
-      ),
+      sent.some((message) => message.type === 'collect.pause' && message.correlationId === taskId),
     ).toBe(true);
   });
 

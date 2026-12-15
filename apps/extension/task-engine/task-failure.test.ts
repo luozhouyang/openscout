@@ -53,9 +53,10 @@ describe('buildCollectionFailure', () => {
     expect(
       buildCollectionFailure({ code: 'INGESTION_FAILED', message: 'chunk rejected' }),
     ).toMatchObject({ kind: 'ingestion', retryable: true });
-    expect(
-      buildCollectionFailure({ code: 'INVALID_INPUT', message: 'bad url' }),
-    ).toMatchObject({ kind: 'invalid_input', retryable: false });
+    expect(buildCollectionFailure({ code: 'INVALID_INPUT', message: 'bad url' })).toMatchObject({
+      kind: 'invalid_input',
+      retryable: false,
+    });
     expect(
       buildCollectionFailure({ code: 'PLATFORM_DISABLED', message: 'disabled' }),
     ).toMatchObject({ kind: 'permanent', retryable: false });

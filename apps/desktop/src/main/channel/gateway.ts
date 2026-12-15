@@ -132,7 +132,11 @@ const NON_RETRYABLE_EXTENSION_CODES: ReadonlySet<string> = new Set([
 const TERMINAL_RETENTION_MS = 60_000;
 
 function eventAttemptId(event: CollectionEvent): string | undefined {
-  if (event.type === 'task.accepted' || event.type === 'task.heartbeat' || event.type === 'task.failed') {
+  if (
+    event.type === 'task.accepted' ||
+    event.type === 'task.heartbeat' ||
+    event.type === 'task.failed'
+  ) {
     return event.attemptId;
   }
   return undefined;
@@ -248,8 +252,7 @@ export class ExtensionGateway {
   constructor(options: ExtensionGatewayOptions) {
     this.#send = options.send;
     this.#acceptTimeoutMs = options.acceptTimeoutMs ?? DEFAULT_TASK_ACCEPT_TIMEOUT_MS;
-    this.#defaultLeaseMs =
-      options.defaultLeaseMs ?? options.leaseMs ?? DEFAULT_TASK_LEASE_MS;
+    this.#defaultLeaseMs = options.defaultLeaseMs ?? options.leaseMs ?? DEFAULT_TASK_LEASE_MS;
     this.#createId = options.createId ?? (() => randomUUID());
     this.#now = options.now ?? (() => new Date());
     this.#onFocusRequested = options.onFocusRequested;

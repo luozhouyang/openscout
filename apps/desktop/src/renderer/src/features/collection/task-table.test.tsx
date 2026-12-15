@@ -1,6 +1,10 @@
 import '@testing-library/jest-dom/vitest';
 
-import type { ResearchTask, ResearchTaskDetail, SocialCaptureRunSummary } from '@product-scout/contracts';
+import type {
+  ResearchTask,
+  ResearchTaskDetail,
+  SocialCaptureRunSummary,
+} from '@product-scout/contracts';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -300,9 +304,7 @@ describe('CollectionTaskTable', () => {
 
     await user.click(screen.getByRole('button', { name: 'Details task-1' }));
 
-    expect(
-      await screen.findByRole('heading', { name: 'Task details' }),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Task details' })).toBeInTheDocument();
     expect(useIpcQueryMock).toHaveBeenCalledWith('research.get', { id: 'task-1' });
   });
 });

@@ -159,11 +159,7 @@ export class PacingService {
     }
     if (state.dailyUsed >= policy.dailyBudget) {
       const date = new Date(now);
-      const nextDay = Date.UTC(
-        date.getUTCFullYear(),
-        date.getUTCMonth(),
-        date.getUTCDate() + 1,
-      );
+      const nextDay = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate() + 1);
       const retryAfterMs = Math.max(0, nextDay - now);
       throw new AppError('RATE_LIMITED', `Request budget exhausted for ${platform}`, {
         retryable: true,

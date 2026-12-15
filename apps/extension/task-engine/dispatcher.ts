@@ -863,9 +863,7 @@ export class TaskDispatcher {
         }
 
         if (current.status === 'accepted') {
-          const running = await this.runCommit(taskId, generation, () =>
-            this.markRunning(taskId),
-          );
+          const running = await this.runCommit(taskId, generation, () => this.markRunning(taskId));
           if (running === undefined) {
             return;
           }

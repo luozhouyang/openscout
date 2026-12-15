@@ -1089,8 +1089,7 @@ export class ExtensionRuntime {
     }
     const snapshot = this.dispatcher?.heartbeatSnapshot(task.taskId);
     const pageIndex = snapshot?.pageIndex ?? parsePageCheckpoint(task.checkpoint) ?? 0;
-    const phase =
-      snapshot?.phase ?? (task.status === 'accepted' ? 'opening_tab' : 'extracting');
+    const phase = snapshot?.phase ?? (task.status === 'accepted' ? 'opening_tab' : 'extracting');
     this.messenger.taskHeartbeat(task, {
       phase,
       pageIndex,
@@ -1290,7 +1289,8 @@ export class ExtensionRuntime {
             this.taskLeaseMs.set(payload.data.taskId, leaseMs);
           }
           const rerun = mode === 'rerun' || legacyRerun;
-          const clearAttention = raw['clearAttention'] === true || payload.data.clearAttention === true;
+          const clearAttention =
+            raw['clearAttention'] === true || payload.data.clearAttention === true;
           if (clearAttention) {
             // A desktop retry is an explicit "the user handled the block"
             // signal, so the persisted captcha/403 pause (and its cooldown)
@@ -2024,14 +2024,6 @@ export function collectionTabPolicy(
     return { active: false, focus: false };
   }
   return scheduleId === undefined ? { active: true, focus: true } : { active: false, focus: false };
-}
-
-function errorCodeOf(error: unknown): string {
-  if (typeof error === 'object' && error !== null && 'code' in error) {
-    const code = (error as { code?: unknown }).code;
-    return typeof code === 'string' ? code : '';
-  }
-  return '';
 }
 
 /**

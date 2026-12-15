@@ -208,9 +208,9 @@ describe('ResultStore.ingest', () => {
       deliveredAt: EXTRACTED_AT,
     });
     expect((await results.get(`${TASK_ID}:0:0`))?.deliveredAt).toBe(EXTRACTED_AT);
-    expect(
-      (await results.listUndeliveredByTask(TASK_ID)).map((result) => result.resultId),
-    ).toEqual([`${TASK_ID}:0:1`]);
+    expect((await results.listUndeliveredByTask(TASK_ID)).map((result) => result.resultId)).toEqual(
+      [`${TASK_ID}:0:1`],
+    );
 
     // Re-acking is idempotent and keeps the original delivery timestamp.
     const again = await results.markDelivered(`${TASK_ID}:0:0`, '2026-12-08T00:00:00.000Z');
