@@ -7,7 +7,7 @@ import {
   ProductRepository,
   ReviewRepository,
 } from '@product-scout/database';
-import { validateMarket } from '@product-scout/intelligence';
+import { extractCommentThemes, validateMarket } from '@product-scout/intelligence';
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
 import {
@@ -24,11 +24,9 @@ let observations: ObservationRepository;
 let keywordObservations: KeywordObservation[];
 let trendObservations: TrendObservation[];
 type IntelligenceMock = {
-  [K in keyof ProductAnalysisIntelligence]: Mock<NonNullable<ProductAnalysisIntelligence[K]>>;
+  [K in keyof ProductAnalysisIntelligence]: Mock<ProductAnalysisIntelligence[K]>;
 };
-let intelligence: Omit<IntelligenceMock, 'extractCommentThemes'> & {
-  extractCommentThemes?: IntelligenceMock['extractCommentThemes'];
-};
+let intelligence: IntelligenceMock;
 
 const MARKET = { id: 'US', countryCode: 'US', name: 'United States', currency: 'USD' } as const;
 const PERIOD = {
@@ -229,6 +227,7 @@ beforeEach(() => {
       warnings: [],
     })),
     extractReviewThemes: vi.fn(() => []),
+    extractCommentThemes: vi.fn(extractCommentThemes),
     analyzeCustomerSegmentsDetailed: vi.fn(() => ({ segments: [], warnings: [] })),
   };
   service = new ProductAnalysisService({
@@ -296,6 +295,7 @@ describe('ProductAnalysisService scope', () => {
         validateMarket: vi.fn(),
         analyzeCompetition: vi.fn(),
         extractReviewThemes: vi.fn(() => []),
+        extractCommentThemes: vi.fn(() => []),
         analyzeCustomerSegmentsDetailed: vi.fn(() => ({ segments: [], warnings: [] })),
       } as never,
     });
@@ -346,6 +346,7 @@ describe('ProductAnalysisService demand analysis', () => {
         validateMarket,
         analyzeCompetition: vi.fn(),
         extractReviewThemes: vi.fn(() => []),
+        extractCommentThemes: vi.fn(() => []),
         analyzeCustomerSegmentsDetailed: vi.fn(() => ({ segments: [], warnings: [] })),
       },
     });
@@ -574,6 +575,7 @@ describe('ProductAnalysisService customer analysis', () => {
     expect(result.status).toBe('insufficient_data');
     expect(result.warnings).toContain('product.reviewsMissing');
     expect(result.segments).toEqual([]);
+    expect(result.evidenceSource).toBeUndefined();
     expect(result.confidence).toBe(0);
   });
 
@@ -613,6 +615,55 @@ describe('ProductAnalysisService customer analysis', () => {
     expect(result.evidenceIds).toEqual(['ev-r2']);
     expect(intelligence.extractReviewThemes).toHaveBeenCalledTimes(1);
     expect(intelligence.analyzeCustomerSegmentsDetailed).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps own reviews when grounded competitor reviews also exist and never mixes sources', async () => {
+    addCompetitorListing('l2', { title: 'Rival tote', currency: 'USD' });
+    addReview({
+      id: 'r1',
+      listingId: 'l1',
+      country: 'United States',
+      evidenceId: 'ev-r1',
+      content: 'Love this soft linen tote',
+    });
+    addReview({ id: 'r2', listingId: 'l2', country: 'DE', evidenceId: 'ev-r2' });
+    intelligence.extractReviewThemes.mockReturnValue([
+      { theme: 'linen', sentiment: 'positive', count: 1, evidenceIds: ['ev-r1'] },
+    ]);
+
+    const result = await service.getCustomerAnalysis({ productId: 'p1', market: MARKET });
+
+    expect(result.evidenceSource).toBe('own_reviews');
+    expect(result.evidenceIds).not.toContain('ev-r2');
+    expect(result.countryDistribution).toEqual([
+      { country: 'US', count: 1, evidenceIds: ['ev-r1'] },
+    ]);
+    expect(result.warnings).not.toContain('product.customerCompetitorCohort');
+    const themesCall = intelligence.extractReviewThemes.mock.calls.at(0)?.[0] ?? [];
+    expect(themesCall.map((review) => review.evidenceId)).toEqual(['ev-r1']);
+    expect(themesCall.some((review) => review.evidenceId === 'ev-r2')).toBe(false);
+  });
+
+  it('does not warn about ungrounded competitor reviews when own reviews are used', async () => {
+    addCompetitorListing('l2', { title: 'Rival tote', currency: 'USD' });
+    addReview({ id: 'r1', listingId: 'l1', country: 'US', evidenceId: 'ev-r1' });
+    addReview({ id: 'r2', listingId: 'l2', country: 'DE' });
+
+    const result = await service.getCustomerAnalysis({ productId: 'p1', market: MARKET });
+
+    expect(result.evidenceSource).toBe('own_reviews');
+    expect(result.warnings).not.toContain('product.reviewsWithoutEvidence');
+  });
+
+  it('counts review rows while deduplicating a shared evidence id', async () => {
+    addReview({ id: 'r1', listingId: 'l1', country: 'US', evidenceId: 'ev-shared' });
+    addReview({ id: 'r2', listingId: 'l1', country: 'US', evidenceId: 'ev-shared' });
+
+    const result = await service.getCustomerAnalysis({ productId: 'p1', market: MARKET });
+
+    expect(result.countryDistribution).toEqual([
+      { country: 'US', count: 2, evidenceIds: ['ev-shared'] },
+    ]);
   });
 
   it('warns when competitor reviews carry no evidence id', async () => {
@@ -785,6 +836,43 @@ it('adds social comment themes from their own source without polluting review th
       },
     ]),
   );
+});
+
+it('keeps grounded social themes on zero-review early return without fabricating review themes', async () => {
+  const socialService = new ProductAnalysisService({
+    products: new ProductRepository(handle.db),
+    links,
+    listings,
+    reviews: new ReviewRepository(handle.db),
+    keywords: keywordPort(),
+    observations,
+    socialPostListings: {
+      listByListingIds: () => [{ postId: 'sp1', listingId: 'l1', evidenceId: 'ev-sp1' }],
+    } as never,
+    socialPosts: {
+      findByIds: () => [{ id: 'sp1', evidenceId: 'ev-post1', platform: 'instagram' }],
+    } as never,
+    socialComments: {
+      listByPost: () => [
+        { id: 'c1', postId: 'sp1', text: 'Cozy gift for friends', evidenceId: 'ev-c1' },
+        { id: 'c2', postId: 'sp1', text: 'Cozy gift idea', evidenceId: 'ev-c2' },
+      ],
+    } as never,
+    intelligence,
+  });
+
+  const result = await socialService.getCustomerAnalysis({ productId: 'p1', market: MARKET });
+
+  expect(result.status).toBe('insufficient_data');
+  expect(result.segments).toEqual([]);
+  expect(result.evidenceSource).toBeUndefined();
+  expect(result.socialThemes).toEqual([
+    { theme: 'cozy gift', count: 2, evidenceIds: ['ev-c1', 'ev-c2'] },
+  ]);
+  expect(result.warnings).toContain('product.socialCommentsIncluded');
+  expect(result.evidenceIds).toEqual(['ev-c1', 'ev-c2']);
+  expect(intelligence.extractReviewThemes).not.toHaveBeenCalled();
+  expect(intelligence.analyzeCustomerSegmentsDetailed).not.toHaveBeenCalled();
 });
 
 describe('ProductAnalysisService.getReviewSummary', () => {

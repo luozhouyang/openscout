@@ -68,11 +68,11 @@ export function normalizeCountry(raw: string | undefined): string | undefined {
   const trimmed = raw?.trim();
   if (trimmed === undefined || trimmed.length === 0) return undefined;
   const lower = trimmed.toLowerCase();
-  if (PLACEHOLDERS.has(lower)) return undefined;
   if (/^[a-z]{2}$/i.test(trimmed)) {
     const code = trimmed.toUpperCase();
     if (code === 'UK') return 'GB';
     return ISO_COUNTRY_CODES.has(code) ? code : undefined;
   }
+  if (PLACEHOLDERS.has(lower)) return undefined;
   return COUNTRY_NAMES[lower] ?? trimmed;
 }

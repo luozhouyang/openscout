@@ -14,6 +14,8 @@ describe('normalizeCountry', () => {
     expect(normalizeCountry('德国')).toBe('DE');
     expect(normalizeCountry('Singapore')).toBe('SG');
     expect(normalizeCountry('新加坡')).toBe('SG');
+    expect(normalizeCountry('NA')).toBe('NA');
+    expect(normalizeCountry('na')).toBe('NA');
   });
 
   it('drops empty/placeholder values and invalid ISO-2 codes, and preserves unknown non-placeholder labels', () => {

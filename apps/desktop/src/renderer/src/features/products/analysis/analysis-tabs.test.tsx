@@ -123,6 +123,7 @@ describe('CompetitionTab', () => {
       screen.getByText('Confirm competitor listings to enable competition analysis'),
     ).toBeInTheDocument();
     expect(screen.queryByText('0')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Evidence source/)).not.toBeInTheDocument();
   });
 });
 

@@ -15,10 +15,10 @@ import {
   analyzeCustomerSegmentsDetailed,
   extractReviewThemes,
   marketMatchesListing,
+  normalizeCountry,
   resolveMarketDefinition,
   type MarketDefinition,
 } from '@product-scout/core';
-import { normalizeCountry } from '@product-scout/core';
 import { AppError } from '@product-scout/shared';
 
 /**

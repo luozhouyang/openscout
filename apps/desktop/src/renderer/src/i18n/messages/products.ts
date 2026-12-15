@@ -370,10 +370,11 @@ export const zh: Record<string, string> = {
   'detail.analysis.customer.confidence': '置信度',
   'detail.analysis.customer.confidenceDetail': '客户细分的最高置信度。',
   'detail.analysis.customer.segments.title': '客户细分',
-  'detail.analysis.customer.segments.description': '来自自有评论主题与已确认关键词。',
+  'detail.analysis.customer.segments.description':
+    '来自当前分析证据来源（自有评论或竞品评论对照）的主题与已确认关键词。',
   'detail.analysis.customer.segments.empty': '暂无客户细分',
   'detail.analysis.customer.painPoints.title': '痛点',
-  'detail.analysis.customer.painPoints.description': '评论中重复出现的痛点。',
+  'detail.analysis.customer.painPoints.description': '当前分析证据来源的评论中重复出现的痛点。',
   'detail.analysis.customer.painPoints.empty': '暂无痛点',
   'detail.analysis.customer.motivations.title': '购买动机',
   'detail.analysis.customer.motivations.description': '评论中重复出现的购买动机。',
@@ -906,10 +907,11 @@ export const en: Record<string, string> = {
   'detail.analysis.customer.confidenceDetail': 'Highest confidence across customer segments.',
   'detail.analysis.customer.segments.title': 'Customer segments',
   'detail.analysis.customer.segments.description':
-    'Derived from own review themes and confirmed keywords.',
+    'Derived from themes of the selected evidence source (own or competitor-cohort reviews) and confirmed keywords.',
   'detail.analysis.customer.segments.empty': 'No customer segments yet',
   'detail.analysis.customer.painPoints.title': 'Pain points',
-  'detail.analysis.customer.painPoints.description': 'Pain points repeated across reviews.',
+  'detail.analysis.customer.painPoints.description':
+    'Pain points repeated across reviews from the selected evidence source.',
   'detail.analysis.customer.painPoints.empty': 'No pain points yet',
   'detail.analysis.customer.motivations.title': 'Purchase motivations',
   'detail.analysis.customer.motivations.description':

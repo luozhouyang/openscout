@@ -31,10 +31,7 @@ import {
   type SocialPostRecord,
   type SocialPostRepository,
 } from '@product-scout/database';
-import {
-  extractCommentThemes as extractCommentThemesDefault,
-  normalizeCountry,
-} from '@product-scout/intelligence';
+import { normalizeCountry } from '@product-scout/intelligence';
 import type {
   analyzeCompetition,
   analyzeCustomerSegmentsDetailed,
@@ -69,7 +66,7 @@ export interface ProductAnalysisIntelligence {
   validateMarket: typeof validateMarket;
   analyzeCompetition: typeof analyzeCompetition;
   extractReviewThemes: typeof extractReviewThemes;
-  extractCommentThemes?: typeof extractCommentThemes | undefined;
+  extractCommentThemes: typeof extractCommentThemes;
   analyzeCustomerSegmentsDetailed: typeof analyzeCustomerSegmentsDetailed;
 }
 
@@ -543,16 +540,16 @@ export class ProductAnalysisService {
       (review): review is ReviewRecord & { evidenceId: string } =>
         review.evidenceId !== undefined && review.evidenceId.trim().length > 0,
     );
+    // Own reviews always win; competitor reviews are only used as an explicit
+    // cohort fallback when there are no grounded own reviews, never mixed in.
+    const useCompetitor = groundedReviews.length === 0 && competitorGrounded.length > 0;
     if (
       groundedReviews.length < scope.ownReviews.length ||
-      competitorGrounded.length < scope.competitorReviews.length
+      (groundedReviews.length === 0 && competitorGrounded.length < scope.competitorReviews.length)
     ) {
       warnings.push(PRODUCT_ANALYSIS_WARNINGS.reviewsWithoutEvidence);
     }
 
-    // Own reviews always win; competitor reviews are only used as an explicit
-    // cohort fallback when there are no grounded own reviews, never mixed in.
-    const useCompetitor = groundedReviews.length === 0 && competitorGrounded.length > 0;
     const selectedReviews = useCompetitor ? competitorGrounded : groundedReviews;
     const evidenceSource: 'own_reviews' | 'competitor_reviews' = useCompetitor
       ? 'competitor_reviews'
@@ -560,6 +557,26 @@ export class ProductAnalysisService {
     if (useCompetitor) {
       warnings.push(PRODUCT_ANALYSIS_WARNINGS.customerCompetitorCohort);
     }
+
+    const socialInputs = scope.comments
+      .filter(
+        (comment): comment is SocialCommentRecord & { text: string; evidenceId: string } =>
+          typeof comment.text === 'string' &&
+          comment.text.trim().length > 0 &&
+          typeof comment.evidenceId === 'string' &&
+          comment.evidenceId.trim().length > 0,
+      )
+      .map((comment) => ({ content: comment.text, evidenceId: comment.evidenceId }));
+    const socialThemes =
+      socialInputs.length === 0 ? [] : this.deps.intelligence.extractCommentThemes(socialInputs);
+    if (socialThemes.length > 0) {
+      warnings.push(PRODUCT_ANALYSIS_WARNINGS.socialCommentsIncluded);
+    }
+    const outputSocialThemes = socialThemes.map(({ theme, count, evidenceIds }) => ({
+      theme,
+      count,
+      evidenceIds,
+    }));
 
     if (selectedReviews.length === 0) {
       return {
@@ -569,11 +586,10 @@ export class ProductAnalysisService {
         painPoints: [],
         motivations: [],
         countryDistribution: [],
-        socialThemes: [],
-        evidenceSource,
+        socialThemes: outputSocialThemes,
         confidence: 0,
         warnings: uniqueStrings(warnings),
-        evidenceIds: [],
+        evidenceIds: uniqueEvidenceIds(outputSocialThemes.flatMap((theme) => theme.evidenceIds)),
       };
     }
 
@@ -644,22 +660,6 @@ export class ProductAnalysisService {
       });
     }
 
-    const socialInputs = scope.comments
-      .filter(
-        (comment): comment is SocialCommentRecord & { text: string; evidenceId: string } =>
-          typeof comment.text === 'string' &&
-          comment.text.trim().length > 0 &&
-          typeof comment.evidenceId === 'string' &&
-          comment.evidenceId.trim().length > 0,
-      )
-      .map((comment) => ({ content: comment.text, evidenceId: comment.evidenceId }));
-    const extractCommentThemes =
-      this.deps.intelligence.extractCommentThemes ?? extractCommentThemesDefault;
-    const socialThemes = socialInputs.length === 0 ? [] : extractCommentThemes(socialInputs);
-    if (socialThemes.length > 0) {
-      warnings.push(PRODUCT_ANALYSIS_WARNINGS.socialCommentsIncluded);
-    }
-
     const analysis = this.deps.intelligence.analyzeCustomerSegmentsDetailed({
       countrySignals,
       reviewThemes: [...reviewThemes, ...socialThemes],
@@ -680,11 +680,6 @@ export class ProductAnalysisService {
     const motivations = uniqueStrings(
       analysis.segments.flatMap((segment) => segment.purchaseMotivations),
     );
-    const outputSocialThemes = socialThemes.map(({ theme, count, evidenceIds }) => ({
-      theme,
-      count,
-      evidenceIds,
-    }));
     const evidenceIds = uniqueEvidenceIds([
       ...selectedReviews.map((review) => review.evidenceId),
       ...outputSocialThemes.flatMap((theme) => theme.evidenceIds),
