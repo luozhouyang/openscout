@@ -4,6 +4,7 @@ import { join } from 'node:path';
 
 import type { ResearchService } from '@product-scout/core';
 import type {
+  CollectionTaskEvent,
   ResearchContext,
   ResearchRun,
   ResearchTask,
@@ -29,6 +30,17 @@ const STEP: ResearchTaskStep = {
   name: 'Collect listings',
   status: 'pending',
   retryCount: 0,
+};
+
+const EVENT: CollectionTaskEvent = {
+  id: 'event-1',
+  taskId: 'task-1',
+  at: '2026-12-07T00:00:00.000Z',
+  level: 'info',
+  type: 'created',
+  message: 'Task created',
+  stage: 'created',
+  data: {},
 };
 
 const RUN: ResearchRun = {
@@ -75,6 +87,7 @@ function fakeService(overrides: Partial<Record<string, unknown>> = {}) {
     cancel: vi.fn(),
     rerunStep: vi.fn(),
     steps: vi.fn(() => [STEP]),
+    listEvents: vi.fn(() => [EVENT]),
     ...overrides,
   };
 }
@@ -130,15 +143,26 @@ describe('research IPC handlers', () => {
     expect(collectReviews).toHaveBeenCalledWith({ productId: 'p1', listingId: 'l1' });
   });
 
-  it('returns the task row together with its step records', async () => {
+  it('returns the task row together with its step records and event timeline', async () => {
     const service = fakeService();
     const handlers = handlersFor(service);
 
     await expect(handlers['research.get']({ id: 'task-1' })).resolves.toMatchObject({
       id: 'task-1',
       steps: [STEP],
+      events: [EVENT],
     });
     expect(service.steps).toHaveBeenCalledWith('task-1');
+    expect(service.listEvents).toHaveBeenCalledWith('task-1');
+  });
+
+  it('omits events when the service has no timeline reader', async () => {
+    const service = fakeService({ listEvents: undefined });
+    const handlers = handlersFor(service);
+
+    const result = await handlers['research.get']({ id: 'task-1' });
+    expect(result).toMatchObject({ id: 'task-1', steps: [STEP] });
+    expect(result).not.toHaveProperty('events');
   });
 
   it('returns a research summary by session id', async () => {

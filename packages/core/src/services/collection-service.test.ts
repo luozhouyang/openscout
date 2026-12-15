@@ -10,6 +10,7 @@ import {
   ListingRepository,
   ProductLinkRepository,
   ProductRepository,
+  ResearchTaskEventRepository,
   SellerRepository,
   type DatabaseHandle,
 } from '@product-scout/database';
@@ -608,7 +609,10 @@ describe('CollectionService', () => {
     const sendTask = vi.fn(async (request: CollectionTransportRequest) => {
       platforms.push(request.platform);
       sends.push(request);
-      if (request.platform === 'temu' && sends.filter((entry) => entry.platform === 'temu').length === 1) {
+      if (
+        request.platform === 'temu' &&
+        sends.filter((entry) => entry.platform === 'temu').length === 1
+      ) {
         throw new AppError('BROWSER_DISCONNECTED', 'extension disconnected', { retryable: true });
       }
       return { taskId: request.taskId ?? 'ext', chunkCount: 0 };
@@ -710,7 +714,10 @@ describe('CollectionService', () => {
     const sendTask = vi.fn(async (request: CollectionTransportRequest) => {
       platforms.push(request.platform);
       sends.push(request);
-      if (request.platform === 'temu' && sends.filter((entry) => entry.platform === 'temu').length === 1) {
+      if (
+        request.platform === 'temu' &&
+        sends.filter((entry) => entry.platform === 'temu').length === 1
+      ) {
         throw new AppError('CAPTCHA', 'Solve the captcha');
       }
       return { taskId: request.taskId ?? 'ext', chunkCount: 0 };
@@ -857,7 +864,10 @@ describe('CollectionService', () => {
     const sendTask = vi.fn(async (request: CollectionTransportRequest) => {
       platforms.push(request.platform);
       sends.push(request);
-      if (request.platform === 'temu' && sends.filter((entry) => entry.platform === 'temu').length === 1) {
+      if (
+        request.platform === 'temu' &&
+        sends.filter((entry) => entry.platform === 'temu').length === 1
+      ) {
         throw new AppError('CAPTCHA', 'Solve the captcha');
       }
       return { taskId: request.taskId ?? 'ext', chunkCount: 0 };
@@ -991,6 +1001,141 @@ describe('CollectionService', () => {
     expect(new CollectionChunkRepository(handle.db).isProcessed(`${task.id}::etsy`, 0, 0)).toBe(
       true,
     );
+  });
+
+  it('pauses the extension on ingestion failure and replays the unprocessed chunk', async () => {
+    let failOnce = true;
+    const sendControl = vi.fn(async () => undefined);
+    const transport: CollectionTransport = {
+      sendTask: async () => ({ taskId: 'legacy', chunkCount: 0 }),
+      sendControl,
+    };
+    const flaky = new CollectionService({
+      database: handle,
+      events,
+      transport,
+      now: () => new Date(NOW),
+      createId: createIds('ingest'),
+      pipeline: async (raw, deps) => {
+        if (failOnce) {
+          failOnce = false;
+          await runDataPipeline(raw, deps);
+          throw new Error('pipeline exploded');
+        }
+        return runDataPipeline(raw, deps);
+      },
+    });
+    const task = await flaky.createTask({ goal: 'wall art', platforms: ['etsy'] });
+    const store = new SqliteTaskStore(handle.db);
+    store.updateTask(task.id, { status: 'running', startedAt: NOW });
+    const step = flaky.steps(task.id)[0]!;
+    store.updateStep(step.id, { status: 'running', startedAt: NOW });
+
+    const extTask = `${task.id}::etsy`;
+    const chunk = payload({ taskId: extTask });
+    const progress: string[] = [];
+    events.onAny((channel, event) => {
+      if (channel === 'research.task.progress') {
+        progress.push((event as { message?: string }).message ?? '');
+      }
+    });
+
+    await expect(flaky.handleResult(chunk)).rejects.toThrow('pipeline exploded');
+
+    const chunks = new CollectionChunkRepository(handle.db);
+    const failed = chunks.find(extTask, 0, 0);
+    expect(failed?.processedAt).toBeUndefined();
+    expect(failed?.attemptCount).toBe(1);
+    expect(failed?.lastError).toContain('pipeline exploded');
+
+    await flaky.handleIngestionFailure(extTask, new Error('pipeline exploded'));
+
+    expect(sendControl).toHaveBeenCalledWith({ taskId: extTask, action: 'pause' });
+    expect(flaky.status(task.id)).toMatchObject({
+      status: 'retry_scheduled',
+      lastFailure: {
+        code: 'INGESTION_FAILED',
+        kind: 'ingestion',
+        stage: 'ingestion',
+        attempt: 1,
+      },
+    });
+    expect(
+      flaky.steps(task.id).find((candidate) => candidate.name === 'collect_marketplace:etsy'),
+    ).toMatchObject({ status: 'retry_scheduled', errorCode: 'INGESTION_FAILED' });
+
+    const taskEvents = new ResearchTaskEventRepository(handle.db);
+    const timeline = taskEvents.listByTask(task.id);
+    expect(timeline.map((event) => event.type)).toEqual(
+      expect.arrayContaining(['ingestion_failed', 'retry_scheduled']),
+    );
+    expect(timeline.find((event) => event.type === 'ingestion_failed')).toMatchObject({
+      code: 'INGESTION_FAILED',
+      stage: 'ingestion',
+      level: 'warning',
+    });
+
+    await flaky.replayUnprocessedChunks();
+
+    expect(chunks.isProcessed(extTask, 0, 0)).toBe(true);
+    expect(new ListingRepository(handle.db).findByPlatformExternalId('etsy', '123')).toBeDefined();
+    expect(sendControl).toHaveBeenCalledWith({ taskId: extTask, action: 'resume' });
+    expect(flaky.status(task.id)?.status).toBe('running');
+    expect(progress.some((message) => message.includes('Collected 1 records'))).toBe(true);
+    expect(taskEvents.listByTask(task.id).map((event) => event.type)).toEqual(
+      expect.arrayContaining(['page_committed', 'resumed']),
+    );
+  });
+
+  it('fails the platform step and task after exhausted ingestion replay attempts', async () => {
+    const sendControl = vi.fn(async () => undefined);
+    const alwaysFailing = new CollectionService({
+      database: handle,
+      transport: {
+        sendTask: async () => ({ taskId: 'legacy', chunkCount: 0 }),
+        sendControl,
+      },
+      now: () => new Date(NOW),
+      createId: createIds('exhaust'),
+      pipeline: async () => {
+        throw new Error('pipeline always fails');
+      },
+    });
+    const task = await alwaysFailing.createTask({ goal: 'wall art', platforms: ['etsy'] });
+    const store = new SqliteTaskStore(handle.db);
+    store.updateTask(task.id, { status: 'running', startedAt: NOW });
+    const step = alwaysFailing.steps(task.id)[0]!;
+    store.updateStep(step.id, { status: 'running', startedAt: NOW });
+
+    const extTask = `${task.id}::etsy`;
+    const chunk = payload({ taskId: extTask });
+    for (let attempt = 1; attempt <= 4; attempt += 1) {
+      await expect(alwaysFailing.handleResult(chunk)).rejects.toThrow('pipeline always fails');
+      await alwaysFailing.handleIngestionFailure(extTask, new Error('pipeline always fails'));
+      expect(alwaysFailing.status(task.id)).toMatchObject({
+        status: 'retry_scheduled',
+        lastFailure: { code: 'INGESTION_FAILED', kind: 'ingestion', attempt },
+      });
+    }
+
+    await expect(alwaysFailing.handleResult(chunk)).rejects.toThrow('pipeline always fails');
+    await alwaysFailing.handleIngestionFailure(extTask, new Error('pipeline always fails'));
+
+    expect(alwaysFailing.status(task.id)).toMatchObject({
+      status: 'failed',
+      lastFailure: { code: 'INGESTION_FAILED', kind: 'ingestion', attempt: 5 },
+    });
+    expect(
+      alwaysFailing
+        .steps(task.id)
+        .find((candidate) => candidate.name === 'collect_marketplace:etsy'),
+    ).toMatchObject({ status: 'failed', errorCode: 'INGESTION_FAILED' });
+    const timeline = new ResearchTaskEventRepository(handle.db).listByTask(task.id);
+    expect(timeline.filter((event) => event.type === 'ingestion_failed')).toHaveLength(5);
+    expect(timeline.at(-1)).toMatchObject({
+      type: 'failed',
+      code: 'INGESTION_FAILED',
+    });
   });
 
   it('schedules transient disconnects for automatic retry and requeues when due', async () => {

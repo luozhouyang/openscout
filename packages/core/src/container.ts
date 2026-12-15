@@ -418,6 +418,7 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
       collection: collectionService,
       listings: repositories.listings,
       products: repositories.products,
+      taskEvents,
     });
 
     const reportWriter: ReportWriterPort = options.reportWriter ?? {

@@ -5,6 +5,7 @@ import type {
   CollectResultPayload,
   CollectionEvent,
   CollectionFailure,
+  JsonObject,
   QuickCollectPayload,
   ResearchTask,
   ResearchTaskInput,
@@ -41,6 +42,7 @@ import {
 } from '@product-scout/database';
 import { AppError, newId } from '@product-scout/shared';
 import {
+  DEFAULT_MAX_ATTEMPTS,
   canTransition,
   decideTaskRetry,
   SqliteTaskStore,
@@ -244,6 +246,8 @@ export interface CollectionServiceOptions {
 const EXTENSION_TASK_SEPARATOR = '::';
 const COLLECT_STEP_PREFIX = 'collect_marketplace:';
 const DEFAULT_LEASE_MS = 60_000;
+const INGESTION_FAILURE_CODE = 'INGESTION_FAILED';
+const MAX_INGESTION_ATTEMPTS = DEFAULT_MAX_ATTEMPTS;
 const NORMALIZE_STEP = 'normalize';
 const PERSIST_STEP = 'persist';
 const SUPPORTED_PLATFORMS: ReadonlySet<string> = new Set(COLLECT_PLATFORMS);
@@ -608,6 +612,8 @@ export class CollectionService {
   private readonly rerunSteps = new Set<string>();
   /** Wake-up timers for `retry_scheduled` task due times. */
   private readonly retryTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  /** Wake-up timers for replaying unprocessed chunks after an ingestion failure. */
+  private readonly ingestionTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly inFlight = new Map<string, Promise<void>>();
   private readonly inFlightChunks = new Map<string, Promise<void>>();
   private ingestionQueue: Promise<unknown> = Promise.resolve();
@@ -921,9 +927,10 @@ export class CollectionService {
         };
         const failure: CollectionFailure = {
           ...baseFailure,
-          attempt: task.lastFailure === undefined
-            ? attempt
-            : Math.max(1, baseFailure.attempt, task.attemptCount ?? 0),
+          attempt:
+            task.lastFailure === undefined
+              ? attempt
+              : Math.max(1, baseFailure.attempt, task.attemptCount ?? 0),
         };
         this.reporter.markRetryScheduled(task.id, failure, nextAttemptAt);
         this.scheduleRetryTimer(task.id, nextAttemptAt);
@@ -1545,6 +1552,21 @@ export class CollectionService {
     this.inFlightChunks.set(chunkKey, run);
     try {
       await run;
+    } catch (error) {
+      // Track per-chunk ingestion attempts even when the caller reschedules
+      // through the container or a replay loop. The raw row stays unprocessed.
+      try {
+        const message = error instanceof Error ? error.message : String(error);
+        this.chunks.recordFailure(
+          extensionTask,
+          pageIndex,
+          chunkIndex,
+          redactTaskMessage(message) || 'Chunk ingestion failed',
+        );
+      } catch {
+        // Failure bookkeeping must never hide the original ingestion error.
+      }
+      throw error;
     } finally {
       this.inFlightChunks.delete(chunkKey);
     }
@@ -1970,6 +1992,221 @@ export class CollectionService {
   }
 
   /**
+   * Coordinates a desktop ingestion failure for one extension task: stops the
+   * extension at its checkpoint, records INGESTION_FAILED on the platform step
+   * and task timeline, and schedules a bounded replay of the raw chunk.
+   * Exhausted attempts mark the platform step and task failed with diagnostics.
+   */
+  async handleIngestionFailure(extensionTask: string, error: unknown): Promise<void> {
+    const researchTaskId = researchTaskIdOf(extensionTask);
+    const platform = platformOfExtensionTask(extensionTask) ?? 'unknown';
+    const rawMessage =
+      error instanceof Error ? error.message : typeof error === 'string' ? error : String(error);
+    const message = rawMessage.length > 0 ? rawMessage : 'Collection chunk ingestion failed';
+
+    // Stop the extension for this task even when the local task is already
+    // terminal or paused; otherwise it could keep collecting into a dead task.
+    await this.sendPauseForExtensionTask(extensionTask, researchTaskId);
+
+    const task = this.taskStore.getTask(researchTaskId);
+    if (task === undefined) {
+      return;
+    }
+    if (TERMINAL_STATUSES.has(task.status) || task.status === 'paused') {
+      this.reporter.append(researchTaskId, {
+        level: 'warning',
+        type: 'ingestion_failed',
+        code: INGESTION_FAILURE_CODE,
+        message: `INGESTION_FAILED: ${message}`,
+        stage: 'ingestion',
+        data: { platform, extensionTask },
+      });
+      return;
+    }
+
+    const step = this.taskStore
+      .listSteps(researchTaskId)
+      .find((candidate) => candidate.name === `${COLLECT_STEP_PREFIX}${platform}`);
+    const chunkAttempt = this.maxUnprocessedChunkAttempt(extensionTask);
+    const previousAttempt = Math.max(
+      step?.failure?.attempt ?? 0,
+      task.lastFailure?.attempt ?? 0,
+      task.attemptCount ?? 0,
+    );
+    const attempt =
+      chunkAttempt > previousAttempt
+        ? Math.max(1, chunkAttempt, previousAttempt)
+        : Math.max(1, chunkAttempt, previousAttempt) + 1;
+    const failure = sanitizeCollectionFailure({
+      code: INGESTION_FAILURE_CODE,
+      kind: 'ingestion',
+      message: `INGESTION_FAILED: ${message}`,
+      stage: 'ingestion',
+      retryable: true,
+      attempt,
+      ...(platform === 'unknown' ? {} : { platform }),
+      context: { extensionTask, platform },
+    });
+    const decision = decideTaskRetry(failure, {
+      now: this.now(),
+      maxAttempts: MAX_INGESTION_ATTEMPTS,
+    });
+    const willRetry = decision.action === 'retry';
+    const nextAttemptAt = decision.action === 'retry' ? decision.nextAttemptAt : undefined;
+
+    this.reporter.append(researchTaskId, {
+      at: this.timestamp(),
+      level: willRetry ? 'warning' : 'error',
+      type: 'ingestion_failed',
+      code: failure.code,
+      message: failure.message,
+      stage: failure.stage,
+      data: {
+        failure: failure as unknown as JsonObject,
+        platform,
+        extensionTask,
+        attempt,
+        maxAttempts: MAX_INGESTION_ATTEMPTS,
+        replayed: false,
+        ...(nextAttemptAt === undefined ? {} : { nextAttemptAt }),
+      },
+    });
+
+    if (step === undefined || TERMINAL_STATUSES.has(step.status)) {
+      if (step === undefined) {
+        if (decision.action === 'retry') {
+          this.reporter.markRetryScheduled(researchTaskId, failure, decision.nextAttemptAt);
+          this.clearRetryTimer(researchTaskId);
+          this.scheduleIngestionRetry(extensionTask, decision.nextAttemptAt);
+        } else if (decision.action === 'blocked') {
+          this.reporter.markBlocked(researchTaskId, failure);
+        } else {
+          this.reporter.markFailed(researchTaskId, failure);
+        }
+      } else if (willRetry) {
+        this.scheduleIngestionRetry(extensionTask, decision.nextAttemptAt);
+      }
+      return;
+    }
+
+    if (decision.action === 'retry') {
+      this.transitionStep(step.id, 'retry_scheduled', {
+        error: failure.message,
+        errorCode: failure.code,
+        failure,
+      });
+      // The ingestion retry is a local chunk replay, not a fresh collect.task
+      // dispatch, so suppress the task-level requeue timer and schedule the
+      // replay timer instead.
+      this.clearRetryTimer(researchTaskId);
+      this.reconcileTaskOutcome(researchTaskId, {
+        failure,
+        decision,
+        nextAttemptAt: decision.nextAttemptAt,
+        scheduleTimer: false,
+      });
+      this.clearRetryTimer(researchTaskId);
+      this.scheduleIngestionRetry(extensionTask, decision.nextAttemptAt);
+      return;
+    }
+
+    if (decision.action === 'blocked') {
+      this.transitionStep(step.id, 'blocked', {
+        error: failure.message,
+        errorCode: failure.code,
+        failure,
+      });
+      this.clearIngestionTimer(extensionTask);
+      this.clearRetryTimer(researchTaskId);
+      this.reconcileTaskOutcome(researchTaskId, { failure, decision, scheduleTimer: false });
+      return;
+    }
+
+    this.transitionStep(step.id, 'failed', {
+      error: failure.message,
+      errorCode: failure.code,
+      failure,
+      completedAt: this.timestamp(),
+    });
+    this.clearIngestionTimer(extensionTask);
+    this.clearRetryTimer(researchTaskId);
+    this.reconcileTaskOutcome(researchTaskId, { failure, decision, scheduleTimer: false });
+  }
+
+  /**
+   * Replays raw chunks left unprocessed by a previous ingestion failure or a
+   * crashed process. Each row goes through the same idempotent `handleResult`
+   * path; failures increment the chunk attempt counter and reschedule with the
+   * shared retry policy until attempts are exhausted.
+   */
+  async replayUnprocessedChunks(limit = 100): Promise<void> {
+    const rows = this.chunks.listUnprocessed(limit);
+    for (const row of rows) {
+      const researchTaskId = researchTaskIdOf(row.taskId);
+      const task = this.taskStore.getTask(researchTaskId);
+      if (
+        task !== undefined &&
+        TERMINAL_STATUSES.has(task.status) &&
+        !isSessionTaskId(researchTaskId)
+      ) {
+        continue;
+      }
+
+      if (row.attemptCount >= MAX_INGESTION_ATTEMPTS) {
+        await this.handleIngestionFailure(
+          row.taskId,
+          new Error(row.lastError ?? 'Collection chunk ingestion failed'),
+        );
+        continue;
+      }
+
+      const parsed = CollectResultPayloadSchema.safeParse(row.payload);
+      if (!parsed.success) {
+        const message = `INGESTION_FAILED: invalid stored chunk payload: ${parsed.error.message}`;
+        try {
+          this.chunks.recordFailure(
+            row.taskId,
+            row.pageIndex,
+            row.chunkIndex,
+            redactTaskMessage(message),
+          );
+        } catch {
+          // Keep attempting the failure transition even if bookkeeping fails.
+        }
+        await this.handleIngestionFailure(row.taskId, new Error(message));
+        continue;
+      }
+
+      const attemptBefore = row.attemptCount;
+      try {
+        await this.handleResult(parsed.data);
+        this.clearIngestionTimer(row.taskId);
+        await this.maybeResumeAfterIngestionRecovery(row.taskId);
+      } catch (error) {
+        const current = this.chunks.find(row.taskId, row.pageIndex, row.chunkIndex);
+        if (
+          current !== undefined &&
+          current.processedAt === undefined &&
+          current.attemptCount <= attemptBefore
+        ) {
+          try {
+            const message = error instanceof Error ? error.message : String(error);
+            this.chunks.recordFailure(
+              row.taskId,
+              row.pageIndex,
+              row.chunkIndex,
+              redactTaskMessage(message) || 'Chunk ingestion failed',
+            );
+          } catch {
+            // Keep the original failure handling.
+          }
+        }
+        await this.handleIngestionFailure(row.taskId, error);
+      }
+    }
+  }
+
+  /**
    * Number of raw chunks stored for one research task, including every
    * platform-scoped extension id. Used by tests and diagnostics.
    */
@@ -2084,7 +2321,11 @@ export class CollectionService {
           const failure = sanitizeCollectionFailure(
             toCollectionFailure(error, { stage: 'dispatch', attempt }),
           );
-          this.applyWholeTaskFailure(taskId, failure, decideTaskRetry(failure, { now: this.now() }));
+          this.applyWholeTaskFailure(
+            taskId,
+            failure,
+            decideTaskRetry(failure, { now: this.now() }),
+          );
         }
       } catch (persistError) {
         console.error('[collection] failed to record task failure', persistError);
@@ -2108,9 +2349,7 @@ export class CollectionService {
       return;
     }
 
-    const current = this.taskStore
-      .listSteps(taskId)
-      .find((candidate) => candidate.id === stepId);
+    const current = this.taskStore.listSteps(taskId).find((candidate) => candidate.id === stepId);
     if (current === undefined || TERMINAL_STATUSES.has(current.status)) {
       return;
     }
@@ -2173,7 +2412,12 @@ export class CollectionService {
           accepted.acceptedAt || this.timestamp(),
         );
       } catch (error) {
-        this.handleDispatchError(taskId, platform, request.taskId ?? extensionTaskId(taskId, platform), error);
+        this.handleDispatchError(
+          taskId,
+          platform,
+          request.taskId ?? extensionTaskId(taskId, platform),
+          error,
+        );
       }
       return;
     }
@@ -2181,7 +2425,12 @@ export class CollectionService {
     try {
       await transport.sendTask(request);
     } catch (error) {
-      this.handleDispatchError(taskId, platform, request.taskId ?? extensionTaskId(taskId, platform), error);
+      this.handleDispatchError(
+        taskId,
+        platform,
+        request.taskId ?? extensionTaskId(taskId, platform),
+        error,
+      );
       return;
     }
 
@@ -2268,6 +2517,7 @@ export class CollectionService {
       failure?: CollectionFailure;
       decision?: TaskRetryDecision;
       nextAttemptAt?: string;
+      scheduleTimer?: boolean;
     } = {},
   ): void {
     const task = this.taskStore.getTask(taskId);
@@ -2282,6 +2532,7 @@ export class CollectionService {
     }
 
     const outcome = deriveCollectionOutcome(collectSteps);
+    const scheduleTimer = context.scheduleTimer ?? true;
 
     if (outcome === 'running') {
       if (context.failure !== undefined && context.decision !== undefined) {
@@ -2299,7 +2550,7 @@ export class CollectionService {
           eventType,
           nextAttemptAt,
         });
-        if (nextAttemptAt !== null) {
+        if (nextAttemptAt !== null && scheduleTimer) {
           this.scheduleRetryTimer(taskId, nextAttemptAt);
         }
       }
@@ -2314,7 +2565,7 @@ export class CollectionService {
       const failure =
         context.decision?.action === 'blocked' && context.failure !== undefined
           ? context.failure
-          : blockedStep?.failure ?? task.lastFailure ?? this.failureFromStep(blockedStep);
+          : (blockedStep?.failure ?? task.lastFailure ?? this.failureFromStep(blockedStep));
       this.clearRetryTimer(taskId);
       this.reporter.markBlocked(taskId, failure);
       return;
@@ -2325,17 +2576,19 @@ export class CollectionService {
       const failure =
         context.decision?.action === 'retry' && context.failure !== undefined
           ? context.failure
-          : retryStep?.failure ?? task.lastFailure ?? this.failureFromStep(retryStep);
+          : (retryStep?.failure ?? task.lastFailure ?? this.failureFromStep(retryStep));
       const nextAttemptAt =
         context.decision?.action === 'retry' && context.nextAttemptAt !== undefined
           ? context.nextAttemptAt
-          : task.nextAttemptAt ?? this.nextRetryTime(failure);
+          : (task.nextAttemptAt ?? this.nextRetryTime(failure));
       if (task.status !== 'retry_scheduled') {
         this.reporter.markRetryScheduled(taskId, failure, nextAttemptAt);
       } else if (context.failure !== undefined && context.decision?.action === 'retry') {
         this.reporter.markRetryScheduled(taskId, failure, nextAttemptAt);
       }
-      this.scheduleRetryTimer(taskId, nextAttemptAt);
+      if (scheduleTimer) {
+        this.scheduleRetryTimer(taskId, nextAttemptAt);
+      }
       return;
     }
 
@@ -2344,7 +2597,7 @@ export class CollectionService {
       const failure =
         context.decision?.action === 'fail' && context.failure !== undefined
           ? context.failure
-          : failedStep?.failure ?? task.lastFailure ?? this.failureFromStep(failedStep);
+          : (failedStep?.failure ?? task.lastFailure ?? this.failureFromStep(failedStep));
       this.clearRetryTimer(taskId);
       this.reporter.markFailed(taskId, failure);
       return;
@@ -2486,12 +2739,142 @@ export class CollectionService {
     return this.taskStore.listSteps(row.task_id).find((step) => step.id === stepId);
   }
 
+  private async sendPauseForExtensionTask(
+    extensionTask: string,
+    researchTaskId: string,
+  ): Promise<void> {
+    const sendControl = this.transport?.sendControl?.bind(this.transport);
+    if (sendControl === undefined) {
+      return;
+    }
+    try {
+      await sendControl({ taskId: extensionTask, action: 'pause' });
+    } catch (error) {
+      const task = this.taskStore.getTask(researchTaskId);
+      if (task === undefined) {
+        return;
+      }
+      const message = error instanceof Error ? error.message : String(error);
+      this.emitProgress(
+        researchTaskId,
+        task.progress,
+        `Could not deliver pause to ${extensionTask}: ${message}`,
+      );
+    }
+  }
+
+  private maxUnprocessedChunkAttempt(extensionTask: string): number {
+    let max = 0;
+    for (const chunk of this.chunks.listByTask(extensionTask)) {
+      if (chunk.processedAt === undefined && chunk.attemptCount > max) {
+        max = chunk.attemptCount;
+      }
+    }
+    return max;
+  }
+
+  private scheduleIngestionRetry(extensionTask: string, nextAttemptAt: string): void {
+    this.clearIngestionTimer(extensionTask);
+    const dueAt = Date.parse(nextAttemptAt);
+    const delay = Number.isFinite(dueAt) ? Math.max(0, dueAt - this.now().getTime()) : 0;
+    const timer = setTimeout(() => {
+      this.ingestionTimers.delete(extensionTask);
+      void this.replayUnprocessedChunks().catch((error: unknown) => {
+        if (
+          error instanceof Error &&
+          /database connection is not open|database is closed/iu.test(error.message)
+        ) {
+          return;
+        }
+        console.error('[collection] failed to replay unprocessed chunks', error);
+      });
+    }, delay) as ReturnType<typeof setTimeout> & { unref?: () => void };
+    timer.unref?.();
+    this.ingestionTimers.set(extensionTask, timer);
+  }
+
+  private clearIngestionTimer(extensionTask: string): void {
+    const timer = this.ingestionTimers.get(extensionTask);
+    if (timer === undefined) {
+      return;
+    }
+    clearTimeout(timer);
+    this.ingestionTimers.delete(extensionTask);
+  }
+
+  /**
+   * After a successful replay, resume a task that was paused by an ingestion
+   * failure at the extension's checkpoint instead of dispatching a fresh run.
+   */
+  private async maybeResumeAfterIngestionRecovery(extensionTask: string): Promise<void> {
+    const researchTaskId = researchTaskIdOf(extensionTask);
+    const platform = platformOfExtensionTask(extensionTask);
+    const task = this.taskStore.getTask(researchTaskId);
+    if (task === undefined || TERMINAL_STATUSES.has(task.status) || task.status === 'paused') {
+      return;
+    }
+
+    const steps = this.taskStore.listSteps(researchTaskId);
+    const step =
+      platform === undefined
+        ? undefined
+        : steps.find((candidate) => candidate.name === `${COLLECT_STEP_PREFIX}${platform}`);
+    const ingestionFailure =
+      task.lastFailure?.code === INGESTION_FAILURE_CODE ||
+      step?.failure?.code === INGESTION_FAILURE_CODE;
+    if (!ingestionFailure) {
+      return;
+    }
+
+    const stillUnprocessed = this.chunks
+      .listByTask(extensionTask)
+      .some((chunk) => chunk.processedAt === undefined);
+    if (stillUnprocessed) {
+      return;
+    }
+
+    const sendControl = this.transport?.sendControl?.bind(this.transport);
+    if (sendControl !== undefined) {
+      try {
+        await sendControl({ taskId: extensionTask, action: 'resume' });
+      } catch (error) {
+        // Leave the task retry_scheduled so the normal requeue timer can
+        // recover it once the extension reconnects.
+        this.warnSuppressed('failed to resume collection task after chunk replay', error);
+        return;
+      }
+    }
+
+    this.clearIngestionTimer(extensionTask);
+    this.clearRetryTimer(researchTaskId);
+    if (step !== undefined && step.status === 'retry_scheduled') {
+      this.transitionStep(step.id, 'running', {
+        startedAt: step.startedAt ?? this.timestamp(),
+        failure: null,
+        errorCode: null,
+      });
+    }
+    if (task.status === 'retry_scheduled') {
+      this.reporter.clearFailure(researchTaskId, 'running');
+    } else if (task.status === 'running' && task.lastFailure?.code === INGESTION_FAILURE_CODE) {
+      this.reporter.clearFailure(researchTaskId);
+    }
+  }
+
+  private warnSuppressed(message: string, error: unknown): void {
+    if (
+      error instanceof Error &&
+      /database connection is not open|database is closed/iu.test(error.message)
+    ) {
+      return;
+    }
+    console.warn(`[collection] ${message}`, error);
+  }
+
   private scheduleRetryTimer(taskId: string, nextAttemptAt: string): void {
     this.clearRetryTimer(taskId);
     const dueAt = Date.parse(nextAttemptAt);
-    const delay = Number.isFinite(dueAt)
-      ? Math.max(0, dueAt - this.now().getTime())
-      : 0;
+    const delay = Number.isFinite(dueAt) ? Math.max(0, dueAt - this.now().getTime()) : 0;
     const timer = setTimeout(() => {
       this.retryTimers.delete(taskId);
       void this.requeueRetryTasks().catch((error: unknown) => {

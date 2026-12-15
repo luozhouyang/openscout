@@ -52,10 +52,14 @@ interface CollectionStub {
   handleResult: ReturnType<typeof vi.fn>;
   handleCompleted: ReturnType<typeof vi.fn>;
   handleFailed: ReturnType<typeof vi.fn>;
+  handleFailure: ReturnType<typeof vi.fn>;
+  handleIngestionFailure: ReturnType<typeof vi.fn>;
   ingestQuickCollect: ReturnType<typeof vi.fn>;
   ingestSessionBatch: ReturnType<typeof vi.fn>;
   whenAllIdle: ReturnType<typeof vi.fn>;
   retryWaitingTasks: ReturnType<typeof vi.fn>;
+  requeueRetryTasks: ReturnType<typeof vi.fn>;
+  replayUnprocessedChunks: ReturnType<typeof vi.fn>;
   recoverInterruptedTasks: ReturnType<typeof vi.fn>;
 }
 
@@ -77,12 +81,16 @@ function createHarness(
     }),
     handleCompleted: vi.fn(),
     handleFailed: vi.fn(),
+    handleFailure: vi.fn(),
+    handleIngestionFailure: vi.fn(async () => undefined),
     ingestQuickCollect: vi.fn(async () => ({ status: 'accepted', taskId: QUICK_ID })),
     ingestSessionBatch: vi.fn(async () => ({ status: 'accepted' })),
     whenAllIdle: vi.fn(async () => {
       order.push('idle');
     }),
     retryWaitingTasks: vi.fn(async () => []),
+    requeueRetryTasks: vi.fn(async () => []),
+    replayUnprocessedChunks: vi.fn(async () => undefined),
     recoverInterruptedTasks: vi.fn(() => []),
   };
 
@@ -309,11 +317,87 @@ describe('DesktopContainer', () => {
     );
 
     await expect(pending).rejects.toMatchObject({ code: 'EXTRACTION_FAILED' });
-    expect(harness.collection.handleFailed).toHaveBeenCalledWith(
+    expect(harness.collection.handleIngestionFailure).toHaveBeenCalledWith(
       taskId,
-      expect.stringContaining('INGESTION_FAILED'),
+      expect.any(Error),
     );
+    expect(harness.collection.handleFailed).not.toHaveBeenCalled();
     expect(harness.order).not.toContain('ingest:end');
+  });
+
+  it('acknowledges a committed result chunk after gateway routing', async () => {
+    const ackResult = vi.spyOn(harness.gateway, 'ackResult');
+    const taskId = 'research-1::etsy';
+
+    await harness.container.handleEnvelope(
+      envelope('collect.result', { ...resultPayload(taskId), pageIndex: 2, chunkIndex: 3 }),
+    );
+
+    expect(ackResult).toHaveBeenCalledWith({ taskId, pageIndex: 2, chunkIndex: 3 });
+    expect(harness.order).toContain('ingest');
+  });
+
+  it('still acks a replayed chunk that was already processed', async () => {
+    harness.collection.handleResult.mockResolvedValue(undefined);
+    const ackResult = vi.spyOn(harness.gateway, 'ackResult');
+    const taskId = 'research-1::etsy';
+
+    await harness.container.handleEnvelope(
+      envelope('collect.result', { ...resultPayload(taskId) }),
+    );
+
+    expect(ackResult).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not fail ingestion when ack delivery rejects', async () => {
+    vi.spyOn(harness.gateway, 'ackResult').mockRejectedValueOnce(new Error('socket closed'));
+    const taskId = 'research-1::etsy';
+
+    await expect(
+      harness.container.handleEnvelope(envelope('collect.result', { ...resultPayload(taskId) })),
+    ).resolves.toBeUndefined();
+    expect(harness.collection.handleIngestionFailure).not.toHaveBeenCalled();
+  });
+
+  it('routes structured task.failed events through handleFailure', async () => {
+    const failure = {
+      code: 'CAPTCHA',
+      kind: 'needs_user' as const,
+      message: 'Solve the captcha',
+      stage: 'collection',
+      retryable: false,
+      attempt: 1,
+      platform: 'etsy',
+    };
+
+    await harness.container.handleEnvelope(
+      envelope('task.failed', {
+        taskId: 'research-1::etsy',
+        error: 'Solve the captcha',
+        errorCode: 'CAPTCHA',
+        failure,
+      }),
+    );
+
+    expect(harness.collection.handleFailure).toHaveBeenCalledWith('research-1::etsy', failure);
+    expect(harness.collection.handleFailed).not.toHaveBeenCalled();
+  });
+
+  it('falls back to handleFailed for legacy task.failed events', async () => {
+    await harness.container.handleEnvelope(
+      envelope('task.failed', {
+        taskId: 'research-1::etsy',
+        error: 'Extraction failed',
+        errorCode: 'EXTRACTION_FAILED',
+      }),
+    );
+
+    expect(harness.collection.handleFailed).toHaveBeenCalledWith(
+      'research-1::etsy',
+      'Extraction failed',
+      'EXTRACTION_FAILED',
+    );
+    expect(harness.collection.handleFailure).not.toHaveBeenCalled();
   });
 
   it('settles pending gateway work when ingestion fails without a task id', async () => {
@@ -366,6 +450,18 @@ describe('DesktopContainer', () => {
       });
       expect(local.container.channelStatus).toMatchObject({ connected: false });
       expect(local.container.pairing.status()).toMatchObject({ auth: 'unpaired' });
+    } finally {
+      await local.container.stop();
+    }
+  });
+
+  it('runs crash recovery, retry requeue and chunk replay on startup', async () => {
+    const local = createHarness({ channelPort: 0, appVersion: '0.1.0' });
+    await local.container.start();
+    try {
+      expect(local.collection.recoverInterruptedTasks).toHaveBeenCalledTimes(1);
+      expect(local.collection.requeueRetryTasks).toHaveBeenCalledTimes(1);
+      expect(local.collection.replayUnprocessedChunks).toHaveBeenCalledTimes(1);
     } finally {
       await local.container.stop();
     }

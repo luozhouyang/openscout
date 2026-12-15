@@ -1,5 +1,5 @@
 import type { ResearchRepository } from '@product-scout/database';
-import type { ResearchTask } from '@product-scout/contracts';
+import type { CollectionTaskEvent, ResearchTask } from '@product-scout/contracts';
 import type { TaskStore } from '@product-scout/task-engine';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -366,6 +366,46 @@ function taskAt(index: number, mode?: 'search' | 'link'): ResearchTask {
             },
   };
 }
+
+describe('ResearchService timeline', () => {
+  const event: CollectionTaskEvent = {
+    id: 'event-1',
+    taskId: 'task-1',
+    at: '2026-12-07T00:00:00.000Z',
+    level: 'warning',
+    type: 'ingestion_failed',
+    code: 'INGESTION_FAILED',
+    message: 'INGESTION_FAILED: pipeline exploded',
+    stage: 'ingestion',
+    data: {},
+  };
+
+  it('reads persisted task events through listEvents and its alias', () => {
+    const listByTask = vi.fn(() => [event]);
+    const service = new ResearchService({
+      tasks: { getTask: vi.fn(), updateTask: vi.fn() } as unknown as TaskStore,
+      research: {} as unknown as ResearchRepository,
+      collection: {} as unknown as CollectionService,
+      taskEvents: { listByTask },
+    });
+
+    expect(service.listEvents('task-1')).toEqual([event]);
+    expect(service.events('task-1')).toEqual([event]);
+    expect(listByTask).toHaveBeenCalledWith('task-1');
+    expect(listByTask).toHaveBeenCalledTimes(2);
+  });
+
+  it('returns an empty timeline when no event repository is wired', () => {
+    const service = new ResearchService({
+      tasks: { getTask: vi.fn(), updateTask: vi.fn() } as unknown as TaskStore,
+      research: {} as unknown as ResearchRepository,
+      collection: {} as unknown as CollectionService,
+    });
+
+    expect(service.listEvents('task-1')).toEqual([]);
+    expect(service.events('task-1')).toEqual([]);
+  });
+});
 
 describe('ResearchService.list', () => {
   it('filters collection tasks before paginating so newer history cannot hide them', () => {

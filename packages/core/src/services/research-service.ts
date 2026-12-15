@@ -1,4 +1,5 @@
 import type {
+  CollectionTaskEvent,
   ResearchListInput,
   ResearchTask,
   ResearchTaskInput,
@@ -8,6 +9,7 @@ import type {
   ListingRepository,
   ProductRepository,
   ResearchRepository,
+  ResearchTaskEventRepository,
 } from '@product-scout/database';
 import { AppError } from '@product-scout/shared';
 import { isTerminalTaskStatus, type TaskStore } from '@product-scout/task-engine';
@@ -21,6 +23,8 @@ export interface ResearchServiceOptions {
   /** Listing/product reads used to resolve a review capture target. */
   listings?: Pick<ListingRepository, 'findById'> | undefined;
   products?: Pick<ProductRepository, 'findById'> | undefined;
+  /** Persisted collection task timeline; omitted in focused tests. */
+  taskEvents?: Pick<ResearchTaskEventRepository, 'listByTask'> | undefined;
 }
 
 export interface ResearchDeleteResult {
@@ -53,6 +57,7 @@ export class ResearchService {
   private readonly collection: CollectionService;
   private readonly listings: Pick<ListingRepository, 'findById'> | undefined;
   private readonly products: Pick<ProductRepository, 'findById'> | undefined;
+  private readonly taskEvents: Pick<ResearchTaskEventRepository, 'listByTask'> | undefined;
 
   constructor(options: ResearchServiceOptions) {
     this.tasks = options.tasks;
@@ -60,6 +65,7 @@ export class ResearchService {
     this.collection = options.collection;
     this.listings = options.listings;
     this.products = options.products;
+    this.taskEvents = options.taskEvents;
   }
 
   create(input: ResearchTaskInput): Promise<ResearchTask> {
@@ -195,6 +201,16 @@ export class ResearchService {
 
   steps(taskId: string): ResearchTaskStep[] {
     return this.tasks.listSteps(taskId);
+  }
+
+  /** Persisted task timeline events, newest surfaced chronologically. */
+  listEvents(taskId: string): CollectionTaskEvent[] {
+    return this.taskEvents?.listByTask(taskId) ?? [];
+  }
+
+  /** Alias matching the renderer-facing task detail field. */
+  events(taskId: string): CollectionTaskEvent[] {
+    return this.listEvents(taskId);
   }
 
   list(input: ResearchListInput = {}): ResearchTask[] {

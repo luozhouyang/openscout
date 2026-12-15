@@ -155,6 +155,8 @@ export class DesktopContainer {
   private stopPromise: Promise<void> | undefined;
   /** True until the first authenticated envelope of a (re)connection. */
   private awaitingReconnect = true;
+  /** Suppresses core failure listeners while rejecting a synthetic gateway failure. */
+  private suppressGatewayFailureEvents = false;
 
   constructor(
     appPaths: AppPaths,
@@ -224,7 +226,15 @@ export class DesktopContainer {
       if (event.type === 'task.completed') {
         this.core.collectionService.handleCompleted(event.taskId);
       } else if (event.type === 'task.failed') {
-        this.core.collectionService.handleFailed(event.taskId, event.error);
+        if (this.suppressGatewayFailureEvents) {
+          return;
+        }
+        const service = this.core.collectionService;
+        if (event.failure !== undefined && typeof service.handleFailure === 'function') {
+          service.handleFailure(event.taskId, event.failure);
+        } else {
+          service.handleFailed(event.taskId, event.error, event.errorCode);
+        }
       }
     });
   }
@@ -304,12 +314,30 @@ export class DesktopContainer {
     this.onServerChanged?.(server);
     this.logger?.info({ port: server.port }, 'browser channel listening');
 
-    const recovered = this.core.collectionService.recoverInterruptedTasks();
+    const collectionService = this.core.collectionService;
+    const recovered = collectionService.recoverInterruptedTasks();
     if (recovered.length > 0) {
       this.logger?.info(
         { taskIds: recovered },
         'paused collection tasks interrupted by the previous process',
       );
+    }
+    if (typeof collectionService.requeueRetryTasks === 'function') {
+      try {
+        const requeued = await collectionService.requeueRetryTasks();
+        if (requeued.length > 0) {
+          this.logger?.info({ taskIds: requeued }, 'requeued due collection retries');
+        }
+      } catch (error) {
+        this.logger?.error({ err: error }, 'failed to requeue due collection retries');
+      }
+    }
+    if (typeof collectionService.replayUnprocessedChunks === 'function') {
+      try {
+        await collectionService.replayUnprocessedChunks();
+      } catch (error) {
+        this.logger?.error({ err: error }, 'failed to replay unprocessed collection chunks');
+      }
     }
   }
 
@@ -356,18 +384,20 @@ export class DesktopContainer {
       }
 
       if (envelope.type === 'collect.result') {
+        const payload = envelope.payload as CollectResultPayload;
         try {
-          await this.core.collectionService.handleResult(envelope.payload as CollectResultPayload);
+          await this.core.collectionService.handleResult(payload);
         } catch (error) {
           this.logger?.error(
             { err: error, taskId: readTaskId(envelope) },
             'collection chunk ingestion failed',
           );
-          this.failIngestion(envelope, error);
+          await this.failIngestion(envelope, error);
           return;
         }
 
         this.gateway.handleEnvelope(envelope);
+        await this.ackResult(payload);
         return;
       }
 
@@ -380,12 +410,29 @@ export class DesktopContainer {
     }
   }
 
+  /** Best-effort collect.result.ack after the chunk is committed. */
+  private async ackResult(payload: CollectResultPayload): Promise<void> {
+    const taskId = payload?.taskId;
+    if (typeof taskId !== 'string' || taskId.length === 0) {
+      return;
+    }
+    try {
+      await this.gateway.ackResult({
+        taskId,
+        pageIndex: payload.pageIndex ?? 0,
+        chunkIndex: payload.chunkIndex ?? 0,
+      });
+    } catch (error) {
+      this.logger?.warn({ err: error, taskId }, 'failed to acknowledge committed collection chunk');
+    }
+  }
+
   /**
-   * Converts an ingestion rejection into the same `task.failed` control event
-   * the extension uses, so the gateway rejects `sendTask` with a retryable
-   * error instead of quietly counting the chunk.
+   * Coordinates an ingestion rejection: the core service records the failure,
+   * pauses the extension task and schedules a bounded chunk replay, while a
+   * synthetic `task.failed` still rejects legacy in-flight `sendTask` callers.
    */
-  private failIngestion(envelope: MessageEnvelope, error: unknown): void {
+  private async failIngestion(envelope: MessageEnvelope, error: unknown): Promise<void> {
     const taskId = readTaskId(envelope);
     if (taskId === undefined) {
       // Without an id we cannot target one pending task; reject every in-flight
@@ -399,13 +446,32 @@ export class DesktopContainer {
     }
 
     const message = error instanceof Error ? error.message : String(error);
-    this.gateway.handleEnvelope({
-      ...envelope,
-      id: `${envelope.id}:ingestion-failed`,
-      type: 'task.failed',
-      timestamp: new Date().toISOString(),
-      payload: { taskId, error: `INGESTION_FAILED: ${message}` },
-    });
+    const service = this.core.collectionService;
+    if (typeof service.handleIngestionFailure === 'function') {
+      try {
+        await service.handleIngestionFailure(taskId, error);
+      } catch (serviceError) {
+        this.logger?.error(
+          { err: serviceError, taskId },
+          'failed to coordinate collection ingestion failure',
+        );
+      }
+    } else {
+      service.handleFailed(taskId, `INGESTION_FAILED: ${message}`, 'INGESTION_FAILED');
+    }
+
+    this.suppressGatewayFailureEvents = true;
+    try {
+      this.gateway.handleEnvelope({
+        ...envelope,
+        id: `${envelope.id}:ingestion-failed`,
+        type: 'task.failed',
+        timestamp: new Date().toISOString(),
+        payload: { taskId, error: `INGESTION_FAILED: ${message}`, errorCode: 'INGESTION_FAILED' },
+      });
+    } finally {
+      this.suppressGatewayFailureEvents = false;
+    }
   }
 
   /** Closes the socket server, rejects in-flight tasks and the database. */
@@ -641,6 +707,7 @@ export function createDesktopContainer(options: DesktopContainerOptions = {}): D
 
   const transport: CollectionTransport = {
     sendTask: (request) => gateway.sendTask(request),
+    dispatchTask: (request) => gateway.startTask(request),
     sendControl: (request) => gateway.sendControl(request),
   };
 
