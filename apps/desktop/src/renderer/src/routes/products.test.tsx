@@ -322,7 +322,7 @@ describe('ProductsPage', () => {
     expect(screen.getByText('No products yet')).toBeInTheDocument();
   });
 
-  it('renders missing metrics as dashes instead of zero', () => {
+  it('renders missing metrics honestly instead of zero', () => {
     useIpcQueryMock.mockImplementation((channel: string) => {
       if (channel === 'products.list') {
         return queryResult({
@@ -355,8 +355,10 @@ describe('ProductsPage', () => {
       </I18nProvider>,
     );
 
-    // Price, reviews, opportunity, margin, last seen and sellers are all absent.
-    expect(screen.getAllByText('—')).toHaveLength(6);
+    // Price, reviews, rating, last seen and sellers are absent; score/margin show honest labels.
+    expect(screen.getAllByText('—')).toHaveLength(4);
+    expect(screen.getByText('Unrated')).toBeInTheDocument();
+    expect(screen.getByText('Not measured')).toBeInTheDocument();
   });
 
   it('shows seller display names and opens the seller drawer', async () => {
