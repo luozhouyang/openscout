@@ -427,9 +427,10 @@ export function marketIntelligenceTools(services: McpServices): McpToolDefinitio
             name: gap,
             description: `Product gap for "${input.query}": ${gap}`,
             status: 'candidate',
+            scores: [],
             evidence: evidenceIds.map((evidenceId) => ({
               evidenceId,
-              dimension: 'demand',
+              dimension: 'competition' as const,
             })),
           }));
         if (drafts.length > 0) {

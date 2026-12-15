@@ -112,6 +112,14 @@ export class NicheRepository {
     });
   }
 
+  /** All niches ordered by createdAt/id ascending, with keyword ids joined via findById. */
+  list(): NicheRecord[] {
+    const rows = this.db.select().from(niches).orderBy(asc(niches.createdAt), asc(niches.id)).all();
+    return rows
+      .map((row) => this.findById(row.id))
+      .filter((record): record is NicheRecord => record !== undefined);
+  }
+
   /** Listing ids linked to the niche, sorted ascending. */
   listListings(nicheId: string): string[] {
     return this.db

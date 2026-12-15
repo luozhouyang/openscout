@@ -16,6 +16,12 @@ import {
   McpTestResultSchema,
   McpToolSchema,
 } from '../domain/mcp.ts';
+import {
+  DiscoveryRunInputSchema,
+  DiscoveryRunResultSchema,
+  DiscoveryRunSummarySchema,
+  NicheSummarySchema,
+} from '../domain/discovery.ts';
 import { DataSourceSchema, PlatformSchema } from '../domain/platform.ts';
 import {
   ProfitCalculationInputSchema,
@@ -930,6 +936,12 @@ export const IpcMap = {
     output: z.array(OpportunitySchema),
   },
   'opportunities.get': { input: OpportunityIdInputSchema, output: OpportunityDetailSchema },
+  'discovery.getNiches': { input: z.undefined(), output: z.array(NicheSummarySchema) },
+  'discovery.discoverNiches': { input: DiscoveryRunInputSchema, output: DiscoveryRunResultSchema },
+  'discovery.getLastRun': {
+    input: z.undefined(),
+    output: DiscoveryRunSummarySchema.nullable(),
+  },
   'market.getOverview': { input: MarketIdInputSchema, output: MarketOverviewSchema },
   'market.getTrends': {
     input: MarketTrendsInputSchema,

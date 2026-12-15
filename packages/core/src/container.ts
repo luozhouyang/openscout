@@ -9,6 +9,7 @@ import {
 import {
   CollectionChunkRepository,
   createDatabase,
+  DiscoveryRunRepository,
   EvidenceRepository,
   KeywordRepository,
   ListingRepository,
@@ -74,6 +75,7 @@ import {
   type CollectionTransport,
 } from './services/collection-service.ts';
 import { createDashboardService, type DashboardService } from './services/dashboard-service.ts';
+import { DiscoveryService } from './services/discovery-service.ts';
 import { syncPlatformCatalogue } from './services/platform-catalogue.ts';
 import { EntryStrategyService } from './services/entry-strategy-service.ts';
 import { KeywordBackfillService } from './services/keyword-backfill-service.ts';
@@ -175,6 +177,7 @@ export {
 
 export interface CoreRepositories {
   collectionChunks: CollectionChunkRepository;
+  discoveryRuns: DiscoveryRunRepository;
   evidence: EvidenceRepository;
   keywords: KeywordRepository;
   listings: ListingRepository;
@@ -223,6 +226,8 @@ export interface CoreContainer {
   entryStrategy: EntryStrategyService;
   /** Assembles evidence-backed six-question reports for one product. */
   productReports: ProductReportService;
+  /** Deterministic local niche discovery and persisted niche listing. */
+  discovery: DiscoveryService;
   dataEngine: {
     runPipeline: typeof runDataPipeline;
     normalizeListing: typeof normalizeListing;
@@ -286,6 +291,7 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
 
     const repositories: CoreRepositories = {
       collectionChunks: new CollectionChunkRepository(database.db),
+      discoveryRuns: new DiscoveryRunRepository(database.db),
       evidence: new EvidenceRepository(database.db),
       keywords: new KeywordRepository(database.db),
       listings: new ListingRepository(database.db),
@@ -473,6 +479,20 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
       ...(options.now === undefined ? {} : { now: options.now }),
     });
 
+    const discovery = new DiscoveryService({
+      listings: repositories.listings,
+      observations: repositories.observations,
+      reviews: repositories.reviews,
+      niches: repositories.niches,
+      opportunities: repositories.opportunities,
+      keywords: repositories.keywords,
+      runs: repositories.discoveryRuns,
+      products: {
+        linkDerivedOpportunity: (productId, opportunityId) =>
+          productService.linkDerivedOpportunity(productId, opportunityId),
+      },
+    });
+
     return {
       database,
       ownsDatabase,
@@ -493,6 +513,7 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
       productAnalysis,
       entryStrategy,
       productReports,
+      discovery,
       dataEngine: {
         runPipeline: runDataPipeline,
         normalizeListing,

@@ -47,7 +47,7 @@ const baseInput = {
 };
 
 describe('createOpportunityWriter', () => {
-  it('converts a 0–1 niche confidence into a 0–100 opportunity and demand score', () => {
+  it('does not turn a 0–1 niche confidence into a score or demand dimension', () => {
     const { repository, written, scores } = createRepository();
     createOpportunityWriter(repository).persistOpportunities({
       ...baseInput,
@@ -60,10 +60,28 @@ describe('createOpportunityWriter', () => {
       ],
     });
 
-    expect(written[0]?.score).toBe(72);
+    expect(written[0] !== undefined && 'score' in written[0]).toBe(false);
     expect(written[0]?.confidence).toBe(0.72);
-    expect(scores).toHaveLength(1);
-    expect(scores[0]).toMatchObject({ dimension: 'demand', score: 72, confidence: 0.72 });
+    expect(scores).toHaveLength(0);
+  });
+
+  it('writes only explicit evidence links and never falls back to run evidence ids', () => {
+    const { repository, evidenceLinks } = createRepository();
+    createOpportunityWriter(repository).persistOpportunities({
+      ...baseInput,
+      opportunities: [
+        { id: 'op-1', name: 'A', confidence: 0.5 },
+        {
+          id: 'op-2',
+          name: 'B',
+          evidence: [{ evidenceId: 'ev-1', dimension: 'competition' }],
+        },
+      ],
+    });
+
+    expect(evidenceLinks).toEqual([
+      { opportunityId: 'op-2', evidenceId: 'ev-1', dimension: 'competition' },
+    ]);
   });
 
   it('keeps explicit 0–100 scores and clamps out-of-range values', () => {

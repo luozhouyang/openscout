@@ -39,6 +39,7 @@ import { createStatusForwarder } from './channel/status-forwarder';
 import { createAgentChatIpcHandlers } from './ipc/handlers/agent-chat';
 import { createAiProvidersIpcHandlers } from './ipc/handlers/ai-providers';
 import { createDataSourcesIpcHandlers } from './ipc/handlers/data-sources';
+import { createDiscoveryIpcHandlers } from './ipc/handlers/discovery';
 import { createMcpServersIpcHandlers } from './ipc/handlers/mcp-servers';
 import { createSkillsIpcHandlers } from './ipc/handlers/skills';
 import { createEvidenceIpcHandlers } from './ipc/handlers/evidence';
@@ -626,6 +627,7 @@ async function bootstrap(): Promise<void> {
         opportunities: container.core.repositories.opportunities,
         links: container.core.repositories.productLinks,
       }),
+      discovery: createDiscoveryIpcHandlers({ discovery: container.core.discovery }),
       market: createMarketIpcHandlers({
         listings: container.core.repositories.listings,
         reviews: container.core.repositories.reviews,

@@ -101,7 +101,7 @@ describe('opportunities.get', () => {
       missingData: ['competition', 'profitability', 'entryFeasibility'],
       scoreVersion: 'latest-per-dimension',
       coverage: 0.4,
-      status: 'low_confidence',
+      status: 'insufficient_data',
     });
     // Newest demand row wins; weights are clamped to the 0–1 contract range.
     expect(detail.evidence).toEqual([
@@ -115,6 +115,26 @@ describe('opportunities.get', () => {
     ]);
     expect(source.getLatestScores).toHaveBeenCalledWith('opp-1');
     expect(source.listEvidence).toHaveBeenCalledWith('opp-1');
+  });
+
+  it('reports low_confidence or scored once coverage reaches 0.6', async () => {
+    const rows = (confidence: number): OpportunityScoreRecordSource[] =>
+      (['demand', 'growth', 'competition'] as const).map((dimension) => ({
+        dimension,
+        score: 60,
+        confidence,
+        createdAt: '2026-12-01T00:00:00.000Z',
+      }));
+    const low = await createOpportunitiesIpcHandlers({
+      opportunities: stubSource({ getLatestScores: vi.fn(() => rows(0.3)) }),
+    })['opportunities.get']({ id: 'opp-1' });
+    expect(low.score?.status).toBe('low_confidence');
+    expect(low.score?.coverage).toBe(0.6);
+
+    const ok = await createOpportunitiesIpcHandlers({
+      opportunities: stubSource({ getLatestScores: vi.fn(() => rows(0.8)) }),
+    })['opportunities.get']({ id: 'opp-1' });
+    expect(ok.score?.status).toBe('scored');
   });
 
   it('includes linked product ids when a link source is provided and defaults to []', async () => {

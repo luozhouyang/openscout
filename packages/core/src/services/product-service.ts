@@ -904,6 +904,21 @@ export class ProductService {
     return this.opportunityLinks(input.productId, []);
   }
 
+  /** Idempotently links a discovered opportunity to a product as derived. */
+  linkDerivedOpportunity(productId: string, opportunityId: string): boolean {
+    const product = this.products.findById(productId);
+    if (product === undefined || product.status === 'archived' || product.decision === 'reject') {
+      return false;
+    }
+    if (this.opportunities.findById(opportunityId) === undefined) {
+      throw new AppError(
+        'INVALID_INPUT',
+        `PRODUCT_OPPORTUNITY_NOT_FOUND: opportunity ${opportunityId}`,
+      );
+    }
+    return this.links.linkOpportunity({ productId, opportunityId, origin: 'derived' });
+  }
+
   // ---------------------------------------------------------------------------
   // Internals
   // ---------------------------------------------------------------------------

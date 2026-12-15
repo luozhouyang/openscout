@@ -74,6 +74,9 @@ const DIMENSIONS: readonly OpportunityDimension[] = [
 /** Schema version stored alongside a derived snapshot; not a persisted column. */
 const SCORE_VERSION = 'latest-per-dimension';
 
+const MIN_SCORABLE_COVERAGE = 0.6;
+const MIN_CONFIDENT_EVIDENCE = 0.5;
+
 function clampConfidence(value: number): number {
   if (!Number.isFinite(value)) {
     return 0;
@@ -95,9 +98,9 @@ function newestPerDimension(records: OpportunityScoreRecordSource[]) {
 /**
  * Maps persisted per-dimension score rows to the contract `OpportunityScore`.
  *
- * Only measured dimensions are present. `missingData` lists the rest, and the
- * status is `scored` only when all five dimensions carry a confidence value;
- * otherwise the partial snapshot is reported as `low_confidence`.
+ * Only measured dimensions are present. `missingData` lists the rest. Coverage
+ * below 0.6 is `insufficient_data`; otherwise low average evidence confidence
+ * is `low_confidence`, else `scored`.
  */
 export function toOpportunityScore(
   opportunity: Pick<Opportunity, 'id' | 'score'>,
@@ -128,9 +131,11 @@ export function toOpportunityScore(
       ? 0
       : confidences.reduce((sum, value) => sum + value, 0) / confidences.length;
   const status: OpportunityScoreStatus =
-    missingData.length === 0 && confidences.length === DIMENSIONS.length
-      ? 'scored'
-      : 'low_confidence';
+    coverage < MIN_SCORABLE_COVERAGE
+      ? 'insufficient_data'
+      : evidenceConfidence < MIN_CONFIDENT_EVIDENCE
+        ? 'low_confidence'
+        : 'scored';
 
   return {
     opportunityId: opportunity.id,

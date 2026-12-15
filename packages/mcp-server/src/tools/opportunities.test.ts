@@ -21,23 +21,49 @@ describe('opportunity persistence', () => {
       {},
     );
     expect(services.opportunities.written.length).toBeGreaterThan(0);
-    expect(services.opportunities.scores.length).toBeGreaterThan(0);
-    expect(services.opportunities.scores.every((score) => score.dimension === 'demand')).toBe(true);
+    // confidence is not a dimension score: no total score and no score rows are written.
+    expect(services.opportunities.scores).toEqual([]);
+    expect(
+      services.opportunities.written.every((opportunity) => opportunity.score === undefined),
+    ).toBe(true);
+    expect(
+      services.opportunities.written.every((opportunity) => opportunity.confidence !== undefined),
+    ).toBe(true);
+    expect(services.opportunities.evidenceLinks.length).toBeGreaterThan(0);
     expect(services.opportunities.evidenceLinks.every((link) => link.dimension === 'demand')).toBe(
       true,
     );
-    // Niche confidence is 0–1; persisted scores are 0–100.
+  });
+
+  it('persists product gaps without a score and with competition evidence links', async () => {
+    const base = createFakeServices();
+    const services = createFakeServices({
+      intelligence: {
+        ...base.intelligence,
+        analyzeCompetition: (input) => ({
+          ...base.intelligence.analyzeCompetition(input),
+          differentiationOpportunities: ['No framed prints under $20'],
+        }),
+      },
+      listings: {
+        findById: (id) => (id === testListing.id ? testListing : undefined),
+        search: () => [
+          testListing,
+          { ...testListing, id: 'l2', externalId: 'e2', title: 'Botanical Wall Art Print Poster' },
+        ],
+      },
+    });
+    const registry = createToolRegistry(services);
+    const output = (await registry.call(
+      'discover_product_gaps',
+      { query: 'wall art', researchId: 'r1' },
+      {},
+    )) as { opportunityIds?: string[] };
+    expect(output.opportunityIds?.length ?? 0).toBeGreaterThan(0);
+    expect(services.opportunities.written.every((item) => item.score === undefined)).toBe(true);
+    expect(services.opportunities.scores).toEqual([]);
     expect(
-      services.opportunities.written.every(
-        (opportunity) =>
-          opportunity.score !== undefined &&
-          opportunity.score > 0 &&
-          opportunity.score <= 100 &&
-          Number.isInteger(opportunity.score),
-      ),
-    ).toBe(true);
-    expect(
-      services.opportunities.scores.every((score) => score.score > 0 && score.score <= 100),
+      services.opportunities.evidenceLinks.every((link) => link.dimension === 'competition'),
     ).toBe(true);
   });
 

@@ -159,6 +159,47 @@ export const zh: Record<string, string> = {
   'evidence.confidence': '置信度',
   'evidence.id': '证据 ID',
   'evidence.notReported': '未报告',
+
+  'opportunities.empty.run': '运行发现',
+  'opportunities.nicheFilter.title': '仅显示该细分市场',
+  'opportunities.nicheFilter.clear': '清除细分市场过滤',
+
+  'niches.platform': '平台',
+  'niches.platform.all': '全部平台',
+  'niches.query.label': '标题包含关键词',
+  'niches.query.placeholder': '本地标题过滤，可选',
+  'niches.minCluster': '最小簇大小',
+  'niches.advanced': '高级选项',
+  'niches.similarity': '相似度阈值',
+  'niches.similarityHelp': '0–1，越高越相似',
+  'niches.run': '运行发现',
+  'niches.running': '运行中…',
+  'niches.error': '无法完成本次发现运行。',
+  'niches.errorTitle': '发现运行失败',
+  'niches.resultTitle': '发现运行已完成',
+  'niches.emptyResult': '未形成细分市场。',
+  'niches.stats':
+    '{niches} 个细分市场 · 扫描 {scanned} 条刊登 · {withEvidence} 条有证据 · 新增 {linked} 个产品关联',
+  'niches.localCorpusHelp': '仅在本地已采集语料上运行，不调用外部数据源。',
+  'niches.loading': '正在加载细分市场…',
+  'niches.loadError': '无法加载细分市场',
+  'niches.emptyTitle': '暂无发现结果',
+  'niches.emptyDescription': '运行本地发现，把已采集的刊登聚类为细分市场与机会候选。',
+  'niches.meta':
+    '{keywords} 个关键词 · {listings} 条刊登 · {products} 个产品 · {opportunities} 个机会',
+  'niches.confidence': '置信度：{value}',
+  'niches.trendUnknown': '趋势：未知',
+  'niches.viewOpportunities': '查看机会',
+  'niches.lastRunTitle': '最近一次发现运行',
+  'niches.warning.localCorpusOnly': '仅使用本地语料：结果来自已采集数据。',
+  'niches.warning.missingTrend': '缺少关键词与趋势观测：趋势方向保持未知。',
+  'niches.warning.reviewsUnavailable': '评论不可用：未纳入评论证据。',
+  'niches.warning.listingsWithoutEvidence': '部分刊登没有证据：这些刊登不会被用来支撑需求信号。',
+  'niches.warning.noMatchingListings': '没有匹配的刊登：调整平台或关键词范围后重试。',
+  'niches.warning.noClusters': '未形成细分市场：尝试降低最小簇大小或提高相似度阈值。',
+  'niches.warning.listingsTruncated': '刊登数量超过上限，已截断：请缩小平台或关键词范围。',
+  'niches.warning.listingsWithoutMarket': '部分刊登未关联市场：未猜测目标市场。',
+  'niches.warning.listingsWithoutProduct': '部分刊登未归组到产品：请先完成产品归组再运行发现。',
 };
 
 export const en: Record<string, string> = {
@@ -333,4 +374,54 @@ export const en: Record<string, string> = {
   'evidence.confidence': 'Confidence',
   'evidence.id': 'Evidence id',
   'evidence.notReported': 'Not reported',
+
+  'opportunities.empty.run': 'Run discovery',
+  'opportunities.nicheFilter.title': 'Showing only this niche',
+  'opportunities.nicheFilter.clear': 'Clear niche filter',
+
+  'niches.platform': 'Platform',
+  'niches.platform.all': 'All platforms',
+  'niches.query.label': 'Title contains keyword',
+  'niches.query.placeholder': 'Optional local title filter',
+  'niches.minCluster': 'Minimum cluster size',
+  'niches.advanced': 'Advanced options',
+  'niches.similarity': 'Similarity threshold',
+  'niches.similarityHelp': '0–1, higher means more similar',
+  'niches.run': 'Run discovery',
+  'niches.running': 'Running…',
+  'niches.error': 'The discovery run could not be completed.',
+  'niches.errorTitle': 'Discovery run failed',
+  'niches.resultTitle': 'Discovery run completed',
+  'niches.emptyResult': 'No niches were formed.',
+  'niches.stats':
+    '{niches} niches · {scanned} listings scanned · {withEvidence} with evidence · {linked} product link(s) added',
+  'niches.localCorpusHelp':
+    'Runs only over the local collected corpus; no external source is called.',
+  'niches.loading': 'Loading niches…',
+  'niches.loadError': 'Could not load niches',
+  'niches.emptyTitle': 'No discovery results yet',
+  'niches.emptyDescription':
+    'Run local discovery to cluster collected listings into niches and opportunity candidates.',
+  'niches.meta':
+    '{keywords} keywords · {listings} listings · {products} products · {opportunities} opportunities',
+  'niches.confidence': 'Confidence: {value}',
+  'niches.trendUnknown': 'Trend: Unknown',
+  'niches.viewOpportunities': 'View opportunities',
+  'niches.lastRunTitle': 'Last discovery run',
+  'niches.warning.localCorpusOnly': 'Local corpus only: results come from already collected data.',
+  'niches.warning.missingTrend':
+    'Keyword and trend observations are missing: trend direction stays unknown.',
+  'niches.warning.reviewsUnavailable': 'Reviews are unavailable: no review evidence was included.',
+  'niches.warning.listingsWithoutEvidence':
+    'Some listings have no evidence: they cannot support demand signals.',
+  'niches.warning.noMatchingListings':
+    'No matching listings: adjust the platform or keyword scope and retry.',
+  'niches.warning.noClusters':
+    'No niches were formed: try a smaller minimum cluster size or a higher similarity threshold.',
+  'niches.warning.listingsTruncated':
+    'Listings were truncated at the cap: narrow the platform or keyword scope.',
+  'niches.warning.listingsWithoutMarket':
+    'Some listings are not linked to a market: target markets were not guessed.',
+  'niches.warning.listingsWithoutProduct':
+    'Some listings are not grouped into products: group them before running discovery.',
 };
