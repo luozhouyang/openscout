@@ -6,15 +6,21 @@
 
 ## 当前状态
 
-核心链路已实现：Etsy/Temu 采集、数据清洗与观测、六大分析引擎、机会评分、利润计算、报告导出、Agent 流式对话、MCP 工具、Skills 与 Prompt Injection 防护；设置页覆盖平台、数据源、扩展、AI Provider、Skills 与数据库。
+核心链路已实现：Amazon/Etsy/Temu 采集、数据清洗与观测、六大分析引擎、机会评分、利润计算（含固定投入/MOQ/回本测算）、报告导出、产品六问报告、Agent 流式对话、MCP 工具（共 42 个，含 4 个 social、5 个 product 与 entry strategy 工具）、Skills 与 Prompt Injection 防护；设置页覆盖平台、数据源、扩展、AI Provider、Skills 与数据库。
 
-当前限制：
+- 评论 Repository 已接入产品与市场客户分析；没有评论证据时保持显式缺失，不补 0。
+- 趋势源按配置可选（如 Google Trends connector）；未配置或没有观测时，趋势能力保持显式不足，不伪造增长。
+- 桌面端包含仪表盘、产品库、独立追踪页、发现页（细分市场/机会/市场与趋势/社媒）、利润、采购、报告与设置。
 
-- Etsy/Temu 页面结构会变化；选择器集中在 Adapter，失败时返回 `EXTRACTION_FAILED`，不猜测数据。
-- 评论/趋势等缺少来源时显示“数据不足/不可用”，不补 0。
-- 市场分析基于本地已持久化的 Listing；不代表平台全量市场。
-- 供应商连接器需要调用方配置的授权 JSON 端点，不做抓取、自动下单或议价。
-- Agent E2E 在缺少 Electron 二进制或构建产物时会自动跳过，不下载浏览器。
+## 功能概览
+
+- **发现页人工运行**：“细分市场”页可手动运行本地确定性聚类；不填关键词也可运行，不访问外部平台、不调用 LLM。运行后自动建立 `derived` 机会-产品关联，并展示扫描数量、有证据数量、新增关联数与 warnings（如本地语料边界、截断、未归组 Listing）。
+- **历史关键词回填**：产品库关键词 facet 为空时先“预览回填”（dry run，不写库），确认后再执行历史 `mode=search` 搜索任务的关键词回填；重复执行幂等，只处理 `mode=search` 任务，不伪造 quick/session 关键词。
+- **追踪工作台**：产品库默认展示“待评估”（`undecided`）；`watch`/`pursue` 产品在独立“追踪”页管理，支持手动刷新固定主 Listing、比较最新与上一条 observation 的真实变化、按缺失项给出下一步入口。刷新 cadence 默认 `manual`，显式选择 `daily`/`weekly` 前需确认，且依赖已连接并配对的浏览器扩展；App 关闭后不会后台刷新。
+- **六问产物与报告**：需求/竞争/客户分析、进入策略与产品报告由真实服务组装；缺少分析或利润场景的章节显示“无可用数据/数据不足”，不填充虚构结论。
+- **机会评分**：机会分不再由 confidence 推导。机会详情可查看各证据维度分与缺失维度，并可“重新评分”；只有带 evidence 的 `growth`/`competition`/`profitability` 自动计分，`demand`/`entryFeasibility` 因缺少方法学保持缺失；证据覆盖率 ≥ 0.6 才显示总分，否则显示“未评分/数据不足”。
+- **市场与口径**：市场过滤与 legacy fallback 在桌面、MCP 与发现中共用同一解析器（`market-matching`）；旧未标记市场的 Listing 按币种 fallback 并附带 warning。显式支持 SG/SGD 市场。
+- **利润与报价**：利润计算器支持固定投入/MOQ/回本测算，报价可带入采购成本；已保存利润场景会记录报价 provenance（仅当采购成本仍来自该报价时保留），按缺失/未测算状态显示而不是 0。SG 缺失内置 Etsy/Temu 费用规则时提示手动填写或返回 `requiresConfiguration`，不编造费率。
 
 ## 技术栈
 
@@ -22,7 +28,7 @@
 - **Electron** + React 19 + TanStack Router/Query
 - **SQLite + Drizzle**（本地优先、FTS5）
 - **AI SDK 7**：`ToolLoopAgent`、`useChat`、自定义 IPC `ChatTransport`（不启动本地 HTTP 端口）
-- **MCP**：进程内工具注册表 + stdio Server，同一份 27 个工具定义
+- **MCP**：进程内工具注册表 + stdio Server，同一份 42 个工具定义（提供 15 个工具的 core 预算与完整的 full 预算）
 - **Playwright**：Electron 与扩展 E2E（缺少构建/浏览器时跳过）
 - **Node.js >= 22.18.0**、**pnpm 12**
 
@@ -40,7 +46,7 @@
 │   ├── core/           # 应用服务与组合根
 │   ├── task-engine/    # 持久化任务调度/执行
 │   ├── connector-sdk/  # Connector 契约与 Registry
-│   ├── connectors/     # Etsy/Temu/趋势/评论/供应商连接器
+│   ├── connectors/     # Amazon/Etsy/Temu/趋势/评论/供应商连接器
 │   ├── data-engine/    # 归一化、去重、质量评估、管线
 │   ├── intelligence/   # 发现、市场、客户、竞争、评分、进入策略
 │   ├── profit-engine/  # 成本、费用规则、利润与模拟
@@ -100,11 +106,18 @@ pnpm build
 
 ## 已知限制
 
-- Etsy/Temu DOM 变化需要更新 Adapter 与 Fixture。
-- 市场客户分析依赖评论数据；当前未接评论 Repository 时明确显示不可用。
-- 趋势页在无关键词观测时显示空状态。
-- 供应商连接器（Alibaba/1688）已注册到 `ConnectorRegistry`，但默认未配置授权 JSON endpoint，采集返回不可用；不抓取页面，也不生成虚构供应商。
-- 跨平台市场分析需要先校准商品口径、市场覆盖、统计周期与销量估算方法，首期不做直接对比。
+- Amazon/Etsy/Temu 页面结构会变化；选择器集中在 Adapter，失败时返回 `EXTRACTION_FAILED`，不猜测数据。Amazon 仅支持 `amazon.com`/`www.amazon.com`，不采集其他 ccTLD。
+- 评论、关键词、趋势、销量或销售额等缺少来源时显示“数据不足/不可用”，不补 0。评论 Repository 已接入产品/市场客户分析，但市场客户分析仍依赖评论证据；国家分布反映评论者分布，不代表买家全量。
+- 关键词/趋势需要接入外部数据源（如已配置的 TrendConnector）或导入观测；未配置时趋势工具显式不足，发现引擎当前趋势方向为 `unknown`，趋势页在无关键词观测时显示空状态。
+- 销量/销售额仍需外部来源或明确的估算方法学，不推测。
+- 市场分析基于本地持久化 Listings，不代表平台全量市场；按市场/平台统一过滤（桌面、MCP、发现共用 `market-matching`），未标记旧数据按币种 fallback 并带 warning；跨平台市场分析需要先校准商品口径、市场覆盖、统计周期与销量估算方法，首期不做直接对比。
+- SG/SGD 语料按币种统计，不能证明是新加坡买家；市场概览在无匹配币种 Listing 时提示切换市场，不自动换算币种。SG 无内置 Etsy/Temu 费用规则时需手动填写或返回 `requiresConfiguration`/`fee_rule_requires_configuration`，不编造费率。
+- 机会总分仅在证据覆盖率达 60% 时出现，否则显示“未评分/数据不足”；confidence 不作为任何维度分，当前自动维度仅 `growth`/`competition`/`profitability`（需 evidence，profitability 还需报价 evidence），`demand`/`entryFeasibility` 因缺少方法学保持缺失；重新评分不会追加重复分数行。
+- 利润率只来自已保存产品场景，否则显示“未测算”；报价 provenance 仅保留至用户手动修改采购成本。
+- 发现默认最多扫描 500 条本地 Listing，超出提示 `listings_truncated`，未分组 Listing 提示 `listings_without_product`；发现只使用本地语料（`local_corpus_only`），不重新抓取、不调用 LLM。
+- 追踪页主 Listing 固定并显示，离开 `watch`/`pursue` 会重置 cadence；自动刷新不绕过登录/验证码/频率限制，只在 App 打开且扩展连接时运行，默认手动刷新，只刷新主 Listing。被暂停或删除的刷新任务可重试。
+- 供应商连接器（Alibaba/1688）已注册到 `ConnectorRegistry`，但默认未配置授权 JSON endpoint，采集返回不可用；不抓取页面、不自动下单或议价，也不生成虚构供应商/报价。供应商与报价保持手工或未来 connector 输入。
+- Agent E2E 在缺少 Electron 二进制或构建产物时会自动跳过，不下载浏览器。
 
 ## 设计文档
 

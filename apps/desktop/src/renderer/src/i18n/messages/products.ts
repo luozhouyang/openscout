@@ -269,9 +269,6 @@ export const zh: Record<string, string> = {
   'reviews.collect.failed': '评论采集任务失败，请到采集页查看原因后重试。',
   'reviews.noListings': '该产品还没有 Listing，无法采集评论。',
 
-  'detail.analysis.title': '分析尚未接入',
-  'detail.analysis.description': '先确认关键词与竞品；分析视图将在下一个里程碑提供。',
-
   'detail.analysis.scope': '数据范围：本地已持久化数据，非平台全量。',
   'detail.analysis.market': '市场',
   'detail.analysis.period': '周期',
@@ -809,10 +806,6 @@ export const en: Record<string, string> = {
   'reviews.collect.error': 'Could not start review collection.',
   'reviews.collect.failed': 'Review collection failed. Check the collection page, then retry.',
   'reviews.noListings': 'This product has no listings yet, so reviews cannot be collected.',
-
-  'detail.analysis.title': 'Analysis is not wired yet',
-  'detail.analysis.description':
-    'Confirm keywords and competitors first; the analysis view arrives in the next milestone.',
 
   'detail.analysis.scope': 'Scope: locally persisted data, not platform-wide totals.',
   'detail.analysis.market': 'Market',
