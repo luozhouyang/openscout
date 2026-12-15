@@ -21,11 +21,26 @@ vi.mock('../../../lib/ipc', () => ({
   subscribeIpcEvent: vi.fn(() => () => {}),
 }));
 
-// The drawer's open/id state is the behavior under test here; the evidence
+// The drawer's open/items state is the behavior under test here; the evidence
 // panel itself has its own coverage.
 vi.mock('../../evidence/evidence-drawer', () => ({
-  EvidenceDrawer: ({ evidenceId }: { evidenceId?: string }) => (
-    <div data-testid="evidence-drawer" data-evidence-id={evidenceId ?? ''} />
+  EvidenceDrawer: ({
+    open,
+    items,
+  }: {
+    open: boolean;
+    items?: readonly { evidenceId: string; context?: string }[];
+  }) => (
+    <div data-testid="evidence-drawer" data-open={open ? 'true' : 'false'}>
+      {open
+        ? (items ?? []).map((item) => (
+            <div key={item.evidenceId} data-testid="evidence-list-item">
+              {item.evidenceId}
+              {item.context === undefined ? '' : ` · ${item.context}`}
+            </div>
+          ))
+        : null}
+    </div>
   ),
 }));
 
@@ -121,8 +136,8 @@ describe('ReviewSummaryDrawer review collection', () => {
   });
 });
 
-describe('ReviewSummaryDrawer evidence buttons', () => {
-  it('opens the matching evidence for every id on a theme', async () => {
+describe('ReviewSummaryDrawer evidence button', () => {
+  it('renders one evidence button per theme with indexed contexts and opens the list drawer', async () => {
     const user = userEvent.setup();
     render(
       <I18nProvider initialLocale="en">
@@ -130,13 +145,49 @@ describe('ReviewSummaryDrawer evidence buttons', () => {
       </I18nProvider>,
     );
 
-    expect(screen.getByRole('button', { name: 'Evidence 1' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Evidence 2' })).toBeInTheDocument();
+    const buttons = screen.getAllByRole('button', { name: 'Evidence' });
+    expect(buttons).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: 'Evidence 1' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Evidence 2' })).not.toBeInTheDocument();
+    expect(screen.getByTestId('evidence-drawer')).toHaveAttribute('data-open', 'false');
 
-    await user.click(screen.getByRole('button', { name: 'Evidence 2' }));
-    expect(screen.getByTestId('evidence-drawer')).toHaveAttribute('data-evidence-id', 'ev2');
+    await user.click(buttons[0]!);
 
-    await user.click(screen.getByRole('button', { name: 'Evidence 1' }));
-    expect(screen.getByTestId('evidence-drawer')).toHaveAttribute('data-evidence-id', 'ev1');
+    expect(screen.getByTestId('evidence-drawer')).toHaveAttribute('data-open', 'true');
+    expect(screen.getAllByTestId('evidence-list-item').map((item) => item.textContent)).toEqual([
+      'ev1 · Evidence 1',
+      'ev2 · Evidence 2',
+    ]);
+  });
+
+  it('hides the evidence button for a theme without evidence ids', () => {
+    useIpcQueryMock.mockImplementation((channel: string) =>
+      channel === 'products.get'
+        ? {
+            data: { listings: LISTINGS },
+            isLoading: false,
+            error: null,
+            refetch: vi.fn(),
+          }
+        : {
+            data: {
+              ...REVIEWS,
+              themes: [
+                ...REVIEWS.themes,
+                { name: 'Packaging', sentiment: 'positive', count: 1, evidenceIds: [] },
+              ],
+            },
+            isLoading: false,
+            error: null,
+            refetch: vi.fn(),
+          },
+    );
+    render(
+      <I18nProvider initialLocale="en">
+        <ReviewSummaryDrawer productId="p1" />
+      </I18nProvider>,
+    );
+
+    expect(screen.getAllByRole('button', { name: 'Evidence' })).toHaveLength(1);
   });
 });
