@@ -6,6 +6,7 @@ import type {
   Market,
   Opportunity,
   ProductCompetitionAnalysis,
+  ProductConcept,
   ProductCustomerAnalysis,
   ProductDemandAnalysis,
   ProductDetail,
@@ -244,6 +245,42 @@ export interface EntryServicePort {
 }
 
 /**
+ * Evidence-scoped input for optional model-backed entry content.
+ *
+ * Mirrors the agent-runtime generator contract without importing that package:
+ * the MCP server may depend only on contracts, shared and core.
+ */
+export interface EntryContentInput {
+  productName: string;
+  market: string;
+  allowedEvidenceIds: readonly string[];
+  competitionGaps: readonly string[];
+  customerPainPoints: readonly string[];
+  customerMotivations: readonly string[];
+  pricing: {
+    currency: string;
+    targetPrice: number;
+    minimumPrice?: number | undefined;
+    maximumPrice?: number | undefined;
+  };
+}
+
+export interface EntryContentDraft {
+  productConcepts: ProductConcept[];
+  differentiationStrategies: string[];
+  listingStrategy: { descriptionPoints: string[]; imageGuidance: string[] };
+  marketingStrategy: { channels: string[]; messaging: string[]; launchPlan: string[] };
+  assumptions: string[];
+  warnings: string[];
+  generatedAt?: string | undefined;
+}
+
+/** Optional model-backed entry content generator; structurally satisfied by EntryContentGenerator. */
+export interface EntryContentServicePort {
+  generate(input: EntryContentInput): Promise<EntryContentDraft>;
+}
+
+/**
  * Keyword-trend application service used by the three trend tools.
  *
  * Optional like `sellers`: a deployment without persisted keyword
@@ -297,6 +334,8 @@ export interface McpServices {
   products?: ProductMcpPort;
   /** Entry strategy service; optional for the same reason as `sellers`. */
   entry?: EntryServicePort | undefined;
+  /** Model-backed entry content generator; optional so unconfigured deployments stay deterministic. */
+  entryContent?: EntryContentServicePort | undefined;
   /** Keyword-trend service; optional for the same reason as `sellers`. */
   trends?: TrendServicePort | undefined;
   intelligence: IntelligencePort;

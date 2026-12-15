@@ -17,6 +17,13 @@ export {
 export { FINAL_TOOL, researchFinalized, tokenBudgetStop } from './agent/stop-conditions.ts';
 export { createAgentTools, guardToolSet } from './agent/tools.ts';
 export {
+  EntryContentGenerator,
+  type EntryContentDraft,
+  type EntryContentInput,
+  type EntryContentModelCall,
+  type EntryContentModelOutput,
+} from './entry/entry-content-generator.ts';
+export {
   AgentExecutor,
   DEFAULT_TOOL_TIMEOUT_MS,
   type AgentExecutorOptions,

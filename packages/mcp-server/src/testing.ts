@@ -40,7 +40,7 @@ import {
 } from '@product-scout/core';
 import { AppError } from '@product-scout/shared';
 
-import type { McpServices, OpportunityRepositoryPort } from './services.ts';
+import type { EntryContentDraft, McpServices, OpportunityRepositoryPort } from './services.ts';
 
 export const NOW = '2026-12-08T00:00:00.000Z';
 
@@ -174,6 +174,30 @@ export const testArtifact: ResearchArtifact = {
   inputHash: 'hash-1',
   status: 'fresh',
   computedAt: NOW,
+};
+
+export const testEntryContentDraft: EntryContentDraft = {
+  productConcepts: [
+    {
+      name: 'Botanical print set',
+      description: 'Evidence-backed three-print set',
+      differentiation: 'Curated color palette',
+      evidenceIds: ['ev-1'],
+    },
+  ],
+  differentiationStrategies: ['Curated color palette'],
+  listingStrategy: {
+    descriptionPoints: ['ready to frame'],
+    imageGuidance: ['Show framed on a neutral wall'],
+  },
+  marketingStrategy: {
+    channels: ['Etsy search ads'],
+    messaging: ['Bring calm walls home'],
+    launchPlan: ['Launch with three sizes'],
+  },
+  assumptions: ['Colorways are a proposal'],
+  warnings: [],
+  generatedAt: NOW,
 };
 
 export const testEvidence: Evidence = {

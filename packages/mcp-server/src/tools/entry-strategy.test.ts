@@ -1,8 +1,14 @@
 import type { Market, ProductEntryStrategy } from '@product-scout/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
-import type { EntryServicePort, McpServices } from '../services.ts';
+import type {
+  EntryContentDraft,
+  EntryContentInput,
+  EntryServicePort,
+  McpServices,
+} from '../services.ts';
 import { ToolRegistry } from '../tool-registry.ts';
+import { createFakeServices, testEntryContentDraft } from '../testing.ts';
 import { entryStrategyTools } from './entry-strategy.ts';
 
 const market: Market = { id: 'US', countryCode: 'US', name: 'United States', currency: 'USD' };
@@ -81,6 +87,7 @@ type Result = {
   strategies?: string[];
   count?: number;
   entry?: ProductEntryStrategy;
+  draft?: EntryContentDraft;
 };
 
 describe('entry strategy MCP tools', () => {
@@ -167,5 +174,77 @@ describe('entry strategy MCP tools', () => {
       {},
     )) as Result;
     expect(result.status).toBe('unsupported');
+  });
+
+  it('attaches a model-backed draft and scopes evidence to the entry', async () => {
+    const generate = vi.fn(async (_input: EntryContentInput) => testEntryContentDraft);
+    const services = createFakeServices({
+      entry: { getEntryStrategy: async () => available },
+      entryContent: { generate },
+    });
+    const registry = new ToolRegistry();
+    for (const tool of entryStrategyTools(services)) registry.register(tool);
+
+    const result = (await registry.call(
+      'generate_market_entry_plan',
+      { productId: 'p1', market: 'US' },
+      {},
+    )) as Result;
+
+    expect(result.status).toBe('ok');
+    expect(result.draft?.productConcepts[0]?.name).toBe(
+      testEntryContentDraft.productConcepts[0]?.name,
+    );
+    expect(generate).toHaveBeenCalledTimes(1);
+    const input = generate.mock.calls[0]?.[0];
+    expect(input?.allowedEvidenceIds).toEqual(available.evidenceIds);
+    expect(input).toMatchObject({
+      productName: 'Botanical Wall Art',
+      market: 'US',
+      competitionGaps: ['Laptop sleeve variant'],
+      customerPainPoints: [],
+      customerMotivations: [],
+      pricing: { currency: 'USD', targetPrice: 25 },
+    });
+
+    const concepts = (await registry.call(
+      'generate_product_concepts',
+      { productId: 'p1', market: 'US' },
+      {},
+    )) as Result;
+    const differentiation = (await registry.call(
+      'recommend_differentiation',
+      { productId: 'p1', market: 'US' },
+      {},
+    )) as Result;
+    expect(concepts.draft?.productConcepts[0]?.name).toBe(
+      testEntryContentDraft.productConcepts[0]?.name,
+    );
+    expect(differentiation.draft?.productConcepts[0]?.name).toBe(
+      testEntryContentDraft.productConcepts[0]?.name,
+    );
+  });
+
+  it('keeps the deterministic output with a warning when draft generation fails', async () => {
+    const generate = vi.fn(async (): Promise<EntryContentDraft> => {
+      throw new Error('model offline');
+    });
+    const services = createFakeServices({
+      entry: { getEntryStrategy: async () => available },
+      entryContent: { generate },
+    });
+    const registry = new ToolRegistry();
+    for (const tool of entryStrategyTools(services)) registry.register(tool);
+
+    const result = (await registry.call(
+      'generate_market_entry_plan',
+      { productId: 'p1', market: 'US' },
+      {},
+    )) as Result;
+
+    expect(result.status).toBe('ok');
+    expect(result.warnings).toContain('model-backed draft was not generated: model offline');
+    expect(result.entry?.strategy?.pricingStrategy.targetPrice).toBe(25);
+    expect(result.draft).toBeUndefined();
   });
 });
