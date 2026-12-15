@@ -41,7 +41,7 @@ import type {
   PlatformAdapter,
   SearchPagination,
 } from '../base/adapter';
-import { etsySelectors, etsyShopSelectors } from './selectors';
+import { etsySearchSponsoredSelectors, etsySelectors, etsyShopSelectors } from './selectors';
 
 const PLATFORM = 'etsy';
 const EXTRACTION_METHOD = 'dom-selector';
@@ -395,6 +395,13 @@ const CARD_TEXT_SELECTOR = '[data-listing-id], [data-search-results] li, [data-r
  */
 const SEARCH_CARD_V2_SELECTOR = '[data-search-results] [data-listing-card-v2]';
 const SEARCH_CARD_LEGACY_SELECTOR = '[data-search-results] li.wt-list-unstyled';
+
+function isSponsoredSearchCard(card: Element): boolean {
+  return (
+    card.matches(etsySearchSponsoredSelectors) ||
+    queryFirst(card, etsySearchSponsoredSelectors) !== null
+  );
+}
 
 function searchCards(document: Document): Element[] {
   const live = queryAllPriority(document, SEARCH_CARD_V2_SELECTOR);
@@ -1173,6 +1180,8 @@ export class EtsyAdapter implements PlatformAdapter {
         externalId,
         title,
         url,
+        searchPosition: index + 1,
+        searchResultType: isSponsoredSearchCard(card) ? 'sponsored' : 'unknown',
         ...(price === undefined ? {} : { price }),
         ...(rating === undefined ? {} : { rating }),
         ...(reviewCount === undefined ? {} : { reviewCount }),

@@ -32,6 +32,27 @@ describe('toPageResult', () => {
     ).toMatchObject({ records: [{ id: 'b' }], nextCheckpoint: 'page:1' });
   });
 
+  it('preserves normalized listing fields including SERP position and result type', () => {
+    const listing = {
+      platform: 'etsy',
+      externalId: '9100000002',
+      title: 'Washed Linen Apron',
+      url: 'https://www.etsy.com/listing/9100000002',
+      searchPosition: 2,
+      searchResultType: 'sponsored',
+      images: [],
+      attributes: {},
+    };
+
+    const result = toPageResult(
+      { result: { records: [listing], warnings: [], sourceUrl: INPUT.url } },
+      INPUT,
+    );
+
+    expect(result.records).toEqual([listing]);
+    expect(result.records[0]).toBe(listing);
+  });
+
   it('maps adapter pagination fields from the nested result', () => {
     const result = toPageResult(
       {

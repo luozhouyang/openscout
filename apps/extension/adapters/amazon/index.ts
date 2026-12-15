@@ -1111,7 +1111,10 @@ function hasVisiblePrimeBadge(document: Document): boolean {
 }
 
 function isSponsored(card: Element): boolean {
-  return queryFirst(card, AMAZON_SELECTORS.search.sponsored) !== null;
+  return (
+    card.matches(AMAZON_SELECTORS.search.sponsored) ||
+    queryFirst(card, AMAZON_SELECTORS.search.sponsored) !== null
+  );
 }
 
 function missingFieldWarnings(
@@ -1135,6 +1138,7 @@ function buildSearchListing(
   warnings: string[],
 ): BuiltListing {
   const scope = `search result ${index + 1}`;
+  const searchResultType = isSponsored(card) ? 'sponsored' : 'unknown';
   const rawAsin = attr(card, 'data-asin');
   const asin =
     rawAsin !== undefined && ASIN_PATTERN.test(rawAsin) ? rawAsin.toUpperCase() : undefined;
@@ -1187,6 +1191,8 @@ function buildSearchListing(
       externalId: asin,
       title,
       url: url as string,
+      searchPosition: index + 1,
+      searchResultType,
       ...(price === undefined ? {} : { price }),
       ...(rating === undefined ? {} : { rating }),
       ...(reviewCount === undefined ? {} : { reviewCount }),
@@ -1655,7 +1661,8 @@ function buildSellerDetail(
  * Amazon adapter for search results, product detail, seller storefronts and
  * customer reviews.
  *
- * Sponsored search cards are skipped,
+ * Search cards keep their 1-based page slot and positive-marker sponsored
+ * classification (absence is never reported as organic),
  * prices/ratings are localized-safe, review records require rating, body and
  * date, and a captcha/rate-limit page fails non-retryably instead of returning
  * an empty success.
@@ -1706,12 +1713,6 @@ export class AmazonAdapter implements PlatformAdapter {
         truncated = true;
         return;
       }
-      // Sponsored cards are a widget, not organic results, and carry a
-      // positive marker; absence of the marker is never reported as organic.
-      if (isSponsored(card)) {
-        return;
-      }
-
       const built = buildSearchListing(card, index, sourceUrl, warnings);
       if (built.listing === undefined || seen.has(built.listing.externalId)) {
         return;
@@ -1725,7 +1726,7 @@ export class AmazonAdapter implements PlatformAdapter {
       warnings.push(`search: capped at ${AMAZON_MAX_SEARCH_ITEMS} results`);
     }
     if (data.length === 0) {
-      warnings.push('search: no organic result records could be built from the page');
+      warnings.push('search: no search result records could be built from the page');
     }
 
     const total = mergeTallies(tallies);

@@ -56,6 +56,14 @@ export const etsyShopSelectors = {
   slogan: 'p.sb-shop-headline, .shop-slogan',
 } as const;
 
+/**
+ * Positive sponsored/ad markers on Etsy search cards. Absence of every marker
+ * is reported as `unknown`, never as organic. Markers stay structural so ad
+ * copy or a listing title can never be mistaken for a badge.
+ */
+export const etsySearchSponsoredSelectors =
+  '[data-ad-click], [data-advertisement], [data-sponsored], [data-is-ad="true"], [data-listing-card-ad], .v2-listing-card__ad-indicator, .v2-listing-card__ad-badge, .wt-badge--ad, .ad-indicator, [data-ad-badge], [data-testid="ad-badge"], [data-testid="sponsored"]';
+
 export const etsySelectors: SelectorMap = {
   searchResult: {
     // Live search cards are `[data-listing-card-v2]` roots. Counting

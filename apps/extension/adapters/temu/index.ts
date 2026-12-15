@@ -1273,6 +1273,18 @@ function cardLink(card: Element): string | undefined {
   return nestedHref ?? selfHref;
 }
 
+function isSponsoredSearchCard(card: Element): boolean {
+  const selector = TEMU_SELECTORS.search.sponsored;
+  const candidates = typeof selector === 'string' ? [selector] : selector;
+  return candidates.some((candidate) => {
+    try {
+      return card.matches(candidate) || card.querySelector(candidate) !== null;
+    } catch {
+      return false;
+    }
+  });
+}
+
 function buildSearchListing(
   card: Element,
   index: number,
@@ -1337,6 +1349,8 @@ function buildSearchListing(
     externalId,
     title,
     url,
+    searchPosition: index + 1,
+    searchResultType: isSponsoredSearchCard(card) ? 'sponsored' : 'unknown',
     images,
     attributes,
     ...(priceRead.price === undefined ? {} : { price: priceRead.price }),

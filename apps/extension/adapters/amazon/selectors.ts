@@ -21,7 +21,7 @@ export const AMAZON_SELECTORS = {
     resultCard: 'div[data-component-type="s-search-result"][data-asin]',
     /** Positive sponsored markers only; absence never means organic. */
     sponsored:
-      '.puis-sponsored-label-text, .s-widget-sponsored-label-text, .s-sponsored-label-text, [data-component-type="sp-sponsored-result"]',
+      '.puis-sponsored-label-text, .s-widget-sponsored-label-text, .s-sponsored-label-text, .s-sponsored-label, [data-component-type="sp-sponsored-result"], [data-sponsored="true"]',
     title: '[data-cy="title-recipe"] h2 span, [data-cy="title-recipe"] h2, h2 a span, h2 span, h2',
     price:
       '.a-price:not(.a-text-price) .a-offscreen, .a-price .a-offscreen, .a-price:not(.a-text-price), .a-price',

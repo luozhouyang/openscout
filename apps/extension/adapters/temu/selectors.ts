@@ -21,6 +21,8 @@ export interface SelectorMap {
     link: Selector;
     sellerName: Selector;
     sellerId: Selector;
+    /** Positive sponsored/ad markers only; absence never means organic. */
+    sponsored: Selector;
     /** Link to the next search results document, when Temu renders one. */
     nextPage: Selector;
     /** Scrollable results container for infinite-scroll search pages. */
@@ -128,6 +130,25 @@ export const TEMU_SELECTORS = {
     link: ['a[href*="-g-"]', 'a[href]'],
     sellerName: ['[data-seller-name]', '[class*="seller-name"]', '[class*="seller"]'],
     sellerId: ['[data-seller-id]'],
+    sponsored: [
+      '[data-ad]',
+      '[data-ad-id]',
+      '[data-ad-click]',
+      '[data-advertisement]',
+      '[data-sponsored]',
+      '[data-is-ad="true"]',
+      '[data-testid="ad-badge"]',
+      '[data-testid="sponsored"]',
+      '[data-testid*="sponsor"]',
+      '[class*="ad-badge"]',
+      '[class*="adBadge"]',
+      '[class*="ad-tag"]',
+      '[class*="adTag"]',
+      '[class*="advert"]',
+      '[class*="sponsor"]',
+      '[aria-label="Ad"]',
+      '[aria-label="Sponsored"]',
+    ],
     nextPage: ['a[rel="next"]', '[data-testid="next-page"]'],
     scrollContainer: ['#main', '[data-testid="search-results"]', 'main'],
   },
