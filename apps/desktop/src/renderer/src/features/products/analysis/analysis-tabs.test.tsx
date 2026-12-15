@@ -1,4 +1,5 @@
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { I18nProvider } from '../../../i18n';
@@ -121,6 +122,49 @@ describe('DemandTab', () => {
     expect(screen.getByText('Review velocity: 5 / day')).toBeInTheDocument();
     expect(screen.getByText('Review growth rate: 0.5')).toBeInTheDocument();
     expect(screen.getByText('observed-trend warning')).toBeInTheDocument();
+  });
+
+  it('renders one evidence button for all analysis evidence ids and opens the drawer list', async () => {
+    const user = userEvent.setup();
+    const data = {
+      status: 'partial',
+      marketId: 'US',
+      period: PERIOD,
+      trendPoints: [],
+      warnings: [],
+      evidenceIds: ['ev-1', 'ev-2'],
+    };
+    useIpcQueryMock.mockImplementation((channel: string, input?: { evidenceId?: string }) =>
+      channel === 'evidence.get'
+        ? {
+            data: {
+              id: input?.evidenceId ?? 'ev-1',
+              sourceType: 'marketplace',
+              sourceId: 'listing-1',
+              collectedAt: '2026-12-01T00:00:00.000Z',
+              fieldPath: 'listing.price',
+              metadata: {},
+            },
+            isLoading: false,
+            error: null,
+          }
+        : { data, isLoading: false, error: null },
+    );
+    render(
+      <I18nProvider initialLocale="en">
+        <DemandTab productId="p1" marketId="US" period={PERIOD} />
+      </I18nProvider>,
+    );
+
+    const buttons = screen.getAllByRole('button', { name: 'Evidence' });
+    expect(buttons).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: /View evidence/ })).not.toBeInTheDocument();
+
+    await user.click(buttons[0]!);
+    expect(screen.getByRole('list', { name: 'Evidence list' })).toBeInTheDocument();
+    expect(screen.getAllByText('ev-1').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('ev-2').length).toBeGreaterThan(0);
+    expect(useIpcQueryMock).toHaveBeenCalledWith('evidence.get', { evidenceId: 'ev-1' });
   });
 
   it('localizes known warnings inside the Chinese UI', () => {

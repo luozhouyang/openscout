@@ -4,7 +4,6 @@ import type {
   ProductSeasonality,
 } from '@product-scout/contracts';
 import { Alert, AlertDescription, AlertTitle } from '@product-scout/ui/components/alert';
-import { Button } from '@product-scout/ui/components/button';
 import {
   Card,
   CardContent,
@@ -14,10 +13,9 @@ import {
 } from '@product-scout/ui/components/card';
 import { cn } from '@product-scout/ui/lib/utils';
 import { CircleAlert } from 'lucide-react';
-import { useState } from 'react';
 
 import { useI18n, useT } from '../../../i18n';
-import { EvidenceDrawer } from '../../evidence/evidence-drawer';
+import { EvidenceButton } from '../../evidence/evidence-button';
 import {
   MARKET_OPTIONS,
   formatConfidence,
@@ -338,10 +336,9 @@ export interface AnalysisEvidenceProps {
   evidenceIds: readonly string[];
 }
 
-/** Persisted evidence ids; each opens the shared evidence drawer. */
+/** Persisted evidence ids; one shared trigger opens the evidence list drawer. */
 export function AnalysisEvidence({ evidenceIds }: AnalysisEvidenceProps) {
   const t = useT();
-  const [evidenceId, setEvidenceId] = useState<string | undefined>(undefined);
   if (evidenceIds.length === 0) {
     return null;
   }
@@ -351,30 +348,11 @@ export function AnalysisEvidence({ evidenceIds }: AnalysisEvidenceProps) {
         {t('products.detail.analysis.evidence.title')}
       </h3>
       <div className="flex flex-wrap gap-2">
-        {evidenceIds.map((id) => (
-          <Button
-            key={id}
-            type="button"
-            size="sm"
-            variant="outline"
-            aria-label={t('products.detail.analysis.evidence.viewAria', { id })}
-            onClick={() => {
-              setEvidenceId(id);
-            }}
-          >
-            {t('products.detail.analysis.evidence.view')}
-          </Button>
-        ))}
+        <EvidenceButton
+          ariaLabel={t('products.detail.analysis.evidence.title')}
+          items={evidenceIds.map((evidenceId) => ({ evidenceId }))}
+        />
       </div>
-      <EvidenceDrawer
-        open={evidenceId !== undefined}
-        evidenceId={evidenceId}
-        onOpenChange={(open) => {
-          if (!open) {
-            setEvidenceId(undefined);
-          }
-        }}
-      />
     </section>
   );
 }

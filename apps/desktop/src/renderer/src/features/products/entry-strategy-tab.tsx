@@ -6,6 +6,7 @@ import { EmptyState } from '../../components/empty-state';
 import { LoadingState } from '../../components/loading-state';
 import { useIpcQuery } from '../../hooks/use-ipc-query';
 import { useT } from '../../i18n';
+import { EvidenceButton } from '../evidence/evidence-button';
 
 export function EntryStrategyTab({ productId, marketId }: { productId: string; marketId: string }) {
   const t = useT();
@@ -52,9 +53,10 @@ export function EntryStrategyTab({ productId, marketId }: { productId: string; m
               <CardTitle>{t('products.detail.entry.evidence.title')}</CardTitle>
             </CardHeader>
             <CardContent>
-              <p className="font-mono text-xs text-muted-foreground">
-                {data.evidenceIds.join(' · ')}
-              </p>
+              <EvidenceButton
+                ariaLabel={t('products.detail.entry.evidence.title')}
+                items={data.evidenceIds.map((evidenceId) => ({ evidenceId }))}
+              />
             </CardContent>
           </Card>
         ) : null}
@@ -256,9 +258,10 @@ export function EntryStrategyTab({ productId, marketId }: { productId: string; m
             <CardTitle>{t('products.detail.entry.evidence.title')}</CardTitle>
           </CardHeader>
           <CardContent>
-            <p className="font-mono text-xs text-muted-foreground">
-              {data.evidenceIds.join(' · ')}
-            </p>
+            <EvidenceButton
+              ariaLabel={t('products.detail.entry.evidence.title')}
+              items={data.evidenceIds.map((evidenceId) => ({ evidenceId }))}
+            />
           </CardContent>
         </Card>
       ) : null}

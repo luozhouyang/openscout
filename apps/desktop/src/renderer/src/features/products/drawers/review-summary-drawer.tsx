@@ -1,12 +1,10 @@
 import { Alert, AlertDescription } from '@product-scout/ui/components/alert';
 import { Badge } from '@product-scout/ui/components/badge';
-import { Button } from '@product-scout/ui/components/button';
-import { useState } from 'react';
 
 import { EmptyState } from '../../../components/empty-state';
 import { useIpcQuery } from '../../../hooks/use-ipc-query';
 import { useT } from '../../../i18n';
-import { EvidenceDrawer } from '../../evidence/evidence-drawer';
+import { EvidenceButton } from '../../evidence/evidence-button';
 import { ANALYSIS_WARNING_KEYS } from '../analysis/analysis-ui';
 import { MISSING_VALUE } from '../format';
 import { ReviewCollectCard } from '../review-collect-card';
@@ -20,7 +18,6 @@ const SENTIMENT_KEY: Record<string, string> = {
 
 export function ReviewSummaryDrawer({ productId }: { productId: string }) {
   const t = useT();
-  const [evidenceId, setEvidenceId] = useState<string | undefined>(undefined);
   const query = useIpcQuery('products.getReviewSummary', { productId });
   // The drawer can start a collection without leaving the table, so it needs
   // the product's listings; this query is shared with the detail page cache.
@@ -160,20 +157,16 @@ export function ReviewSummaryDrawer({ productId }: { productId: string }) {
                   {theme.name} · {t(SENTIMENT_KEY[theme.sentiment] ?? theme.sentiment)} ·{' '}
                   {theme.count}
                 </Badge>
-                {theme.evidenceIds.map((evidenceId, evidenceIndex) => (
-                  <Button
-                    key={evidenceId}
-                    type="button"
-                    variant="link"
-                    size="sm"
-                    className="h-auto p-0 text-xs"
-                    onClick={() => {
-                      setEvidenceId(evidenceId);
-                    }}
-                  >
-                    {t('products.drawer.reviews.evidenceIndexed', { index: evidenceIndex + 1 })}
-                  </Button>
-                ))}
+                {theme.evidenceIds.length > 0 ? (
+                  <EvidenceButton
+                    items={theme.evidenceIds.map((evidenceId, evidenceIndex) => ({
+                      evidenceId,
+                      context: t('products.drawer.reviews.evidenceIndexed', {
+                        index: evidenceIndex + 1,
+                      }),
+                    }))}
+                  />
+                ) : null}
               </li>
             ))}
           </ul>
@@ -192,16 +185,6 @@ export function ReviewSummaryDrawer({ productId }: { productId: string }) {
           </AlertDescription>
         </Alert>
       )}
-
-      <EvidenceDrawer
-        open={evidenceId !== undefined}
-        evidenceId={evidenceId}
-        onOpenChange={(open) => {
-          if (!open) {
-            setEvidenceId(undefined);
-          }
-        }}
-      />
     </div>
   );
 }
