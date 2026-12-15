@@ -13,28 +13,35 @@ vi.mock('../../lib/ipc', () => ({
   subscribeIpcEvent: vi.fn(() => () => {}),
 }));
 
-const baseItem = (overrides: Record<string, unknown> = {}): TrackedProduct => ({
-  productId: 'p1',
-  name: 'Ceramic mug',
-  decision: 'watch',
-  platforms: ['etsy'],
-  listingCount: 1,
-  primaryListing: {
-    id: 'l1',
-    title: 'Ceramic mug',
-    platformId: 'etsy',
-    url: 'https://example.com/e1',
-  },
-  tracking: { cadence: 'manual', primaryListingId: 'l1' },
-  observationCount: 2,
-  latestObservation: { observedAt: '2026-12-10T00:00:00.000Z', price: 23, currency: 'USD', rating: 4.2, reviewCount: 22 },
-  delta: {
-    price: { previous: 20, current: 23, delta: 3, currency: 'USD' },
-    reviewCount: { previous: 10, current: 22, delta: 12 },
-    rating: { previous: 4.4, current: 4.2, delta: -0.2 },
-  },
-  ...overrides,
-}) as TrackedProduct;
+const baseItem = (overrides: Record<string, unknown> = {}): TrackedProduct =>
+  ({
+    productId: 'p1',
+    name: 'Ceramic mug',
+    decision: 'watch',
+    platforms: ['etsy'],
+    listingCount: 1,
+    primaryListing: {
+      id: 'l1',
+      title: 'Ceramic mug',
+      platformId: 'etsy',
+      url: 'https://example.com/e1',
+    },
+    tracking: { cadence: 'manual', primaryListingId: 'l1' },
+    observationCount: 2,
+    latestObservation: {
+      observedAt: '2026-12-10T00:00:00.000Z',
+      price: 23,
+      currency: 'USD',
+      rating: 4.2,
+      reviewCount: 22,
+    },
+    delta: {
+      price: { previous: 20, current: 23, delta: 3, currency: 'USD' },
+      reviewCount: { previous: 10, current: 22, delta: 12 },
+      rating: { previous: 4.4, current: 4.2, delta: -0.2 },
+    },
+    ...overrides,
+  }) as TrackedProduct;
 
 function renderTable(overrides: Partial<Parameters<typeof TrackingTable>[0]> = {}) {
   const props = {
@@ -236,9 +243,7 @@ describe('TrackingTable', () => {
         />
       </I18nProvider>,
     );
-    expect(
-      screen.getByText('Open and pair the browser extension first.'),
-    ).toBeInTheDocument();
+    expect(screen.getByText('Open and pair the browser extension first.')).toBeInTheDocument();
     expect(screen.getByText('Could not start the refresh task. Please retry.')).toBeInTheDocument();
     const buttons = screen.getAllByRole('button', { name: 'Refresh now' });
     expect(buttons).toHaveLength(2);
@@ -312,11 +317,7 @@ describe('TrackingTable', () => {
     const props = renderTable({
       items: [baseItem({ tracking: { cadence: 'daily', primaryListingId: 'l1' } })],
     });
-    await chooseOption(
-      user,
-      screen.getByRole('combobox', { name: 'Refresh cadence' }),
-      'Manual',
-    );
+    await chooseOption(user, screen.getByRole('combobox', { name: 'Refresh cadence' }), 'Manual');
     expect(screen.queryByRole('button', { name: 'Confirm' })).not.toBeInTheDocument();
     await waitFor(() => {
       expect(invokeIpcMock).toHaveBeenCalledWith('tracking.updateSettings', {
@@ -335,6 +336,30 @@ describe('TrackingTable', () => {
     await user.click(screen.getByRole('button', { name: 'Confirm' }));
     expect(await screen.findByText('write failed')).toBeInTheDocument();
     expect(screen.getByText('Could not update refresh cadence.')).toBeInTheDocument();
+  });
+
+  it('disables the next-action refresh button while the row is running', async () => {
+    const user = userEvent.setup();
+    const onRefresh = vi.fn();
+    render(
+      <I18nProvider initialLocale="en">
+        <TrackingTable
+          items={[
+            baseItem({
+              nextActions: [{ code: 'refresh_listing' }],
+              tracking: { cadence: 'daily', lastRefreshStatus: 'running' },
+            }),
+          ]}
+          total={1}
+          onChanged={vi.fn()}
+          onRefresh={onRefresh}
+        />
+      </I18nProvider>,
+    );
+    const nextActionButton = screen.getByRole('button', { name: 'Refresh listing' });
+    expect(nextActionButton).toBeDisabled();
+    await user.click(nextActionButton);
+    expect(onRefresh).not.toHaveBeenCalled();
   });
 
   it('renders only real non-zero deltas and the first observation label', () => {

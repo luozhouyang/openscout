@@ -1,7 +1,7 @@
 import { Alert, AlertDescription, AlertTitle } from '@product-scout/ui/components/alert';
 import { Button, buttonVariants } from '@product-scout/ui/components/button';
 import { Tabs, TabsList, TabsTrigger } from '@product-scout/ui/components/tabs';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { EmptyState } from '../components/empty-state';
 import { LoadingState } from '../components/loading-state';
@@ -43,6 +43,7 @@ export function TrackingPage() {
   const [stage, setStage] = useState<'watch' | 'pursue'>(currentStage);
   const [limit, setLimit] = useState(PAGE_SIZE);
   const [refreshingId, setRefreshingId] = useState<string | undefined>(undefined);
+  const refreshingRef = useRef<string | undefined>(undefined);
   const [refreshState, setRefreshState] = useState<RefreshState | undefined>(undefined);
 
   useEffect(() => {
@@ -79,11 +80,13 @@ export function TrackingPage() {
 
   const refreshMessage = (message: string): string => {
     const key = trackingErrorKey(message);
-    return key === undefined ? message : t(key);
+    if (key !== undefined) return t(key);
+    return redactFailureReason(message) ?? t('tracking.error.fallback');
   };
 
   const handleRefresh = (productId: string): void => {
-    if (refreshingId === productId) return;
+    if (refreshingId === productId || refreshingRef.current === productId) return;
+    refreshingRef.current = productId;
     setRefreshingId(productId);
     setRefreshState(undefined);
     void (async () => {
@@ -112,6 +115,7 @@ export function TrackingPage() {
           message: redactFailureReason(raw) ?? t('tracking.error.fallback'),
         });
       } finally {
+        refreshingRef.current = undefined;
         setRefreshingId(undefined);
         void listQuery.refetch();
       }
@@ -146,13 +150,8 @@ export function TrackingPage() {
         <Alert>
           <AlertTitle>{t('tracking.refresh.waitingTitle')}</AlertTitle>
           <AlertDescription className="flex flex-col gap-1">
-            <span>
-              {refreshMessage(refreshState.message ?? 'tracking_extension_disconnected')}
-            </span>
-            <a
-              className="underline underline-offset-3"
-              href="#/settings/extension"
-            >
+            <span>{refreshMessage(refreshState.message ?? 'tracking_extension_disconnected')}</span>
+            <a className="underline underline-offset-3" href="#/settings/extension">
               {t('tracking.refresh.extensionSettingsLink')}
             </a>
           </AlertDescription>
@@ -161,9 +160,7 @@ export function TrackingPage() {
         <Alert variant="destructive">
           <AlertTitle>{t('tracking.refresh.failedTitle')}</AlertTitle>
           <AlertDescription className="flex flex-wrap items-center gap-2">
-            <span>
-              {refreshMessage(refreshState.message ?? 'tracking_refresh_start_failed')}
-            </span>
+            <span>{refreshMessage(refreshState.message ?? 'tracking_refresh_start_failed')}</span>
             <Button
               type="button"
               size="xs"
@@ -183,9 +180,7 @@ export function TrackingPage() {
       ) : listQuery.error !== null ? (
         <EmptyState
           title={t('tracking.error.title')}
-          description={
-            redactFailureReason(listQuery.error.message) ?? t('tracking.error.fallback')
-          }
+          description={redactFailureReason(listQuery.error.message) ?? t('tracking.error.fallback')}
           action={
             <button
               type="button"
@@ -215,10 +210,7 @@ export function TrackingPage() {
               : t('tracking.empty.stageDescription')
           }
           action={
-            <a
-              className={buttonVariants({ variant: 'outline', size: 'sm' })}
-              href="#/products"
-            >
+            <a className={buttonVariants({ variant: 'outline', size: 'sm' })} href="#/products">
               {t('tracking.empty.pickFromProducts')}
             </a>
           }

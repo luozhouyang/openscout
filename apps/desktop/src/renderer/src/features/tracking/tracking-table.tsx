@@ -153,7 +153,10 @@ export function TrackingTable({
     { productId: string; message: string } | undefined
   >(undefined);
 
-  const changeDecision = async (productId: string, decision: 'pursue' | 'undecided'): Promise<void> => {
+  const changeDecision = async (
+    productId: string,
+    decision: 'pursue' | 'undecided',
+  ): Promise<void> => {
     setPendingId(productId);
     setActionError(undefined);
     setFeedback(undefined);
@@ -217,10 +220,7 @@ export function TrackingTable({
           </AlertTitle>
           {feedback.decision === 'pursue' ? (
             <AlertDescription>
-              <a
-                className="underline underline-offset-3"
-                href="#/tracking?stage=pursue"
-              >
+              <a className="underline underline-offset-3" href="#/tracking?stage=pursue">
                 {t('tracking.feedback.openTracking')}
               </a>
             </AlertDescription>
@@ -266,9 +266,7 @@ export function TrackingTable({
         <Alert variant="destructive">
           <AlertTitle>{t('products.actions.error.title')}</AlertTitle>
           <AlertDescription className="flex flex-wrap items-center gap-2">
-            <span>
-              {t('tracking.feedback.actionError', { message: actionError.message })}
-            </span>
+            <span>{t('tracking.feedback.actionError', { message: actionError.message })}</span>
             <Button
               type="button"
               size="xs"
@@ -332,7 +330,9 @@ export function TrackingTable({
                             MISSING_VALUE
                           ) : (
                             <>
-                              <span className="sr-only">{t('tracking.primaryListing.label')}: </span>
+                              <span className="sr-only">
+                                {t('tracking.primaryListing.label')}:{' '}
+                              </span>
                               {primary.title} · {platformLabel(primary.platformId)}
                             </>
                           )}
@@ -414,7 +414,9 @@ export function TrackingTable({
                     <TrackingNextActions
                       productId={item.productId}
                       actions={item.nextActions ?? []}
+                      disabled={running || refreshing}
                       onRefresh={() => {
+                        if (running || refreshing) return;
                         onRefresh?.(item.productId);
                       }}
                     />

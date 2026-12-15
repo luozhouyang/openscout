@@ -201,12 +201,20 @@ describe('TrackingPage', () => {
       expect(options.refetchInterval).toBeTypeOf('function');
       expect(
         options.refetchInterval?.({
-          state: { data: { items: [item({ tracking: { cadence: 'daily', lastRefreshStatus: 'running' } })] } },
+          state: {
+            data: {
+              items: [item({ tracking: { cadence: 'daily', lastRefreshStatus: 'running' } })],
+            },
+          },
         }),
       ).toBe(5000);
       expect(
         options.refetchInterval?.({
-          state: { data: { items: [item({ tracking: { cadence: 'daily', lastRefreshStatus: 'completed' } })] } },
+          state: {
+            data: {
+              items: [item({ tracking: { cadence: 'daily', lastRefreshStatus: 'completed' } })],
+            },
+          },
         }),
       ).toBe(false);
     } finally {
@@ -336,6 +344,66 @@ describe('TrackingPage', () => {
       await user.click(screen.getByRole('button', { name: 'Retry' }));
       await waitFor(() => {
         expect(invokeIpcMock).toHaveBeenCalledTimes(2);
+      });
+    } finally {
+      window.location.hash = '';
+    }
+  });
+
+  it.each(['failed', 'waiting_for_browser'] as const)(
+    'redacts unknown %s messages before rendering them',
+    async (status) => {
+      const user = userEvent.setup();
+      window.location.hash = '#/tracking?stage=watch';
+      invokeIpcMock.mockResolvedValue({
+        status,
+        taskId: 't1',
+        message:
+          'failed loading /private/var/pi/profile.sqlite with Bearer tok_abcdef123456 and sk-1234567890abcdef',
+      });
+      try {
+        render(
+          <I18nProvider initialLocale="en">
+            <TrackingPage />
+          </I18nProvider>,
+        );
+        await user.click(screen.getByRole('button', { name: 'Refresh now' }));
+        const alert = await screen.findByRole('alert');
+        expect(alert).toHaveTextContent('/private/var/pi/profile.sqlite');
+        expect(alert).toHaveTextContent('Bearer [REDACTED]');
+        expect(alert).toHaveTextContent('[REDACTED]');
+        expect(alert).not.toHaveTextContent('tok_abcdef123456');
+        expect(alert).not.toHaveTextContent('sk-1234567890abcdef');
+      } finally {
+        window.location.hash = '';
+      }
+    },
+  );
+
+  it('guards against invoking tracking.refresh twice while a refresh is in flight', async () => {
+    window.location.hash = '#/tracking?stage=watch';
+    let release: ((value: unknown) => void) | undefined;
+    invokeIpcMock.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+    );
+    try {
+      render(
+        <I18nProvider initialLocale="en">
+          <TrackingPage />
+        </I18nProvider>,
+      );
+      const button = screen.getByRole('button', { name: 'Refresh now' });
+      fireEvent.click(button);
+      fireEvent.click(button);
+      await waitFor(() => {
+        expect(invokeIpcMock).toHaveBeenCalledTimes(1);
+      });
+      release?.({ status: 'started', taskId: 't1' });
+      await waitFor(() => {
+        expect(screen.getByText('Refresh task started.')).toBeInTheDocument();
       });
     } finally {
       window.location.hash = '';

@@ -35,10 +35,16 @@ export interface TrackingNextActionsProps {
   productId: string;
   actions: readonly TrackingNextAction[];
   onRefresh?: (() => void) | undefined;
+  disabled?: boolean | undefined;
 }
 
 /** Concrete, evidence-backed next steps with links to existing pages only. */
-export function TrackingNextActions({ productId, actions, onRefresh }: TrackingNextActionsProps) {
+export function TrackingNextActions({
+  productId,
+  actions,
+  onRefresh,
+  disabled,
+}: TrackingNextActionsProps) {
   const t = useT();
   if (actions.length === 0) return null;
   return (
@@ -48,8 +54,10 @@ export function TrackingNextActions({ productId, actions, onRefresh }: TrackingN
           <button
             key={action.code}
             type="button"
-            className="text-xs underline underline-offset-2"
+            className="text-xs underline underline-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+            disabled={disabled === true}
             onClick={() => {
+              if (disabled === true) return;
               onRefresh?.();
             }}
           >
