@@ -203,6 +203,63 @@ describe('ProductRepository', () => {
     ]);
   });
 
+  it('excludes ignored keyword links from rows, keyword filters and facets', () => {
+    products.create({
+      id: 'product-1',
+      canonicalName: 'Linen tote',
+      productType: 'unknown',
+      attributes: {},
+      status: 'provisional',
+      decision: 'undecided',
+    });
+    products.create({
+      id: 'product-2',
+      canonicalName: 'Ceramic mug',
+      productType: 'unknown',
+      attributes: {},
+      status: 'provisional',
+      decision: 'undecided',
+    });
+    const tote = keywords.ensureKeyword('linen tote', 'US');
+    const gift = keywords.ensureKeyword('gift', 'US');
+    links.upsertKeyword({
+      productId: 'product-1',
+      keywordId: tote.id,
+      origin: 'manual',
+      status: 'confirmed',
+    });
+    links.upsertKeyword({
+      productId: 'product-2',
+      keywordId: tote.id,
+      origin: 'derived',
+      status: 'confirmed',
+    });
+    links.upsertKeyword({
+      productId: 'product-1',
+      keywordId: gift.id,
+      origin: 'manual',
+      status: 'confirmed',
+    });
+    links.upsertKeyword({
+      productId: 'product-2',
+      keywordId: gift.id,
+      origin: 'manual',
+      status: 'confirmed',
+    });
+    links.ignoreKeyword('product-2', tote.id);
+
+    expect(
+      products.list({ keywordId: tote.id, limit: 10, offset: 0 }).items.map((row) => row.id),
+    ).toEqual(['product-1']);
+    expect(
+      products.list({ limit: 10, offset: 0 }).items.find((row) => row.id === 'product-2')?.keywords,
+    ).toEqual([{ keywordId: gift.id, term: 'gift', status: 'confirmed' }]);
+    expect(products.listKeywordFacets()).toEqual([
+      { keywordId: gift.id, term: 'gift', productCount: 2 },
+      { keywordId: tote.id, term: 'linen tote', productCount: 1 },
+    ]);
+  });
+
   it('filters by status, decision, platform and title', () => {
     products.create({
       id: 'product-1',

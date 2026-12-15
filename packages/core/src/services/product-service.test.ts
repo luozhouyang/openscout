@@ -335,6 +335,7 @@ describe('ProductService links', () => {
       term: 'linen tote',
       origin: 'manual',
       status: 'proposed',
+      sourceKind: 'search_query',
     });
 
     const confirmed = service.updateKeywords({
@@ -345,6 +346,41 @@ describe('ProductService links', () => {
     expect(detailOf(product.id).keywords).toHaveLength(1);
 
     expect(service.updateKeywords({ productId: product.id, remove: [keyword.id] })).toEqual([]);
+  });
+
+  it('ignores keyword links, hides them from detail and keeps derived proposals hidden', () => {
+    const product = service.ensureProductForListing(seedListing('l1'));
+    const keyword = keywords.ensureKeyword('linen tote bag', 'US');
+    service.updateKeywords({
+      productId: product.id,
+      add: [{ keywordId: keyword.id }],
+      confirm: [keyword.id],
+    });
+    links.upsertKeyword({
+      productId: product.id,
+      keywordId: keyword.id,
+      origin: 'manual',
+      status: 'confirmed',
+      sourceKind: 'title_extract',
+    });
+    expect(detailOf(product.id).keywords[0]?.sourceKind).toBe('title_extract');
+
+    const afterIgnore = service.updateKeywords({
+      productId: product.id,
+      ignore: [keyword.id],
+    });
+    expect(afterIgnore).toEqual([]);
+    expect(detailOf(product.id).keywords).toEqual([]);
+    expect(links.listKeywords(product.id)[0]?.status).toBe('ignored');
+
+    service.linkCollectedListings({
+      term: 'linen tote bag',
+      marketId: 'US',
+      platform: 'etsy',
+      listingExternalIds: ['ext-l1'],
+    });
+    expect(links.listKeywords(product.id)[0]?.status).toBe('ignored');
+    expect(detailOf(product.id).keywords).toEqual([]);
   });
 
   it('upserts free-text keyword terms and links them confirmed', () => {
@@ -517,6 +553,20 @@ describe('ProductService delete', () => {
       .run('niche-1', 'l1', '2026-12-01T00:00:00.000Z');
     handle.db.$client
       .prepare(
+        `INSERT INTO keyword_serp_snapshots
+           (id, keyword_id, platform_id, query_text, observed_at, created_at)
+         VALUES ('snap-1', ?, 'etsy', 'linen tote', ?, ?)`,
+      )
+      .run(keyword.id, '2026-12-05T00:00:00.000Z', '2026-12-05T00:00:00.000Z');
+    handle.db.$client
+      .prepare(
+        `INSERT INTO keyword_serp_results
+           (id, snapshot_id, position, result_type, listing_id, platform, listing_external_id, created_at)
+         VALUES ('serp-1', 'snap-1', 1, 'organic', 'l1', 'etsy', 'ext-l1', ?)`,
+      )
+      .run('2026-12-05T00:00:00.000Z');
+    handle.db.$client
+      .prepare(
         `INSERT INTO opportunity_dimension_assessments
            (opportunity_id, product_id, dimension, score, evidence_ids_json, method, assessed_at, updated_at)
          VALUES (?, ?, 'growth', 70, '["ev-shared"]', 'growth_rate_centered_50', ?, ?)`,
@@ -556,6 +606,8 @@ describe('ProductService delete', () => {
     expect(rowCount('reviews', 'listing_id = ?', 'l1')).toBe(0);
     expect(rowCount('social_post_listings', 'listing_id = ?', 'l1')).toBe(0);
     expect(rowCount('niche_listings', 'listing_id = ?', 'l1')).toBe(0);
+    expect(rowCount('keyword_serp_results', 'listing_id = ?', 'l1')).toBe(0);
+    expect(rowCount('keyword_serp_snapshots', 'id = ?', 'snap-1')).toBe(1);
     expect(
       rowCount('product_matches', 'source_listing_id = ? OR target_listing_id = ?', 'l1', 'l1'),
     ).toBe(0);
@@ -832,6 +884,7 @@ describe('ProductService promotion', () => {
     expect(detail.keywords).toEqual([
       {
         productId: product.id,
+        sourceKind: 'search_query',
         keywordId: keyword.id,
         term: 'botanical wall art',
         origin: 'inherited',

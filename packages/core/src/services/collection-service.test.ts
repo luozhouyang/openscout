@@ -4,7 +4,12 @@ import { runDataPipeline } from '@product-scout/data-engine';
 import {
   CollectionChunkRepository,
   EvidenceRepository,
+  KeywordMetricEstimateRepository,
+  KeywordRepository,
+  KeywordSerpRepository,
   ListingRepository,
+  ProductLinkRepository,
+  ProductRepository,
   SellerRepository,
   type DatabaseHandle,
 } from '@product-scout/database';
@@ -20,6 +25,7 @@ import {
   type CollectionTransport,
   type CollectionTransportRequest,
 } from './collection-service.ts';
+import { KeywordService } from './keyword-service.ts';
 
 const NOW = '2026-12-07T00:00:00.000Z';
 
@@ -349,6 +355,92 @@ describe('CollectionService', () => {
       term: 'wall art',
       marketId: 'US',
       listingExternalIds: ['123'],
+    });
+  });
+
+  it('records a keyword snapshot for search results carrying positions', async () => {
+    const keywords = new KeywordRepository(handle.db);
+    const listings = new ListingRepository(handle.db);
+    const evidence = new EvidenceRepository(handle.db);
+    const keywordService = new KeywordService({
+      keywords,
+      serp: new KeywordSerpRepository(handle.db, createIds('snapshot'), () => NOW),
+      metrics: new KeywordMetricEstimateRepository(handle.db),
+      products: new ProductRepository(handle.db),
+      links: new ProductLinkRepository(handle.db),
+      listings,
+      evidence,
+      createId: createIds('keyword'),
+      now: () => NOW,
+    });
+    const search = new CollectionService({
+      database: handle,
+      now: () => new Date(NOW),
+      createId: createIds('serp-task'),
+      keywordSnapshots: {
+        recordSearchSnapshot: (input) => keywordService.recordSearchSnapshot(input),
+      },
+    });
+
+    const task = await search.createTask({
+      goal: 'wall art',
+      platforms: ['etsy'],
+      marketId: 'US',
+    });
+    await search.handleResult(
+      payload({
+        taskId: `${task.id}::etsy`,
+        records: [
+          {
+            externalId: '123',
+            title: 'Wall art',
+            url: 'https://www.etsy.com/listing/123',
+            searchPosition: 1,
+            searchResultType: 'organic',
+          },
+          {
+            externalId: '456',
+            title: 'Wall art two',
+            url: 'https://www.etsy.com/listing/456',
+            searchPosition: 2,
+            searchResultType: 'sponsored',
+          },
+        ],
+      }),
+    );
+
+    const keyword = keywords.findByTerm('wall art', 'US');
+    expect(keyword).toBeDefined();
+    const detail = keywordService.get(keyword!.id);
+    expect(detail?.snapshots).toHaveLength(1);
+    expect(detail?.snapshots[0]).toMatchObject({
+      keywordId: keyword!.id,
+      platformId: 'etsy',
+      marketId: 'US',
+      queryText: 'wall art',
+      observedAt: NOW,
+      sourceTaskId: task.id,
+      pageIndex: 0,
+    });
+    expect(
+      detail?.snapshots[0]?.results.map((result) => ({
+        position: result.position,
+        resultType: result.resultType,
+        externalId: result.listingExternalId,
+      })),
+    ).toEqual([
+      { position: 1, resultType: 'organic', externalId: '123' },
+      { position: 2, resultType: 'sponsored', externalId: '456' },
+    ]);
+    expect(detail?.snapshots[0]?.results.every((result) => result.listingId !== undefined)).toBe(
+      true,
+    );
+    const evidenceId = detail?.snapshots[0]?.evidenceId;
+    expect(evidenceId).toBeDefined();
+    expect(evidence.findById(evidenceId!)).toMatchObject({
+      methodology: 'keyword_serp_snapshot',
+      sourceId: 'etsy',
+      metadata: { taskId: task.id, pageIndex: 0 },
     });
   });
 

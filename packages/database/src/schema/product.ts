@@ -37,6 +37,7 @@ export const productKeywords = sqliteTable(
     keywordId: text('keyword_id').notNull(),
     origin: text('origin').notNull(),
     status: text('status').notNull().default('proposed'),
+    sourceKind: text('source_kind').notNull().default('search_query'),
     confidence: real('confidence'),
     createdAt: text('created_at').notNull(),
     confirmedAt: text('confirmed_at'),

@@ -22,6 +22,7 @@ import { DISCOVERY_IPC_CHANNELS, type DiscoveryIpcHandlers } from './handlers/di
 import type { McpServersIpcHandlers } from './handlers/mcp-servers';
 import type { SkillsIpcHandlers } from './handlers/skills';
 import type { EvidenceIpcHandlers } from './handlers/evidence';
+import { KEYWORDS_IPC_CHANNELS, type KeywordsIpcHandlers } from './handlers/keywords';
 import type { ListingsIpcHandlers } from './handlers/listings';
 import type { MarketIpcHandlers } from './handlers/market';
 import type { OpportunitiesIpcHandlers } from './handlers/opportunities';
@@ -175,6 +176,8 @@ export interface IpcServices {
   listings?: ListingsIpcHandlers;
   /** `products.*` workspace channels (list, detail, merge, links, suggestions). */
   products?: ProductsIpcHandlers;
+  /** `keywords.*` library, detail, product keywords and metric import. */
+  keywords?: KeywordsIpcHandlers;
   /** `tracking.*` watch/pursue workspace channels. */
   tracking?: TrackingIpcHandlers;
   /** `sellers.get` (shop detail drawer). */
@@ -451,6 +454,16 @@ function buildHandlers(services: IpcServices): Record<IpcChannel, IpcHandler> {
       // access, so dispatch through the channel's own contract types; the
       // router still validates every input and output via `fromMap`.
       const dispatch = products[channel] as unknown as (
+        input: IpcInput<typeof channel>,
+      ) => IpcOutput<typeof channel>;
+      handlers[channel] = fromMap(channel, (input) => dispatch(input));
+    }
+  }
+
+  if (services.keywords !== undefined) {
+    const keywords = services.keywords;
+    for (const channel of KEYWORDS_IPC_CHANNELS) {
+      const dispatch = keywords[channel] as unknown as (
         input: IpcInput<typeof channel>,
       ) => IpcOutput<typeof channel>;
       handlers[channel] = fromMap(channel, (input) => dispatch(input));

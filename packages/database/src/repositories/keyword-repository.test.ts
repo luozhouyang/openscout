@@ -447,25 +447,45 @@ describe('KeywordRepository trend upsert and evidence', () => {
       const repository = new KeywordRepository(localHandle.db);
       const keyword = repository.ensureKeyword('ceramic mug', 'US');
       const base = {
-        id: 'kwo-1', keywordId: keyword.id, observedAt: '2026-01-01T00:00:00.000Z',
-        searchVolume: 120, sourceId: 'manual',
+        id: 'kwo-1',
+        keywordId: keyword.id,
+        observedAt: '2026-01-01T00:00:00.000Z',
+        searchVolume: 120,
+        sourceId: 'manual',
         createdAt: '2026-01-01T00:00:00.000Z',
         evidence: {
-          id: 'ev-kwo-1', sourceType: 'user_provided' as const, sourceId: 'manual',
-          observedAt: '2026-01-01T00:00:00.000Z', collectedAt: '2026-01-01T00:00:00.000Z',
-          fieldPath: 'keyword_observation', normalizedValue: '{"searchVolume":120}',
-          methodology: 'manual import', metadata: { keyword: 'ceramic mug', marketId: 'US' },
+          id: 'ev-kwo-1',
+          sourceType: 'user_provided' as const,
+          sourceId: 'manual',
+          observedAt: '2026-01-01T00:00:00.000Z',
+          collectedAt: '2026-01-01T00:00:00.000Z',
+          fieldPath: 'keyword_observation',
+          normalizedValue: '{"searchVolume":120}',
+          methodology: 'manual import',
+          metadata: { keyword: 'ceramic mug', marketId: 'US' },
         },
       };
-      expect(repository.upsertKeywordObservations([{ ...base, evidenceId: 'ev-kwo-1' }]))
-        .toEqual({ inserted: 1, updated: 0, unchanged: 0 });
-      expect(repository.findEvidenceSourceTypes(['ev-kwo-1'])).toEqual({ 'ev-kwo-1': 'user_provided' });
-      expect(repository.upsertKeywordObservations([{ ...base, evidenceId: 'ev-kwo-1' }]))
-        .toEqual({ inserted: 0, updated: 0, unchanged: 1 });
-      const changed = repository.upsertKeywordObservations([{
-        ...base, searchVolume: 180, evidenceId: 'ev-kwo-2',
-        evidence: { ...base.evidence, id: 'ev-kwo-2', normalizedValue: '{"searchVolume":180}' },
-      }]);
+      expect(repository.upsertKeywordObservations([{ ...base, evidenceId: 'ev-kwo-1' }])).toEqual({
+        inserted: 1,
+        updated: 0,
+        unchanged: 0,
+      });
+      expect(repository.findEvidenceSourceTypes(['ev-kwo-1'])).toEqual({
+        'ev-kwo-1': 'user_provided',
+      });
+      expect(repository.upsertKeywordObservations([{ ...base, evidenceId: 'ev-kwo-1' }])).toEqual({
+        inserted: 0,
+        updated: 0,
+        unchanged: 1,
+      });
+      const changed = repository.upsertKeywordObservations([
+        {
+          ...base,
+          searchVolume: 180,
+          evidenceId: 'ev-kwo-2',
+          evidence: { ...base.evidence, id: 'ev-kwo-2', normalizedValue: '{"searchVolume":180}' },
+        },
+      ]);
       expect(changed).toEqual({ inserted: 0, updated: 1, unchanged: 0 });
       const rows = repository.listObservations([keyword.id]);
       expect(rows).toHaveLength(1);
@@ -479,11 +499,21 @@ describe('KeywordRepository trend upsert and evidence', () => {
     const repository = new KeywordRepository(handle.db);
     const keyword = repository.ensureKeyword('mug', 'US');
     repository.recordTrendObservation({
-      id: 'tro-1', keywordId: keyword.id, periodStart: '2026-01-01T00:00:00.000Z',
-      periodEnd: '2026-01-07T00:00:00.000Z', value: 42, sourceId: 'manual', evidenceId: 'ev-1',
+      id: 'tro-1',
+      keywordId: keyword.id,
+      periodStart: '2026-01-01T00:00:00.000Z',
+      periodEnd: '2026-01-07T00:00:00.000Z',
+      value: 42,
+      sourceId: 'manual',
+      evidenceId: 'ev-1',
     });
     expect(repository.summarizeTrendSources()).toEqual([
-      expect.objectContaining({ sourceId: 'manual', keywordCount: 1, pointCount: 1, units: ['trendIndex'] }),
+      expect.objectContaining({
+        sourceId: 'manual',
+        keywordCount: 1,
+        pointCount: 1,
+        units: ['trendIndex'],
+      }),
     ]);
   });
 });

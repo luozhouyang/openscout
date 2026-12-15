@@ -4,6 +4,7 @@ export * from './discovery.ts';
 export * from './evidence.ts';
 export * from './fts.ts';
 export * from './image.ts';
+export * from './keyword.ts';
 export * from './market.ts';
 export * from './observation.ts';
 export * from './opportunity.ts';

@@ -47,6 +47,51 @@ describe('ProductLinkRepository', () => {
     expect(links.listProductIdsByOpportunity('opp-missing')).toEqual([]);
   });
 
+  it('stores sourceKind, ignores links and does not resurrect them on derived upsert', () => {
+    const created = links.upsertKeyword({
+      productId: 'p1',
+      keywordId: 'k1',
+      origin: 'derived',
+      status: 'proposed',
+      sourceKind: 'title_extract',
+    });
+    expect(created.sourceKind).toBe('title_extract');
+    expect(links.ignoreKeyword('p1', 'k1')?.status).toBe('ignored');
+    expect(links.ignoreKeyword('p1', 'missing')).toBeUndefined();
+    expect(links.listKeywords('p1')).toEqual([
+      expect.objectContaining({ keywordId: 'k1', status: 'ignored' }),
+    ]);
+
+    links.upsertKeyword({
+      productId: 'p1',
+      keywordId: 'k1',
+      origin: 'derived',
+      status: 'proposed',
+    });
+    expect(links.listKeywords('p1')[0]).toMatchObject({
+      status: 'ignored',
+      sourceKind: 'search_query',
+    });
+
+    links.upsertKeyword({
+      productId: 'p1',
+      keywordId: 'k1',
+      origin: 'manual',
+      status: 'proposed',
+    });
+    expect(links.listKeywords('p1')[0]?.status).toBe('proposed');
+
+    links.confirmKeyword('p1', 'k1');
+    links.ignoreKeyword('p1', 'k1');
+    links.upsertKeyword({
+      productId: 'p1',
+      keywordId: 'k1',
+      origin: 'derived',
+      status: 'confirmed',
+    });
+    expect(links.listKeywords('p1')[0]?.status).toBe('confirmed');
+  });
+
   it('moves links into the target product and deduplicates', () => {
     links.upsertKeyword({
       productId: 'p1',

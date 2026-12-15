@@ -1,6 +1,11 @@
 import { createHash } from 'node:crypto';
 
-import type { AuthState, JsonObject, NormalizedListing } from '@product-scout/contracts';
+import type {
+  AuthState,
+  JsonObject,
+  KeywordSerpResultType,
+  NormalizedListing,
+} from '@product-scout/contracts';
 import { canonicalizeUrl } from '@product-scout/shared';
 
 import { parsePrice } from './price-parser.ts';
@@ -25,6 +30,10 @@ export interface AdapterListing {
   images?: string[];
   imageUrls?: string[];
   category?: string;
+  /** 1-based position on a search-results page, when captured from search. */
+  searchPosition?: number;
+  /** Whether the position was an organic or sponsored slot. */
+  searchResultType?: KeywordSerpResultType;
   attributes?: Record<string, unknown>;
   /** Platform-specific fields that do not have a normalized slot. */
   platformFields?: Record<string, unknown>;
@@ -191,6 +200,19 @@ export function normalizeListing(
       ? raw.reviewCount
       : undefined;
 
+  const searchPosition =
+    raw.searchPosition !== undefined &&
+    Number.isInteger(raw.searchPosition) &&
+    raw.searchPosition > 0
+      ? raw.searchPosition
+      : undefined;
+  const searchResultType =
+    raw.searchResultType === 'organic' ||
+    raw.searchResultType === 'sponsored' ||
+    raw.searchResultType === 'unknown'
+      ? raw.searchResultType
+      : undefined;
+
   const sourceUrl = canonicalizeUrl(raw.source?.sourceUrl ?? raw.url);
   const collectedAt = raw.source?.collectedAt ?? options.now ?? new Date().toISOString();
   const extractionMethod = optionalText(raw.source?.extractionMethod) ?? 'adapter';
@@ -207,6 +229,8 @@ export function normalizeListing(
     ...(seller === undefined ? {} : { seller }),
     images: normalizeImages(raw),
     ...(category === undefined ? {} : { category }),
+    ...(searchPosition === undefined ? {} : { searchPosition }),
+    ...(searchResultType === undefined ? {} : { searchResultType }),
     attributes: normalizeAttributes(raw),
     source: {
       sourceUrl,

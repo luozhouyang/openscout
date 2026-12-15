@@ -1,17 +1,20 @@
 import { and, asc, eq, sql } from 'drizzle-orm';
 
+import type { KeywordSourceKind } from '@product-scout/contracts';
+
 import type { DatabaseClient } from '../client.ts';
 import { productCompetitors, productKeywords, productOpportunities } from '../schema/index.ts';
 import { nowIso } from './json.ts';
 
 export type ProductLinkOrigin = 'inherited' | 'derived' | 'manual' | 'promoted';
-export type ProductLinkStatus = 'proposed' | 'confirmed';
+export type ProductLinkStatus = 'proposed' | 'confirmed' | 'ignored';
 
 export interface ProductKeywordLinkRecord {
   productId: string;
   keywordId: string;
   origin: ProductLinkOrigin;
   status: ProductLinkStatus;
+  sourceKind: KeywordSourceKind;
   confidence?: number | undefined;
   createdAt: string;
   confirmedAt?: string | undefined;
@@ -39,6 +42,7 @@ export interface UpsertKeywordLinkInput {
   keywordId: string;
   origin: ProductLinkOrigin;
   status?: ProductLinkStatus | undefined;
+  sourceKind?: KeywordSourceKind | undefined;
   confidence?: number | undefined;
   createdAt?: string | undefined;
   confirmedAt?: string | undefined;
@@ -98,6 +102,7 @@ export class ProductLinkRepository {
         keywordId: input.keywordId,
         origin: input.origin,
         status,
+        sourceKind: input.sourceKind ?? 'search_query',
         confidence: input.confidence ?? null,
         createdAt: input.createdAt ?? nowIso(),
         confirmedAt,
@@ -105,8 +110,16 @@ export class ProductLinkRepository {
       .onConflictDoUpdate({
         target: [productKeywords.productId, productKeywords.keywordId],
         set: {
+          // A confirmed link stays confirmed. An ignored link stays ignored
+          // through a derived re-upsert, while an explicit manual/promoted or
+          // confirmed write may revive it.
           status: sql`CASE
-            WHEN ${productKeywords.status} = 'confirmed' OR excluded.status = 'confirmed' THEN 'confirmed'
+            WHEN ${productKeywords.status} = 'confirmed' THEN 'confirmed'
+            WHEN ${productKeywords.status} = 'ignored'
+              AND excluded.status NOT IN ('confirmed', 'ignored')
+              AND excluded.origin NOT IN ('manual', 'promoted') THEN 'ignored'
+            WHEN excluded.status = 'ignored' THEN 'ignored'
+            WHEN excluded.status = 'confirmed' THEN 'confirmed'
             ELSE 'proposed'
           END`,
           origin: sql`CASE
@@ -114,6 +127,7 @@ export class ProductLinkRepository {
             WHEN excluded.origin IN ('inherited', 'manual') THEN excluded.origin
             ELSE ${productKeywords.origin}
           END`,
+          sourceKind: sql`excluded.source_kind`,
           confidence: sql`COALESCE(excluded.confidence, ${productKeywords.confidence})`,
           confirmedAt: sql`COALESCE(excluded.confirmed_at, ${productKeywords.confirmedAt})`,
         },
@@ -128,6 +142,20 @@ export class ProductLinkRepository {
     const row = this.db
       .update(productKeywords)
       .set({ status: 'confirmed', confirmedAt: nowIso() })
+      .where(
+        and(eq(productKeywords.productId, productId), eq(productKeywords.keywordId, keywordId)),
+      )
+      .returning()
+      .get();
+
+    return row ? toKeywordRecord(row) : undefined;
+  }
+
+  /** Hide a keyword link without deleting the shared keyword or its evidence. */
+  ignoreKeyword(productId: string, keywordId: string): ProductKeywordLinkRecord | undefined {
+    const row = this.db
+      .update(productKeywords)
+      .set({ status: 'ignored', confirmedAt: null })
       .where(
         and(eq(productKeywords.productId, productId), eq(productKeywords.keywordId, keywordId)),
       )
@@ -292,8 +320,8 @@ export class ProductLinkRepository {
     this.db.transaction((tx) => {
       for (const sourceId of sources) {
         tx.run(sql`
-          INSERT INTO product_keywords (product_id, keyword_id, origin, status, confidence, created_at, confirmed_at)
-          SELECT ${targetId}, keyword_id, origin, status, confidence, created_at, confirmed_at
+          INSERT INTO product_keywords (product_id, keyword_id, origin, status, source_kind, confidence, created_at, confirmed_at)
+          SELECT ${targetId}, keyword_id, origin, status, source_kind, confidence, created_at, confirmed_at
           FROM product_keywords WHERE product_id = ${sourceId}
           ON CONFLICT(product_id, keyword_id) DO UPDATE SET
             status = CASE
@@ -305,6 +333,7 @@ export class ProductLinkRepository {
               WHEN excluded.origin IN ('inherited', 'manual') THEN excluded.origin
               ELSE product_keywords.origin
             END,
+            source_kind = excluded.source_kind,
             confidence = COALESCE(product_keywords.confidence, excluded.confidence),
             confirmed_at = COALESCE(product_keywords.confirmed_at, excluded.confirmed_at)
         `);
@@ -347,6 +376,7 @@ function toKeywordRecord(row: KeywordRow): ProductKeywordLinkRecord {
     keywordId: row.keywordId,
     origin: row.origin as ProductLinkOrigin,
     status: row.status as ProductLinkStatus,
+    sourceKind: row.sourceKind as KeywordSourceKind,
     ...(row.confidence === null ? {} : { confidence: row.confidence }),
     createdAt: row.createdAt,
     ...(row.confirmedAt === null ? {} : { confirmedAt: row.confirmedAt }),

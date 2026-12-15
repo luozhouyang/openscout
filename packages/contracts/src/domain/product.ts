@@ -10,6 +10,7 @@ import {
   UrlSchema,
 } from '../schemas/primitives.ts';
 import { AuthStateSchema } from './auth.ts';
+import { KeywordSerpResultTypeSchema } from './keyword.ts';
 
 export const ProductTypeSchema = z.enum(['physical', 'digital', 'handmade', 'pod', 'unknown']);
 
@@ -136,6 +137,10 @@ export const NormalizedListingSchema = z.object({
     .optional(),
   images: z.array(UrlSchema),
   category: z.string().optional(),
+  /** Position on the search-results page when captured from search. */
+  searchPosition: z.number().int().positive().optional(),
+  /** Slot type the position refers to (organic or sponsored). */
+  searchResultType: KeywordSerpResultTypeSchema.optional(),
   attributes: JsonObjectSchema,
   source: z.object({
     sourceUrl: UrlSchema,

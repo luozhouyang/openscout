@@ -70,7 +70,7 @@ export interface ProductPriceRange {
 export interface ProductKeywordRefRecord {
   keywordId: string;
   term: string;
-  status: 'proposed' | 'confirmed';
+  status: 'proposed' | 'confirmed' | 'ignored';
 }
 
 export interface ProductListRowRecord {
@@ -131,7 +131,8 @@ WHERE (? = 1 OR p.status <> 'archived')
     SELECT 1 FROM platform_listings l WHERE l.product_id = p.id AND l.platform_id = ?
   ))
   AND (? IS NULL OR EXISTS (
-    SELECT 1 FROM product_keywords pk WHERE pk.product_id = p.id AND pk.keyword_id = ?
+    SELECT 1 FROM product_keywords pk
+     WHERE pk.product_id = p.id AND pk.keyword_id = ? AND pk.status <> 'ignored'
   ))`;
 
 const LIST_SQL = `
@@ -161,7 +162,7 @@ SELECT
        SELECT pk.keyword_id AS keyword_id, k.term AS term, pk.status AS status
        FROM product_keywords pk
        JOIN keywords k ON k.id = pk.keyword_id
-       WHERE pk.product_id = p.id
+       WHERE pk.product_id = p.id AND pk.status <> 'ignored'
        ORDER BY CASE pk.status WHEN 'confirmed' THEN 0 ELSE 1 END, k.term ASC
        LIMIT 6
      )) AS keywords_json,
@@ -349,7 +350,7 @@ export class ProductRepository {
            FROM product_keywords pk
            JOIN keywords k ON k.id = pk.keyword_id
            JOIN products p ON p.id = pk.product_id
-          WHERE p.status <> 'archived'
+          WHERE p.status <> 'archived' AND pk.status <> 'ignored'
           GROUP BY pk.keyword_id, k.term
           ORDER BY product_count DESC, k.term ASC, pk.keyword_id ASC`,
       )
