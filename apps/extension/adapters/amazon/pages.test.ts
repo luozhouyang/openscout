@@ -713,6 +713,17 @@ describe('Amazon reviews extraction', () => {
     expect(result.completeness).toBe(1);
   });
 
+  it('navigates a listing detail to the recent review document before reporting empty', async () => {
+    const adapter = new AmazonAdapter();
+    const document = detailPage();
+
+    const result = await adapter.extractReviews(document);
+
+    expect(result.data).toEqual([]);
+    expect(result.done).toBeUndefined();
+    expect(result.nextUrl).toBe(`https://www.amazon.com/product-reviews/${ASIN}?sortBy=recent`);
+  });
+
   it('extracts zh-CN cards with Chinese dates and a class-only rating fallback', async () => {
     const adapter = new AmazonAdapter();
     const document = page(

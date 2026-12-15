@@ -488,6 +488,31 @@ describe('EtsyAdapter live detail markup', () => {
     }
   });
 
+  it('waits for a hydrated inline review module before returning an empty sample', async () => {
+    const document = fixture('reviews-inline.html', V2_LISTING_URL);
+    const reviews = document.querySelector('[data-reviews]');
+    expect(reviews).not.toBeNull();
+    if (reviews === null) {
+      return;
+    }
+    const cards = [...reviews.querySelectorAll('.review-card[data-review-region]')];
+    for (const card of cards) {
+      card.remove();
+    }
+
+    setTimeout(() => {
+      for (const card of cards) {
+        reviews.append(card);
+      }
+    }, 50);
+
+    const result = await adapter.extractReviews?.(document);
+    expect(result?.data.map((review: { externalId: string }) => review.externalId)).toEqual([
+      '9200000101',
+      '9200000102',
+    ]);
+  });
+
   it('switches the inline review order to most recent before extracting', async () => {
     const document = fixture('reviews-inline.html', V2_LISTING_URL);
     const reviews = document.querySelector('[data-reviews]');

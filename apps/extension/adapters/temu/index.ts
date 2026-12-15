@@ -1634,6 +1634,21 @@ export class TemuAdapter implements PlatformAdapter {
     const cards = queryAll(document, TEMU_SELECTORS.reviews.cards);
 
     if (cards.length === 0) {
+      // The product document is not Temu's review list. Navigate once to the
+      // platform's review path derived from the product id; a redirect back to
+      // the homepage is then detected as an unsupported/blocked page instead
+      // of being reported as a legitimate zero-review sample.
+      const listingId = reviewListingId(document);
+      const nextUrl =
+        listingId === undefined || /\/reviews(?:\/|$)/i.test(new URL(document.URL).pathname)
+          ? undefined
+          : `${BASE_URL}goods/${encodeURIComponent(listingId)}/reviews`;
+      if (nextUrl !== undefined) {
+        return {
+          ...buildResult([], sourceUrl, [], 0),
+          nextUrl,
+        };
+      }
       return buildResult([], sourceUrl, ['No review cards found on the page'], 0);
     }
 

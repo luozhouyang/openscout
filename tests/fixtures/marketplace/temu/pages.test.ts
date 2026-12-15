@@ -511,6 +511,13 @@ describe('TemuAdapter review extraction', () => {
     );
   });
 
+  it('navigates a product page to its review document once', async () => {
+    const result: ReviewResult = await temuAdapter.extractReviews(productFixture());
+
+    expect(result.data).toEqual([]);
+    expect(result.nextUrl).toBe('https://www.temu.com/goods/601099500002/reviews');
+  });
+
   it('skips an incomplete review and records a warning', async () => {
     const result: ReviewResult = await temuAdapter.extractReviews(reviewsFixture());
 

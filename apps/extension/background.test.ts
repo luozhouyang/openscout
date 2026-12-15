@@ -244,6 +244,10 @@ describe('collectionTabPolicy', () => {
     expect(collectionTabPolicy(undefined)).toEqual({ active: true, focus: true });
   });
 
+  it('keeps review runs in the background even when manually started', () => {
+    expect(collectionTabPolicy(undefined, 'reviews')).toEqual({ active: false, focus: false });
+  });
+
   it('opens scheduled tasks in an inactive tab without focusing it', () => {
     expect(collectionTabPolicy('schedule:00000000-0000-4000-8000-000000000001')).toEqual({
       active: false,

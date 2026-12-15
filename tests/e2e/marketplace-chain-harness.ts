@@ -104,6 +104,19 @@ export interface MarketplaceChainHarnessOptions {
   fixtureRouting: boolean;
   /** Defaults to the production loopback port the extension CSP allows. */
   port?: number;
+  /**
+   * Built MV3 extension directory. Tests that run beside a live desktop may
+   * copy the build and point its channel port at an isolated harness port.
+   */
+  extensionDir?: string;
+  /**
+   * Optional persistent Chromium profile directory. Live authenticated runs
+   * pass a copy of a signed-in browser profile so sessions stay out of the
+   * repository and are never shared with a running desktop Chrome instance.
+   */
+  profileDir?: string;
+  /** Optional browser channel (for example `chrome` for a real Chrome build). */
+  channel?: string;
 }
 
 export interface SearchTaskOptions {
@@ -148,6 +161,11 @@ export function withTaskLimits(
 
 export interface PageTaskOptions {
   maxItems?: number;
+}
+
+export interface ReviewTaskOptions extends PageTaskOptions {
+  maxPages?: number;
+  timeoutMs?: number;
 }
 
 export interface SearchTaskRun {
@@ -248,6 +266,18 @@ export interface MarketplaceChainHarness {
     platform: FixturePlatform,
     goal: string,
     options?: SearchTaskOptions,
+  ): Promise<SearchTaskRun>;
+  /**
+   * Drives a `mode: reviews` research task through CollectionService.
+   *
+   * This is the path the product Reviews card uses: the task is created and
+   * started in the background with the bounded review budget, so the test sees
+   * the same priority, checkpoint and ingestion behaviour as the app.
+   */
+  runReviewsTask(
+    platform: FixturePlatform,
+    listingUrl: string,
+    options?: ReviewTaskOptions,
   ): Promise<SearchTaskRun>;
   /** Drives detail/reviews through the real ExtensionGateway.sendTask path. */
   runPageTask(
@@ -415,6 +445,9 @@ class Harness implements MarketplaceChainHarness {
   private readonly gateway: ExtensionGateway;
   readonly rootDir: string;
   private readonly fixtureRouting: boolean;
+  private readonly extensionDir: string;
+  private readonly profileDir: string | undefined;
+  private readonly channel: string | undefined;
   private readonly capturedEnvelopes = new Map<string, MessageEnvelope[]>();
   private readonly gatewayResults = new Map<string, CollectResult>();
   private readonly searchLimits = new Map<string, TaskLimitOverrides>();
@@ -435,6 +468,9 @@ class Harness implements MarketplaceChainHarness {
     this.fixtures = fixtures;
     this.port = options.port ?? CHANNEL_PORT;
     this.fixtureRouting = options.fixtureRouting;
+    this.extensionDir = options.extensionDir ?? EXTENSION_DIR;
+    this.profileDir = options.profileDir;
+    this.channel = options.channel;
     this.dbPath = join(rootDir, 'marketplace.sqlite');
 
     // Production migration path: omit `migrationsFolder` so the database
@@ -503,8 +539,8 @@ class Harness implements MarketplaceChainHarness {
 
   private async launchBrowser(): Promise<void> {
     const args = [
-      `--disable-extensions-except=${EXTENSION_DIR}`,
-      `--load-extension=${EXTENSION_DIR}`,
+      `--disable-extensions-except=${this.extensionDir}`,
+      `--load-extension=${this.extensionDir}`,
       '--no-first-run',
       '--no-default-browser-check',
     ];
@@ -518,11 +554,15 @@ class Harness implements MarketplaceChainHarness {
 
     let context: BrowserContext;
     try {
-      context = await chromium.launchPersistentContext(join(this.rootDir, 'profile'), {
-        headless: false,
-        ignoreHTTPSErrors: this.httpsFixtures !== undefined,
-        args,
-      });
+      context = await chromium.launchPersistentContext(
+        this.profileDir ?? join(this.rootDir, 'profile'),
+        {
+          headless: false,
+          ignoreHTTPSErrors: this.httpsFixtures !== undefined,
+          ...(this.channel === undefined ? {} : { channel: this.channel }),
+          args,
+        },
+      );
     } catch (error) {
       if (isUnavailableLaunchError(error)) {
         throw new MarketplaceChainUnavailableError(
@@ -738,6 +778,42 @@ class Harness implements MarketplaceChainHarness {
     options: SearchTaskOptions = {},
   ): Promise<SearchTaskRun> {
     const task = await this.collection.createTask({ goal, platforms: [platform] });
+    const scopedTaskId = extensionTaskId(task.id, platform);
+    if (options.maxItems !== undefined || options.maxPages !== undefined) {
+      this.searchLimits.set(scopedTaskId, {
+        ...(options.maxItems === undefined ? {} : { maxItems: options.maxItems }),
+        ...(options.maxPages === undefined ? {} : { maxPages: options.maxPages }),
+      });
+    }
+
+    await this.collection.start(task.id);
+    const settled = await this.waitForTerminalTask(task.id, options.timeoutMs ?? TASK_TIMEOUT_MS);
+    await this.collection.whenIdle(task.id);
+
+    const gatewayResult = this.gatewayResults.get(scopedTaskId);
+    const failedStep = this.collection.steps(task.id).find((step) => step.status === 'failed');
+    return {
+      taskId: task.id,
+      extensionTaskId: scopedTaskId,
+      status: settled.status,
+      records: gatewayResult?.records ?? [],
+      warnings: gatewayResult?.warnings ?? [],
+      chunkCount: gatewayResult?.chunkCount ?? 0,
+      ...(failedStep?.error === undefined ? {} : { error: failedStep.error }),
+    };
+  }
+
+  async runReviewsTask(
+    platform: FixturePlatform,
+    listingUrl: string,
+    options: ReviewTaskOptions = {},
+  ): Promise<SearchTaskRun> {
+    const task = await this.collection.createTask({
+      goal: `Reviews for ${platform}`,
+      platforms: [platform],
+      mode: 'reviews',
+      url: listingUrl,
+    });
     const scopedTaskId = extensionTaskId(task.id, platform);
     if (options.maxItems !== undefined || options.maxPages !== undefined) {
       this.searchLimits.set(scopedTaskId, {
@@ -1072,8 +1148,8 @@ class Harness implements MarketplaceChainHarness {
   }
 }
 
-async function assertPrerequisites(port: number): Promise<void> {
-  if (!existsSync(join(EXTENSION_DIR, 'manifest.json'))) {
+async function assertPrerequisites(port: number, extensionDir: string): Promise<void> {
+  if (!existsSync(join(extensionDir, 'manifest.json'))) {
     throw new MarketplaceChainUnavailableError(
       'Extension build is missing.',
       'Run `pnpm --filter @product-scout/extension build` first.',
@@ -1096,7 +1172,7 @@ async function assertPrerequisites(port: number): Promise<void> {
 export async function startMarketplaceChainHarness(
   options: MarketplaceChainHarnessOptions,
 ): Promise<MarketplaceChainHarness> {
-  await assertPrerequisites(options.port ?? CHANNEL_PORT);
+  await assertPrerequisites(options.port ?? CHANNEL_PORT, options.extensionDir ?? EXTENSION_DIR);
 
   const rootDir = await mkdtemp(join(tmpdir(), 'pi-marketplace-chain-'));
   let fixtures: FixtureServer | undefined;

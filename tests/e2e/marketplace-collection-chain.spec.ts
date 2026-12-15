@@ -341,6 +341,51 @@ test.describe('marketplace collection chain', () => {
         });
       }
 
+      if (platformCase.platform === 'etsy') {
+        test('real captured Etsy listing collects its inline reviews through the bounded review task', async () => {
+          const active = requireHarness();
+          const listingUrl =
+            'https://www.etsy.com/sg-en/listing/4365102303/handmade-ceramic-sponge-holder-soap-dish';
+          const listingId = '4365102303';
+          const expectedReviews = ['5181127330', '5079982659', '5054457242', '4979451554'];
+
+          active.routeFixture(listingUrl, 'etsy', 'capturedListing');
+
+          const detail = requirePageSuccess(
+            await active.runPageTask('etsy', 'listing_detail', listingUrl),
+          );
+          expectSameIds(externalIdsOf(detail.records), [listingId], 'real captured detail records');
+          expectServedFixture(active, 'etsy', 'capturedListing');
+
+          const run = await active.runReviewsTask('etsy', listingUrl, {
+            maxItems: 100,
+            maxPages: 13,
+          });
+          expect(run.status, run.error ?? 'real captured review task failed').toBe('completed');
+          expect(run.records.length).toBeGreaterThan(0);
+          expect(run.records.length).toBeLessThanOrEqual(100);
+          for (const record of run.records) {
+            expectReviewRecord(record, listingId);
+          }
+          expectSameIds(
+            externalIdsOf(run.records),
+            expectedReviews,
+            'real captured Etsy review records',
+          );
+
+          const db = active.readDb();
+          expectSameIds(
+            reviewsFor(db, 'etsy', listingId).map((row) => row.externalId),
+            expectedReviews,
+            'real captured Etsy SQLite reviews',
+          );
+          for (const row of reviewsFor(db, 'etsy', listingId)) {
+            expectReviewRow(row, listingId);
+          }
+          expectChunkProcessed(db, run.extensionTaskId);
+        });
+      }
+
       test('closing and reopening the database keeps rows; chunk replay is idempotent', async () => {
         const active = requireHarness();
         const before = active.readDb();

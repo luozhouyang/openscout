@@ -179,6 +179,14 @@ describe('recordIdentity', () => {
     expect(recordIdentity(null)).toBeUndefined();
     expect(recordIdentity('etsy:123')).toBeUndefined();
   });
+
+  it('identifies normalized reviews by listing and external id', () => {
+    expect(recordIdentity({ listingId: 'listing-1', externalId: 'review-1' })).toBe(
+      'listing:listing-1:review-1',
+    );
+    expect(recordIdentity({ platform: 'etsy', listingId: 'l1', externalId: 'r1' })).toBe('etsy:r1');
+    expect(recordIdentity({ listingId: 'listing-1' })).toBeUndefined();
+  });
 });
 
 describe('isSameNavigationTarget', () => {

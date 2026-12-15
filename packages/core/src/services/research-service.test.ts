@@ -137,6 +137,90 @@ describe('ResearchService review collection', () => {
     expect(start).toHaveBeenCalledWith('task-1');
   });
 
+  it('uses the stored listing URL for every platform instead of a global review URL map', async () => {
+    const createTask = vi.fn(async () => TASK);
+    const start = vi.fn(async () => ({ ...TASK, status: 'running' as const }));
+    const service = new ResearchService({
+      tasks: {} as unknown as TaskStore,
+      research: {} as unknown as ResearchRepository,
+      collection: { createTask, start } as unknown as CollectionService,
+      listings: {
+        findById: () => ({
+          id: 'l1',
+          productId: 'p1',
+          platformId: 'amazon',
+          externalId: 'B0AMZTEST1',
+          title: 'Amazon mug',
+          url: 'https://www.amazon.com/dp/B0AMZTEST1',
+          imageUrls: [],
+          attributes: {},
+          firstSeenAt: '2026-12-01T00:00:00.000Z',
+          lastSeenAt: '2026-12-09T00:00:00.000Z',
+        }),
+      },
+      products: {
+        findById: () => ({
+          id: 'p1',
+          canonicalName: 'Amazon mug',
+          productType: 'unknown',
+          attributes: {},
+          status: 'provisional',
+          decision: 'undecided',
+          createdAt: '2026-12-01T00:00:00.000Z',
+          updatedAt: '2026-12-01T00:00:00.000Z',
+        }),
+      },
+    });
+
+    await service.collectReviews({ productId: 'p1', listingId: 'l1' });
+    expect(createTask).toHaveBeenCalledWith({
+      goal: 'Reviews: Amazon mug',
+      platforms: ['amazon'],
+      mode: 'reviews',
+      url: 'https://www.amazon.com/dp/B0AMZTEST1',
+    });
+  });
+
+  it('refuses a listing without a URL before creating a task', async () => {
+    const createTask = vi.fn(async () => TASK);
+    const service = new ResearchService({
+      tasks: {} as unknown as TaskStore,
+      research: {} as unknown as ResearchRepository,
+      collection: { createTask, start: vi.fn() } as unknown as CollectionService,
+      listings: {
+        findById: () => ({
+          id: 'l1',
+          productId: 'p1',
+          platformId: 'etsy',
+          externalId: 'ext-1',
+          title: 'Linen tote',
+          url: '   ',
+          imageUrls: [],
+          attributes: {},
+          firstSeenAt: '2026-12-01T00:00:00.000Z',
+          lastSeenAt: '2026-12-09T00:00:00.000Z',
+        }),
+      },
+      products: {
+        findById: () => ({
+          id: 'p1',
+          canonicalName: 'Linen tote',
+          productType: 'unknown',
+          attributes: {},
+          status: 'provisional',
+          decision: 'undecided',
+          createdAt: '2026-12-01T00:00:00.000Z',
+          updatedAt: '2026-12-01T00:00:00.000Z',
+        }),
+      },
+    });
+
+    await expect(service.collectReviews({ productId: 'p1', listingId: 'l1' })).rejects.toThrow(
+      /LISTING_URL_MISSING/,
+    );
+    expect(createTask).not.toHaveBeenCalled();
+  });
+
   it('refuses a listing that belongs to another product', async () => {
     const createTask = vi.fn(async () => TASK);
     const service = new ResearchService({

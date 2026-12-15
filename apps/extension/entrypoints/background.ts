@@ -550,6 +550,8 @@ export class ExtensionRuntime {
       afterPageFailure: async (input, error) => {
         await this.pacing.recordFailure(input.platform, pacingFailureCode(error));
       },
+      shouldYield: async (task) =>
+        task.action === 'reviews' && (await this.store.hasHigherPriorityAccepted(task)),
       onChange: (task) => {
         this.publishTaskChange(task);
         void this.publish();
@@ -1056,7 +1058,7 @@ export class ExtensionRuntime {
       });
     }
 
-    const tabPolicy = collectionTabPolicy(task.scheduleId);
+    const tabPolicy = collectionTabPolicy(task.scheduleId, task.action);
     const tabId = await this.ensureCollectionTab(
       input.taskId,
       input.url,
@@ -1836,10 +1838,18 @@ export function deliverSessionPayload(
  * Scheduled tabs stay in the background; manual tasks keep the historical
  * foreground behavior.
  */
-export function collectionTabPolicy(scheduleId: string | undefined): {
+export function collectionTabPolicy(
+  scheduleId: string | undefined,
+  action?: string,
+): {
   active: boolean;
   focus: boolean;
 } {
+  // Reviews are a long, low-priority background job. Even a manual review run
+  // must not take focus from the user or compete with product collection.
+  if (action === 'reviews') {
+    return { active: false, focus: false };
+  }
   return scheduleId === undefined ? { active: true, focus: true } : { active: false, focus: false };
 }
 

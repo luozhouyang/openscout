@@ -4,7 +4,6 @@ import type {
   ResearchTaskInput,
   ResearchTaskStep,
 } from '@product-scout/contracts';
-import { reviewsUrlFor } from '@product-scout/connectors';
 import type {
   ListingRepository,
   ProductRepository,
@@ -115,12 +114,16 @@ export class ResearchService {
       );
     }
 
-    const url = reviewsUrlFor(listing.platformId, listing.externalId);
-    if (url === undefined) {
+    // The platform adapter owns how reviews are reached (inline on the
+    // listing, a dedicated review document, or an SPA route). The desktop
+    // starts from the listing's own URL and the extension adapter resolves any
+    // review-specific navigation itself.
+    const url = listing.url.trim();
+    if (url.length === 0) {
       throw new AppError(
-        'CONNECTOR_UNSUPPORTED',
-        `Reviews are not supported for platform ${listing.platformId}`,
-        { context: { platform: listing.platformId } },
+        'INVALID_INPUT',
+        `LISTING_URL_MISSING: listing ${listing.id} has no URL to collect reviews from`,
+        { context: { productId: input.productId, listingId: input.listingId } },
       );
     }
 

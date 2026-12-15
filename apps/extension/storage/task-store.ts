@@ -45,12 +45,42 @@ export class TaskStore {
     return this.db.getAllFromIndex('tasks', 'by-status', status);
   }
 
-  /** Oldest queue entry first, so recovered tasks are retried in order. */
+  /**
+   * Next task to run, highest priority first.
+   *
+   * Product data (search/detail/seller) always wins over a background review
+   * run. Reviews are a bounded low-priority job: letting one start ahead of a
+   * queued product task would make the product view wait behind up to 100
+   * reviews and many page loads. Within the same priority the oldest task wins
+   * so recovered work is retried in order.
+   */
   async nextAccepted(): Promise<TaskRecord | undefined> {
     const accepted = await this.listByStatus('accepted');
     return accepted
       .filter((task) => task.kind !== 'quick' && task.kind !== 'session')
-      .sort((left, right) => left.updatedAt.localeCompare(right.updatedAt))[0];
+      .sort((left, right) => {
+        const priority = taskPriority(right) - taskPriority(left);
+        return priority === 0 ? left.updatedAt.localeCompare(right.updatedAt) : priority;
+      })[0];
+  }
+
+  /**
+   * True when a higher-priority task is waiting behind `task`.
+   *
+   * The dispatcher uses this to yield a running review task at a page
+   * boundary. Checkpointed progress makes the yield safe and the review task
+   * resumes as soon as the product queue drains.
+   */
+  async hasHigherPriorityAccepted(task: TaskRecord): Promise<boolean> {
+    const accepted = await this.listByStatus('accepted');
+    const currentPriority = taskPriority(task);
+    return accepted.some(
+      (candidate) =>
+        candidate.taskId !== task.taskId &&
+        candidate.kind !== 'quick' &&
+        candidate.kind !== 'session' &&
+        taskPriority(candidate) > currentPriority,
+    );
   }
 
   /**
@@ -107,4 +137,9 @@ export class TaskStore {
   async clear(): Promise<void> {
     await this.db.clear('tasks');
   }
+}
+
+/** Product collection outranks reviews; reviews are the only background tier. */
+export function taskPriority(task: Pick<TaskRecord, 'action'>): number {
+  return task.action === 'reviews' ? 0 : 1;
 }

@@ -82,6 +82,40 @@ describe('Scheduler', () => {
     expect(scheduler.activeTask).toBe('second');
   });
 
+  it('starts a queued product task before an older review task', async () => {
+    await store.put({
+      ...task('review', '2026-12-07T00:00:00.000Z'),
+      action: 'reviews',
+    });
+    await store.put(task('product', '2026-12-07T00:00:01.000Z'));
+
+    const started: string[] = [];
+    const scheduler = new Scheduler({
+      store,
+      alarms,
+      startTask: async (next) => {
+        started.push(next.taskId);
+        await store.update(next.taskId, { status: 'running' });
+      },
+    });
+
+    await scheduler.kick();
+    expect(started).toEqual(['product']);
+  });
+
+  it('reports a waiting product task as higher priority than a running review', async () => {
+    const review = {
+      ...task('review-running', '2026-12-07T00:00:00.000Z'),
+      action: 'reviews',
+      status: 'running' as const,
+    };
+    await store.put(review);
+    await store.put(task('product-waiting', '2026-12-07T00:00:01.000Z'));
+
+    expect(await store.hasHigherPriorityAccepted(review)).toBe(true);
+    expect(await store.hasHigherPriorityAccepted(task('product-only', NOW))).toBe(false);
+  });
+
   it('serializes concurrent kicks so only one task starts', async () => {
     await store.put(task('first', '2026-12-07T00:00:00.000Z'));
     await store.put(task('second', '2026-12-07T00:00:01.000Z'));

@@ -445,6 +445,35 @@ function nextSearchUrl(document: Document): string | undefined {
 }
 
 /**
+ * Resolves the dedicated review document for a listing page.
+ *
+ * The desktop starts a review task from the listing's own URL because every
+ * platform reaches reviews differently. Amazon is the platform that needs a
+ * second navigation: the detail page is not the authoritative review list.
+ * `sortBy=recent` asks Amazon for the newest reviews first, which is what the
+ * 100-review sample budget needs.
+ */
+function reviewDocumentUrl(document: Document): string | undefined {
+  let current: URL;
+  try {
+    current = new URL(document.URL);
+  } catch {
+    return undefined;
+  }
+  if (!isAmazonHost(current.hostname) || REVIEW_PATH_PATTERN.test(current.pathname)) {
+    return undefined;
+  }
+
+  const asin = readAsin(document) ?? readReviewAsin(document);
+  if (asin === undefined) {
+    return undefined;
+  }
+  const target = new URL(`/product-reviews/${asin}`, BASE_URL);
+  target.searchParams.set('sortBy', 'recent');
+  return target.toString();
+}
+
+/**
  * Resolves the next review page inside the supported Amazon host.
  *
  * The real 2022 reviews page renders the next link in
@@ -1765,6 +1794,23 @@ export class AmazonAdapter implements PlatformAdapter {
     const sourceUrl = amazonPageUrl(document) ?? BASE_URL;
     const listingId = readReviewAsin(document);
     const cards = queryAllPriority(document, AMAZON_SELECTORS.reviews.item);
+
+    if (cards.length === 0) {
+      // A listing page is not Amazon's authoritative review document. Hand the
+      // runner the dedicated review URL instead of reporting a false empty
+      // sample; the next page owns the real review list and its pagination.
+      const nextUrl = reviewDocumentUrl(document);
+      if (nextUrl !== undefined) {
+        return {
+          data: [],
+          sourceUrl,
+          extractedAt,
+          completeness: 0,
+          warnings: [],
+          nextUrl,
+        };
+      }
+    }
 
     if (listingId === undefined) {
       return {

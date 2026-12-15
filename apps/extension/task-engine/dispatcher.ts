@@ -120,6 +120,14 @@ export interface TaskDispatcherOptions {
    * pre-extraction rejections never reach this hook.
    */
   afterPageFailure?: (input: ExtractPageInput, error: unknown) => Promise<void>;
+  /**
+   * Optional cooperative preemption check at a page boundary.
+   *
+   * Returning true puts the task back into the accepted queue with its
+   * checkpoint intact, so the scheduler can start a waiting product task. The
+   * review task is picked up again when the higher-priority queue is empty.
+   */
+  shouldYield?: (task: TaskRecord) => Promise<boolean> | boolean;
 }
 
 export interface TerminalTransition {
@@ -273,6 +281,7 @@ export class TaskDispatcher {
   private readonly afterPageFailure:
     | ((input: ExtractPageInput, error: unknown) => Promise<void>)
     | undefined;
+  private readonly shouldYield: ((task: TaskRecord) => Promise<boolean> | boolean) | undefined;
   private readonly running = new Set<string>();
 
   constructor(options: TaskDispatcherOptions) {
@@ -289,6 +298,7 @@ export class TaskDispatcher {
     this.retryBaseDelayMs = Math.max(0, options.retryBaseDelayMs ?? DEFAULT_RETRY_BASE_DELAY_MS);
     this.beforePage = options.beforePage;
     this.afterPageFailure = options.afterPageFailure;
+    this.shouldYield = options.shouldYield;
   }
 
   /** Idempotent: re-accepting an existing `taskId` returns the stored task. */
@@ -537,6 +547,20 @@ export class TaskDispatcher {
       for (;;) {
         const current = await this.store.get(taskId);
         if (current === undefined || STOPPED.has(current.status)) {
+          return;
+        }
+
+        // Yield between pages, never mid-page: the previous page's records and
+        // checkpoint are already committed, so re-queueing is replay-safe.
+        if (this.shouldYield !== undefined && (await this.shouldYield(current))) {
+          const requeued = await this.store.mutate(taskId, (latest) =>
+            latest.status === 'running' || latest.status === 'accepted'
+              ? { ...latest, status: 'accepted', updatedAt: this.now() }
+              : null,
+          );
+          if (requeued.changed && requeued.record !== undefined) {
+            this.notify({ ...requeued.record, taskId });
+          }
           return;
         }
 

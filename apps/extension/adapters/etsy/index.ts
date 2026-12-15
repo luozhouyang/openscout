@@ -986,6 +986,39 @@ function reviewDate(item: Element, author: string | undefined): string | undefin
   return raw;
 }
 
+const REVIEW_RENDER_TIMEOUT_MS = 8_000;
+const REVIEW_RENDER_POLL_MS = 100;
+
+/**
+ * Waits for the inline review module to render before declaring an empty
+ * sample.
+ *
+ * Etsy serves the listing chrome first and hydrates reviews afterwards. The
+ * page runner only waits for the listing readiness hooks, so extracting
+ * immediately used to produce a successful-but-empty review task on listings
+ * that do have reviews. The wait is bounded and only applies once the review
+ * container exists; a page without the module still returns immediately.
+ */
+async function waitForReviewContent(document: Document): Promise<void> {
+  if (document.querySelector('[data-reviews]') === null) {
+    return;
+  }
+  if (queryAllPriority(document, etsySelectors.reviews.item).length > 0 || hasNoReviews(document)) {
+    return;
+  }
+
+  const deadline = Date.now() + REVIEW_RENDER_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, REVIEW_RENDER_POLL_MS));
+    if (
+      queryAllPriority(document, etsySelectors.reviews.item).length > 0 ||
+      hasNoReviews(document)
+    ) {
+      return;
+    }
+  }
+}
+
 const REVIEW_SORT_MENU_SELECTOR = '#sort-reviews-menu';
 const REVIEW_SORT_RECENT_SELECTOR = '[data-sort-option="Recency"]';
 
@@ -1379,6 +1412,8 @@ export class EtsyAdapter implements PlatformAdapter {
 
   async extractReviews(document: Document): Promise<ExtractionResult<NormalizedReview>> {
     assertReadablePage(document, 'reviews');
+
+    await waitForReviewContent(document);
 
     try {
       await preferRecentReviews(document);

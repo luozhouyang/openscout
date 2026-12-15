@@ -28,6 +28,5 @@ export {
   type SourcingConnectorRegistrationOptions,
 } from './register.ts';
 export type { MarketplaceConnectorRuntimeOptions } from './marketplace.ts';
-export { reviewsUrlFor } from './reviews-url.ts';
 export { TEMU_CAPABILITIES } from './temu/capabilities.ts';
 export { TemuConnector, type TemuConnectorOptions } from './temu/connector.ts';

@@ -138,5 +138,16 @@ export function recordIdentity(record: unknown): string | undefined {
   const platform =
     typeof value['platform'] === 'string' ? value['platform'].trim().toLowerCase() : '';
   const externalId = typeof value['externalId'] === 'string' ? value['externalId'].trim() : '';
-  return platform.length > 0 && externalId.length > 0 ? `${platform}:${externalId}` : undefined;
+  if (externalId.length === 0) {
+    return undefined;
+  }
+  if (platform.length > 0) {
+    return `${platform}:${externalId}`;
+  }
+
+  // Normalized reviews carry `listingId` instead of a top-level `platform`.
+  // Without this branch every review page looked unidentifiable, so a pause,
+  // resume or lazy-loaded duplicate could consume the 100-item budget twice.
+  const listingId = typeof value['listingId'] === 'string' ? value['listingId'].trim() : '';
+  return listingId.length > 0 ? `listing:${listingId}:${externalId}` : undefined;
 }

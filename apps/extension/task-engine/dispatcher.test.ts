@@ -679,6 +679,41 @@ describe('TaskDispatcher', () => {
     expect(finished).toMatchObject({ status: 'failed', errorCode: 'RATE_LIMITED' });
   });
 
+  it('yields a review task at a page boundary when a product task is waiting', async () => {
+    await dispatcher.accept({
+      ...input('review-yield'),
+      action: 'reviews',
+      url: 'https://www.etsy.com/listing/1',
+      query: undefined,
+    });
+    await dispatcher.accept(input('product-waits'));
+    let calls = 0;
+    const shouldYield = vi.fn(async () => {
+      calls += 1;
+      return calls > 1;
+    });
+    const extract = vi.fn(async () => ({
+      records: [{ listingId: '1', externalId: 'review-1', platform: 'etsy' }],
+      warnings: [],
+      nextCheckpoint: 'page:1',
+    }));
+    const runner = new TaskDispatcher({
+      store,
+      now: () => NOW,
+      extract,
+      shouldYield,
+      maxPages: 5,
+    });
+
+    const finished = await runner.run('review-yield');
+
+    // The first page is committed, then the task returns to the queue with its
+    // checkpoint instead of holding the browser for the whole review run.
+    expect(finished).toMatchObject({ status: 'accepted', recordsCollected: 1 });
+    expect(extract).toHaveBeenCalledTimes(1);
+    expect(shouldYield).toHaveBeenCalledTimes(2);
+  });
+
   it('calls afterPageFailure after each failed attempt but never after success', async () => {
     await dispatcher.accept(input('fail-hook'));
     const extract = vi.fn().mockRejectedValue(new Error('boom'));
@@ -851,6 +886,50 @@ describe('TaskDispatcher', () => {
     ]);
     expect((await store.get('dedupe'))?.recordsCollected).toBe(3);
   });
+  it('deduplicates review records across pages without a platform field', async () => {
+    const results = await ResultStore.open('dispatcher-test');
+    const pages = [
+      {
+        records: [
+          { listingId: 'l1', externalId: 'r1' },
+          { listingId: 'l1', externalId: 'r2' },
+        ],
+        warnings: [],
+        nextCheckpoint: 'page:1',
+      },
+      {
+        records: [
+          { listingId: 'l1', externalId: 'r1' },
+          { listingId: 'l1', externalId: 'r3' },
+        ],
+        warnings: [],
+      },
+    ];
+    let index = 0;
+    const runner = new TaskDispatcher({
+      store,
+      results,
+      now: () => NOW,
+      extract: async () => pages[index++]!,
+    });
+
+    await runner.accept({
+      taskId: 'review-dedupe',
+      platform: 'etsy',
+      action: 'reviews',
+      url: 'https://www.etsy.com/listing/1',
+      maxItems: 3,
+    });
+    await runner.run('review-dedupe');
+
+    expect((await results.listByTask('review-dedupe')).flatMap((row) => row.records)).toEqual([
+      { listingId: 'l1', externalId: 'r1' },
+      { listingId: 'l1', externalId: 'r2' },
+      { listingId: 'l1', externalId: 'r3' },
+    ]);
+    expect((await store.get('review-dedupe'))?.recordsCollected).toBe(3);
+  });
+
   it('caps cross-page records at the task maxItems budget', async () => {
     const results = await ResultStore.open('dispatcher-test');
     await store.put({
