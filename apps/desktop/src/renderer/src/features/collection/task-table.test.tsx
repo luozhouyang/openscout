@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest';
 
-import type { ResearchTask, SocialCaptureRunSummary } from '@product-scout/contracts';
+import type { ResearchTask, ResearchTaskDetail, SocialCaptureRunSummary } from '@product-scout/contracts';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -56,11 +56,12 @@ const ACTIVE_RUN: SocialCaptureRunSummary = { ...RUN, status: 'running' };
 interface MockOptions {
   tasks?: { data?: ResearchTask[]; error?: Error | null };
   runs?: { data?: { runs: SocialCaptureRunSummary[]; truncated: boolean }; error?: Error | null };
+  detail?: ResearchTaskDetail;
 }
 
-function mockQueries({ tasks = {}, runs = {} }: MockOptions = {}): void {
-  useIpcQueryMock.mockImplementation((channel: unknown) => {
-    const refetch = vi.fn();
+function mockQueries({ tasks = {}, runs = {}, detail }: MockOptions = {}): void {
+  useIpcQueryMock.mockImplementation((channel: unknown, input?: unknown) => {
+    const refetch = vi.fn().mockResolvedValue(undefined);
     if (channel === 'research.list') {
       return { data: tasks.data ?? [], isLoading: false, error: tasks.error ?? null, refetch };
     }
@@ -72,13 +73,24 @@ function mockQueries({ tasks = {}, runs = {} }: MockOptions = {}): void {
         refetch,
       };
     }
+    if (channel === 'research.get') {
+      return {
+        data: detail ?? { ...TASK, ...(input as { id: string }) },
+        isLoading: false,
+        error: null,
+        refetch,
+      };
+    }
     throw new Error(`unexpected channel: ${String(channel)}`);
   });
 }
 
-function renderTable(props: { refreshToken?: number; highlightKey?: string } = {}): void {
+function renderTable(
+  props: { refreshToken?: number; highlightKey?: string } = {},
+  locale: 'zh-CN' | 'en' = 'en',
+): void {
   render(
-    <I18nProvider initialLocale="en">
+    <I18nProvider initialLocale={locale}>
       <CollectionTaskTable {...props} />
     </I18nProvider>,
   );
@@ -174,5 +186,123 @@ describe('CollectionTaskTable', () => {
     renderTable();
 
     expect(screen.getByText('Only the most recent tasks are shown.')).toBeInTheDocument();
+  });
+
+  it('shows the failure summary and attention badge on a marketplace row', () => {
+    const blocked: ResearchTask = {
+      ...TASK,
+      id: 'task-2',
+      status: 'blocked',
+      lastFailure: {
+        code: 'CAPTCHA',
+        kind: 'needs_user',
+        message: 'Solve captcha Bearer secret-token',
+        stage: 'extract',
+        retryable: false,
+        attempt: 2,
+      },
+      lastStage: 'extract',
+      attemptCount: 2,
+    };
+    mockQueries({ tasks: { data: [blocked] } });
+
+    renderTable();
+
+    expect(screen.getByText('CAPTCHA')).toBeInTheDocument();
+    expect(screen.getByText(/Solve captcha Bearer \[REDACTED\]/)).toBeInTheDocument();
+    expect(screen.queryByText(/secret-token/)).not.toBeInTheDocument();
+    expect(screen.getByLabelText('1 alerts')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Handled — continue task-2' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cancel task-2' })).toBeInTheDocument();
+    expect(screen.queryByText('Handled — retry')).not.toBeInTheDocument();
+  });
+
+  it('uses retry-now, rerun and continue actions with the right IPC modes', async () => {
+    const user = userEvent.setup();
+    const scheduled: ResearchTask = {
+      ...TASK,
+      id: 'task-3',
+      status: 'retry_scheduled',
+      nextAttemptAt: '2026-12-13T10:10:00.000Z',
+    };
+    const failed: ResearchTask = {
+      ...TASK,
+      id: 'task-4',
+      status: 'failed',
+      lastFailure: {
+        code: 'EXTRACTION_FAILED',
+        kind: 'permanent',
+        message: 'Extraction failed',
+        stage: 'extract',
+        retryable: false,
+        attempt: 2,
+      },
+    };
+    const blocked: ResearchTask = {
+      ...TASK,
+      id: 'task-5',
+      status: 'blocked',
+    };
+    mockQueries({ tasks: { data: [scheduled, failed, blocked] } });
+    invokeIpcMock.mockResolvedValue(TASK);
+
+    renderTable();
+
+    expect(screen.getByText(/Next retry/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Retry now task-3' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cancel task-3' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Rerun from start task-4' }));
+    await waitFor(() => {
+      expect(invokeIpcMock).toHaveBeenLastCalledWith('research.retry', {
+        id: 'task-4',
+        mode: 'rerun',
+      });
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Handled — continue task-5' }));
+    await waitFor(() => {
+      expect(invokeIpcMock).toHaveBeenLastCalledWith('research.retry', {
+        id: 'task-5',
+        mode: 'resume',
+      });
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Retry now task-3' }));
+    await waitFor(() => {
+      expect(invokeIpcMock).toHaveBeenLastCalledWith('research.retry', {
+        id: 'task-3',
+        mode: 'resume',
+      });
+    });
+  });
+
+  it('localizes the new action labels and no longer shows the misleading retry label', () => {
+    const failed: ResearchTask = { ...TASK, id: 'task-6', status: 'failed' };
+    mockQueries({ tasks: { data: [failed] } });
+
+    renderTable({}, 'zh-CN');
+
+    expect(screen.getByRole('button', { name: '立即重试 task-6' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '从头重跑 task-6' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '取消 task-6' })).toBeInTheDocument();
+    expect(screen.queryByText('已处理，重试')).not.toBeInTheDocument();
+  });
+
+  it('opens the task detail drawer from a marketplace row', async () => {
+    const user = userEvent.setup();
+    mockQueries({
+      tasks: { data: [TASK] },
+      detail: { ...TASK, steps: [], events: [] },
+    });
+
+    renderTable();
+
+    await user.click(screen.getByRole('button', { name: 'Details task-1' }));
+
+    expect(
+      await screen.findByRole('heading', { name: 'Task details' }),
+    ).toBeInTheDocument();
+    expect(useIpcQueryMock).toHaveBeenCalledWith('research.get', { id: 'task-1' });
   });
 });

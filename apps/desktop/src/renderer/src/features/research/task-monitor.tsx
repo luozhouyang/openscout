@@ -11,6 +11,8 @@ const STATUS_MESSAGE_KEYS: Record<TaskStatus, string> = {
   running: 'research.status.running',
   waiting_for_browser: 'research.status.waitingForBrowser',
   paused: 'research.status.paused',
+  retry_scheduled: 'research.status.retryScheduled',
+  blocked: 'research.status.blocked',
   completed: 'research.status.completed',
   partial: 'research.status.partial',
   failed: 'research.status.failed',

@@ -9,6 +9,7 @@ import { useEffect, useState } from 'react';
 
 import { EmptyState } from '../../components/empty-state';
 import { LoadingState } from '../../components/loading-state';
+import { redactFailureReason } from '../../components/task-diagnostics';
 import { useIpcEvent } from '../../hooks/use-ipc-event';
 import { useIpcQuery } from '../../hooks/use-ipc-query';
 import { useT } from '../../i18n';
@@ -32,6 +33,7 @@ import {
   type RowFilter,
 } from './row-model';
 import { platformLabelKey } from './source-catalog';
+import { TaskDetailDrawer } from './task-detail-drawer';
 
 const FILTERS: readonly RowFilter[] = ['all', 'running', 'marketplace', 'social'];
 
@@ -73,6 +75,7 @@ export function CollectionTaskTable({ refreshToken, highlightKey }: CollectionTa
     { key: string; action: TaskAction } | undefined
   >(undefined);
   const [actionError, setActionError] = useState<string | undefined>(undefined);
+  const [detailTaskId, setDetailTaskId] = useState<string | undefined>(undefined);
 
   const tasks = useIpcQuery('research.list', {
     limit: COLLECTION_ROW_LIMIT,
@@ -237,7 +240,7 @@ export function CollectionTaskTable({ refreshToken, highlightKey }: CollectionTa
         />
       ) : (
         <>
-          <div className="hidden xl:grid xl:grid-cols-[7rem_minmax(0,1fr)_10rem_8rem_9rem_11rem] xl:items-center xl:gap-3 xl:px-2 xl:text-xs xl:font-medium xl:text-muted-foreground">
+          <div className="hidden xl:grid xl:grid-cols-[7rem_minmax(0,1fr)_10rem_8rem_9rem_14rem] xl:items-center xl:gap-3 xl:px-2 xl:text-xs xl:font-medium xl:text-muted-foreground">
             <span>{t('collection.tasks.column.source')}</span>
             <span>{t('collection.tasks.column.target')}</span>
             <span>{t('collection.tasks.column.progress')}</span>
@@ -251,7 +254,7 @@ export function CollectionTaskTable({ refreshToken, highlightKey }: CollectionTa
                 key={row.key}
                 className={cn(
                   'grid grid-cols-2 items-center gap-2 rounded-lg border border-border p-3',
-                  'xl:grid-cols-[7rem_minmax(0,1fr)_10rem_8rem_9rem_11rem] xl:gap-3 xl:p-2',
+                  'xl:grid-cols-[7rem_minmax(0,1fr)_10rem_8rem_9rem_14rem] xl:gap-3 xl:p-2',
                   row.key === highlightKey && 'border-ring bg-muted/60',
                 )}
               >
@@ -260,11 +263,30 @@ export function CollectionTaskTable({ refreshToken, highlightKey }: CollectionTa
                     {t(platformLabelKey({ family: row.kind, platform: row.platform }))}
                   </Badge>
                 </div>
-                <div
-                  className="col-span-2 min-w-0 text-sm xl:order-2 xl:col-span-1 xl:truncate"
-                  title={row.target}
-                >
-                  {row.target}
+                <div className="col-span-2 min-w-0 xl:order-2 xl:col-span-1">
+                  <div className="truncate text-sm" title={row.target}>
+                    {row.target}
+                  </div>
+                  {row.kind === 'marketplace' && row.lastFailure !== undefined ? (
+                    <div
+                      className="truncate text-xs text-destructive"
+                      title={`${row.lastFailure.code}: ${redactFailureReason(row.lastFailure.message) ?? ''}`}
+                    >
+                      <span className="font-mono">{row.lastFailure.code}</span>
+                      {redactFailureReason(row.lastFailure.message) === undefined
+                        ? null
+                        : ` · ${redactFailureReason(row.lastFailure.message)}`}
+                    </div>
+                  ) : null}
+                  {row.kind === 'marketplace' &&
+                  row.status === 'retry_scheduled' &&
+                  row.nextAttemptAt !== undefined ? (
+                    <div className="truncate text-xs text-muted-foreground">
+                      {t('collection.tasks.nextRetry', {
+                        date: formatCollectionDate(row.nextAttemptAt) ?? row.nextAttemptAt,
+                      })}
+                    </div>
+                  ) : null}
                 </div>
                 <div className="col-span-2 xl:order-3 xl:col-span-1">
                   {row.progress === undefined ? (
@@ -309,25 +331,36 @@ export function CollectionTaskTable({ refreshToken, highlightKey }: CollectionTa
                   {formatCollectionDate(row.createdAt) ?? row.createdAt}
                 </div>
                 <div className="xl:order-6">
-                  <div className="flex justify-end gap-1">
+                  <div className="flex flex-wrap justify-end gap-1">
                     {row.kind === 'marketplace' ? (
-                      marketplaceActions(row.status as TaskStatus).map((action) => (
+                      <>
                         <Button
-                          key={action}
                           type="button"
                           size="sm"
-                          variant={action === 'cancel' ? 'destructive' : 'outline'}
-                          disabled={pendingAction !== undefined}
-                          aria-label={`${t(ACTION_LABEL_KEYS[action])} ${rowId(row)}`}
-                          onClick={() => {
-                            void handleMarketplaceAction(action, row);
-                          }}
+                          variant="ghost"
+                          aria-label={`${t('collection.tasks.details')} ${rowId(row)}`}
+                          onClick={() => setDetailTaskId(rowId(row))}
                         >
-                          {pendingAction?.key === row.key && pendingAction.action === action
-                            ? t(ACTION_PENDING_KEYS[action])
-                            : t(ACTION_LABEL_KEYS[action])}
+                          {t('collection.tasks.details')}
                         </Button>
-                      ))
+                        {marketplaceActions(row.status as TaskStatus).map((action) => (
+                          <Button
+                            key={action}
+                            type="button"
+                            size="sm"
+                            variant={action === 'cancel' ? 'destructive' : 'outline'}
+                            disabled={pendingAction !== undefined}
+                            aria-label={`${t(ACTION_LABEL_KEYS[action])} ${rowId(row)}`}
+                            onClick={() => {
+                              void handleMarketplaceAction(action, row);
+                            }}
+                          >
+                            {pendingAction?.key === row.key && pendingAction.action === action
+                              ? t(ACTION_PENDING_KEYS[action])
+                              : t(ACTION_LABEL_KEYS[action])}
+                          </Button>
+                        ))}
+                      </>
                     ) : row.status === 'pending' || row.status === 'running' ? (
                       <Button
                         type="button"
@@ -354,6 +387,12 @@ export function CollectionTaskTable({ refreshToken, highlightKey }: CollectionTa
           ) : null}
         </>
       )}
+      <TaskDetailDrawer
+        taskId={detailTaskId ?? null}
+        onClose={() => {
+          setDetailTaskId(undefined);
+        }}
+      />
     </section>
   );
 }

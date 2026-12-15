@@ -22,6 +22,17 @@ const TASK: ResearchTask = {
   createdAt: '2026-12-13T10:00:00.000Z',
 };
 
+const FAILURE = {
+  code: 'CAPTCHA',
+  kind: 'needs_user' as const,
+  message: 'Solve the captcha to continue',
+  stage: 'extract',
+  retryable: false,
+  attempt: 2,
+  pageIndex: 1,
+  platform: 'etsy',
+};
+
 const RUN: SocialCaptureRunSummary = {
   id: 'run-1',
   platform: 'tiktok',
@@ -55,6 +66,37 @@ describe('marketplaceRow', () => {
     });
     expect(row.counts).toBeUndefined();
     expect(row.completedAt).toBeUndefined();
+    expect(row.lastFailure).toBeUndefined();
+  });
+
+  it('carries failure and retry diagnostics and raises attention', () => {
+    const row = marketplaceRow({
+      ...TASK,
+      status: 'blocked',
+      lastFailure: FAILURE,
+      lastStage: 'extract',
+      lastProgressMessage: 'Page 1 failed',
+      lastActivityAt: '2026-12-13T10:04:00.000Z',
+      nextAttemptAt: '2026-12-13T10:10:00.000Z',
+      attemptCount: 2,
+    });
+
+    expect(row).toMatchObject({
+      status: 'blocked',
+      attention: 1,
+      lastFailure: FAILURE,
+      lastStage: 'extract',
+      lastProgressMessage: 'Page 1 failed',
+      lastActivityAt: '2026-12-13T10:04:00.000Z',
+      nextAttemptAt: '2026-12-13T10:10:00.000Z',
+      attemptCount: 2,
+    });
+  });
+
+  it('raises attention for blocked and failed rows even without a persisted failure', () => {
+    expect(marketplaceRow({ ...TASK, status: 'blocked' }).attention).toBe(1);
+    expect(marketplaceRow({ ...TASK, status: 'failed' }).attention).toBe(1);
+    expect(marketplaceRow({ ...TASK, status: 'retry_scheduled' }).attention).toBe(0);
   });
 });
 
@@ -94,6 +136,8 @@ describe('statusTone', () => {
     expect(statusTone('cancelled')).toBe('neutral');
     expect(statusTone('running')).toBe('progress');
     expect(statusTone('waiting_for_browser')).toBe('attention');
+    expect(statusTone('retry_scheduled')).toBe('attention');
+    expect(statusTone('blocked')).toBe('danger');
     expect(statusTone('paused')).toBe('attention');
     expect(statusTone('partial')).toBe('attention');
     expect(statusTone('completed')).toBe('success');
@@ -129,9 +173,27 @@ describe('mergeRows', () => {
 describe('filters', () => {
   const rows = mergeRows([TASK, { ...TASK, id: 'task-2', status: 'completed' }], [RUN]).rows;
 
-  it('treats pending, running, waiting and paused as running', () => {
+  it('treats pending, running, waiting, paused, retrying and blocked as running', () => {
     expect(matchesFilter(rows[0]!, 'running')).toBe(false);
     expect(countByFilter(rows)).toEqual({ all: 3, running: 1, marketplace: 2, social: 1 });
+  });
+
+  it('includes retry_scheduled and blocked in the running filter but not cancelled', () => {
+    const activeRows = mergeRows(
+      [
+        { ...TASK, id: 'retry', status: 'retry_scheduled' },
+        { ...TASK, id: 'blocked', status: 'blocked' },
+        { ...TASK, id: 'cancelled', status: 'cancelled' },
+      ],
+      [],
+    ).rows;
+
+    expect(
+      activeRows
+        .filter((row) => matchesFilter(row, 'running'))
+        .map((row) => row.key)
+        .sort(),
+    ).toEqual(['marketplace:blocked', 'marketplace:retry']);
   });
 
   it('filters by kind', () => {

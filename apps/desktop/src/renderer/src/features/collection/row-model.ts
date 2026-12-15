@@ -1,4 +1,5 @@
 import type {
+  CollectionFailure,
   ResearchTask,
   SocialCaptureRunStatus,
   SocialCaptureRunSummary,
@@ -25,17 +26,27 @@ export interface CollectionRow {
   createdAt: string;
   startedAt?: string;
   completedAt?: string;
+  /** Marketplace task diagnostics (latest persisted failure and retry state). */
+  lastFailure?: CollectionFailure;
+  lastStage?: string;
+  lastProgressMessage?: string;
+  lastActivityAt?: string;
+  nextAttemptAt?: string;
+  attemptCount?: number;
 }
 
 /**
  * Five tones for two different status enums: "attention" is where
- * waiting_for_browser and paused meet, so pending work reads as one group.
+ * waiting_for_browser, retry_scheduled and paused meet, so pending work reads
+ * as one group. Blocked needs a human and shares the danger tone with failed.
  */
 const STATUS_TONES: Record<UnifiedStatus, StatusTone> = {
   pending: 'neutral',
   cancelled: 'neutral',
   running: 'progress',
   waiting_for_browser: 'attention',
+  retry_scheduled: 'attention',
+  blocked: 'danger',
   paused: 'attention',
   partial: 'attention',
   completed: 'success',
@@ -47,6 +58,9 @@ export function statusTone(status: UnifiedStatus): StatusTone {
 }
 
 export function marketplaceRow(task: ResearchTask): CollectionRow {
+  const needsAttention =
+    task.lastFailure !== undefined || task.status === 'blocked' || task.status === 'failed';
+
   return {
     key: `marketplace:${task.id}`,
     kind: 'marketplace',
@@ -54,10 +68,18 @@ export function marketplaceRow(task: ResearchTask): CollectionRow {
     target: task.input.goal,
     status: task.status,
     progress: task.progress,
-    attention: 0,
+    attention: needsAttention ? 1 : 0,
     createdAt: task.createdAt,
     ...(task.startedAt === undefined ? {} : { startedAt: task.startedAt }),
     ...(task.completedAt === undefined ? {} : { completedAt: task.completedAt }),
+    ...(task.lastFailure === undefined ? {} : { lastFailure: task.lastFailure }),
+    ...(task.lastStage === undefined ? {} : { lastStage: task.lastStage }),
+    ...(task.lastProgressMessage === undefined
+      ? {}
+      : { lastProgressMessage: task.lastProgressMessage }),
+    ...(task.lastActivityAt === undefined ? {} : { lastActivityAt: task.lastActivityAt }),
+    ...(task.nextAttemptAt === undefined ? {} : { nextAttemptAt: task.nextAttemptAt }),
+    ...(task.attemptCount === undefined ? {} : { attemptCount: task.attemptCount }),
   };
 }
 
@@ -100,6 +122,8 @@ const RUNNING_STATUSES: ReadonlySet<UnifiedStatus> = new Set<UnifiedStatus>([
   'running',
   'waiting_for_browser',
   'paused',
+  'retry_scheduled',
+  'blocked',
 ]);
 
 export function matchesFilter(row: CollectionRow, filter: RowFilter): boolean {
