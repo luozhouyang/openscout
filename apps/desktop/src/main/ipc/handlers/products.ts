@@ -8,6 +8,7 @@ import type {
   ProductCustomerAnalysis,
   ProductDemandAnalysis,
   ProductDetail,
+  ProductEntryStrategy,
   ProductKeywordFacet,
   ProductKeywordLink,
   ProductListInput,
@@ -59,6 +60,7 @@ export const PRODUCT_IPC_CHANNELS = [
   'products.suggestKeywords',
   'products.suggestCompetitors',
   'products.getEvidence',
+  'products.getEntryStrategy',
   'products.getDemandAnalysis',
   'products.getCompetitionAnalysis',
   'products.getCustomerAnalysis',
@@ -124,6 +126,7 @@ export interface ProductsAnalysisPort {
     productId: string;
     market: Market;
   }): Promise<ProductCustomerAnalysis>;
+  getEntryStrategy(input: { productId: string; market: Market }): Promise<ProductEntryStrategy>;
   getReviewSummary(productId: string): Promise<ProductReviewSummary>;
   listReviews(
     productId: string,
@@ -191,6 +194,11 @@ export function createProductsIpcHandlers(deps: {
       }),
     'products.getCustomerAnalysis': async (input) =>
       requireAnalysis().getCustomerAnalysis({
+        productId: input.productId,
+        market: resolveMarket(input.marketId),
+      }),
+    'products.getEntryStrategy': async (input) =>
+      requireAnalysis().getEntryStrategy({
         productId: input.productId,
         market: resolveMarket(input.marketId),
       }),

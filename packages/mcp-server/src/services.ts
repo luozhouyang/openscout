@@ -7,6 +7,7 @@ import type {
   ProductCustomerAnalysis,
   ProductDemandAnalysis,
   ProductDetail,
+  ProductEntryStrategy,
   ProductListInput,
   ProductListResult,
   ProductRecord,
@@ -219,6 +220,13 @@ export interface ProductMcpPort {
     productId: string;
     market: Market;
   }): Promise<ProductCustomerAnalysis>;
+  /** First product promoted from an opportunity, if any. */
+  findProductIdByOpportunity(opportunityId: string): string | undefined;
+}
+
+/** Market entry strategy application service used by the three entry tools. */
+export interface EntryServicePort {
+  getEntryStrategy(input: { productId: string; market: Market }): Promise<ProductEntryStrategy>;
 }
 
 export interface McpServices {
@@ -237,6 +245,8 @@ export interface McpServices {
   social?: SocialServicePort;
   /** Product workspace adapter; optional for the same reason as `sellers`. */
   products?: ProductMcpPort;
+  /** Entry strategy service; optional for the same reason as `sellers`. */
+  entry?: EntryServicePort | undefined;
   intelligence: IntelligencePort;
   profitEngine: ProfitEnginePort;
   reportEngine: ReportEnginePort;

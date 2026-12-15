@@ -87,6 +87,7 @@ describe('products IPC handlers', () => {
         getDemandAnalysis: vi.fn(),
         getCompetitionAnalysis: vi.fn(),
         getCustomerAnalysis: vi.fn(),
+        getEntryStrategy: vi.fn(),
         getReviewSummary: vi.fn(),
         listReviews,
       },
@@ -245,6 +246,7 @@ describe('products IPC handlers', () => {
         getDemandAnalysis,
         getCompetitionAnalysis: vi.fn(),
         getCustomerAnalysis: vi.fn(),
+        getEntryStrategy: vi.fn(),
         getReviewSummary: vi.fn(),
         listReviews: vi.fn(),
       },
@@ -271,6 +273,7 @@ describe('products IPC handlers', () => {
         getDemandAnalysis,
         getCompetitionAnalysis: vi.fn(),
         getCustomerAnalysis: vi.fn(),
+        getEntryStrategy: vi.fn(),
         getReviewSummary: vi.fn(),
         listReviews: vi.fn(),
       },
@@ -315,6 +318,7 @@ describe('products IPC handlers', () => {
         getDemandAnalysis: vi.fn(),
         getCompetitionAnalysis,
         getCustomerAnalysis,
+        getEntryStrategy: vi.fn(),
         getReviewSummary: vi.fn(),
         listReviews: vi.fn(),
       },
@@ -348,6 +352,7 @@ describe('products IPC handlers', () => {
         getDemandAnalysis: vi.fn(),
         getCompetitionAnalysis: vi.fn(),
         getCustomerAnalysis: vi.fn(),
+        getEntryStrategy: vi.fn(),
         getReviewSummary,
         listReviews: vi.fn(),
       },
@@ -355,6 +360,34 @@ describe('products IPC handlers', () => {
 
     await handlers['products.getReviewSummary']({ productId: 'p1' });
     expect(getReviewSummary).toHaveBeenCalledWith('p1');
+  });
+
+  it('resolves the market before delegating the entry strategy', async () => {
+    const getEntryStrategy = vi.fn(async () => ({
+      productId: 'p1',
+      marketId: 'US',
+      status: 'conditional' as const,
+      missing: ['price_distribution'],
+      warnings: [],
+      evidenceIds: [],
+    }));
+    const handlers = createProductsIpcHandlers({
+      products: createService(),
+      analysis: {
+        getDemandAnalysis: vi.fn(),
+        getCompetitionAnalysis: vi.fn(),
+        getCustomerAnalysis: vi.fn(),
+        getEntryStrategy,
+        getReviewSummary: vi.fn(),
+        listReviews: vi.fn(),
+      },
+    });
+
+    await handlers['products.getEntryStrategy']({ productId: 'p1', marketId: 'US' });
+    expect(getEntryStrategy).toHaveBeenCalledWith({
+      productId: 'p1',
+      market: expect.objectContaining({ id: 'US', currency: 'USD' }),
+    });
   });
 
   it('fails analysis channels closed when no analysis service is wired', async () => {

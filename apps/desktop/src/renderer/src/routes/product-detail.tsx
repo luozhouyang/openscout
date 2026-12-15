@@ -16,6 +16,7 @@ import { AnalysisToolbar } from '../features/products/analysis/analysis-toolbar'
 import { CompetitionTab } from '../features/products/analysis/competition-tab';
 import { CustomerTab } from '../features/products/analysis/customer-tab';
 import { DemandTab } from '../features/products/analysis/demand-tab';
+import { EntryStrategyTab } from '../features/products/entry-strategy-tab';
 import { ProductDetailHeader } from '../features/products/product-detail-header';
 import { EntityDrawer, type EntityDrawerTarget } from '../features/products/entity-drawer';
 import { ProductEvidencePanel } from '../features/products/product-evidence-panel';
@@ -36,6 +37,7 @@ type TabKey =
   | 'competition'
   | 'customer'
   | 'profit'
+  | 'entry'
   | 'social'
   | 'reports';
 
@@ -46,6 +48,7 @@ const TABS: readonly { key: TabKey; labelKey: string }[] = [
   { key: 'competition', labelKey: 'products.detail.tabs.competition' },
   { key: 'customer', labelKey: 'products.detail.tabs.customer' },
   { key: 'profit', labelKey: 'products.detail.tabs.profit' },
+  { key: 'entry', labelKey: 'products.detail.tabs.entry' },
   { key: 'social', labelKey: 'products.detail.tabs.social' },
   { key: 'reports', labelKey: 'products.detail.tabs.reports' },
 ];
@@ -88,7 +91,7 @@ function isNotFound(error: Error | null | undefined): boolean {
 }
 
 function isAnalysisTab(tab: TabKey): boolean {
-  return tab === 'demand' || tab === 'competition' || tab === 'customer';
+  return tab === 'demand' || tab === 'competition' || tab === 'customer' || tab === 'entry';
 }
 
 export interface ProductDetailPageProps {
@@ -96,7 +99,7 @@ export interface ProductDetailPageProps {
   productId?: string | undefined;
 }
 
-/** Product detail shell with the seven workspace tabs (§15.3). */
+/** Product detail shell with the nine workspace tabs (§15.3). */
 export function ProductDetailPage({ productId }: ProductDetailPageProps = {}) {
   const t = useT();
   const [tab, setTab] = useState<TabKey>('overview');
@@ -161,6 +164,8 @@ export function ProductDetailPage({ productId }: ProductDetailPageProps = {}) {
             <ProductQuotesPanel productId={product.product.id} />
           </div>
         );
+      case 'entry':
+        return <EntryStrategyTab productId={product.product.id} marketId={marketId} />;
       case 'social':
         return (
           <div className="flex flex-col gap-4">

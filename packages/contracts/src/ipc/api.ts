@@ -37,6 +37,8 @@ import {
   ProductCustomerAnalysisSchema,
   ProductDemandAnalysisSchema,
   ProductDetailSchema,
+  ProductEntryStrategyInputSchema,
+  ProductEntryStrategySchema,
   ProductKeywordFacetSchema,
   ProductKeywordLinkSchema,
   ProductListInputSchema,
@@ -822,6 +824,10 @@ export const IpcMap = {
   'products.getCustomerAnalysis': {
     input: z.object({ productId: IdSchema, marketId: IdSchema }),
     output: ProductCustomerAnalysisSchema,
+  },
+  'products.getEntryStrategy': {
+    input: ProductEntryStrategyInputSchema,
+    output: ProductEntryStrategySchema,
   },
   'products.getReviewSummary': {
     input: z.object({ productId: IdSchema }),

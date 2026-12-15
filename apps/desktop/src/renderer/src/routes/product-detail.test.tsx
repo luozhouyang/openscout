@@ -58,7 +58,7 @@ beforeEach(() => {
 });
 
 describe('ProductDetailPage', () => {
-  it('renders the product header and all eight tabs', () => {
+  it('renders the product header and all nine tabs', () => {
     render(
       <I18nProvider initialLocale="en">
         <ProductDetailPage productId="p1" />
@@ -73,6 +73,7 @@ describe('ProductDetailPage', () => {
       'Competition',
       'Customers',
       'Profit & sourcing',
+      'Entry strategy',
       'Social & evidence',
       'Reports',
     ]) {

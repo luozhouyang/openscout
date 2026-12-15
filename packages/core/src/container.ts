@@ -75,6 +75,7 @@ import {
 } from './services/collection-service.ts';
 import { createDashboardService, type DashboardService } from './services/dashboard-service.ts';
 import { syncPlatformCatalogue } from './services/platform-catalogue.ts';
+import { EntryStrategyService } from './services/entry-strategy-service.ts';
 import { ProductAnalysisService } from './services/product-analysis-service.ts';
 import { ProductService } from './services/product-service.ts';
 import { ResearchService } from './services/research-service.ts';
@@ -215,6 +216,8 @@ export interface CoreContainer {
   dashboard: DashboardService;
   /** Demand, competition and customer analysis over the product scope. */
   productAnalysis: ProductAnalysisService;
+  /** Evidence-backed market entry strategy for a product. */
+  entryStrategy: EntryStrategyService;
   dataEngine: {
     runPipeline: typeof runDataPipeline;
     normalizeListing: typeof normalizeListing;
@@ -445,6 +448,12 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
       research: repositories.research,
     });
 
+    const entryStrategy = new EntryStrategyService({
+      products: productService,
+      analysis: productAnalysis,
+      profits: repositories.profits,
+    });
+
     return {
       database,
       ownsDatabase,
@@ -462,6 +471,7 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
       products: productService,
       dashboard,
       productAnalysis,
+      entryStrategy,
       dataEngine: {
         runPipeline: runDataPipeline,
         normalizeListing,
