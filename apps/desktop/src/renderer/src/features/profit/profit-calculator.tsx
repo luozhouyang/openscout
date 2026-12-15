@@ -708,6 +708,8 @@ export function ProfitCalculator({
   const [monthlyUnits, setMonthlyUnits] = useState('');
   const [reportingExchangeRate, setReportingExchangeRate] = useState('');
   const [payback, setPayback] = useState<ProfitPaybackResult | undefined>(undefined);
+  /** Reporting rate captured when `payback` was computed, not the live input. */
+  const [paybackReportingRate, setPaybackReportingRate] = useState<string | undefined>(undefined);
   const [paybackError, setPaybackError] = useState<string | undefined>(undefined);
   const [calculatingPayback, setCalculatingPayback] = useState(false);
   const [simulationRows, setSimulationRows] = useState<
@@ -801,6 +803,7 @@ export function ProfitCalculator({
         setResult(calculated);
         setResultCurrency(input.costs.currency);
         setPayback(undefined);
+        setPaybackReportingRate(undefined);
         setPaybackError(undefined);
       } catch (error) {
         setCalculateError(describeActionError(error, t('profit.error.calculateFailed')));
@@ -897,8 +900,10 @@ export function ProfitCalculator({
       try {
         const computed = await invokeIpc('profit.calculatePayback', paybackInput);
         setPayback(computed);
+        setPaybackReportingRate(rateTrimmed === '' ? undefined : rateTrimmed);
       } catch (error) {
         setPayback(undefined);
+        setPaybackReportingRate(undefined);
         setPaybackError(describeActionError(error, t('profit.error.paybackFailed')).message);
       } finally {
         setCalculatingPayback(false);
@@ -1045,6 +1050,7 @@ export function ProfitCalculator({
     setResult(undefined);
     setCalculateError(undefined);
     setPayback(undefined);
+    setPaybackReportingRate(undefined);
     setPaybackError(undefined);
     setSimulationRows(undefined);
     setSimulationError(undefined);
@@ -1382,8 +1388,8 @@ export function ProfitCalculator({
               id="profit-payback-monthly-units"
               label={t('profit.payback.monthlyUnits')}
               type="number"
-              min="0"
-              step="1"
+              min="0.0001"
+              step="any"
               value={monthlyUnits}
               onChange={setMonthlyUnits}
             />
@@ -1391,8 +1397,8 @@ export function ProfitCalculator({
               id="profit-payback-reporting-exchange-rate"
               label={t('profit.payback.reportingExchangeRate')}
               type="number"
-              min="0"
-              step="0.0001"
+              min="0.0001"
+              step="any"
               value={reportingExchangeRate}
               onChange={setReportingExchangeRate}
               hint={t('profit.payback.reportingExchangeRateHint')}
@@ -1468,7 +1474,7 @@ export function ProfitCalculator({
                     </dd>
                     <p className="text-xs text-muted-foreground">
                       {t('profit.payback.result.reportingNote', {
-                        rate: reportingExchangeRate.trim(),
+                        rate: paybackReportingRate ?? '',
                         currency: resultCurrency,
                       })}
                     </p>

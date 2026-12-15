@@ -719,6 +719,53 @@ describe('ProfitCalculator', () => {
     expect(screen.getByText(/converted implicitly/).textContent).toContain('USD');
   });
 
+  it('keeps displaying the reporting rate that produced the computed result after the input changes', async () => {
+    const user = userEvent.setup();
+    invokeIpcMock.mockImplementation(async (channel: string) => {
+      if (channel === 'profit.calculate') return RESULT;
+      if (channel === 'profit.calculatePayback') {
+        return {
+          breakEvenUnits: 109,
+          inventoryInvestment: 800,
+          totalUpfrontCost: 1800,
+          reportingTotalUpfrontCost: 1620,
+          paybackMonths: 4.864864864864865,
+          warnings: [],
+          assumptions: [
+            'reportingExchangeRate=0.9 is an explicit display assumption only; costs remain in USD and are not converted implicitly',
+          ],
+          method: 'unit_economics_payback_v1' as const,
+        };
+      }
+      return [];
+    });
+    renderCalculator();
+
+    await fillRequiredBase(user);
+    await user.click(screen.getByRole('button', { name: 'Calculate profit' }));
+    await screen.findByText('USD 9.25');
+
+    await user.type(screen.getByLabelText('Fixed costs'), '1000');
+    await user.type(screen.getByLabelText('Minimum order quantity (MOQ)'), '100');
+    await user.type(screen.getByLabelText('Reporting exchange rate (optional)'), '0.9');
+    await user.click(screen.getByRole('button', { name: 'Calculate payback' }));
+
+    expect(
+      await screen.findByText(/Converted at reporting rate 0.9 for display only/),
+    ).toBeInTheDocument();
+
+    await user.clear(screen.getByLabelText('Reporting exchange rate (optional)'));
+    await user.type(screen.getByLabelText('Reporting exchange rate (optional)'), '1.2');
+
+    expect(
+      screen.getByText(/Converted at reporting rate 0.9 for display only/),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(/Converted at reporting rate 1.2 for display only/),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText('USD 1620.00')).toBeInTheDocument();
+  });
+
   it('omits optional payback fields when left empty and validates required ones locally', async () => {
     const user = userEvent.setup();
     invokeIpcMock.mockImplementation(async (channel: string) => {

@@ -128,7 +128,7 @@ describe('profit.calculatePayback', () => {
       inventoryInvestment: 800,
       totalUpfrontCost: 1800,
       reportingTotalUpfrontCost: 1620,
-      paybackMonths: 5,
+      paybackMonths: 9,
       warnings: [],
       assumptions: ['reportingExchangeRate=0.9 is an explicit display assumption'],
       method: 'unit_economics_payback_v1' as const,

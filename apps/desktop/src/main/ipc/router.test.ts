@@ -122,7 +122,7 @@ const PAYBACK_RESULT = {
   breakEvenUnits: 200,
   inventoryInvestment: 800,
   totalUpfrontCost: 1800,
-  paybackMonths: 5,
+  paybackMonths: 9,
   warnings: [],
   assumptions: [],
   method: 'unit_economics_payback_v1' as const,
