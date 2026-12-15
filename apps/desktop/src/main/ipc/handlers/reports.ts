@@ -2,10 +2,12 @@ import type {
   Evidence,
   IpcInput,
   IpcOutput,
+  Market,
   Opportunity,
   ReportFormat,
   ResearchReport,
 } from '@product-scout/contracts';
+import type { ReportDocument } from '@product-scout/report-engine';
 import { AppError } from '@product-scout/shared';
 
 import {
@@ -19,6 +21,7 @@ import {
   type PdfRenderer,
   type ReportExportData,
 } from '../../services/report-service.ts';
+import { resolveMarket } from './market';
 
 /**
  * `reports.*` IPC handlers.
@@ -43,6 +46,7 @@ export const REPORTS_IPC_CHANNELS = [
   'reports.export',
   'reports.delete',
   'reports.open',
+  'reports.generateForProduct',
 ] as const;
 
 export type ReportsIpcChannel = (typeof REPORTS_IPC_CHANNELS)[number];
@@ -66,6 +70,20 @@ export interface ReportRecordSource {
   deleteReport(id: string): boolean;
   /** Raw document snapshot saved with the report; absent for legacy records. */
   findReportDocument?: ((id: string) => Record<string, unknown> | undefined) | undefined;
+  /** Persists a generated product report row; absent when reports are read-only. */
+  saveReport?:
+    | ((input: {
+        id: string;
+        taskId: string;
+        opportunityIds: string[];
+        productIds?: string[];
+        format: ReportFormat;
+        filePath: string;
+        generatedAt: string;
+        evidenceIds: string[];
+        document?: unknown;
+      }) => ResearchReport)
+    | undefined;
 }
 
 export interface OpportunityRecordSource {
@@ -76,8 +94,17 @@ export interface EvidenceRecordSource {
   findByIds(ids: string[]): Evidence[];
 }
 
+export interface ProductReportSource {
+  buildDocument(input: {
+    productId: string;
+    market: Market;
+  }): Promise<{ title: string; document: ReportDocument; evidenceIds: string[] }>;
+}
+
 export interface ReportsIpcDependencies {
   research: ReportRecordSource;
+  /** Product six-question report assembler; absent fails closed. */
+  productReports?: ProductReportSource | undefined;
   opportunities?: OpportunityRecordSource | undefined;
   evidence?: EvidenceRecordSource | undefined;
   appPaths: { reports: string };
@@ -207,6 +234,9 @@ function asReportFileAppError(error: ReportFileError): AppError {
 }
 
 function asAppError(error: unknown): AppError {
+  if (error instanceof AppError) {
+    return error;
+  }
   if (error instanceof ReportServiceError) {
     const code =
       error.code === 'invalid_input'
@@ -329,6 +359,44 @@ export function createReportsIpcHandlers(dependencies: ReportsIpcDependencies): 
           throw asReportFileAppError(error);
         }
         throw error;
+      }
+    },
+    'reports.generateForProduct': async (input) => {
+      if (
+        dependencies.productReports === undefined ||
+        dependencies.research.saveReport === undefined
+      ) {
+        throw new AppError('NOT_IMPLEMENTED', 'Product report generation is not wired');
+      }
+      const productReports = dependencies.productReports;
+      const saveReport = dependencies.research.saveReport;
+      try {
+        const market = resolveMarket(input.marketId);
+        const built = await productReports.buildDocument({
+          productId: input.productId,
+          market,
+        });
+        const taskId = `product:${input.productId}`;
+        const report = await service.export(input.format, {
+          ...built.document,
+          title: built.title,
+          taskId,
+          productIds: [input.productId],
+          evidenceIds: built.evidenceIds,
+        });
+        return saveReport({
+          id: report.id,
+          taskId: report.taskId,
+          opportunityIds: report.opportunityIds,
+          productIds: report.productIds ?? [input.productId],
+          format: report.format,
+          filePath: report.filePath,
+          generatedAt: report.generatedAt,
+          evidenceIds: report.evidenceIds,
+          document: built.document,
+        });
+      } catch (error) {
+        throw asAppError(error);
       }
     },
   };

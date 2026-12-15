@@ -178,6 +178,7 @@ export function ProductDetailPage({ productId }: ProductDetailPageProps = {}) {
         return (
           <ProductReportsPanel
             productId={product.product.id}
+            marketId={marketId}
             opportunityIds={product.opportunities.map((opportunity) => opportunity.opportunityId)}
           />
         );

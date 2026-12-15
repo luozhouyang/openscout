@@ -656,6 +656,7 @@ async function bootstrap(): Promise<void> {
         research: container.core.repositories.research,
         opportunities: container.core.repositories.opportunities,
         evidence: container.core.repositories.evidence,
+        productReports: container.core.productReports,
         appPaths: { reports: appPaths.reports },
         openPath: (filePath) => shell.openPath(filePath),
       }),

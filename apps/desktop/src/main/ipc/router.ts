@@ -613,6 +613,9 @@ function buildHandlers(services: IpcServices): Record<IpcChannel, IpcHandler> {
       reports['reports.delete'](input),
     );
     handlers['reports.open'] = fromMap('reports.open', (input) => reports['reports.open'](input));
+    handlers['reports.generateForProduct'] = fromMap('reports.generateForProduct', (input) =>
+      reports['reports.generateForProduct'](input),
+    );
   }
 
   // Agent chat mirrors the native AI SDK stream back over `agent.stream`, so

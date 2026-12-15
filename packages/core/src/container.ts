@@ -1,3 +1,4 @@
+import type { Market } from '@product-scout/contracts';
 import {
   runDataPipeline,
   deduplicateListings,
@@ -40,6 +41,7 @@ import {
   analyzeCustomerSegmentsDetailed,
   discoverProductOpportunities,
   extractReviewThemes,
+  generateMarketEntryStrategy,
   validateMarket,
 } from '@product-scout/intelligence';
 import {
@@ -75,6 +77,10 @@ import {
 } from './services/collection-service.ts';
 import { syncPlatformCatalogue } from './services/platform-catalogue.ts';
 import { ProductAnalysisService } from './services/product-analysis-service.ts';
+import {
+  ProductReportService,
+  type ProductReportEntryStrategy,
+} from './services/product-report-service.ts';
 import { ProductService } from './services/product-service.ts';
 import { ResearchService } from './services/research-service.ts';
 import { createOpportunityWriter } from './services/opportunity-writer.ts';
@@ -212,6 +218,8 @@ export interface CoreContainer {
   products: ProductService;
   /** Demand, competition and customer analysis over the product scope. */
   productAnalysis: ProductAnalysisService;
+  /** Assembles evidence-backed six-question reports for one product. */
+  productReports: ProductReportService;
   dataEngine: {
     runPipeline: typeof runDataPipeline;
     normalizeListing: typeof normalizeListing;
@@ -433,6 +441,20 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
       },
     });
 
+    const productReports = new ProductReportService({
+      products: productService,
+      analysis: productAnalysis,
+      entryStrategy: createProductReportEntryStrategy({
+        products: productService,
+        analysis: productAnalysis,
+        profits: repositories.profits,
+        ...(options.now === undefined ? {} : { now: options.now }),
+      }),
+      profits: repositories.profits,
+      evidence: repositories.evidence,
+      ...(options.now === undefined ? {} : { now: options.now }),
+    });
+
     return {
       database,
       ownsDatabase,
@@ -449,6 +471,7 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
       socialCaptureService,
       products: productService,
       productAnalysis,
+      productReports,
       dataEngine: {
         runPipeline: runDataPipeline,
         normalizeListing,
@@ -486,6 +509,222 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
     }
     throw error;
   }
+}
+
+function uniqueStrings(values: readonly (string | undefined)[]): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const value of values) {
+    const trimmed = value?.trim();
+    if (trimmed === undefined || trimmed.length === 0 || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    result.push(trimmed);
+  }
+  return result;
+}
+
+/**
+ * Local entry-strategy adapter consumed by product report generation.
+ *
+ * Mirrors the contract of the dedicated EntryStrategyService so report assembly
+ * stays independent of that service's lifecycle; conditional results keep
+ * their explicit missing reasons instead of fabricating a plan.
+ */
+function createProductReportEntryStrategy(deps: {
+  products: ProductService;
+  analysis: ProductAnalysisService;
+  profits: ProfitRepository;
+  now?: (() => Date) | undefined;
+}): {
+  getEntryStrategy(input: {
+    productId: string;
+    market: Market;
+  }): Promise<ProductReportEntryStrategy>;
+} {
+  const now = deps.now ?? (() => new Date());
+  return {
+    async getEntryStrategy(input: {
+      productId: string;
+      market: Market;
+    }): Promise<ProductReportEntryStrategy> {
+      const detail = deps.products.get(input.productId);
+      if (detail === undefined) {
+        throw new AppError(
+          'INVALID_INPUT',
+          `PRODUCT_NOT_FOUND: product ${input.productId} does not exist`,
+          { context: { reason: 'not_found', productId: input.productId } },
+        );
+      }
+      const current = now();
+      const period = {
+        start: new Date(current.getTime() - 365 * 24 * 60 * 60 * 1000).toISOString(),
+        end: current.toISOString(),
+      };
+      const [demand, competition, customer] = await Promise.all([
+        deps.analysis.getDemandAnalysis({
+          productId: input.productId,
+          market: input.market,
+          period,
+        }),
+        deps.analysis.getCompetitionAnalysis({
+          productId: input.productId,
+          market: input.market,
+        }),
+        deps.analysis.getCustomerAnalysis({
+          productId: input.productId,
+          market: input.market,
+        }),
+      ]);
+
+      const warnings = uniqueStrings([
+        ...demand.warnings,
+        ...competition.warnings,
+        ...customer.warnings,
+      ]);
+      const allEvidence = uniqueStrings([
+        ...demand.evidenceIds,
+        ...competition.evidenceIds,
+        ...customer.evidenceIds,
+        ...detail.evidenceIds,
+      ]);
+      const missing: string[] = [];
+      const distribution = competition.priceDistribution ?? demand.priceDistribution;
+
+      if (distribution === undefined) {
+        missing.push('price_distribution');
+        return {
+          productId: input.productId,
+          marketId: input.market.id,
+          status: 'conditional',
+          missing,
+          warnings,
+          evidenceIds: allEvidence,
+        };
+      }
+      if (distribution.currency !== input.market.currency) {
+        missing.push('market_currency_price_distribution');
+        return {
+          productId: input.productId,
+          marketId: input.market.id,
+          status: 'conditional',
+          missing,
+          warnings,
+          evidenceIds: allEvidence,
+        };
+      }
+      if (distribution.evidenceIds.length === 0) {
+        missing.push('price_evidence');
+        return {
+          productId: input.productId,
+          marketId: input.market.id,
+          status: 'conditional',
+          missing,
+          warnings,
+          evidenceIds: allEvidence,
+        };
+      }
+
+      const confirmedKeywords = detail.keywords
+        .filter((link) => link.status === 'confirmed')
+        .map((link) => link.term);
+      const quotes = deps.profits.listQuotesByProduct(input.productId);
+      const sourcingRecommendations = quotes.flatMap((quote) => {
+        if (quote.evidenceId === undefined) return [];
+        const supplier = deps.profits.findSupplier(quote.supplierId);
+        if (supplier === undefined) return [];
+        const leadTime = quote.leadTimeDays === undefined ? '' : `，交期 ${quote.leadTimeDays} 天`;
+        return [
+          {
+            supplierId: supplier.id,
+            quoteId: quote.id,
+            rationale: `报价 ${quote.unitPrice} ${quote.currency}，MOQ ${quote.minimumOrderQuantity}${leadTime}（供应商 ${supplier.name}）`,
+            evidenceIds: [quote.evidenceId],
+          },
+        ];
+      });
+      if (sourcingRecommendations.length === 0) missing.push('sourcing_quotes_with_evidence');
+      if (competition.differentiationOpportunities.length === 0) {
+        missing.push('differentiation_opportunities');
+      }
+      missing.push('marketing_plan');
+
+      const concepts =
+        competition.differentiationOpportunities.length > 0 && allEvidence.length > 0
+          ? [
+              {
+                name: detail.product.canonicalName,
+                description:
+                  detail.product.description?.trim() || `产品：${detail.product.canonicalName}`,
+                differentiation: competition.differentiationOpportunities[0]!,
+                evidenceIds:
+                  competition.evidenceIds.length > 0 ? [...competition.evidenceIds] : allEvidence,
+              },
+            ]
+          : [];
+
+      const actionPlan = [
+        ...(sourcingRecommendations.length === 0
+          ? [
+              {
+                id: 'collect-supplier-quotes',
+                title: '补充带证据的供应商报价',
+                status: 'pending' as const,
+              },
+            ]
+          : []),
+        {
+          id: 'define-marketing-plan',
+          title: '基于目标客户证据定义推广渠道与上市节奏',
+          status: 'pending' as const,
+        },
+      ];
+
+      const strategy = generateMarketEntryStrategy({
+        opportunityId: detail.opportunities[0]?.opportunityId ?? detail.product.id,
+        targetMarkets: [input.market.id],
+        productConcepts: concepts,
+        differentiationStrategies: [...competition.differentiationOpportunities],
+        sourcingRecommendations,
+        pricingStrategy: {
+          currency: distribution.currency,
+          targetPrice: distribution.median,
+          minimumPrice: distribution.p25,
+          maximumPrice: distribution.p75,
+          rationale:
+            competition.priceDistribution === undefined
+              ? '基于自有 Listing 价格分布中位数（P25–P75 区间）'
+              : '基于已确认竞品价格分布中位数（P25–P75 区间）',
+          evidenceIds: [...distribution.evidenceIds],
+        },
+        listingStrategy: {
+          titleTemplate: detail.product.canonicalName,
+          keywords: confirmedKeywords,
+          descriptionPoints: [...customer.painPoints, ...customer.motivations],
+          evidenceIds: allEvidence,
+        },
+        marketingStrategy: { evidenceIds: [] },
+        risks: warnings.map((warning) => ({
+          category: 'data_quality',
+          description: warning,
+          severity: 'medium' as const,
+          evidenceIds: [],
+        })),
+        actionPlan,
+        evidenceIds: allEvidence,
+        dataGaps: missing,
+      });
+
+      return {
+        productId: input.productId,
+        marketId: input.market.id,
+        status: 'available',
+        strategy,
+        missing,
+        warnings,
+        evidenceIds: uniqueStrings([...allEvidence, ...(strategy.evidenceIds ?? [])]),
+      };
+    },
+  };
 }
 
 /**

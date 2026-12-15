@@ -295,6 +295,101 @@ describe('reports.export IPC handler', () => {
   });
 });
 
+describe('reports.generateForProduct IPC handler', () => {
+  const builtDocument = {
+    title: 'Linen tote 六问研究报告',
+    generatedAt: '2026-12-15T00:00:00.000Z',
+    executiveSummary: 'summary',
+    customers: 'customer-pain-from-product-report',
+    entryPlan: 'entry-plan-from-product-report',
+    evidence: [{ id: 'ev-1', title: 'price' }],
+  };
+
+  it('delegates to ProductReportService, exports markdown and persists the document snapshot', async () => {
+    const buildDocument = vi.fn(async () => ({
+      title: builtDocument.title,
+      document: builtDocument,
+      evidenceIds: ['ev-1'],
+    }));
+    const saveReport = vi.fn(
+      (input: {
+        id: string;
+        taskId: string;
+        opportunityIds: string[];
+        productIds?: string[];
+        format: 'markdown' | 'pdf' | 'csv' | 'xlsx';
+        filePath: string;
+        generatedAt: string;
+        evidenceIds: string[];
+        document?: unknown;
+      }) => ({
+        id: input.id,
+        taskId: input.taskId,
+        opportunityIds: input.opportunityIds,
+        productIds: input.productIds ?? [],
+        format: input.format,
+        filePath: input.filePath,
+        generatedAt: input.generatedAt,
+        evidenceIds: input.evidenceIds,
+      }),
+    );
+    const handlers = createReportsIpcHandlers(
+      dependencies({
+        research: {
+          ...dependencies().research,
+          saveReport,
+        },
+        productReports: { buildDocument },
+      }),
+    );
+
+    const reportRow = await handlers['reports.generateForProduct']({
+      productId: 'p1',
+      marketId: 'US',
+      format: 'markdown',
+    });
+
+    expect(buildDocument).toHaveBeenCalledWith({
+      productId: 'p1',
+      market: expect.objectContaining({
+        id: 'US',
+        countryCode: 'US',
+        name: 'United States',
+        currency: 'USD',
+      }),
+    });
+    const content = await readFile(reportRow.filePath, 'utf8');
+    expect(content).toContain('customer-pain-from-product-report');
+    expect(content).toContain('entry-plan-from-product-report');
+    expect(saveReport).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: 'export-1',
+        taskId: 'product:p1',
+        productIds: ['p1'],
+        document: builtDocument,
+      }),
+    );
+    expect(reportRow).toMatchObject({
+      id: 'export-1',
+      taskId: 'product:p1',
+      productIds: ['p1'],
+      format: 'markdown',
+    });
+  });
+
+  it('reports NOT_IMPLEMENTED when product report generation is not wired', async () => {
+    const handlers = createReportsIpcHandlers(dependencies());
+
+    await expect(
+      handlers['reports.generateForProduct']({
+        productId: 'p1',
+        marketId: 'US',
+        format: 'markdown',
+      }),
+    ).rejects.toMatchObject({ code: 'NOT_IMPLEMENTED' } satisfies Partial<AppError>);
+  });
+});
+
 describe('reports.delete IPC handler', () => {
   it('deletes the record and removes a file inside the reports directory', async () => {
     const filePath = join(directory, 'generated-report.md');

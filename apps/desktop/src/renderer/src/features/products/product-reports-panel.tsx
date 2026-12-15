@@ -1,4 +1,6 @@
 import type { ResearchReport } from '@product-scout/contracts';
+import { Button } from '@product-scout/ui/components/button';
+import { useState } from 'react';
 import {
   Table,
   TableBody,
@@ -12,6 +14,7 @@ import { EmptyState } from '../../components/empty-state';
 import { LoadingState } from '../../components/loading-state';
 import { useIpcQuery } from '../../hooks/use-ipc-query';
 import { useT } from '../../i18n';
+import { invokeIpc } from '../../lib/ipc';
 
 function formatGeneratedAt(value: string): string {
   const date = new Date(value);
@@ -68,24 +71,75 @@ function OpportunityReports({ opportunityId }: { opportunityId: string }) {
 
 export interface ProductReportsPanelProps {
   productId: string;
+  /** Analysis market used for the generated report; defaults to US. */
+  marketId?: string | undefined;
   /** Linked opportunity ids; reports generated for them are shown as indirect. */
   opportunityIds?: readonly string[] | undefined;
 }
 
 /** Reports generated for this product, plus reports reached via opportunities. */
-export function ProductReportsPanel({ productId, opportunityIds = [] }: ProductReportsPanelProps) {
+export function ProductReportsPanel({
+  productId,
+  marketId,
+  opportunityIds = [],
+}: ProductReportsPanelProps) {
   const t = useT();
   const query = useIpcQuery('reports.list', { productId, limit: 50 });
   const reports: readonly ResearchReport[] = Array.isArray(query.data) ? query.data : [];
+  const [generating, setGenerating] = useState(false);
+  const [generated, setGenerated] = useState<ResearchReport | undefined>(undefined);
+  const [generateError, setGenerateError] = useState<string | undefined>(undefined);
+
+  const generate = (): void => {
+    setGenerating(true);
+    setGenerateError(undefined);
+    void (async () => {
+      try {
+        const report = await invokeIpc('reports.generateForProduct', {
+          productId,
+          marketId: marketId ?? 'US',
+          format: 'markdown',
+        });
+        setGenerated(report);
+        await query.refetch();
+      } catch (caught) {
+        setGenerateError(
+          caught instanceof Error ? caught.message : t('products.detail.reports.generateError'),
+        );
+      } finally {
+        setGenerating(false);
+      }
+    })();
+  };
 
   return (
     <section className="flex flex-col gap-4">
-      <div className="flex flex-col gap-1">
-        <h2 className="text-base font-medium text-foreground">
-          {t('products.detail.reports.title')}
-        </h2>
-        <p className="text-sm text-muted-foreground">{t('products.detail.reports.description')}</p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex flex-col gap-1">
+          <h2 className="text-base font-medium text-foreground">
+            {t('products.detail.reports.title')}
+          </h2>
+          <p className="text-sm text-muted-foreground">
+            {t('products.detail.reports.description')}
+          </p>
+        </div>
+        <Button type="button" size="sm" onClick={generate} disabled={generating}>
+          {generating
+            ? t('products.detail.reports.generating')
+            : t('products.detail.reports.generate')}
+        </Button>
       </div>
+
+      {generated === undefined ? null : (
+        <p role="status" className="text-sm text-muted-foreground">
+          {t('products.detail.reports.generated', { filePath: generated.filePath })}
+        </p>
+      )}
+      {generateError === undefined ? null : (
+        <p role="alert" className="text-sm text-destructive">
+          {generateError}
+        </p>
+      )}
 
       {query.isLoading ? (
         <LoadingState label={t('products.detail.reports.loading')} rows={2} />
