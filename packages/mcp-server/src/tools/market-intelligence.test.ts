@@ -147,5 +147,16 @@ describe('competition review rows', () => {
     expect(withoutResult.warnings.join(' ')).toContain(
       'review rows are not available; review volume uses declared observation counts when present',
     );
+
+    const gapsWithoutResult = (await createToolRegistry(createFakeServices()).call(
+      'discover_product_gaps',
+      { query: 'Botanical Wall Art Print', market: 'US' },
+      {},
+    )) as { warnings: string[] };
+    const gapWarnings = gapsWithoutResult.warnings.join(' ');
+    expect(gapWarnings).toContain(
+      'review rows are not available; review-based gap signals are omitted',
+    );
+    expect(gapWarnings).not.toContain('review volume uses declared observation counts');
   });
 });

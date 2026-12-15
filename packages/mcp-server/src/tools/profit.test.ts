@@ -55,6 +55,81 @@ describe('profit tool fee-rule assumptions', () => {
     expect(result.requiresConfiguration).toBe(true);
     expect(result.warnings.join(' ')).toContain('not bound to supplier quote evidence');
     expect(result.warnings.join(' ')).toContain('default estimate');
+    expect(result.warnings.join(' ')).toContain('requires configuration');
+  });
+
+  it('distinguishes default-estimate warnings from requires-configuration warnings', async () => {
+    const registry = createToolRegistry(createFakeServices());
+    const defaultEstimate = (await registry.call(
+      'calculate_unit_economics',
+      {
+        platform: 'etsy',
+        market: 'US',
+        sellingPrice: 25,
+        quantity: 1,
+        costs: { purchaseCost: 8, currency: 'USD' },
+      },
+      {},
+    )) as { warnings: string[] };
+    const defaultWarning = defaultEstimate.warnings.join(' ');
+    expect(defaultWarning).toContain('default estimate');
+    expect(defaultWarning).not.toContain('requires configuration');
+
+    const requiresConfig = (await registry.call(
+      'calculate_unit_economics',
+      {
+        platform: 'temu',
+        market: 'US',
+        sellingPrice: 25,
+        quantity: 1,
+        costs: { purchaseCost: 8, currency: 'USD' },
+      },
+      {},
+    )) as { warnings: string[] };
+    expect(requiresConfig.warnings.join(' ')).toContain('requires configuration');
+    expect(requiresConfig.warnings.join(' ')).toContain('placeholder rates');
+  });
+
+  it('maps scenario-level missing fee rules in simulate_pricing to structured unsupported', async () => {
+    const registry = createToolRegistry(createFakeServices());
+    for (const scenario of [{ markets: ['SG'] }, { platforms: ['unknown'] }]) {
+      const result = (await registry.call(
+        'simulate_pricing',
+        {
+          platform: 'etsy',
+          market: 'US',
+          sellingPrice: 25,
+          quantity: 1,
+          costs: { purchaseCost: 8, currency: 'USD' },
+          ...scenario,
+        },
+        {},
+      )) as { status: string; requiresConfiguration?: boolean; warnings: string[] };
+      const warnings = result.warnings.join(' ');
+      expect(result.status).toBe('unsupported');
+      expect(result.requiresConfiguration).toBe(true);
+      expect(warnings).toContain('fee_rule_requires_configuration');
+      expect(warnings).not.toContain('FeeRuleNotFoundError');
+    }
+  });
+
+  it('returns structured unsupported when Temu platform scenarios need an explicit profile', async () => {
+    const registry = createToolRegistry(createFakeServices());
+    const result = (await registry.call(
+      'simulate_pricing',
+      {
+        platform: 'etsy',
+        market: 'US',
+        platforms: ['temu'],
+        sellingPrice: 25,
+        quantity: 1,
+        costs: { purchaseCost: 8, currency: 'USD' },
+      },
+      {},
+    )) as { status: string; requiresConfiguration?: boolean; warnings: string[] };
+    expect(result.status).toBe('unsupported');
+    expect(result.requiresConfiguration).toBe(true);
+    expect(result.warnings.join(' ')).toContain('temu_profile_required');
   });
 
   it('returns structured unsupported responses for missing fee rules in simulate_pricing and calculate_platform_fees', async () => {

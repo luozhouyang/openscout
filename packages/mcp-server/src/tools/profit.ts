@@ -82,6 +82,10 @@ function isFeeRuleNotFound(error: unknown): boolean {
   return error instanceof Error && error.name === 'FeeRuleNotFoundError';
 }
 
+function isTemuProfileRequiredError(error: unknown): boolean {
+  return error instanceof Error && error.name === 'TemuProfileRequiredError';
+}
+
 function missingFeeRuleMessage(platform: string, market: string): string {
   return `fee_rule_requires_configuration: no built-in fee rule for ${platform}/${market}; supply feeRule explicitly or configure rates`;
 }
@@ -121,16 +125,34 @@ function resolveFeeRule(
 }
 
 function feeRuleWarnings(feeRule: FeeRule, requiresConfiguration: boolean): string[] {
-  if (
-    feeRuleConfidence(feeRule) === 'default-estimate' ||
-    requiresConfiguration ||
-    feeRuleRequiresConfiguration(feeRule)
-  ) {
-    return [
-      `fee rule for ${feeRule.platform}/${feeRule.market} is a default estimate or requires configuration; verify official rates before decisions`,
-    ];
+  const warnings: string[] = [];
+  if (feeRuleConfidence(feeRule) === 'default-estimate') {
+    warnings.push(
+      `fee rule for ${feeRule.platform}/${feeRule.market} is a default estimate, not independently verified; verify official rates before decisions`,
+    );
   }
-  return [];
+  if (requiresConfiguration || feeRuleRequiresConfiguration(feeRule)) {
+    warnings.push(
+      `fee rule for ${feeRule.platform}/${feeRule.market} requires configuration; replace placeholder rates with official rates before decisions`,
+    );
+  }
+  return warnings;
+}
+
+function simulationFeeRuleMissingMessage(input: EconomicsInput): string {
+  const basePlatform = input.platform ?? input.feeRule?.platform;
+  const baseMarket = input.market ?? input.feeRule?.market;
+  const targets = [
+    ...(input.markets ?? []).map((market) =>
+      basePlatform === undefined ? market : `${basePlatform}/${market}`,
+    ),
+    ...(input.platforms ?? []).map((platform) =>
+      baseMarket === undefined ? platform : `${platform}/${baseMarket}`,
+    ),
+  ];
+  const targetLabel =
+    targets.length === 0 ? 'the requested simulation scenarios' : targets.join(', ');
+  return `fee_rule_requires_configuration: no built-in fee rule for ${targetLabel}; supply feeRule explicitly or configure rates`;
 }
 
 function unsupportedFeeRule(error: string) {
@@ -375,6 +397,14 @@ export function profitTools(services: McpServices): McpToolDefinition[] {
           );
           return output;
         } catch (error) {
+          if (isFeeRuleNotFound(error)) {
+            return unsupportedFeeRule(simulationFeeRuleMissingMessage(input));
+          }
+          if (isTemuProfileRequiredError(error)) {
+            return unsupportedFeeRule(
+              'temu_profile_required: supply an explicit temuProfile (fully-managed, semi-managed or local-seller) for Temu platform scenarios',
+            );
+          }
           return notFound(
             `pricing simulation failed: ${error instanceof Error ? error.message : 'unknown error'}`,
           );

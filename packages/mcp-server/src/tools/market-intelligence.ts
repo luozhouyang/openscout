@@ -40,6 +40,8 @@ const sellerConcentrationSchema = z.object({
 
 const REVIEW_ROWS_UNAVAILABLE_WARNING =
   'review rows are not available; review volume uses declared observation counts when present';
+const GAP_REVIEW_ROWS_UNAVAILABLE_WARNING =
+  'review rows are not available; review-based gap signals are omitted';
 
 function collectListingReviews(
   services: McpServices,
@@ -467,7 +469,7 @@ export function marketIntelligenceTools(services: McpServices): McpToolDefinitio
           status: 'ok' as const,
           warnings: uniqueStrings([
             ...(result.warnings ?? []).map((warning) => warning.message),
-            ...(reviews.length === 0 ? [REVIEW_ROWS_UNAVAILABLE_WARNING] : []),
+            ...(reviews.length === 0 ? [GAP_REVIEW_ROWS_UNAVAILABLE_WARNING] : []),
             'gaps are deterministic observations from current listing data, not generated recommendations',
           ]),
           evidenceIds,
