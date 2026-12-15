@@ -89,6 +89,14 @@ export function ProductDetailHeader({ product, onChanged }: ProductDetailHeaderP
         }
         actions={
           <>
+            {product.decision === 'watch' || product.decision === 'pursue' ? (
+              <a
+                className={buttonVariants({ variant: 'outline', size: 'sm' })}
+                href={`#/tracking?stage=${product.decision}`}
+              >
+                {t('products.detail.header.openTracking')}
+              </a>
+            ) : null}
             {readOnly ? (
               <span
                 className={buttonVariants({ variant: 'outline', size: 'sm' })}

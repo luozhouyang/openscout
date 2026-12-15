@@ -15,10 +15,9 @@ import { useT } from '../../i18n';
 
 /** One workflow view of the product list. */
 export type ProductView =
+  | 'inbox'
   | 'all'
   | 'provisional'
-  | 'watch'
-  | 'pursue'
   | 'reject'
   | 'archived'
   | 'pendingMerges';
@@ -26,10 +25,9 @@ export type ProductView =
 export type ProductSort = 'lastSeen' | 'opportunityScore' | 'profitMargin' | 'reviewCount' | 'name';
 
 const VIEWS: readonly ProductView[] = [
+  'inbox',
   'all',
   'provisional',
-  'watch',
-  'pursue',
   'reject',
   'archived',
   'pendingMerges',

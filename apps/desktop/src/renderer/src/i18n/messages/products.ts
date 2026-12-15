@@ -1,8 +1,9 @@
 /** Product workspace namespace: list, filters, merge review. */
 export const zh: Record<string, string> = {
-  title: '产品',
+  title: '产品库',
   description: '跨平台产品工作集：合并、评估、推进。',
   'header.collectedListings': '采集结果',
+  'header.tracking': '打开追踪',
 
   'empty.title': '还没有产品',
   'empty.description': '采集 listing 后会自动生成待确认产品。',
@@ -26,6 +27,7 @@ export const zh: Record<string, string> = {
   'price.mixed': '多币种',
 
   'views.label': '产品视图',
+  'views.inbox': '待评估',
   'views.all': '全部',
   'views.provisional': '待核实',
   'views.watch': '观察',
@@ -174,6 +176,8 @@ export const zh: Record<string, string> = {
   'pagination.range': '第 {start}–{end} 条，共 {total} 条',
   'pagination.goTo': '第 {page} 页',
   'actions.error.fallback': '操作失败，请重试。',
+  'actions.addedToTracking': '已加入追踪',
+  'actions.openTracking': '打开追踪',
 
   'merge.title': '合并审核',
   'merge.description': '确认同一产品的匹配提案，或忽略错误的提案。',
@@ -381,6 +385,7 @@ export const zh: Record<string, string> = {
   'detail.header.archiving': '正在归档…',
   'detail.header.archived': '产品已归档。',
   'detail.header.archiveError': '无法归档产品。',
+  'detail.header.openTracking': '打开追踪',
   'detail.header.merge': '与其他产品合并',
   'detail.header.mergeHint': '在产品列表中选择要合并到此产品的其他产品。',
 
@@ -499,9 +504,10 @@ export const zh: Record<string, string> = {
 };
 
 export const en: Record<string, string> = {
-  title: 'Products',
+  title: 'Product library',
   description: 'Cross-platform product workspace: merge, evaluate and pursue.',
   'header.collectedListings': 'Collected listings',
+  'header.tracking': 'Open tracking',
 
   'empty.title': 'No products yet',
   'empty.description': 'Pending products appear automatically once listings are collected.',
@@ -525,6 +531,7 @@ export const en: Record<string, string> = {
   'price.mixed': 'Mixed currencies',
 
   'views.label': 'Product views',
+  'views.inbox': 'To evaluate',
   'views.all': 'All',
   'views.provisional': 'Needs verification',
   'views.watch': 'Watch',
@@ -676,6 +683,8 @@ export const en: Record<string, string> = {
   'pagination.range': 'Rows {start}–{end} of {total}',
   'pagination.goTo': 'Page {page}',
   'actions.error.fallback': 'The action failed. Try again.',
+  'actions.addedToTracking': 'Added to tracking',
+  'actions.openTracking': 'Open tracking',
 
   'merge.title': 'Merge review',
   'merge.description': 'Confirm matches for the same product, or ignore proposals that are wrong.',
@@ -902,6 +911,7 @@ export const en: Record<string, string> = {
   'detail.header.archiving': 'Archiving…',
   'detail.header.archived': 'Product archived.',
   'detail.header.archiveError': 'Could not archive the product.',
+  'detail.header.openTracking': 'Open tracking',
   'detail.header.merge': 'Merge with another product',
   'detail.header.mergeHint':
     'Open the product list to select another product to merge into this one.',

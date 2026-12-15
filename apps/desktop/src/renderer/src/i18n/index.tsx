@@ -22,6 +22,7 @@ import * as settingsMessages from './messages/settings';
 import * as settingsProvidersMessages from './messages/settingsProviders';
 import * as socialMessages from './messages/social';
 import * as sourcingMessages from './messages/sourcing';
+import * as trackingMessages from './messages/tracking';
 
 export type Locale = 'zh-CN' | 'en';
 
@@ -62,6 +63,7 @@ const NAMESPACES: Record<string, NamespaceMessages> = {
   agent: agentMessages,
   listings: listingsMessages,
   social: socialMessages,
+  tracking: trackingMessages,
 };
 
 function messagesFor(messages: NamespaceMessages, locale: Locale): MessageRecord {

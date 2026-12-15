@@ -12,6 +12,7 @@ import {
   SidebarSeparator,
 } from '@product-scout/ui/components/sidebar';
 import {
+  Activity,
   Boxes,
   Compass,
   Database,
@@ -44,6 +45,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
     activePrefix: '/discovery',
   },
   { title: 'common.nav.products', to: '/products', icon: Boxes, activePrefix: '/products' },
+  { title: 'common.nav.tracking', to: '/tracking', icon: Activity },
   { title: 'common.nav.suppliers', to: '/suppliers', icon: PackageSearch },
   { title: 'common.nav.reports', to: '/reports', icon: FileBarChart },
   { title: 'common.nav.research', to: '/research', icon: FlaskConical },
