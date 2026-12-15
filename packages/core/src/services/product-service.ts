@@ -96,6 +96,15 @@ export interface BackfillResult {
   skipped: number;
 }
 
+/** Keyword/link counts reported by `linkCollectedListings`. */
+export interface CollectedKeywordLinkResult {
+  listingsScanned: number;
+  keywordsCreated: number;
+  linksCreated: number;
+  linksConfirmed: number;
+  linksProposed: number;
+}
+
 /** Pending matches are scanned with this cap before grouping by product pair. */
 const LIST_MATCHES_SCAN_LIMIT = 1000;
 
@@ -202,27 +211,79 @@ export class ProductService {
    * contains every keyword token is confirmed automatically, while a looser
    * result stays proposed for the user to confirm. Replays are idempotent
    * through the keyword/link upserts.
+   *
+   * With `dryRun: true` no keyword, product or link row is written and the
+   * returned counts are the work the call would perform.
    */
   linkCollectedListings(input: {
     term: string;
     marketId?: string | undefined;
     platform: string;
     listingExternalIds: readonly string[];
-  }): void {
+    dryRun?: boolean | undefined;
+  }): CollectedKeywordLinkResult {
+    const result: CollectedKeywordLinkResult = {
+      listingsScanned: 0,
+      keywordsCreated: 0,
+      linksCreated: 0,
+      linksConfirmed: 0,
+      linksProposed: 0,
+    };
     const term = input.term.trim();
     if (term.length === 0 || input.listingExternalIds.length === 0) {
-      return;
+      return result;
     }
 
-    const keyword = this.keywords.ensureKeyword(term, input.marketId);
+    const dryRun = input.dryRun === true;
+    const existingKeyword = this.keywords.findByTerm(term, input.marketId);
+    let keywordId: string;
+    if (dryRun) {
+      if (existingKeyword === undefined) {
+        result.keywordsCreated = 1;
+      }
+      // An absent keyword cannot have links yet; dry-run still counts the
+      // links that a real run would create without inventing an id to write.
+      keywordId = existingKeyword?.id ?? '';
+    } else {
+      const keyword = this.keywords.ensureKeyword(term, input.marketId);
+      if (existingKeyword === undefined) {
+        result.keywordsCreated = 1;
+      }
+      keywordId = keyword.id;
+    }
+
     const keywordTokens = [...new Set(tokens(term))];
+    const keywordKey = keywordId === '' ? '__pending_keyword__' : keywordId;
+    const linkStatuses = new Map<string, Map<string, 'proposed' | 'confirmed'>>();
+    const linksFor = (productId: string): Map<string, 'proposed' | 'confirmed'> => {
+      const cached = linkStatuses.get(productId);
+      if (cached !== undefined) {
+        return cached;
+      }
+      const current = new Map<string, 'proposed' | 'confirmed'>();
+      if (keywordId !== '') {
+        for (const row of this.links.listKeywords(productId)) {
+          if (row.keywordId === keywordId) {
+            current.set(row.keywordId, row.status);
+          }
+        }
+      }
+      linkStatuses.set(productId, current);
+      return current;
+    };
 
     for (const externalId of new Set(input.listingExternalIds)) {
       const listing = this.listings.findByPlatformExternalId(input.platform, externalId);
       if (listing === undefined) {
         continue;
       }
-      const product = this.ensureStoredProduct(listing);
+      result.listingsScanned += 1;
+      const product = dryRun
+        ? this.findExistingStoredProduct(listing)
+        : this.ensureStoredProduct(listing);
+      if (product === undefined) {
+        continue;
+      }
       const titleTokens = new Set(tokens(listing.title));
       const matched = keywordTokens.filter((token) => titleTokens.has(token)).length;
       const confirmed = keywordTokens.length > 0 && matched === keywordTokens.length;
@@ -231,14 +292,37 @@ export class ProductService {
           ? 0
           : Math.round((matched / keywordTokens.length) * 10000) / 10000;
 
+      const currentLinks = linksFor(product.id);
+      const existingStatus = currentLinks.get(keywordKey);
+      if (existingStatus === undefined) {
+        result.linksCreated += 1;
+        if (confirmed) {
+          result.linksConfirmed += 1;
+        } else {
+          result.linksProposed += 1;
+        }
+      } else if (existingStatus !== 'confirmed' && confirmed) {
+        result.linksConfirmed += 1;
+      }
+      currentLinks.set(
+        keywordKey,
+        existingStatus === 'confirmed' || confirmed ? 'confirmed' : 'proposed',
+      );
+
+      if (dryRun) {
+        continue;
+      }
+
       this.links.upsertKeyword({
         productId: product.id,
-        keywordId: keyword.id,
+        keywordId,
         origin: 'derived',
         status: confirmed ? 'confirmed' : 'proposed',
         confidence,
       });
     }
+
+    return result;
   }
 
   /** Keyword facets for the product list filter, most-used first. */
@@ -823,6 +907,20 @@ export class ProductService {
   // ---------------------------------------------------------------------------
   // Internals
   // ---------------------------------------------------------------------------
+
+  /** Read-only product resolution for dry runs; never writes membership. */
+  private findExistingStoredProduct(listing: ListingRecord): StoredProductRecord | undefined {
+    if (listing.productId !== undefined) {
+      const existing = this.products.findById(listing.productId);
+      if (existing !== undefined) {
+        return this.followMerged(existing);
+      }
+    }
+
+    const derivedId = deriveProductId(listing.platformId, listing.externalId);
+    const existing = this.products.findById(derivedId);
+    return existing === undefined ? undefined : this.followMerged(existing);
+  }
 
   private ensureStoredProduct(listing: ListingRecord): StoredProductRecord {
     if (listing.productId !== undefined) {

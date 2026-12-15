@@ -152,6 +152,19 @@ export const ProductListResultSchema = z.object({
 });
 export type ProductListResult = z.infer<typeof ProductListResultSchema>;
 
+/** Outcome of backfilling keyword links from historical search collections. */
+export const ProductBackfillKeywordsResultSchema = z.object({
+  tasksScanned: NonNegativeIntSchema,
+  tasksWithChunks: NonNegativeIntSchema,
+  listingsScanned: NonNegativeIntSchema,
+  keywordsCreated: NonNegativeIntSchema,
+  linksCreated: NonNegativeIntSchema,
+  linksConfirmed: NonNegativeIntSchema,
+  linksProposed: NonNegativeIntSchema,
+  warnings: z.array(z.string()).default([]),
+});
+export type ProductBackfillKeywordsResult = z.infer<typeof ProductBackfillKeywordsResultSchema>;
+
 export const ProductUpdateInputSchema = z.object({
   id: IdSchema,
   canonicalName: z.string().trim().min(1).max(300).optional(),

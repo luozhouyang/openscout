@@ -25,6 +25,7 @@ import { LoadingState } from '../components/loading-state';
 import { PageHeader } from '../components/page-header';
 import { PageShell } from '../components/page-shell';
 import { MISSING_VALUE } from '../features/products/format';
+import { KeywordBackfillAlert } from '../features/products/keyword-backfill-alert';
 import {
   MergeReview,
   type MergeReviewGroup,
@@ -81,6 +82,14 @@ function viewFilters(view: ProductView): ViewFilters {
     default:
       return {};
   }
+}
+
+export function readProductViewFromHash(hash: string): ProductView {
+  const query = hash.split('?')[1] ?? '';
+  const value = new URLSearchParams(query).get('view');
+  return value !== null && (VIEWS as readonly string[]).includes(value)
+    ? (value as ProductView)
+    : 'all';
 }
 
 function errorText(error: Error | null | undefined, fallback: string): string {
@@ -181,7 +190,9 @@ function ProductPager({
  */
 export function ProductsPage() {
   const t = useT();
-  const [view, setView] = useState<ProductView>('all');
+  const [view, setView] = useState<ProductView>(() =>
+    readProductViewFromHash(window.location.hash),
+  );
   const [platformId, setPlatformId] = useState('');
   const [keywordId, setKeywordId] = useState('');
   const [query, setQuery] = useState<string | undefined>(undefined);
@@ -523,6 +534,15 @@ export function ProductsPage() {
         </section>
       ) : (
         <>
+          {keywordFacetsQuery.data !== undefined && keywordFacets.length === 0 ? (
+            <KeywordBackfillAlert
+              onCompleted={() => {
+                void keywordFacetsQuery.refetch();
+                void listQuery.refetch();
+              }}
+            />
+          ) : null}
+
           <ProductFilters
             platforms={platforms}
             platformId={platformId}

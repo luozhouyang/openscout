@@ -32,6 +32,7 @@ import { PlatformListingSchema } from '../domain/product.ts';
 import { SellerDetailSchema } from '../domain/seller.ts';
 import {
   CustomerAnalysisSegmentSchema,
+  ProductBackfillKeywordsResultSchema,
   ProductCompetitionAnalysisSchema,
   ProductCompetitorLinkSchema,
   ProductCustomerAnalysisSchema,
@@ -848,6 +849,10 @@ export const IpcMap = {
   'products.listKeywordFacets': {
     input: z.undefined(),
     output: z.array(ProductKeywordFacetSchema),
+  },
+  'products.backfillKeywords': {
+    input: z.object({ dryRun: z.boolean().optional() }).optional(),
+    output: ProductBackfillKeywordsResultSchema,
   },
   'social.listPosts': { input: SocialPostsListInputSchema, output: SocialPostsListResultSchema },
   'social.startCapture': {

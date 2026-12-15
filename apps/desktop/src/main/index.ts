@@ -649,6 +649,7 @@ async function bootstrap(): Promise<void> {
             container.core.productAnalysis.listReviews(productId, options),
           getEntryStrategy: (input) => container.core.entryStrategy.getEntryStrategy(input),
         },
+        backfillKeywords: (input) => container.core.keywordBackfill.backfill(input),
       }),
       sellers: createSellersIpcHandlers({
         sellers: container.core.repositories.sellers,

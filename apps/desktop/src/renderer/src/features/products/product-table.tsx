@@ -199,7 +199,7 @@ export function ProductTable({
                             type="button"
                             variant="link"
                             size="sm"
-                            className="h-auto max-w-full justify-start truncate p-0 text-left font-normal"
+                            className="h-auto max-w-full justify-start p-0 text-left font-normal"
                             title={name}
                             aria-label={t('products.drawer.seller.openAria', { name })}
                             onClick={() => {
@@ -210,7 +210,7 @@ export function ProductTable({
                               });
                             }}
                           >
-                            {name}
+                            <span className="truncate">{name}</span>
                           </Button>
                         );
                       })}

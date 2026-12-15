@@ -76,6 +76,7 @@ import {
 import { createDashboardService, type DashboardService } from './services/dashboard-service.ts';
 import { syncPlatformCatalogue } from './services/platform-catalogue.ts';
 import { EntryStrategyService } from './services/entry-strategy-service.ts';
+import { KeywordBackfillService } from './services/keyword-backfill-service.ts';
 import { ProductAnalysisService } from './services/product-analysis-service.ts';
 import { ProductReportService } from './services/product-report-service.ts';
 import { ProductService } from './services/product-service.ts';
@@ -215,6 +216,7 @@ export interface CoreContainer {
   products: ProductService;
   /** Local-data aggregation behind the dashboard summary. */
   dashboard: DashboardService;
+  keywordBackfill: KeywordBackfillService;
   /** Demand, competition and customer analysis over the product scope. */
   productAnalysis: ProductAnalysisService;
   /** Evidence-backed market entry strategy for a product. */
@@ -401,6 +403,11 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
       sellers: repositories.sellers,
     });
     productServiceRef = productService;
+    const keywordBackfill = new KeywordBackfillService({
+      research: repositories.research,
+      chunks: repositories.collectionChunks,
+      products: productService,
+    });
     // Startup backfill: existing listings get a provisional product so the
     // product workspace is populated on first open. Failures propagate.
     productService.backfillFromListings();
@@ -482,6 +489,7 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
       socialCaptureService,
       products: productService,
       dashboard,
+      keywordBackfill,
       productAnalysis,
       entryStrategy,
       productReports,
