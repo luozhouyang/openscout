@@ -55,6 +55,25 @@ export interface DiscoveryServiceDeps {
     findById(id: string): Keyword | undefined;
   };
   products: { linkDerivedOpportunity(productId: string, opportunityId: string): boolean };
+  trends?:
+    | {
+        getDiscoveryInput(input: { marketId: string; from?: string; to?: string }): {
+          keywordObservations: Array<{
+            keyword: string;
+            observedAt: string;
+            value: number;
+            evidenceId?: string;
+          }>;
+          trendObservations: Array<{
+            keyword: string;
+            observedAt: string;
+            value: number;
+            evidenceId?: string;
+          }>;
+          warnings: string[];
+        };
+      }
+    | undefined;
   runs: {
     save(input: DiscoveryRunSummary): void;
     findLatest(): DiscoveryRunSummary | undefined;
@@ -74,6 +93,8 @@ const WARNING = {
   noClusters: 'no_clusters_formed',
   listingsTruncated: 'listings_truncated',
   listingsWithoutProduct: 'listings_without_product',
+  marketScopeRequiredForTrends: 'market_scope_required_for_trends',
+  marketScopeUnresolved: 'market_scope_unresolved',
 } as const;
 
 function uniqueStrings(values: readonly string[]): string[] {
@@ -205,13 +226,42 @@ export class DiscoveryService {
 
     if (reviews.length === 0) warnings.push(WARNING.reviewsUnavailable);
     if (listingsWithEvidence < listings.length) warnings.push(WARNING.listingsWithoutEvidence);
-    warnings.push(WARNING.missingTrend);
+
+    const marketId =
+      input.marketId === undefined ? undefined : resolveCanonicalMarket(input.marketId)?.id;
+    let keywordObservations: Array<{
+      keyword: string;
+      observedAt: string;
+      value: number;
+      evidenceId?: string;
+    }> = [];
+    let trendObservations: Array<{
+      keyword: string;
+      observedAt: string;
+      value: number;
+      evidenceId?: string;
+    }> = [];
+    if (input.marketId !== undefined && marketId === undefined) {
+      warnings.push(WARNING.marketScopeUnresolved);
+    } else if (marketId === undefined) {
+      warnings.push(WARNING.marketScopeRequiredForTrends);
+    } else if (this.deps.trends === undefined) {
+      warnings.push(WARNING.missingTrend);
+    } else {
+      const discoveryInput = this.deps.trends.getDiscoveryInput({ marketId });
+      keywordObservations = discoveryInput.keywordObservations;
+      trendObservations = discoveryInput.trendObservations;
+      warnings.push(...discoveryInput.warnings);
+      if (keywordObservations.length === 0 && trendObservations.length === 0) {
+        warnings.push(WARNING.missingTrend);
+      }
+    }
 
     const results = discoverProductOpportunities({
       listings: discoveryListings,
       reviews,
-      keywordObservations: [],
-      trendObservations: [],
+      keywordObservations,
+      trendObservations,
       options: {
         ...(input.minClusterSize === undefined ? {} : { minClusterSize: input.minClusterSize }),
         ...(input.similarityThreshold === undefined

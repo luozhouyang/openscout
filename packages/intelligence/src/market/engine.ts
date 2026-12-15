@@ -50,6 +50,8 @@ export interface KeywordObservationInput {
 
   sourceType?: string;
 
+  sourceId?: string;
+
   evidenceIds?: string[];
 }
 
@@ -179,6 +181,7 @@ interface GrowthPoint {
 interface GrowthSeries {
   points: Map<number, GrowthPoint>;
   kinds: Set<ValueKind>;
+  sourceIds: Set<string>;
 }
 
 function plural(count: number, singular: string, pluralForm = `${singular}s`): string {
@@ -311,7 +314,7 @@ function buildGrowthSeries(
 
     let entry = series.get(keywordId);
     if (entry === undefined) {
-      entry = { points: new Map(), kinds: new Set() };
+      entry = { points: new Map(), kinds: new Set(), sourceIds: new Set() };
       series.set(keywordId, entry);
     }
 
@@ -321,6 +324,9 @@ function buildGrowthSeries(
       evidenceIds: observation.evidenceIds ?? [],
     });
     entry.kinds.add(kindValue.kind);
+    if (observation.sourceId !== undefined) {
+      entry.sourceIds.add(observation.sourceId);
+    }
   }
 
   return series;
@@ -428,14 +434,20 @@ export function validateMarket(input: MarketValidationInput): MarketMetrics {
   const growthSeries = buildGrowthSeries(keywordObservations);
   const seriesWithPoints = [...growthSeries.values()].filter((series) => series.points.size > 0);
   const allKinds = new Set<ValueKind>();
+  const allSourceIds = new Set<string>();
   for (const series of seriesWithPoints) {
     for (const kind of series.kinds) {
       allKinds.add(kind);
+    }
+    for (const sourceId of series.sourceIds) {
+      allSourceIds.add(sourceId);
     }
   }
 
   if (allKinds.size > 1) {
     warnings.push('growth rate omitted: mixed value kinds (searchVolume vs trendIndex)');
+  } else if (allSourceIds.size > 1) {
+    warnings.push('growth rate omitted: mixed sources');
   } else {
     const timestamps = seriesWithPoints.flatMap((series) => [...series.points.keys()]);
     if (timestamps.length === 0) {
@@ -502,6 +514,7 @@ export function validateMarket(input: MarketValidationInput): MarketMetrics {
   // --- Seasonality: needs a full year of one consistent series. -------------
   let negativeSeasonality = 0;
   const seasonalityObservations: SeasonalityObservation[] = [];
+  const seasonalitySourceIds = new Set<string>();
 
   for (const observation of keywordObservations) {
     const volume = observation.searchVolume;
@@ -538,6 +551,9 @@ export function validateMarket(input: MarketValidationInput): MarketMetrics {
       ...(observation.sourceType === undefined ? {} : { sourceType: observation.sourceType }),
       ...(observation.evidenceIds === undefined ? {} : { evidenceIds: observation.evidenceIds }),
     });
+    if (observation.sourceId !== undefined) {
+      seasonalitySourceIds.add(observation.sourceId);
+    }
   }
 
   if (negativeSeasonality > 0) {
@@ -547,7 +563,9 @@ export function validateMarket(input: MarketValidationInput): MarketMetrics {
   }
 
   const seasonalityIssue = seasonalityFailureReason(seasonalityObservations);
-  if (seasonalityIssue === undefined) {
+  if (seasonalitySourceIds.size > 1) {
+    warnings.push('seasonality omitted: mixed sources');
+  } else if (seasonalityIssue === undefined) {
     const seasonality = computeSeasonality(seasonalityObservations);
     if (seasonality === undefined) {
       warnings.push('seasonality unavailable: input could not produce a seasonal index');

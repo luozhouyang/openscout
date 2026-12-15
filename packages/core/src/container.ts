@@ -547,6 +547,11 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
     });
     reviewAnalysisServiceRef = reviewAnalysis;
 
+    const keywordTrendService = new KeywordTrendService({
+      keywords: repositories.keywords,
+      ...(options.now === undefined ? {} : { now: () => options.now!().toISOString() }),
+    });
+
     // Product analysis reuses the same deterministic engines as the market
     // pages; the scope keeps only confirmed links and persisted evidence.
     const productAnalysis = new ProductAnalysisService({
@@ -564,6 +569,7 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
       opportunities: repositories.opportunities,
       niches: repositories.niches,
       scoring: opportunityScoring,
+      trends: keywordTrendService,
       ...(containerNowIso === undefined ? {} : { now: containerNowIso }),
       intelligence: {
         validateMarket,
@@ -598,11 +604,6 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
       ...(options.now === undefined ? {} : { now: options.now }),
     });
 
-    const keywordTrendService = new KeywordTrendService({
-      keywords: repositories.keywords,
-      ...(options.now === undefined ? {} : { now: () => options.now!().toISOString() }),
-    });
-
     const discovery = new DiscoveryService({
       listings: repositories.listings,
       observations: repositories.observations,
@@ -610,6 +611,7 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
       niches: repositories.niches,
       opportunities: repositories.opportunities,
       keywords: repositories.keywords,
+      trends: keywordTrendService,
       runs: repositories.discoveryRuns,
       products: {
         linkDerivedOpportunity: (productId, opportunityId) =>

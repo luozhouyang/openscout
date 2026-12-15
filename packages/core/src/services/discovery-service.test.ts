@@ -148,7 +148,7 @@ describe('DiscoveryService', () => {
     expect(first.warnings).toEqual(
       expect.arrayContaining([
         'local_corpus_only',
-        'keyword_and_trend_observations_missing',
+        'market_scope_required_for_trends',
         'reviews_unavailable',
       ]),
     );
@@ -197,6 +197,50 @@ describe('DiscoveryService', () => {
     const none = h.service.discover({ query: 'does-not-exist' });
     expect(none.niches).toEqual([]);
     expect(none.warnings).toContain('no_matching_listings');
+  });
+
+  it('injects market-scoped trend observations and derives a rising direction', () => {
+    const getDiscoveryInput = vi.fn(() => ({
+      keywordObservations: [],
+      trendObservations: [
+        {
+          keyword: 'wall art',
+          observedAt: '2026-01-01T00:00:00.000Z',
+          value: 10,
+          evidenceId: 'ev-trend-1',
+        },
+        {
+          keyword: 'wall art',
+          observedAt: '2026-02-01T00:00:00.000Z',
+          value: 40,
+          evidenceId: 'ev-trend-2',
+        },
+      ],
+      warnings: [],
+    }));
+    const h = harness({ trends: { getDiscoveryInput } });
+
+    const result = h.service.discover({ marketId: 'sg' });
+
+    expect(getDiscoveryInput).toHaveBeenCalledWith({ marketId: 'SG' });
+    expect(result.niches.length).toBeGreaterThan(0);
+    expect(result.niches[0]?.trendDirection).toBe('rising');
+    expect(result.warnings).not.toContain('market_scope_required_for_trends');
+    expect(result.warnings).not.toContain('keyword_and_trend_observations_missing');
+  });
+
+  it('warns instead of querying trends when an explicit market cannot be resolved', () => {
+    const getDiscoveryInput = vi.fn(() => ({
+      keywordObservations: [],
+      trendObservations: [],
+      warnings: [],
+    }));
+    const h = harness({ trends: { getDiscoveryInput } });
+
+    const result = h.service.discover({ marketId: 'ZZ' });
+
+    expect(getDiscoveryInput).not.toHaveBeenCalled();
+    expect(result.warnings).toContain('market_scope_unresolved');
   });
 
   it('reports explicit marketId as scope and does not guess target markets', () => {

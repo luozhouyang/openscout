@@ -302,6 +302,30 @@ describe('validateMarket growth', () => {
     expect(metrics.growthRate).toBeUndefined();
     expect(metrics.warnings).toContain('growth rate excluded 1 keyword with zero baseline');
   });
+
+  it('omits growth and seasonality when observations mix source ids', () => {
+    const result = validateMarket({
+      nicheId: 'n1',
+      market: 'US',
+      period: {
+        start: '2026-01-01T00:00:00.000Z',
+        end: '2026-12-31T00:00:00.000Z',
+      },
+      listings: [],
+      salesEstimates: [],
+      keywordObservations: [
+        { keywordId: 'k1', observedAt: '2026-02-01T00:00:00.000Z', trendIndex: 40, sourceId: 'a' },
+        { keywordId: 'k1', observedAt: '2026-12-01T00:00:00.000Z', trendIndex: 80, sourceId: 'a' },
+        { keywordId: 'k1', observedAt: '2026-02-01T00:00:00.000Z', trendIndex: 40, sourceId: 'b' },
+        { keywordId: 'k1', observedAt: '2026-12-01T00:00:00.000Z', trendIndex: 80, sourceId: 'b' },
+      ],
+      evidenceIds: [],
+      currency: 'USD',
+    });
+    expect(result.growthRate).toBeUndefined();
+    expect(result.seasonality).toBeUndefined();
+    expect(result.warnings.join(' ')).toMatch(/mixed sources/i);
+  });
 });
 
 describe('validateMarket period scoping', () => {

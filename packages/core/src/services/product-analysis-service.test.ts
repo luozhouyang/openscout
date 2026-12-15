@@ -637,6 +637,81 @@ describe('ProductAnalysisService demand analysis', () => {
     ]);
     expect(result.evidenceIds).toContain('ev-l3');
   });
+
+  it('uses the unified trend analysis series when a trend service is wired', async () => {
+    keywordObservations = [
+      {
+        id: 'ko-fallback',
+        keywordId: 'k1',
+        observedAt: '2026-10-01T00:00:00.000Z',
+        searchVolume: 999,
+        sourceId: 'old',
+        evidenceId: 'ev-old',
+      },
+    ];
+    const getAnalysisSeries = vi.fn(() => [
+      {
+        keywordId: 'k1',
+        observedAt: '2026-10-15T00:00:00.000Z',
+        searchVolume: 1200,
+        sourceId: 'manual',
+        sourceType: 'user_provided' as const,
+        evidenceIds: ['ev-k1-new'],
+      },
+      {
+        keywordId: 'k1',
+        observedAt: '2026-09-01T00:00:00.000Z',
+        trendIndex: 60,
+        sourceId: 'manual',
+        sourceType: 'user_provided' as const,
+        evidenceIds: [],
+      },
+    ]);
+    const wired = new ProductAnalysisService({
+      products,
+      links,
+      listings,
+      reviews: new ReviewRepository(handle.db),
+      keywords: keywordPort(),
+      observations,
+      intelligence,
+      trends: { getAnalysisSeries },
+    });
+
+    await wired.getDemandAnalysis({
+      productId: 'p1',
+      market: MARKET,
+      period: PERIOD,
+    });
+
+    expect(getAnalysisSeries).toHaveBeenCalledWith({
+      keywordIds: ['k1'],
+      from: PERIOD.start,
+      to: PERIOD.end,
+    });
+    const call = intelligence.validateMarket.mock.calls.at(0)?.[0];
+    expect(call).toBeDefined();
+    if (call === undefined) {
+      throw new Error('expected the analysis engine to be called');
+    }
+    expect(call.keywordObservations).toEqual([
+      {
+        keywordId: 'k1',
+        observedAt: '2026-10-15T00:00:00.000Z',
+        searchVolume: 1200,
+        sourceId: 'manual',
+        sourceType: 'user_provided',
+        evidenceIds: ['ev-k1-new'],
+      },
+      {
+        keywordId: 'k1',
+        observedAt: '2026-09-01T00:00:00.000Z',
+        trendIndex: 60,
+        sourceId: 'manual',
+        sourceType: 'user_provided',
+      },
+    ]);
+  });
 });
 
 describe('ProductAnalysisService competition analysis', () => {

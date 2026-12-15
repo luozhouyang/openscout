@@ -63,6 +63,7 @@ import {
   scoreCompetitionHhi,
   scoreGrowthRate,
 } from './opportunity-scoring.ts';
+import type { TrendAnalysisPoint } from './keyword-trend-service.ts';
 import type { OpportunityScoringService } from './opportunity-scoring-service.ts';
 import type { ReviewAnalysisService } from './review-analysis-service.ts';
 
@@ -108,6 +109,16 @@ export interface ProductAnalysisDeps {
   scoring?: Pick<OpportunityScoringService, 'replaceProductDimension'> | undefined;
   /** Deterministic clock for assessment timestamps. */
   now?: (() => string) | undefined;
+  /** Unified keyword trend analysis series; absent in lightweight unit tests. */
+  trends?:
+    | {
+        getAnalysisSeries(input: {
+          keywordIds: readonly string[];
+          from?: string;
+          to?: string;
+        }): TrendAnalysisPoint[];
+      }
+    | undefined;
   intelligence: ProductAnalysisIntelligence;
 }
 
@@ -427,17 +438,35 @@ export class ProductAnalysisService {
       };
     });
 
-    const keywordObservations: KeywordObservationInput[] = this.deps.keywords
-      .listObservations(keywordIds)
-      .map((observation) => ({
-        keywordId: observation.keywordId,
-        observedAt: observation.observedAt,
-        ...(observation.searchVolume === undefined
-          ? {}
-          : { searchVolume: observation.searchVolume }),
-        ...(observation.trendIndex === undefined ? {} : { trendIndex: observation.trendIndex }),
-        ...(observation.evidenceId === undefined ? {} : { evidenceIds: [observation.evidenceId] }),
-      }));
+    const analysisSeries = this.deps.trends?.getAnalysisSeries({
+      keywordIds,
+      from: period.start,
+      to: period.end,
+    });
+    const keywordObservations: KeywordObservationInput[] =
+      analysisSeries === undefined
+        ? this.deps.keywords.listObservations(keywordIds).map((observation) => ({
+            keywordId: observation.keywordId,
+            observedAt: observation.observedAt,
+            ...(observation.searchVolume === undefined
+              ? {}
+              : { searchVolume: observation.searchVolume }),
+            ...(observation.trendIndex === undefined
+              ? {}
+              : { trendIndex: observation.trendIndex }),
+            ...(observation.evidenceId === undefined
+              ? {}
+              : { evidenceIds: [observation.evidenceId] }),
+          }))
+        : analysisSeries.map((row) => ({
+            keywordId: row.keywordId,
+            observedAt: row.observedAt,
+            ...(row.searchVolume === undefined ? {} : { searchVolume: row.searchVolume }),
+            ...(row.trendIndex === undefined ? {} : { trendIndex: row.trendIndex }),
+            sourceId: row.sourceId,
+            sourceType: row.sourceType,
+            ...(row.evidenceIds.length === 0 ? {} : { evidenceIds: row.evidenceIds }),
+          }));
 
     const trendPoints = this.deps.keywords.listTrends({ keywordIds }).map((trend) => ({
       keywordId: trend.keywordId,
