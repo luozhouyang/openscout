@@ -8,11 +8,14 @@
 
 export type ReviewSentiment = 'positive' | 'negative' | 'neutral' | 'mixed';
 
-export interface ReviewInput {
+export interface ThemeTextInput {
   id?: string;
   content: string;
-  rating?: number;
   evidenceId?: string;
+}
+
+export interface ReviewInput extends ThemeTextInput {
+  rating?: number;
 }
 
 export interface ReviewTheme {
@@ -372,7 +375,7 @@ function reviewSentiment(review: ReviewInput): Exclude<ReviewSentiment, 'mixed'>
   return textSentiment(review.content);
 }
 
-function evidenceIdFor(review: ReviewInput): string | undefined {
+function evidenceIdFor(review: ThemeTextInput): string | undefined {
   const evidenceId = (review.evidenceId ?? '').trim() || (review.id ?? '').trim();
   return evidenceId.length > 0 ? evidenceId : undefined;
 }
@@ -431,21 +434,24 @@ function positiveInteger(value: number | undefined, fallback: number): number {
 }
 
 /**
- * Extracts repeated, evidence-backed themes from review text.
+ * Extracts repeated, evidence-backed themes from text inputs with an explicit
+ * sentiment resolver.
  *
- * Deterministic: same reviews and options always produce the same ordered list.
+ * Deterministic: same inputs and options always produce the same ordered list.
  * No demographic, age, income or gender attributes are ever derived here.
  */
-export function extractReviewThemes(
-  reviews: readonly ReviewInput[],
+export function extractThemesFromTexts(
+  inputs: readonly ThemeTextInput[],
   options: ThemeExtractionOptions = {},
+  sentimentFor: (input: ThemeTextInput) => Exclude<ReviewSentiment, 'mixed'> = (input) =>
+    textSentiment(input.content),
 ): ReviewTheme[] {
   const minCount = positiveInteger(options.minCount, 2);
   const maxThemes =
     typeof options.maxThemes === 'number' && Number.isFinite(options.maxThemes)
       ? Math.max(0, Math.floor(options.maxThemes))
       : 20;
-  if (maxThemes === 0 || reviews.length === 0) {
+  if (maxThemes === 0 || inputs.length === 0) {
     return [];
   }
 
@@ -460,9 +466,9 @@ export function extractReviewThemes(
   // A review without any evidence id cannot ground a theme; drop it up front so
   // counts, evidence and the minimum-frequency threshold all describe the same
   // grounded review set.
-  const grounded = reviews
+  const grounded = inputs
     .map((review) => ({ review, evidenceId: evidenceIdFor(review) }))
-    .filter((entry): entry is { review: ReviewInput; evidenceId: string } => {
+    .filter((entry): entry is { review: ThemeTextInput; evidenceId: string } => {
       return entry.evidenceId !== undefined;
     });
   if (grounded.length === 0) {
@@ -473,7 +479,7 @@ export function extractReviewThemes(
   const sentiments: Exclude<ReviewSentiment, 'mixed'>[] = [];
 
   grounded.forEach(({ review }, reviewIndex) => {
-    sentiments.push(reviewSentiment(review));
+    sentiments.push(sentimentFor(review));
     const documentUnigrams = new Set<string>();
     const documentBigrams = new Set<string>();
 
@@ -560,4 +566,15 @@ export function extractReviewThemes(
   }
 
   return themes;
+}
+
+/**
+ * Extracts repeated, evidence-backed themes from review text; sentiment comes
+ * from the review rating when present, otherwise from the review lexicon.
+ */
+export function extractReviewThemes(
+  reviews: readonly ReviewInput[],
+  options: ThemeExtractionOptions = {},
+): ReviewTheme[] {
+  return extractThemesFromTexts(reviews, options, reviewSentiment);
 }

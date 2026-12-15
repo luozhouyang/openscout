@@ -101,6 +101,7 @@ export const platformListings = sqliteTable(
     id: text('id').primaryKey(),
     productId: text('product_id'),
     platformId: text('platform_id').notNull(),
+    marketId: text('market_id'),
     externalId: text('external_id').notNull(),
     url: text('url').notNull(),
     title: text('title').notNull(),
@@ -118,6 +119,7 @@ export const platformListings = sqliteTable(
     uniqueIndex('ux_platform_listings_platform_external').on(table.platformId, table.externalId),
     index('idx_platform_listings_product').on(table.productId),
     index('idx_platform_listings_seller').on(table.sellerId),
+    index('idx_platform_listings_market').on(table.marketId),
     index('idx_platform_listings_last_seen').on(table.lastSeenAt),
   ],
 );

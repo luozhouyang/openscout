@@ -1,5 +1,5 @@
 import type { Evidence } from '@product-scout/contracts';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { deduplicateListings } from './deduplication/deduplicator.ts';
 import { matchProducts } from './entity-resolution/product-matcher.ts';
@@ -138,6 +138,26 @@ describe('generateEvidence', () => {
 });
 
 describe('runDataPipeline', () => {
+  it('persists the task marketId on the listing upsert', async () => {
+    const upsert = vi.fn((input) => ({ id: input.id, ...input }));
+    const deps: PipelineDeps = {
+      listings: { upsert },
+      now: '2026-12-07T00:00:00.000Z',
+      marketId: 'US',
+    };
+    await runDataPipeline(
+      {
+        chunkId: 'chunk-market',
+        sourceId: 'etsy',
+        collectedAt: '2026-12-07T00:00:00.000Z',
+        items: [baseRaw],
+      },
+      deps,
+    );
+    expect(upsert).toHaveBeenCalledTimes(1);
+    expect(upsert.mock.calls[0]?.[0]).toMatchObject({ externalId: 'p1', marketId: 'US' });
+  });
+
   it('normalizes, deduplicates and writes through injected ports once per chunk', async () => {
     const listings = new Map<string, { id: string }>();
     const observations: unknown[] = [];

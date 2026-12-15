@@ -13,6 +13,7 @@ import {
   ProductMatchSchema,
   ProductSchema,
 } from './product.ts';
+import { CountryDistributionEntrySchema, SocialThemeEntrySchema } from './customer.ts';
 import { MarketEntryStrategySchema } from './supplier.ts';
 
 export const ProductStatusSchema = z.enum(['provisional', 'confirmed', 'archived']);
@@ -375,6 +376,9 @@ export const ProductCustomerAnalysisSchema = z.object({
   segments: z.array(CustomerAnalysisSegmentSchema),
   painPoints: z.array(z.string()),
   motivations: z.array(z.string()),
+  countryDistribution: z.array(CountryDistributionEntrySchema).default([]),
+  socialThemes: z.array(SocialThemeEntrySchema).default([]),
+  evidenceSource: z.enum(['own_reviews', 'competitor_reviews']).optional(),
   confidence: ConfidenceSchema,
   warnings: z.array(z.string()),
   evidenceIds: z.array(IdSchema),

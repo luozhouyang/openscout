@@ -13,6 +13,11 @@ import type { ListingRecord, ReviewRecord } from '@product-scout/database';
 import { discoverProductOpportunities } from '@product-scout/intelligence';
 import { newId } from '@product-scout/shared';
 
+import {
+  marketMatchesListing,
+  resolveMarketDefinition,
+  type MarketDefinition,
+} from '../market/market-matching.ts';
 import { buildOpportunityScoreDraft } from './opportunity-scoring.ts';
 import {
   persistOpportunityDrafts,
@@ -85,6 +90,28 @@ function uniqueStrings(values: readonly string[]): string[] {
 
 function cleanKeywords(values: readonly string[]): string[] {
   return uniqueStrings(values).filter((term) => term.length >= 3 && !/^\d+$/.test(term));
+}
+
+type ResolvedMarket = MarketDefinition & { id: string };
+
+/**
+ * Appends a resolved market unless an alias (for example GB/UK) already
+ * represents the same market. Only definitions from MARKET_DEFINITIONS are
+ * accepted; unknown ids contribute no market attribution.
+ */
+function addResolvedMarket(markets: ResolvedMarket[], candidate: ResolvedMarket): void {
+  const duplicate = markets.some(
+    (existing) =>
+      marketMatchesListing({ marketId: candidate.id, currency: candidate.currency }, existing) ===
+      'matched',
+  );
+  if (!duplicate) {
+    markets.push(candidate);
+  }
+}
+
+function resolveCanonicalMarket(raw: string | undefined): ResolvedMarket | undefined {
+  return resolveMarketDefinition(raw);
 }
 
 function deterministicId(
@@ -197,7 +224,11 @@ export class DiscoveryService {
     // Entity identity only depends on the platforms of the cluster listings plus
     // the normalized niche name; query/market/filters stay run scope metadata so
     // rerunning with different filters updates the same niche and opportunity.
-    const markets = input.marketId === undefined ? [] : [input.marketId.trim().toUpperCase()];
+    // Explicit market attribution comes only from canonical definitions; an
+    // unknown input id stays visible in raw scope for audit but is never turned
+    // into a fabricated target market. Unknown listing ids are ignored too.
+    const explicitMarket = resolveCanonicalMarket(input.marketId);
+    const markets = explicitMarket === undefined ? [] : [explicitMarket.id];
     const platforms = uniqueStrings(listings.map((listing) => listing.platformId));
 
     const prepared = results.map((result) => {
@@ -221,6 +252,17 @@ export class DiscoveryService {
         dimensions: {},
       });
       const listingIds = uniqueStrings(result.listingIds);
+      const resolvedMarkets: ResolvedMarket[] = [];
+      if (explicitMarket !== undefined) {
+        addResolvedMarket(resolvedMarkets, explicitMarket);
+      }
+      for (const listingId of listingIds) {
+        const definition = resolveCanonicalMarket(listingById.get(listingId)?.marketId);
+        if (definition !== undefined) {
+          addResolvedMarket(resolvedMarkets, definition);
+        }
+      }
+      const resultMarkets = resolvedMarkets.map((definition) => definition.id);
       const productIds = uniqueStrings(
         listingIds
           .map((listingId) => listingById.get(listingId)?.productId)
@@ -235,6 +277,7 @@ export class DiscoveryService {
         scored,
         listingIds,
         productIds,
+        resultMarkets,
       };
     });
 
@@ -256,7 +299,7 @@ export class DiscoveryService {
             description: entry.result.opportunityHypothesis,
             status: 'candidate',
             confidence: entry.result.confidence,
-            targetMarkets: markets,
+            targetMarkets: entry.resultMarkets,
             platforms,
             ...(entry.scored.score === undefined ? {} : { score: entry.scored.score }),
             scores: entry.scored.scoreDrafts,
@@ -269,7 +312,7 @@ export class DiscoveryService {
             id: entry.id,
             name: entry.result.nicheName,
             description: entry.result.opportunityHypothesis,
-            marketIds: markets,
+            marketIds: entry.resultMarkets,
             keywords: entry.keywords,
             listingIds: entry.listingIds,
           })),

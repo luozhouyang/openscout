@@ -285,6 +285,10 @@ export const zh: Record<string, string> = {
     '部分关键词未标记市场，无法与所选市场匹配，已排除。',
   'detail.analysis.warning.competitorsMissing': '确认竞品 Listing 后才能进行竞争分析',
   'detail.analysis.warning.reviewsMissing': '采集自有评论后才能进行客户分析',
+  'detail.analysis.warning.customerCompetitorCohort':
+    '暂无自有评论；客户分析改用已确认竞品评论作为独立对照 cohort，不混合两种来源。',
+  'detail.analysis.warning.socialCommentsIncluded':
+    '已纳入社媒评论主题并单独标注来源；不从中推断人口属性或评分。',
   'detail.analysis.warning.reviewsWithoutEvidence': '部分评论没有证据 ID，无法支撑主题，已排除。',
   'detail.analysis.warning.priceSignalsMissing': '尚无已存储的价格信号，价格敏感度保持未知。',
   'detail.analysis.warning.marketCurrencyMismatch':
@@ -350,18 +354,33 @@ export const zh: Record<string, string> = {
   'detail.analysis.competition.differentiation.title': '差异化机会',
   'detail.analysis.competition.differentiation.description': '来自竞品分析的差异化方向。',
   'detail.analysis.competition.differentiation.empty': '暂无差异化机会',
-  'detail.analysis.customer.empty.title': '暂无自有评论',
+  'detail.analysis.customer.empty.title': '暂无可分析评论',
   'detail.analysis.customer.empty.description':
-    '客户分析只使用自有评论与已确认关键词；采集自有评论后再试。',
+    '客户分析使用自有评论与已确认关键词；无自有评论时回退到已确认竞品评论并单独标注来源。',
+  'detail.analysis.customer.source.label': '证据来源',
+  'detail.analysis.customer.source.own_reviews': '自有评论',
+  'detail.analysis.customer.source.competitor_reviews': '竞品评论（独立对照）',
+  'detail.analysis.customer.countries.title': '评论者国家分布',
+  'detail.analysis.customer.countries.description':
+    '按评论条数统计留下评论者的国家字段；这是评论者分布，不代表买家全量。',
+  'detail.analysis.customer.countries.empty': '暂无国家分布（评论未提供国家信息）',
+  'detail.analysis.customer.countries.count': '{count} 条评论',
+  'detail.analysis.customer.socialThemes.title': '社媒评论主题',
+  'detail.analysis.customer.socialThemes.description':
+    '来自已关联社媒帖子评论的独立主题，不混入评论主题统计。',
+  'detail.analysis.customer.socialThemes.count': '{count} 条评论',
+  'detail.analysis.customer.socialThemes.sourceNote':
+    '来源：社媒评论（独立来源）；不从中推断人口属性或评分。',
   'detail.analysis.customer.segmentsCount': '客户细分',
   'detail.analysis.customer.segmentsCountDetail': '有证据支撑的客户细分数量。',
   'detail.analysis.customer.confidence': '置信度',
   'detail.analysis.customer.confidenceDetail': '客户细分的最高置信度。',
   'detail.analysis.customer.segments.title': '客户细分',
-  'detail.analysis.customer.segments.description': '来自自有评论主题与已确认关键词。',
+  'detail.analysis.customer.segments.description':
+    '来自当前分析证据来源（自有评论或竞品评论对照）的主题与已确认关键词。',
   'detail.analysis.customer.segments.empty': '暂无客户细分',
   'detail.analysis.customer.painPoints.title': '痛点',
-  'detail.analysis.customer.painPoints.description': '评论中重复出现的痛点。',
+  'detail.analysis.customer.painPoints.description': '当前分析证据来源的评论中重复出现的痛点。',
   'detail.analysis.customer.painPoints.empty': '暂无痛点',
   'detail.analysis.customer.motivations.title': '购买动机',
   'detail.analysis.customer.motivations.description': '评论中重复出现的购买动机。',
@@ -801,6 +820,10 @@ export const en: Record<string, string> = {
   'detail.analysis.warning.competitorsMissing':
     'Confirm competitor listings to enable competition analysis',
   'detail.analysis.warning.reviewsMissing': 'Collect own reviews to enable customer analysis',
+  'detail.analysis.warning.customerCompetitorCohort':
+    'No own reviews are available; customer analysis uses confirmed competitor reviews as a separate cohort instead of mixing sources.',
+  'detail.analysis.warning.socialCommentsIncluded':
+    'Social comment themes were included as a separate source; no demographics or ratings are inferred from them.',
   'detail.analysis.warning.reviewsWithoutEvidence':
     'Some reviews carry no evidence id and cannot ground a theme; they were excluded.',
   'detail.analysis.warning.priceSignalsMissing':
@@ -872,19 +895,35 @@ export const en: Record<string, string> = {
   'detail.analysis.competition.differentiation.description':
     'Differentiation directions from the competition analysis.',
   'detail.analysis.competition.differentiation.empty': 'No differentiation opportunities yet',
-  'detail.analysis.customer.empty.title': 'No own reviews yet',
+  'detail.analysis.customer.empty.title': 'No reviews to analyze yet',
   'detail.analysis.customer.empty.description':
-    'Customer analysis uses only own reviews and confirmed keywords; collect own reviews and try again.',
+    'Customer analysis uses own reviews and confirmed keywords; without own reviews it falls back to confirmed competitor reviews with a separate source label.',
+  'detail.analysis.customer.source.label': 'Evidence source',
+  'detail.analysis.customer.source.own_reviews': 'Own reviews',
+  'detail.analysis.customer.source.competitor_reviews': 'Competitor reviews (separate cohort)',
+  'detail.analysis.customer.countries.title': 'Reviewer country distribution',
+  'detail.analysis.customer.countries.description':
+    'Counts review rows by normalized reviewer country; this is the reviewer distribution, not all buyers.',
+  'detail.analysis.customer.countries.empty':
+    'No country distribution yet (reviews carry no country information)',
+  'detail.analysis.customer.countries.count': '{count} reviews',
+  'detail.analysis.customer.socialThemes.title': 'Social comment themes',
+  'detail.analysis.customer.socialThemes.description':
+    'Separate themes extracted from comments on linked social posts, not mixed into review theme counts.',
+  'detail.analysis.customer.socialThemes.count': '{count} comments',
+  'detail.analysis.customer.socialThemes.sourceNote':
+    'Source: social comments (separate source); no demographics or ratings are inferred from them.',
   'detail.analysis.customer.segmentsCount': 'Segments',
   'detail.analysis.customer.segmentsCountDetail': 'Evidence-backed customer segments.',
   'detail.analysis.customer.confidence': 'Confidence',
   'detail.analysis.customer.confidenceDetail': 'Highest confidence across customer segments.',
   'detail.analysis.customer.segments.title': 'Customer segments',
   'detail.analysis.customer.segments.description':
-    'Derived from own review themes and confirmed keywords.',
+    'Derived from themes of the selected evidence source (own or competitor-cohort reviews) and confirmed keywords.',
   'detail.analysis.customer.segments.empty': 'No customer segments yet',
   'detail.analysis.customer.painPoints.title': 'Pain points',
-  'detail.analysis.customer.painPoints.description': 'Pain points repeated across reviews.',
+  'detail.analysis.customer.painPoints.description':
+    'Pain points repeated across reviews from the selected evidence source.',
   'detail.analysis.customer.painPoints.empty': 'No pain points yet',
   'detail.analysis.customer.motivations.title': 'Purchase motivations',
   'detail.analysis.customer.motivations.description':

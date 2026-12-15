@@ -352,6 +352,41 @@ describe('CollectionService', () => {
     });
   });
 
+  it('persists task.input.marketId on ingested listings end-to-end', async () => {
+    const task = await service.createTask({
+      goal: 'wall art',
+      platforms: ['etsy'],
+      marketId: 'SG',
+    });
+    await service.handleResult(payload({ taskId: `${task.id}::etsy` }));
+
+    const tagged = new ListingRepository(handle.db).findByPlatformExternalId('etsy', '123');
+    expect(tagged?.marketId).toBe('SG');
+    const row = handle.sqlite
+      .prepare(
+        "SELECT market_id FROM platform_listings WHERE platform_id = 'etsy' AND external_id = '123'",
+      )
+      .get() as { market_id: string | null };
+    expect(row.market_id).toBe('SG');
+
+    const untaggedTask = await service.createTask({ goal: 'wall art', platforms: ['etsy'] });
+    await service.handleResult(
+      payload({
+        taskId: `${untaggedTask.id}::etsy`,
+        records: [
+          {
+            externalId: '456',
+            title: 'Wall art 2',
+            url: 'https://www.etsy.com/listing/456',
+          },
+        ],
+      }),
+    );
+    const untagged = new ListingRepository(handle.db).findByPlatformExternalId('etsy', '456');
+    expect(untagged).toBeDefined();
+    expect(untagged?.marketId).toBeUndefined();
+  });
+
   it('does not treat a link capture as a keyword source', async () => {
     const onListingsIngested = vi.fn();
     const link = new CollectionService({

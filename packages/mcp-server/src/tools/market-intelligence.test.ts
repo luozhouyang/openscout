@@ -3,6 +3,51 @@ import { describe, expect, it } from 'vitest';
 import { createToolRegistry } from './index.ts';
 import { createFakeServices, testListing, testObservation } from '../testing.ts';
 
+describe('market-scoped competition', () => {
+  it('filters listings by marketId and reports not_found for another market', async () => {
+    const { marketId: _ignored, ...legacyListing } = testListing;
+    const canadaListing = {
+      ...testListing,
+      id: 'l2',
+      marketId: 'CA',
+      currency: 'CAD',
+      title: 'Botanical Wall Art Print CA',
+    };
+    const legacyCanadaListing = { ...legacyListing, id: 'l3', currency: 'CAD' };
+    const services = createFakeServices({
+      listings: {
+        findById: (id) => (id === testListing.id ? testListing : undefined),
+        search: () => [testListing, canadaListing, legacyCanadaListing],
+      },
+    });
+    const registry = createToolRegistry(services);
+    const canada = (await registry.call(
+      'analyze_competition',
+      { query: 'wall art', market: 'CA' },
+      {},
+    )) as {
+      status: string;
+      listingCount: number;
+      warnings?: string[];
+    };
+    expect(canada.status).toBe('ok');
+    // CA-tagged listings plus unmarked legacy CAD rows fall back by currency,
+    // matching the desktop market handler; USD listings are not mixed in.
+    expect(canada.listingCount).toBe(2);
+    expect(canada.warnings?.join(' ')).toContain('currency fallback');
+    const germany = (await registry.call(
+      'analyze_competition',
+      { query: 'wall art', market: 'DE' },
+      {},
+    )) as {
+      status: string;
+      warnings: string[];
+    };
+    expect(germany.status).toBe('not_found');
+    expect(germany.warnings.join(' ')).toContain('no listings tagged with market DE');
+  });
+});
+
 describe('market-intelligence observation growth proxy', () => {
   it('returns insufficient_data with the observation proxy warning when only one timestamp exists', async () => {
     const registry = createToolRegistry(createFakeServices());
@@ -67,6 +112,82 @@ describe('market-intelligence observation growth proxy', () => {
     expect(result.warnings.join(' ')).toContain('listing-observation proxy');
     expect(result.evidenceIds).toEqual(expect.arrayContaining(['ev-g1', 'ev-g2']));
     expect(services.runs.artifacts.at(0)?.kind).toBe('market');
+  });
+
+  it('scopes observed growth to the requested market', async () => {
+    const sgListing = {
+      ...testListing,
+      id: 'l-sg',
+      marketId: 'SG',
+      currency: 'SGD',
+      title: 'Botanical Wall Art Print SG',
+    };
+    const observationsFor: Record<
+      string,
+      Array<{ id: string; observedAt: string; reviewCount: number; evidenceId: string }>
+    > = {
+      l1: [
+        {
+          id: 'ous-1',
+          observedAt: '2026-12-01T00:00:00.000Z',
+          reviewCount: 100,
+          evidenceId: 'ev-us-1',
+        },
+        {
+          id: 'ous-2',
+          observedAt: '2026-12-11T00:00:00.000Z',
+          reviewCount: 150,
+          evidenceId: 'ev-us-2',
+        },
+      ],
+      'l-sg': [
+        {
+          id: 'osg-1',
+          observedAt: '2026-12-01T00:00:00.000Z',
+          reviewCount: 10,
+          evidenceId: 'ev-sg-1',
+        },
+        {
+          id: 'osg-2',
+          observedAt: '2026-12-11T00:00:00.000Z',
+          reviewCount: 20,
+          evidenceId: 'ev-sg-2',
+        },
+      ],
+    };
+    const services = createFakeServices({
+      listings: {
+        findById: (id) =>
+          id === testListing.id ? testListing : id === 'l-sg' ? sgListing : undefined,
+        search: () => [testListing, sgListing],
+      },
+      observations: {
+        listByListing: (listingId) =>
+          (observationsFor[listingId] ?? []).map((observation) => ({
+            ...testObservation,
+            ...observation,
+            listingId,
+          })),
+        latestForListing: (listingId) => {
+          const rows = observationsFor[listingId] ?? [];
+          const last = rows[rows.length - 1];
+          return last === undefined ? undefined : { ...testObservation, ...last, listingId };
+        },
+      },
+    });
+    const result = (await createToolRegistry(services).call(
+      'analyze_market_growth',
+      {
+        query: 'wall art',
+        market: 'SG',
+        period: { start: '2026-12-01T00:00:00.000Z', end: '2026-12-31T00:00:00.000Z' },
+      },
+      {},
+    )) as { status: string; warnings: string[]; evidenceIds: string[] };
+    expect(result.status).toBe('ok');
+    expect(result.evidenceIds).toEqual(expect.arrayContaining(['ev-sg-1', 'ev-sg-2']));
+    expect(result.evidenceIds).not.toContain('ev-us-1');
+    expect(result.evidenceIds).not.toContain('ev-us-2');
   });
 
   it('returns not_found with the market filter when no listings match', async () => {

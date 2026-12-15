@@ -11,6 +11,7 @@ export interface UpsertListingInput {
   id: string;
   productId?: string | undefined;
   platformId: string;
+  marketId?: string | undefined;
   externalId: string;
   url: string;
   title: string;
@@ -29,6 +30,7 @@ export interface ListingRecord {
   id: string;
   productId?: string | undefined;
   platformId: string;
+  marketId?: string | undefined;
   externalId: string;
   url: string;
   title: string;
@@ -74,6 +76,7 @@ interface RawListingRow {
   id: string;
   product_id: string | null;
   platform_id: string;
+  market_id: string | null;
   external_id: string;
   url: string;
   title: string;
@@ -109,6 +112,7 @@ export class ListingRepository {
           price: values.price,
           currency: values.currency,
           sellerId: values.sellerId,
+          marketId: sql`COALESCE(excluded.market_id, ${platformListings.marketId})`,
           category: values.category,
           imageUrlsJson: values.imageUrlsJson,
           attributesJson: values.attributesJson,
@@ -295,6 +299,7 @@ function toValues(input: UpsertListingInput) {
     id: input.id,
     productId: input.productId ?? null,
     platformId: input.platformId,
+    marketId: input.marketId ?? null,
     externalId: input.externalId,
     url: input.url,
     title: input.title,
@@ -315,6 +320,7 @@ function toRecord(row: ListingRow): ListingRecord {
     id: row.id,
     productId: row.productId ?? undefined,
     platformId: row.platformId,
+    marketId: row.marketId ?? undefined,
     externalId: row.externalId,
     url: row.url,
     title: row.title,
@@ -335,6 +341,7 @@ function toRawRecord(row: RawListingRow): ListingRecord {
     id: row.id,
     productId: row.product_id ?? undefined,
     platformId: row.platform_id,
+    marketId: row.market_id ?? undefined,
     externalId: row.external_id,
     url: row.url,
     title: row.title,

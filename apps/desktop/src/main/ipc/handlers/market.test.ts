@@ -16,10 +16,10 @@ import {
 } from './market';
 
 const LISTINGS: MarketListing[] = [
-  { id: 'l1', price: 10, currency: 'USD', sellerId: 's1' },
-  { id: 'l2', price: 20, currency: 'USD', sellerId: 's1' },
-  { id: 'l3', price: 30, currency: 'USD', sellerId: 's2' },
-  { id: 'l4', price: 40, currency: 'EUR', sellerId: 's3' },
+  { id: 'l1', price: 10, currency: 'USD', sellerId: 's1', marketId: 'US', platformId: 'etsy' },
+  { id: 'l2', price: 20, currency: 'USD', sellerId: 's1', marketId: 'US', platformId: 'etsy' },
+  { id: 'l3', price: 30, currency: 'USD', sellerId: 's2', marketId: 'US', platformId: 'etsy' },
+  { id: 'l4', price: 40, currency: 'EUR', sellerId: 's3', marketId: 'DE', platformId: 'etsy' },
 ];
 
 const NO_KEYWORDS: MarketKeywordSource = {
@@ -193,7 +193,14 @@ describe('market.getOverview', () => {
       language: 'en',
     });
     const overview = await handlersWith([
-      { id: 'sg-1', price: 12, currency: 'SGD', sellerId: 's1' },
+      {
+        id: 'sg-1',
+        price: 12,
+        currency: 'SGD',
+        sellerId: 's1',
+        marketId: 'SG',
+        platformId: 'etsy',
+      },
     ])['market.getOverview']({ marketId: 'SG' });
     expect(overview.available).toBe(true);
     expect(overview.listingCount).toBe(1);
@@ -216,6 +223,67 @@ describe('market.getOverview', () => {
     expect(overview.keywordCount).toBe(0);
     expect(overview.warnings.map((warning) => warning.message).join(' ')).toMatch(
       /No keywords are persisted; keywordCount is 0/,
+    );
+  });
+
+  it('supports SG/SGD explicitly and separates SGD rows from USD', async () => {
+    const listings: MarketListing[] = [
+      {
+        id: 'sg-1',
+        price: 12,
+        currency: 'SGD',
+        sellerId: 's1',
+        marketId: 'SG',
+        platformId: 'etsy',
+      },
+      { id: 'sg-legacy', price: 15, currency: 'SGD', sellerId: 's2', platformId: 'etsy' },
+      {
+        id: 'us-1',
+        price: 30,
+        currency: 'USD',
+        sellerId: 's3',
+        marketId: 'US',
+        platformId: 'etsy',
+      },
+    ];
+    const overview = await handlersWith(listings)['market.getOverview']({ marketId: 'SG' });
+    expect(overview.listingCount).toBe(2);
+    expect(overview.warnings.map((warning) => warning.code)).toContain(
+      'overview.legacyCurrencyFallback',
+    );
+    const us = await handlersWith(listings)['market.getOverview']({ marketId: 'US' });
+    expect(us.listingCount).toBe(1);
+  });
+
+  it('filters listings by marketId and keeps legacy untagged USD rows with a warning', async () => {
+    const listings: MarketListing[] = [
+      {
+        id: 'us-1',
+        price: 10,
+        currency: 'USD',
+        sellerId: 's1',
+        marketId: 'US',
+        platformId: 'etsy',
+      },
+      {
+        id: 'ca-1',
+        price: 20,
+        currency: 'USD',
+        sellerId: 's2',
+        marketId: 'CA',
+        platformId: 'etsy',
+      },
+      { id: 'legacy-1', price: 30, currency: 'USD', sellerId: 's3', platformId: 'etsy' },
+    ];
+    const overview = await handlersWith(listings)['market.getOverview']({ marketId: 'US' });
+    expect(overview.listingCount).toBe(2);
+    expect(overview.warnings.map((warning) => warning.code)).toContain(
+      'overview.legacyCurrencyFallback',
+    );
+    const competition = await handlersWith(listings)['market.getCompetition']({ marketId: 'US' });
+    expect(competition.competitorCount).toBe(2);
+    expect(competition.warnings.map((warning) => warning.code)).toContain(
+      'competition.legacyCurrencyFallback',
     );
   });
 
@@ -387,11 +455,55 @@ describe('market.getCustomer', () => {
       segments: [],
       painPoints: [],
       motivations: [],
+      countryDistribution: [],
       confidence: 0,
     });
     expect(customer.warnings.map((warning) => warning.message).join(' ')).toMatch(
       /No persisted reviews/,
     );
+    expect(customer.warnings.map((warning) => warning.code)).toContain(
+      'customer.reviewerDistribution',
+    );
+  });
+
+  it('reports normalized reviewer country distribution and marks it as reviewer-only', async () => {
+    const customer = await handlersWith(LISTINGS, {
+      reviews: reviewsSource([
+        {
+          id: 'r1',
+          rating: 5,
+          content: 'Soft and warm material',
+          country: 'United Kingdom',
+          evidenceId: 'ev-1',
+        },
+        {
+          id: 'r2',
+          rating: 4,
+          content: 'Soft and warm gift',
+          country: 'uk',
+          evidenceId: 'ev-2',
+        },
+      ]),
+    })['market.getCustomer']({ marketId: 'US' });
+
+    expect(CustomerAnalysisSchema.parse(customer)).toEqual(customer);
+    expect(customer.countryDistribution).toEqual([
+      { country: 'GB', count: 2, evidenceIds: ['ev-1', 'ev-2'] },
+    ]);
+    const codes = customer.warnings.map((warning) => warning.code);
+    expect(codes).toContain('customer.reviewerDistribution');
+    expect(codes).not.toContain('customer.countryDistributionUnavailable');
+  });
+
+  it('warns when reviews exist but carry no normalizable country', async () => {
+    const customer = await handlersWith(LISTINGS, {
+      reviews: reviewsSource(REVIEWS),
+    })['market.getCustomer']({ marketId: 'US' });
+
+    expect(customer.countryDistribution).toEqual([]);
+    const codes = customer.warnings.map((warning) => warning.code);
+    expect(codes).toContain('customer.countryDistributionUnavailable');
+    expect(codes).toContain('customer.reviewerDistribution');
   });
 
   it('does not invent themes from reviews without evidence ids', async () => {

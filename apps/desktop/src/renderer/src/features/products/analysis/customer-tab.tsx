@@ -76,13 +76,24 @@ export function CustomerTab({ productId, marketId }: CustomerTabProps) {
       );
     }
 
+    const countryDistribution = data.countryDistribution ?? [];
+    const socialThemes = data.socialThemes ?? [];
     const hasData =
-      data.status !== 'insufficient_data' &&
-      (data.segments.length > 0 || data.painPoints.length > 0 || data.motivations.length > 0);
+      data.segments.length > 0 ||
+      data.painPoints.length > 0 ||
+      data.motivations.length > 0 ||
+      countryDistribution.length > 0 ||
+      socialThemes.length > 0;
 
     return (
       <>
         <AnalysisWarnings warnings={data.warnings} relevantCodes={CUSTOMER_WARNING_CODES} />
+        {data.evidenceSource === undefined ? null : (
+          <p className="text-xs text-muted-foreground">
+            {t('products.detail.analysis.customer.source.label')}:{' '}
+            {t(`products.detail.analysis.customer.source.${data.evidenceSource}`)}
+          </p>
+        )}
         {!hasData ? (
           <EmptyState
             title={t('products.detail.analysis.customer.empty.title')}
@@ -136,6 +147,73 @@ export function CustomerTab({ productId, marketId }: CustomerTabProps) {
             </Card>
 
             <div className="grid gap-4 lg:grid-cols-2">
+              <Card size="sm">
+                <CardHeader>
+                  <CardTitle role="heading" aria-level={2}>
+                    {t('products.detail.analysis.customer.countries.title')}
+                  </CardTitle>
+                  <CardDescription>
+                    {t('products.detail.analysis.customer.countries.description')}
+                  </CardDescription>
+                </CardHeader>
+                <CardContent>
+                  {countryDistribution.length === 0 ? (
+                    <p className="text-sm text-muted-foreground">
+                      {t('products.detail.analysis.customer.countries.empty')}
+                    </p>
+                  ) : (
+                    <ul className="flex flex-col gap-2 text-sm">
+                      {countryDistribution.map((entry) => (
+                        <li
+                          key={entry.country}
+                          className="flex items-center justify-between border-b border-border pb-2 last:border-0 last:pb-0"
+                        >
+                          <span className="font-medium text-foreground">{entry.country}</span>
+                          <span className="tabular-nums text-muted-foreground">
+                            {t('products.detail.analysis.customer.countries.count', {
+                              count: entry.count,
+                            })}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </CardContent>
+              </Card>
+
+              {socialThemes.length > 0 ? (
+                <Card size="sm">
+                  <CardHeader>
+                    <CardTitle role="heading" aria-level={2}>
+                      {t('products.detail.analysis.customer.socialThemes.title')}
+                    </CardTitle>
+                    <CardDescription>
+                      {t('products.detail.analysis.customer.socialThemes.description')}
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent className="flex flex-col gap-2">
+                    <ul className="flex flex-col gap-2 text-sm">
+                      {socialThemes.map((entry, index) => (
+                        <li
+                          key={`${index}:${entry.theme}`}
+                          className="flex items-center justify-between border-b border-border pb-2 last:border-0 last:pb-0"
+                        >
+                          <span className="font-medium text-foreground">{entry.theme}</span>
+                          <span className="tabular-nums text-muted-foreground">
+                            {t('products.detail.analysis.customer.socialThemes.count', {
+                              count: entry.count,
+                            })}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                    <p className="text-xs text-muted-foreground">
+                      {t('products.detail.analysis.customer.socialThemes.sourceNote')}
+                    </p>
+                  </CardContent>
+                </Card>
+              ) : null}
+
               <Card size="sm">
                 <CardHeader>
                   <CardTitle role="heading" aria-level={2}>

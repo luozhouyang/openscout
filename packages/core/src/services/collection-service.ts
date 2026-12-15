@@ -1278,6 +1278,7 @@ export class CollectionService {
     }
 
     const taskBefore = this.taskStore.getTask(researchTaskId);
+    const taskMarketId = taskBefore?.input.marketId;
     // A user-assisted session can finish (done marker) before every retried
     // batch was acknowledged. Those late chunks were accepted for replay, so
     // they must still reach the pipeline; the raw-chunk unique index keeps a
@@ -1355,6 +1356,7 @@ export class CollectionService {
       items,
       reviews,
       sellersOrUndefined,
+      taskMarketId,
     );
 
     if (lateSessionChunk) {
@@ -1438,6 +1440,7 @@ export class CollectionService {
     items: AdapterListing[],
     reviews?: PipelineRawReview[],
     sellers?: PipelineSellerDetail[],
+    marketId?: string,
   ): Promise<PipelineResult> {
     const pageIndex = result.pageIndex ?? 0;
     const chunkIndex = result.chunkIndex ?? 0;
@@ -1455,7 +1458,7 @@ export class CollectionService {
           sourceId: result.platform,
           collectedAt: result.extractedAt,
         },
-        this.pipelineDependencies(result.platform, result.extractedAt),
+        this.pipelineDependencies(result.platform, result.extractedAt, marketId),
       );
       this.chunks.markProcessed(extensionTask, pageIndex, chunkIndex, this.timestamp());
       sqlite.exec('COMMIT');
@@ -1879,7 +1882,7 @@ export class CollectionService {
     return row?.count ?? 0;
   }
 
-  private pipelineDependencies(sourceId: string, now: string): PipelineDeps {
+  private pipelineDependencies(sourceId: string, now: string, marketId?: string): PipelineDeps {
     const db = this.database.db;
     const listings = new ListingRepository(db);
     const observations = new ObservationRepository(db);
@@ -1888,6 +1891,7 @@ export class CollectionService {
     const matches = new MatchRepository(db);
 
     return {
+      ...(marketId === undefined ? {} : { marketId }),
       listings: {
         upsert: (input) => listings.upsert(input),
         findByPlatformExternalId: (platform, externalId) =>

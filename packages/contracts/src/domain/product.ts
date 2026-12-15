@@ -43,6 +43,7 @@ export const PlatformListingSchema = z.object({
   id: IdSchema,
   productId: IdSchema.optional(),
   platform: z.string().min(1),
+  marketId: z.string().min(1).max(16).optional(),
   externalId: z.string().min(1),
   url: UrlSchema,
   title: z.string().min(1),
