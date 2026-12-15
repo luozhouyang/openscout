@@ -1,5 +1,4 @@
 import { Badge } from '@product-scout/ui/components/badge';
-import { Button } from '@product-scout/ui/components/button';
 import {
   Card,
   CardContent,
@@ -17,6 +16,8 @@ import type { ReactNode } from 'react';
 
 import { EmptyState } from '../../components/empty-state';
 import { useT } from '../../i18n';
+import { EvidenceButton } from '../evidence/evidence-button';
+import type { EvidenceDrawerItem } from '../evidence/evidence-drawer';
 import { OpportunityCard } from './opportunity-card';
 
 const DEFAULT_MISSING_LABEL = '数据不足';
@@ -78,14 +79,12 @@ function Metric({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function EvidenceButton({
+function DimensionEvidenceButton({
   dimension,
   evidence,
-  onEvidence,
 }: {
   dimension: OpportunityDimension;
   evidence: OpportunityDetail['evidence'];
-  onEvidence: ((evidenceId: string) => void) | undefined;
 }) {
   const t = useT();
   const label = t(DIMENSION_KEYS[dimension]);
@@ -93,39 +92,28 @@ function EvidenceButton({
 
   if (linked.length === 0) {
     return (
-      <Button
-        variant="outline"
+      <EvidenceButton
+        items={[]}
         size="xs"
-        disabled
-        aria-label={t('discovery.tabs.evidence.noneLinkedAria', { label })}
+        ariaLabel={t('discovery.tabs.evidence.noneLinkedAria', { label })}
         title={t('discovery.tabs.evidence.noneLinkedTitle', { label })}
-      >
-        {t('discovery.tabs.evidence.button')}
-      </Button>
+      />
     );
   }
 
+  const items: EvidenceDrawerItem[] = linked.map((entry) => ({
+    evidenceId: entry.evidenceId,
+    context: `${label} · ${t('discovery.tabs.evidence.weight', {
+      weight: formatPercent(entry.weight),
+    })}`,
+  }));
+
   return (
-    <span className="flex flex-wrap gap-1">
-      {linked.map((entry) => (
-        <Button
-          key={`${entry.evidenceId}:${entry.dimension}`}
-          variant="outline"
-          size="xs"
-          disabled={onEvidence === undefined}
-          aria-label={t('discovery.tabs.evidence.forAria', {
-            label,
-            id: entry.evidenceId,
-          })}
-          title={t('discovery.tabs.evidence.weight', { weight: formatPercent(entry.weight) })}
-          onClick={() => {
-            onEvidence?.(entry.evidenceId);
-          }}
-        >
-          {t('discovery.tabs.evidence.button')}
-        </Button>
-      ))}
-    </span>
+    <EvidenceButton
+      items={items}
+      size="xs"
+      ariaLabel={`${label} ${t('discovery.tabs.evidence.button')}`}
+    />
   );
 }
 
@@ -139,13 +127,11 @@ function DimensionList({
   score,
   evidence,
   assessments,
-  onEvidence,
 }: {
   dimensions: readonly OpportunityDimension[];
   score: OpportunityScore | undefined;
   evidence: OpportunityDetail['evidence'];
   assessments?: OpportunityDetail['dimensionAssessments'];
-  onEvidence: ((evidenceId: string) => void) | undefined;
 }) {
   const t = useT();
   const missingLabel = t('discovery.score.missing');
@@ -169,7 +155,7 @@ function DimensionList({
               </span>
               <span className="flex items-center gap-2">
                 <ScoreBadge value={value} missing={missing} />
-                <EvidenceButton dimension={dimension} evidence={evidence} onEvidence={onEvidence} />
+                <DimensionEvidenceButton dimension={dimension} evidence={evidence} />
               </span>
             </div>
             {assessment === undefined ? null : (
@@ -210,13 +196,7 @@ function TabCard({
   );
 }
 
-function OverviewTab({
-  detail,
-  onEvidence,
-}: {
-  detail: OpportunityDetail;
-  onEvidence: ((evidenceId: string) => void) | undefined;
-}) {
+function OverviewTab({ detail }: { detail: OpportunityDetail }) {
   const t = useT();
   const missingLabel = t('discovery.score.missing');
   const score = detail.score;
@@ -290,7 +270,6 @@ function OverviewTab({
             score={score}
             evidence={detail.evidence}
             assessments={detail.dimensionAssessments}
-            onEvidence={onEvidence}
           />
         </section>
       </TabCard>
@@ -333,13 +312,7 @@ function CustomerTab({ detail }: { detail: OpportunityDetail }) {
   );
 }
 
-function MarketTab({
-  detail,
-  onEvidence,
-}: {
-  detail: OpportunityDetail;
-  onEvidence: ((evidenceId: string) => void) | undefined;
-}) {
+function MarketTab({ detail }: { detail: OpportunityDetail }) {
   const t = useT();
   return (
     <TabCard title={t('discovery.market.title')} description={t('discovery.market.description')}>
@@ -348,7 +321,6 @@ function MarketTab({
         score={detail.score}
         evidence={detail.evidence}
         assessments={detail.dimensionAssessments}
-        onEvidence={onEvidence}
       />
       <EmptyState
         title={t('discovery.market.empty.title')}
@@ -359,13 +331,7 @@ function MarketTab({
   );
 }
 
-function CompetitionTab({
-  detail,
-  onEvidence,
-}: {
-  detail: OpportunityDetail;
-  onEvidence: ((evidenceId: string) => void) | undefined;
-}) {
+function CompetitionTab({ detail }: { detail: OpportunityDetail }) {
   const t = useT();
   return (
     <TabCard
@@ -377,7 +343,6 @@ function CompetitionTab({
         score={detail.score}
         evidence={detail.evidence}
         assessments={detail.dimensionAssessments}
-        onEvidence={onEvidence}
       />
       <EmptyState
         title={t('discovery.competition.empty.title')}
@@ -388,13 +353,7 @@ function CompetitionTab({
   );
 }
 
-function ProfitabilityTab({
-  detail,
-  onEvidence,
-}: {
-  detail: OpportunityDetail;
-  onEvidence: ((evidenceId: string) => void) | undefined;
-}) {
+function ProfitabilityTab({ detail }: { detail: OpportunityDetail }) {
   const t = useT();
   return (
     <TabCard
@@ -406,7 +365,6 @@ function ProfitabilityTab({
         score={detail.score}
         evidence={detail.evidence}
         assessments={detail.dimensionAssessments}
-        onEvidence={onEvidence}
       />
       <EmptyState
         title={t('discovery.profitability.empty.title')}
@@ -423,13 +381,7 @@ function ProfitabilityTab({
   );
 }
 
-function EntryStrategyTab({
-  detail,
-  onEvidence,
-}: {
-  detail: OpportunityDetail;
-  onEvidence: ((evidenceId: string) => void) | undefined;
-}) {
+function EntryStrategyTab({ detail }: { detail: OpportunityDetail }) {
   const t = useT();
   return (
     <TabCard
@@ -441,7 +393,6 @@ function EntryStrategyTab({
         score={detail.score}
         evidence={detail.evidence}
         assessments={detail.dimensionAssessments}
-        onEvidence={onEvidence}
       />
       <EmptyState
         title={t('discovery.entryStrategy.empty.title')}
@@ -460,8 +411,6 @@ function EntryStrategyTab({
 
 export interface OpportunityTabsProps {
   detail: OpportunityDetail;
-  /** Opens the evidence drawer for a persisted evidence id. */
-  onEvidence?: ((evidenceId: string) => void) | undefined;
 }
 
 /**
@@ -471,7 +420,7 @@ export interface OpportunityTabsProps {
  * score dimensions and evidence links. Sections whose data is not persisted
  * show an explicit “No persisted … data” state instead of fabricated metrics.
  */
-export function OpportunityTabs({ detail, onEvidence }: OpportunityTabsProps) {
+export function OpportunityTabs({ detail }: OpportunityTabsProps) {
   const t = useT();
   return (
     <Tabs defaultValue="overview" className="gap-4">
@@ -485,22 +434,22 @@ export function OpportunityTabs({ detail, onEvidence }: OpportunityTabsProps) {
       </TabsList>
 
       <TabsContent value="overview">
-        <OverviewTab detail={detail} onEvidence={onEvidence} />
+        <OverviewTab detail={detail} />
       </TabsContent>
       <TabsContent value="customer">
         <CustomerTab detail={detail} />
       </TabsContent>
       <TabsContent value="market">
-        <MarketTab detail={detail} onEvidence={onEvidence} />
+        <MarketTab detail={detail} />
       </TabsContent>
       <TabsContent value="competition">
-        <CompetitionTab detail={detail} onEvidence={onEvidence} />
+        <CompetitionTab detail={detail} />
       </TabsContent>
       <TabsContent value="profitability">
-        <ProfitabilityTab detail={detail} onEvidence={onEvidence} />
+        <ProfitabilityTab detail={detail} />
       </TabsContent>
       <TabsContent value="entry-strategy">
-        <EntryStrategyTab detail={detail} onEvidence={onEvidence} />
+        <EntryStrategyTab detail={detail} />
       </TabsContent>
     </Tabs>
   );

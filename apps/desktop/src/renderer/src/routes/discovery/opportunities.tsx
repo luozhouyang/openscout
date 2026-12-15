@@ -18,7 +18,6 @@ import {
 import { OpportunityTable } from '../../features/discovery/opportunity-table';
 import { OpportunityTabs } from '../../features/discovery/opportunity-tabs';
 import { PromoteOpportunityButton } from '../../features/discovery/promote-opportunity';
-import { EvidenceDrawer } from '../../features/evidence/evidence-drawer';
 import { useIpcQuery } from '../../hooks/use-ipc-query';
 import { useT } from '../../i18n';
 import { invokeIpc } from '../../lib/ipc';
@@ -70,14 +69,12 @@ function OpportunityDetailPanel({
   opportunityId,
   productId,
   onClose,
-  onEvidence,
   onDetailLoaded,
   onPromoted,
 }: {
   opportunityId: string;
   productId: string | undefined;
   onClose: () => void;
-  onEvidence: (evidenceId: string) => void;
   onDetailLoaded: (detail: OpportunityDetail) => void;
   onPromoted: (productId: string) => void;
 }) {
@@ -196,7 +193,7 @@ function OpportunityDetailPanel({
         </div>
       ) : null}
 
-      {detail === undefined ? null : <OpportunityTabs detail={detail} onEvidence={onEvidence} />}
+      {detail === undefined ? null : <OpportunityTabs detail={detail} />}
     </section>
   );
 }
@@ -206,8 +203,9 @@ function OpportunityDetailPanel({
  *
  * The list comes from `opportunities.list`; selecting a row mounts an inline
  * detail panel backed by `opportunities.get` without changing routes. Details
- * only ever render persisted fields, and every score/evidence link opens the
- * evidence drawer backed by `evidence.get`. Missing/error states stay explicit.
+ * only ever render persisted fields, and each dimension's evidence entry opens
+ * the shared evidence drawer backed by `evidence.get`. Missing/error states
+ * stay explicit.
  *
  * The body also owns the promotion action: a candidate can be turned into a
  * tracked product through `products.promoteOpportunity`, and once promoted the
@@ -223,7 +221,6 @@ export function OpportunityExplorerBody() {
   });
   const [filters, setFilters] = useState<OpportunityFilterValues>(INITIAL_FILTERS);
   const [selectedId, setSelectedId] = useState<string | undefined>(undefined);
-  const [evidenceId, setEvidenceId] = useState<string | undefined>(undefined);
   const [scores, setScores] = useState<Readonly<Record<string, OpportunityScore | undefined>>>({});
   const [promotedProducts, setPromotedProducts] = useState<Readonly<Record<string, string>>>({});
   const [detailDismissed, setDetailDismissed] = useState(false);
@@ -356,23 +353,12 @@ export function OpportunityExplorerBody() {
             setSelectedId(undefined);
             setDetailDismissed(true);
           }}
-          onEvidence={setEvidenceId}
           onDetailLoaded={handleDetailLoaded}
           onPromoted={(productId) => {
             handlePromoted(activeId, productId);
           }}
         />
       )}
-
-      <EvidenceDrawer
-        open={evidenceId !== undefined}
-        evidenceId={evidenceId}
-        onOpenChange={(open) => {
-          if (!open) {
-            setEvidenceId(undefined);
-          }
-        }}
-      />
     </>
   );
 }

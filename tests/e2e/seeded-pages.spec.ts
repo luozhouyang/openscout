@@ -252,13 +252,18 @@ test('seeded reports, opportunity and market pages render persisted data', async
     // persisted source record inside the drawer.
     await detail
       .getByRole('button', {
-        name: `Evidence for Demand (${SEEDED_EVIDENCE_ID})`,
+        name: 'Demand Evidence',
         exact: true,
       })
       .click();
 
     const drawer = page.locator('[data-slot="sheet-content"]');
     await expect(drawer).toBeVisible();
+    await expect(
+      drawer.getByRole('list', { name: 'Evidence list' }).getByText(SEEDED_EVIDENCE_ID, {
+        exact: true,
+      }),
+    ).toBeVisible();
     await expect(
       drawer.getByRole('link', { name: SEEDED_EVIDENCE_URL, exact: true }),
     ).toBeVisible();
