@@ -557,6 +557,14 @@ export const ReportsIdInputSchema = z.object({
 
 export type ReportsIdInput = z.infer<typeof ReportsIdInputSchema>;
 
+export const ReportsGenerateForProductInputSchema = z.object({
+  productId: IdSchema,
+  marketId: IdSchema,
+  format: ReportFormatSchema,
+});
+
+export type ReportsGenerateForProductInput = z.infer<typeof ReportsGenerateForProductInputSchema>;
+
 export const AiProviderKindSchema = z.enum([
   'openai',
   'anthropic',
@@ -974,6 +982,10 @@ export const IpcMap = {
   },
   'reports.list': { input: ReportsListInputSchema, output: z.array(ResearchReportSchema) },
   'reports.export': { input: ReportsExportInputSchema, output: ResearchReportSchema },
+  'reports.generateForProduct': {
+    input: ReportsGenerateForProductInputSchema,
+    output: ResearchReportSchema,
+  },
   'reports.delete': {
     input: ReportsIdInputSchema,
     output: z.object({ deleted: z.boolean() }),

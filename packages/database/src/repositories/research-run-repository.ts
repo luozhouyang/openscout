@@ -84,6 +84,7 @@ export interface SaveRunReportInput {
   evidenceIds: string[];
   opportunityIds?: string[] | undefined;
   productIds?: string[] | undefined;
+  document?: unknown | undefined;
 }
 
 type ResearchRunRow = typeof researchRuns.$inferSelect;
@@ -316,6 +317,7 @@ export class ResearchRunRepository {
         filePath: input.filePath,
         generatedAt: input.generatedAt,
         evidenceIdsJson: JSON.stringify(input.evidenceIds),
+        documentJson: input.document === undefined ? null : JSON.stringify(input.document),
         createdAt: nowIso(),
       })
       .returning()

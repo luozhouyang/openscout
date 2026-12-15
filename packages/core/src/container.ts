@@ -77,6 +77,7 @@ import { createDashboardService, type DashboardService } from './services/dashbo
 import { syncPlatformCatalogue } from './services/platform-catalogue.ts';
 import { EntryStrategyService } from './services/entry-strategy-service.ts';
 import { ProductAnalysisService } from './services/product-analysis-service.ts';
+import { ProductReportService } from './services/product-report-service.ts';
 import { ProductService } from './services/product-service.ts';
 import { ResearchService } from './services/research-service.ts';
 import { createOpportunityWriter } from './services/opportunity-writer.ts';
@@ -218,6 +219,8 @@ export interface CoreContainer {
   productAnalysis: ProductAnalysisService;
   /** Evidence-backed market entry strategy for a product. */
   entryStrategy: EntryStrategyService;
+  /** Assembles evidence-backed six-question reports for one product. */
+  productReports: ProductReportService;
   dataEngine: {
     runPipeline: typeof runDataPipeline;
     normalizeListing: typeof normalizeListing;
@@ -454,6 +457,15 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
       profits: repositories.profits,
     });
 
+    const productReports = new ProductReportService({
+      products: productService,
+      analysis: productAnalysis,
+      entryStrategy,
+      profits: repositories.profits,
+      evidence: repositories.evidence,
+      ...(options.now === undefined ? {} : { now: options.now }),
+    });
+
     return {
       database,
       ownsDatabase,
@@ -472,6 +484,7 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
       dashboard,
       productAnalysis,
       entryStrategy,
+      productReports,
       dataEngine: {
         runPipeline: runDataPipeline,
         normalizeListing,
@@ -509,6 +522,18 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
     }
     throw error;
   }
+}
+
+function uniqueStrings(values: readonly (string | undefined)[]): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const value of values) {
+    const trimmed = value?.trim();
+    if (trimmed === undefined || trimmed.length === 0 || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    result.push(trimmed);
+  }
+  return result;
 }
 
 /**

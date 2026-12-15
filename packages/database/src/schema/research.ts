@@ -53,6 +53,7 @@ export const researchReports = sqliteTable(
     filePath: text('file_path').notNull(),
     generatedAt: text('generated_at').notNull(),
     evidenceIdsJson: text('evidence_ids_json').notNull().default('[]'),
+    documentJson: text('document_json'),
     createdAt: text('created_at').notNull(),
   },
   (table) => [

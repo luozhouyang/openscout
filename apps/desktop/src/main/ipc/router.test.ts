@@ -1,4 +1,7 @@
 import type { ResearchService } from '@product-scout/core';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   AppSettingsSchema,
   IpcMap,
@@ -1040,6 +1043,91 @@ describe('registerIpcHandlers', () => {
     await expect(ipcMain.invoke('reports.list', FILE_EVENT, { limit: 0 })).rejects.toMatchObject({
       code: 'INVALID_INPUT',
     });
+  });
+
+  it('registers reports.generateForProduct and delegates through the router', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'reports-router-'));
+    try {
+      const saveReport = vi.fn(
+        (input: {
+          id: string;
+          taskId: string;
+          opportunityIds: string[];
+          productIds?: string[];
+          format: 'markdown' | 'pdf' | 'csv' | 'xlsx';
+          filePath: string;
+          generatedAt: string;
+          evidenceIds: string[];
+        }) => ({
+          id: input.id,
+          taskId: input.taskId,
+          opportunityIds: input.opportunityIds,
+          productIds: input.productIds ?? [],
+          format: input.format,
+          filePath: input.filePath,
+          generatedAt: input.generatedAt,
+          evidenceIds: input.evidenceIds,
+        }),
+      );
+      const buildDocument = vi.fn(async () => ({
+        title: 'Linen tote 六问研究报告',
+        document: {
+          title: 'Linen tote 六问研究报告',
+          generatedAt: '2026-12-15T00:00:00.000Z',
+          customers: 'customer-pain',
+          entryPlan: 'entry-plan',
+          evidence: [{ id: 'ev-1', title: 'price' }],
+        },
+        evidenceIds: ['ev-1'],
+      }));
+      const reports = createReportsIpcHandlers({
+        research: {
+          findReport: () => undefined,
+          listReportRecords: () => [],
+          deleteReport: () => false,
+          saveReport,
+        },
+        productReports: { buildDocument },
+        appPaths: { reports: directory },
+        now: () => new Date('2026-12-07T00:00:00.000Z'),
+        createId: () => 'product-report-1',
+      });
+      const router = trustedRouter({ reports });
+
+      await expect(
+        router.invoke('reports.generateForProduct', FILE_EVENT, {
+          productId: 'p1',
+          marketId: 'US',
+          format: 'markdown',
+        }),
+      ).resolves.toMatchObject({
+        id: 'product-report-1',
+        taskId: 'product:p1',
+        productIds: ['p1'],
+        format: 'markdown',
+      });
+      expect(buildDocument).toHaveBeenCalledWith({
+        productId: 'p1',
+        market: expect.objectContaining({ id: 'US', currency: 'USD' }),
+      });
+      expect(saveReport).toHaveBeenCalledWith(
+        expect.objectContaining({
+          taskId: 'product:p1',
+          productIds: ['p1'],
+          document: expect.objectContaining({ customers: 'customer-pain' }),
+        }),
+      );
+
+      await expect(
+        router.invoke('reports.generateForProduct', FILE_EVENT, {
+          productId: '',
+          marketId: 'US',
+          format: 'markdown',
+        }),
+      ).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
   });
 
   it('is idempotent and replaces the previous handlers', async () => {

@@ -290,6 +290,16 @@ describe('ResearchRunService', () => {
     expect(repository.updateStatus).toHaveBeenCalledWith('r1', 'finalized');
   });
 
+  it('saves the written report document snapshot with the report record', async () => {
+    const { service, repository, writes, artifacts } = createService();
+    artifacts.push(staleArtifact());
+    await service.finalize('r1', { allowInconclusive: true });
+    expect(writes[0]).toBeDefined();
+    expect(repository.saveReport).toHaveBeenCalledWith(
+      expect.objectContaining({ document: writes[0]!.document }),
+    );
+  });
+
   it('records the publish outcome and critic findings in the report document', async () => {
     const { service, writes, artifacts } = createService();
     artifacts.push(staleArtifact());
