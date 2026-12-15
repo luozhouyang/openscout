@@ -64,14 +64,29 @@ function seedProduct(id = 'product-1', name = 'Linen tote') {
   products.create({ id, canonicalName: name, productType: 'unknown', status: 'provisional' });
 }
 
-function seedListing(id = 'l1', productId = 'product-1', externalId = '123') {
+interface SeedListingOverrides {
+  title?: string;
+  description?: string;
+  category?: string;
+  marketId?: string;
+}
+
+function seedListing(
+  id = 'l1',
+  productId = 'product-1',
+  externalId = '123',
+  overrides: SeedListingOverrides = {},
+) {
   listings.upsert({
     id,
     productId,
     platformId: 'etsy',
     externalId,
     url: `https://www.etsy.com/listing/${externalId}`,
-    title: 'Linen tote listing',
+    title: overrides.title ?? 'Linen tote listing',
+    ...(overrides.description === undefined ? {} : { description: overrides.description }),
+    ...(overrides.category === undefined ? {} : { category: overrides.category }),
+    ...(overrides.marketId === undefined ? {} : { marketId: overrides.marketId }),
     imageUrls: [],
     attributes: {},
     firstSeenAt: '2026-12-01T00:00:00.000Z',
@@ -347,16 +362,371 @@ describe('KeywordService', () => {
     });
   });
 
-  it('fails extraction and metric import closed until those services are wired', () => {
-    expect(() => service.extractProductKeywords('product-1')).toThrow(
-      /keyword extraction is not implemented/,
+  it('extracts proposed keyword links per market and is idempotent', () => {
+    seedProduct('product-1', 'Linen Tote');
+    seedListing('l1', 'product-1', '123', {
+      marketId: 'US',
+      title: 'Linen Tote Bag',
+      description: 'Handmade linen tote bag for everyday',
+      category: 'Home & Kitchen > Bags',
+    });
+    seedListing('l2', 'product-1', '456', {
+      marketId: 'DE',
+      title: 'Leinen Tasche',
+      description: 'Handgemachte Tasche',
+    });
+
+    const first = service.extractProductKeywords('product-1');
+    const usBag = first.keywords.find((keyword) => keyword.term === 'linen tote bag');
+    expect(usBag).toMatchObject({
+      marketId: 'US',
+      origin: 'derived',
+      status: 'proposed',
+      sourceKind: 'title_extract',
+    });
+    expect(usBag?.confidence).toBeGreaterThan(0);
+    const deBag = first.keywords.find((keyword) => keyword.term === 'leinen tasche');
+    expect(deBag).toMatchObject({ marketId: 'DE', status: 'proposed' });
+    expect(first.keywords.every((keyword) => keyword.status !== 'confirmed')).toBe(true);
+    expect(first.keywords.some((keyword) => keyword.term === 'home kitchen')).toBe(true);
+    expect(
+      first.keywords.some(
+        (keyword) => keyword.term === 'leinen tasche' && keyword.marketId === 'US',
+      ),
+    ).toBe(false);
+
+    const keywordCount = keywords.listKeywords().length;
+    const second = service.extractProductKeywords('product-1');
+    expect(second).toEqual(first);
+    expect(keywords.listKeywords()).toHaveLength(keywordCount);
+  });
+
+  it('preserves confirmed and ignored keyword links during extraction', () => {
+    seedProduct('product-1', 'Linen Tote');
+    seedListing('l1', 'product-1', '123', {
+      marketId: 'US',
+      title: 'Linen Tote Bag',
+    });
+    const ignored = keywords.ensureKeyword('linen tote', 'US');
+    const confirmed = keywords.ensureKeyword('linen tote bag', 'US');
+    links.upsertKeyword({
+      productId: 'product-1',
+      keywordId: ignored.id,
+      origin: 'manual',
+      status: 'ignored',
+      sourceKind: 'manual',
+      confidence: 0.5,
+    });
+    links.upsertKeyword({
+      productId: 'product-1',
+      keywordId: confirmed.id,
+      origin: 'manual',
+      status: 'confirmed',
+      sourceKind: 'manual',
+      confidence: 0.9,
+    });
+
+    const result = service.extractProductKeywords('product-1');
+    expect(result.keywords.find((keyword) => keyword.keywordId === ignored.id)).toMatchObject({
+      status: 'ignored',
+      origin: 'manual',
+      sourceKind: 'manual',
+      confidence: 0.5,
+    });
+    expect(result.keywords.find((keyword) => keyword.keywordId === confirmed.id)).toMatchObject({
+      status: 'confirmed',
+      origin: 'manual',
+      sourceKind: 'manual',
+      confidence: 0.9,
+    });
+    expect(links.listKeywords('product-1')).toHaveLength(2);
+  });
+
+  it('fails extraction on a missing product and extracts nothing without listings', () => {
+    expect(() => service.extractProductKeywords('missing')).toThrow(
+      /PRODUCT_NOT_FOUND: product missing/,
     );
-    expect(() =>
+    seedProduct('empty', 'Empty product');
+    const result = service.extractProductKeywords('empty');
+    expect(result.keywords).toEqual([]);
+    expect(result.observed).toEqual([]);
+    expect(keywords.listKeywords()).toEqual([]);
+  });
+
+  it('imports JSON arrays and objects with source attribution and optional fields', () => {
+    const content = JSON.stringify([
+      {
+        term: 'Linen Tote',
+        metric: 'search_volume',
+        value: 120,
+        market: 'US',
+        platform: 'etsy',
+        unit: 'searches',
+        periodStart: '2026-11-01',
+        periodEnd: '2026-11-30',
+        observedAt: '2026-12-01T00:00:00.000Z',
+        confidence: 0.8,
+      },
+      {
+        term: 'Linen Tote',
+        metric: 'competition',
+        value: 0.35,
+        market: 'US',
+      },
+    ]);
+    const result = service.importMetrics({
+      format: 'json',
+      content,
+      source: { id: 'manual-export', method: 'manual csv', url: 'https://example.com/export' },
+    });
+    expect(result).toEqual({
+      inserted: 2,
+      updated: 0,
+      unchanged: 0,
+      skipped: 0,
+      warnings: [],
+    });
+
+    const keyword = keywords.findByTerm('linen tote', 'US');
+    expect(keyword).toBeDefined();
+    const detail = service.get(keyword!.id);
+    expect(detail?.estimates).toHaveLength(2);
+    const volume = detail!.estimates.find((estimate) => estimate.metric === 'search_volume');
+    expect(volume).toMatchObject({
+      keywordId: keyword!.id,
+      marketId: 'US',
+      platformId: 'etsy',
+      metric: 'search_volume',
+      value: 120,
+      unit: 'searches',
+      periodStart: '2026-11-01T00:00:00.000Z',
+      periodEnd: '2026-11-30T00:00:00.000Z',
+      observedAt: '2026-12-01T00:00:00.000Z',
+      sourceId: 'manual-export',
+      method: 'manual csv',
+      confidence: 0.8,
+      createdAt: '2026-12-06T00:00:00.000Z',
+    });
+    const evidenceRow = evidence.findById(volume!.evidenceId!);
+    expect(evidenceRow).toMatchObject({
+      sourceType: 'third_party',
+      sourceId: 'manual-export',
+      sourceUrl: 'https://example.com/export',
+      observedAt: '2026-12-01T00:00:00.000Z',
+      collectedAt: '2026-12-06T00:00:00.000Z',
+      methodology: 'manual csv',
+      confidence: 0.8,
+    });
+
+    const competition = detail!.estimates.find((estimate) => estimate.metric === 'competition');
+    expect(competition).toMatchObject({ value: 0.35, sourceId: 'manual-export' });
+    expect(competition).not.toHaveProperty('confidence');
+    expect(competition).not.toHaveProperty('unit');
+    expect(competition).not.toHaveProperty('platformId');
+    expect(competition).not.toHaveProperty('observedAt');
+    expect(evidence.findById(competition!.evidenceId!)?.sourceUrl).toBe(
+      'https://example.com/export',
+    );
+
+    const objectResult = service.importMetrics({
+      format: 'json',
+      content: JSON.stringify({
+        rows: [{ term: 'Ceramic Mug', metric: 'difficulty', value: 12 }],
+      }),
+      source: { id: 'manual-export', method: 'manual csv' },
+    });
+    expect(objectResult).toMatchObject({ inserted: 1, skipped: 0 });
+  });
+
+  it('is idempotent across replays and updates changed values without duplicating rows', () => {
+    const request = {
+      format: 'json' as const,
+      content: JSON.stringify({
+        rows: [
+          {
+            term: 'linen tote',
+            metric: 'search_volume',
+            value: 120,
+            market: 'US',
+            observedAt: '2026-12-01T00:00:00.000Z',
+          },
+        ],
+      }),
+      source: { id: 'manual-export', method: 'manual csv' },
+    };
+    expect(service.importMetrics(request)).toMatchObject({
+      inserted: 1,
+      updated: 0,
+      unchanged: 0,
+    });
+    const laterService = new KeywordService({
+      keywords,
+      serp,
+      metrics,
+      products,
+      links,
+      listings,
+      evidence,
+      createId: createIds('later'),
+      now: () => '2026-12-07T00:00:00.000Z',
+    });
+    expect(laterService.importMetrics(request)).toEqual({
+      inserted: 0,
+      updated: 0,
+      unchanged: 1,
+      skipped: 0,
+      warnings: [],
+    });
+    expect(evidence.listBySource('third_party', 'manual-export')).toHaveLength(1);
+
+    const changed = {
+      ...request,
+      content: JSON.stringify({
+        rows: [
+          {
+            term: 'linen tote',
+            metric: 'search_volume',
+            value: 150,
+            market: 'US',
+            observedAt: '2026-12-01T00:00:00.000Z',
+          },
+        ],
+      }),
+    };
+    expect(laterService.importMetrics(changed)).toEqual({
+      inserted: 0,
+      updated: 1,
+      unchanged: 0,
+      skipped: 0,
+      warnings: [],
+    });
+    expect(laterService.importMetrics(changed)).toMatchObject({
+      inserted: 0,
+      updated: 0,
+      unchanged: 1,
+    });
+    const keyword = keywords.findByTerm('linen tote', 'US')!;
+    const estimates = metrics.listByKeyword(keyword.id);
+    expect(estimates).toHaveLength(1);
+    expect(estimates[0]).toMatchObject({
+      value: 150,
+      createdAt: '2026-12-06T00:00:00.000Z',
+    });
+    expect(evidence.listBySource('third_party', 'manual-export')).toHaveLength(2);
+  });
+
+  it('parses quoted CSV fields, escaped quotes, CRLF and trailing blank lines', () => {
+    const content = [
+      'term,metric,value,market,platform,unit,periodStart,periodEnd,observedAt,confidence',
+      '"Linen, Tote",search_volume,120,US,etsy,searches,2026-11-01,2026-11-30,2026-12-01T00:00:00.000Z,0.8',
+      '"He said ""hi"" mug",trend_index,55.5,US,,index,,,,0.5',
+      '',
+      '',
+    ].join('\r\n');
+    const result = service.importMetrics({
+      format: 'csv',
+      content,
+      source: { id: 'manual-export', method: 'csv upload' },
+    });
+    expect(result).toEqual({
+      inserted: 2,
+      updated: 0,
+      unchanged: 0,
+      skipped: 0,
+      warnings: [],
+    });
+    expect(keywords.findByTerm('Linen, Tote', 'US')).toBeDefined();
+    expect(keywords.findByTerm('He said "hi" mug', 'US')).toBeDefined();
+  });
+
+  it('skips invalid rows with warnings and never defaults missing values to zero', () => {
+    const result = service.importMetrics({
+      format: 'json',
+      content: JSON.stringify([
+        { term: '', metric: 'search_volume', value: 10 },
+        { term: 'mug', metric: 'bogus', value: 10 },
+        { term: 'mug', metric: 'search_volume', value: -1 },
+        { term: 'mug', metric: 'search_volume' },
+        { term: 'mug', metric: 'search_volume', value: 10, confidence: 1.5 },
+        { term: 'mug', metric: 'search_volume', value: 10, observedAt: 'not-a-date' },
+        { term: 'valid mug', metric: 'search_volume', value: 0, market: 'US', unit: '  ' },
+      ]),
+      source: { id: 'manual-export', method: 'manual csv' },
+    });
+    expect(result.inserted).toBe(1);
+    expect(result.skipped).toBe(6);
+    expect(result.warnings).toHaveLength(6);
+    for (const warning of result.warnings) {
+      expect(warning).toMatch(/^Row \d+:/);
+    }
+    const valid = keywords.findByTerm('valid mug', 'US');
+    expect(valid).toBeDefined();
+    expect(metrics.listByKeyword(valid!.id)).toHaveLength(1);
+    expect(metrics.listByKeyword(valid!.id)[0]?.value).toBe(0);
+    expect(keywords.findByTerm('mug')).toBeUndefined();
+  });
+
+  it('scopes metric identities by market and platform', () => {
+    const result = service.importMetrics({
+      format: 'csv',
+      content: [
+        'term,metric,value,market,platform',
+        'mug,search_volume,100,US,etsy',
+        'mug,search_volume,110,US,amazon',
+        'mug,search_volume,90,DE,etsy',
+      ].join('\n'),
+      source: { id: 'manual-export', method: 'manual csv' },
+    });
+    expect(result).toMatchObject({ inserted: 3, skipped: 0 });
+    const us = keywords.findByTerm('mug', 'US')!;
+    const de = keywords.findByTerm('mug', 'DE')!;
+    expect(us.id).not.toBe(de.id);
+    expect(metrics.listByKeyword(us.id)).toHaveLength(2);
+    expect(metrics.listByKeyword(de.id)).toHaveLength(1);
+    expect(
+      metrics
+        .listByKeyword(us.id)
+        .map((row) => row.platformId ?? '')
+        .sort((left, right) => left.localeCompare(right)),
+    ).toEqual(['amazon', 'etsy']);
+  });
+
+  it('fails malformed JSON/CSV and missing CSV required headers as invalid input', () => {
+    const expectInvalid = (run: () => unknown) => {
+      try {
+        run();
+        throw new Error('expected AppError');
+      } catch (error) {
+        expect(error).toMatchObject({ code: 'INVALID_INPUT' });
+      }
+    };
+    expectInvalid(() =>
       service.importMetrics({
-        format: 'csv',
-        content: 'keyword,metric,value',
+        format: 'json',
+        content: '{',
         source: { id: 'manual-export', method: 'manual csv' },
       }),
-    ).toThrow(/keyword metric import is not implemented/);
+    );
+    expectInvalid(() =>
+      service.importMetrics({
+        format: 'csv',
+        content: 'metric,value\nsearch_volume,10',
+        source: { id: 'manual-export', method: 'manual csv' },
+      }),
+    );
+    expectInvalid(() =>
+      service.importMetrics({
+        format: 'csv',
+        content: 'term,metric,value\n"unclosed,search_volume,10',
+        source: { id: 'manual-export', method: 'manual csv' },
+      }),
+    );
+    expectInvalid(() =>
+      service.importMetrics({
+        format: 'json',
+        content: '[]',
+        source: { id: 'Bad Source', method: 'manual csv' },
+      }),
+    );
   });
 });

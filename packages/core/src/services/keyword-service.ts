@@ -1,15 +1,18 @@
-import type {
-  KeywordDetail,
-  KeywordListInput,
-  KeywordListResult,
-  KeywordMetricEstimate,
-  KeywordMetricImportRequest,
-  KeywordMetricImportResult,
-  KeywordMetricName,
-  KeywordSummary,
-  ProductKeywordInsight,
-  ProductKeywordsResult,
-  ProductObservedKeyword,
+import { createHash } from 'node:crypto';
+
+import {
+  KeywordMetricImportRequestSchema,
+  type KeywordDetail,
+  type KeywordListInput,
+  type KeywordListResult,
+  type KeywordMetricEstimate,
+  type KeywordMetricImportRequest,
+  type KeywordMetricImportResult,
+  type KeywordMetricName,
+  type KeywordSummary,
+  type ProductKeywordInsight,
+  type ProductKeywordsResult,
+  type ProductObservedKeyword,
 } from '@product-scout/contracts';
 import type {
   EvidenceRepository,
@@ -22,8 +25,12 @@ import type {
   ListingRepository,
   ProductLinkRepository,
   ProductRepository,
+  SaveKeywordMetricEstimateInput,
 } from '@product-scout/database';
+import { extractKeywordCandidates, normalizeKeywordDisplay } from '@product-scout/intelligence';
 import { AppError, newId } from '@product-scout/shared';
+
+import { parseKeywordMetricImport, type ParsedKeywordMetricRow } from './keyword-metric-import.ts';
 
 export interface KeywordServiceDeps {
   keywords: KeywordRepository;
@@ -307,14 +314,199 @@ export class KeywordService {
     return { snapshotId: saved.snapshotId, resultCount: saved.resultCount };
   }
 
-  /** Reserved for the extraction agent; fails closed until it is wired. */
-  extractProductKeywords(_productId: string): ProductKeywordsResult {
-    throw new AppError('NOT_IMPLEMENTED', 'keyword extraction is not implemented yet');
+  /**
+   * Derive proposed keyword links from the product's own listings and
+   * canonical fields. Extraction is grouped by listing market so candidates
+   * never cross market scopes; confirmed and ignored links are left untouched.
+   */
+  extractProductKeywords(productId: string): ProductKeywordsResult {
+    const product = this.deps.products.findById(productId);
+    if (product === undefined) {
+      throw new AppError('INVALID_INPUT', `PRODUCT_NOT_FOUND: product ${productId}`);
+    }
+
+    const listings = this.deps.listings.listByProduct(productId);
+    if (listings.length === 0) {
+      return this.getProductKeywords(productId);
+    }
+
+    interface MarketText {
+      titles: string[];
+      descriptions: string[];
+      categories: string[];
+    }
+    const groups = new Map<string | undefined, MarketText>();
+    const groupFor = (marketId: string | undefined): MarketText => {
+      const key = normalizeMarketScope(marketId);
+      const existing = groups.get(key);
+      if (existing !== undefined) {
+        return existing;
+      }
+      const created: MarketText = { titles: [], descriptions: [], categories: [] };
+      groups.set(key, created);
+      return created;
+    };
+
+    for (const listing of listings) {
+      const group = groupFor(listing.marketId);
+      if (listing.title.trim().length > 0) group.titles.push(listing.title);
+      if (listing.description?.trim().length) group.descriptions.push(listing.description);
+      if (listing.category?.trim().length) group.categories.push(listing.category);
+    }
+
+    const existingLinks = new Map(
+      this.deps.links.listKeywords(productId).map((link) => [link.keywordId, link]),
+    );
+
+    const includeProductFields = groups.size === 1;
+    for (const [marketId, group] of groups) {
+      const titles = includeProductFields ? [product.canonicalName, ...group.titles] : group.titles;
+      const descriptions =
+        includeProductFields && product.description?.trim().length
+          ? [product.description, ...group.descriptions]
+          : group.descriptions;
+      const categories =
+        includeProductFields && product.categoryId?.trim().length
+          ? [product.categoryId, ...group.categories]
+          : group.categories;
+      const candidates = extractKeywordCandidates({ titles, descriptions, categories });
+      for (const candidate of candidates) {
+        const term = normalizeKeywordDisplay(candidate.term);
+        if (term.length === 0) continue;
+        const keyword = this.deps.keywords.ensureKeyword(term, marketId);
+        const existing = existingLinks.get(keyword.id);
+        if (existing?.status === 'confirmed' || existing?.status === 'ignored') {
+          continue;
+        }
+        const link = this.deps.links.upsertKeyword({
+          productId,
+          keywordId: keyword.id,
+          origin: 'derived',
+          status: 'proposed',
+          sourceKind: candidate.sourceKind,
+          confidence: candidate.confidence,
+        });
+        existingLinks.set(keyword.id, link);
+      }
+    }
+
+    return this.getProductKeywords(productId);
   }
 
-  /** Reserved for the metric-import agent; fails closed until it is wired. */
-  importMetrics(_input: KeywordMetricImportRequest): KeywordMetricImportResult {
-    throw new AppError('NOT_IMPLEMENTED', 'keyword metric import is not implemented yet');
+  /**
+   * Parse and import externally sourced keyword metric estimates.
+   *
+   * Malformed JSON/CSV and missing required CSV headers fail the request;
+   * invalid individual rows are skipped with warnings. The estimate id is
+   * derived from its logical identity and evidence ids from identity plus
+   * value, so replaying the same file is idempotent while changed values update
+   * the existing estimate.
+   */
+  importMetrics(input: KeywordMetricImportRequest): KeywordMetricImportResult {
+    const requestResult = KeywordMetricImportRequestSchema.safeParse(input);
+    if (!requestResult.success) {
+      const issue = requestResult.error.issues[0];
+      throw new AppError(
+        'INVALID_INPUT',
+        `INVALID_IMPORT_REQUEST: ${issue?.message ?? 'invalid metric import request'}`,
+      );
+    }
+    const request = requestResult.data;
+    const parsed = parseKeywordMetricImport(request.format, request.content);
+    const now = this.now();
+    const existingByKeyword = new Map<string, Map<string, KeywordMetricEstimateRecord>>();
+    const findExisting = (
+      keywordId: string,
+      estimateId: string,
+    ): KeywordMetricEstimateRecord | undefined => {
+      let bucket = existingByKeyword.get(keywordId);
+      if (bucket === undefined) {
+        bucket = new Map(
+          this.deps.metrics.listByKeyword(keywordId, 100_000).map((row) => [row.id, row]),
+        );
+        existingByKeyword.set(keywordId, bucket);
+      }
+      return bucket.get(estimateId);
+    };
+
+    const writes: SaveKeywordMetricEstimateInput[] = [];
+    for (const row of parsed.rows) {
+      const keyword = this.deps.keywords.ensureKeyword(row.term, row.marketId);
+      const identity = metricEstimateIdentity(
+        keyword.id,
+        request.source.id,
+        request.source.method,
+        row,
+      );
+      const estimateId = stableHashId('kme', identity);
+      const evidenceId = stableHashId(
+        'ev-kme',
+        JSON.stringify([identity, row.value, row.unit ?? null, row.confidence ?? null]),
+      );
+      const existingEvidence = this.deps.evidence.findById(evidenceId);
+      if (existingEvidence === undefined) {
+        this.deps.evidence.insert({
+          id: evidenceId,
+          sourceType: 'third_party',
+          sourceId: request.source.id,
+          ...(request.source.url === undefined ? {} : { sourceUrl: request.source.url }),
+          ...(row.observedAt === undefined ? {} : { observedAt: row.observedAt }),
+          collectedAt: now,
+          fieldPath: `keyword.metric.${row.metric}`,
+          rawValue: JSON.stringify({
+            term: row.term,
+            metric: row.metric,
+            value: row.value,
+            ...(row.marketId === undefined ? {} : { market: row.marketId }),
+            ...(row.platformId === undefined ? {} : { platform: row.platformId }),
+            ...(row.unit === undefined ? {} : { unit: row.unit }),
+            ...(row.periodStart === undefined ? {} : { periodStart: row.periodStart }),
+            ...(row.periodEnd === undefined ? {} : { periodEnd: row.periodEnd }),
+            ...(row.observedAt === undefined ? {} : { observedAt: row.observedAt }),
+            ...(row.confidence === undefined ? {} : { confidence: row.confidence }),
+          }),
+          normalizedValue: String(row.value),
+          methodology: request.source.method,
+          ...(row.confidence === undefined ? {} : { confidence: row.confidence }),
+          metadata: {
+            keywordId: keyword.id,
+            keywordTerm: keyword.term,
+            method: request.source.method,
+            ...(row.marketId === undefined ? {} : { marketId: row.marketId }),
+            ...(row.platformId === undefined ? {} : { platformId: row.platformId }),
+            ...(row.unit === undefined ? {} : { unit: row.unit }),
+          },
+        });
+      }
+
+      const existing = findExisting(keyword.id, estimateId);
+      writes.push({
+        id: estimateId,
+        keywordId: keyword.id,
+        ...(row.platformId === undefined ? {} : { platformId: row.platformId }),
+        ...(row.marketId === undefined ? {} : { marketId: row.marketId }),
+        metric: row.metric,
+        value: row.value,
+        ...(row.unit === undefined ? {} : { unit: row.unit }),
+        ...(row.periodStart === undefined ? {} : { periodStart: row.periodStart }),
+        ...(row.periodEnd === undefined ? {} : { periodEnd: row.periodEnd }),
+        ...(row.observedAt === undefined ? {} : { observedAt: row.observedAt }),
+        sourceId: request.source.id,
+        method: request.source.method,
+        ...(row.confidence === undefined ? {} : { confidence: row.confidence }),
+        evidenceId,
+        createdAt: existing?.createdAt ?? now,
+      });
+    }
+
+    const saved = this.deps.metrics.saveMany(writes);
+    return {
+      inserted: saved.inserted,
+      updated: saved.updated,
+      unchanged: saved.unchanged,
+      skipped: parsed.skipped,
+      warnings: parsed.warnings,
+    };
   }
 
   private loadMetricEnrichment(keywordIds: readonly string[]): MetricEnrichment {
@@ -381,6 +573,34 @@ export class KeywordService {
 
     return enrichment;
   }
+}
+
+function normalizeMarketScope(marketId: string | undefined): string | undefined {
+  const trimmed = marketId?.trim();
+  return trimmed === undefined || trimmed.length === 0 ? undefined : trimmed;
+}
+
+function metricEstimateIdentity(
+  keywordId: string,
+  sourceId: string,
+  method: string,
+  row: ParsedKeywordMetricRow,
+): string {
+  return JSON.stringify([
+    keywordId,
+    sourceId,
+    method,
+    row.metric,
+    row.platformId ?? null,
+    row.marketId ?? null,
+    row.periodStart ?? null,
+    row.periodEnd ?? null,
+    row.observedAt ?? null,
+  ]);
+}
+
+function stableHashId(prefix: string, value: string): string {
+  return `${prefix}-${createHash('sha256').update(value).digest('hex').slice(0, 32)}`;
 }
 
 function latestMetricTimestamp(values: readonly (string | undefined)[]): string | undefined {
