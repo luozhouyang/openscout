@@ -12,12 +12,13 @@ import type {
   ResearchTaskEventRepository,
 } from '@product-scout/database';
 import { AppError } from '@product-scout/shared';
-import { isTerminalTaskStatus, type TaskStore } from '@product-scout/task-engine';
+import { isTerminalTaskStatus } from '@product-scout/task-engine';
 
 import type { CollectionRetryOptions, CollectionService } from './collection-service.ts';
+import type { ResearchTaskStore } from './research-task-store.ts';
 
 export interface ResearchServiceOptions {
-  tasks: TaskStore;
+  tasks: ResearchTaskStore;
   research: ResearchRepository;
   collection: CollectionService;
   /** Listing/product reads used to resolve a review capture target. */
@@ -52,7 +53,7 @@ export interface ResearchDeleteOptions {
  * IPC layer free of persistence details.
  */
 export class ResearchService {
-  private readonly tasks: TaskStore;
+  private readonly tasks: ResearchTaskStore;
   private readonly repository: ResearchRepository;
   private readonly collection: CollectionService;
   private readonly listings: Pick<ListingRepository, 'findById'> | undefined;

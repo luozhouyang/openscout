@@ -1,15 +1,16 @@
 import { createDatabase } from '@product-scout/database';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { SqliteTaskStore } from './persistence/sqlite-task-store.ts';
-import { recoverTasks } from './recovery.ts';
+import { recoverTasks } from '@product-scout/task-engine';
+
+import { SqliteResearchTaskStore } from './research-task-store.ts';
 
 let handle: ReturnType<typeof createDatabase>;
-let store: SqliteTaskStore;
+let store: SqliteResearchTaskStore;
 
 beforeEach(() => {
   handle = createDatabase({ path: ':memory:', runMigrations: true });
-  store = new SqliteTaskStore(handle.db);
+  store = new SqliteResearchTaskStore(handle.db);
 });
 
 afterEach(() => {

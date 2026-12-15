@@ -4,14 +4,16 @@ import type {
   JsonObject,
   JsonValue,
   ResearchTask,
+  ResearchTaskInput,
   ResearchTaskStep,
   TaskStatus,
 } from '@product-scout/contracts';
 import type { ResearchTaskEventRepository } from '@product-scout/database';
 import { REDACTED, newId } from '@product-scout/shared';
-import { canTransition, type TaskStore, type UpdateTaskInput } from '@product-scout/task-engine';
+import { canTransition, type UpdateTaskInput } from '@product-scout/task-engine';
 
 import type { EventBus } from '../events/event-bus.ts';
+import type { ResearchTaskStore } from './research-task-store.ts';
 
 const MAX_MESSAGE_LENGTH = 500;
 const BEARER_PATTERN = /\bBearer\s+[A-Za-z0-9._~+/=-]+/gi;
@@ -41,8 +43,7 @@ const SENSITIVE_JSON_KEYS = new Set([
   'client_secret',
   'cookie',
 ]);
-const JSON_SENSITIVE_FIELD_PATTERN =
-  /(["'])([^"'\s]+)\1\s*:\s*(["'])(?:\\[\s\S]|(?!\3)[^\\])*\3/gi;
+const JSON_SENSITIVE_FIELD_PATTERN = /(["'])([^"'\s]+)\1\s*:\s*(["'])(?:\\[\s\S]|(?!\3)[^\\])*\3/gi;
 
 function redactSensitiveParam(_match: string, key: string): string {
   return `${key}=${REDACTED}`;
@@ -139,7 +140,7 @@ export interface NoteCollectionFailureOptions {
 }
 
 export interface CollectionTaskReporterDeps {
-  tasks: TaskStore;
+  tasks: ResearchTaskStore;
   taskEvents: ResearchTaskEventRepository;
   events?: EventBus | undefined;
   now?: (() => Date) | undefined;
@@ -155,7 +156,7 @@ export interface CollectionTaskReporterDeps {
  * blocked) the task is briefly promoted to running first.
  */
 export class CollectionTaskReporter {
-  private readonly tasks: TaskStore;
+  private readonly tasks: ResearchTaskStore;
   private readonly taskEvents: ResearchTaskEventRepository;
   private readonly events: EventBus | undefined;
   private readonly now: () => Date;
@@ -401,7 +402,7 @@ export class CollectionTaskReporter {
     }
 
     const at = this.timestamp();
-    const extra: UpdateTaskInput = {
+    const extra: UpdateTaskInput<ResearchTaskInput> = {
       lastFailure: null,
       lastStage: null,
       lastProgressMessage: null,
@@ -414,7 +415,10 @@ export class CollectionTaskReporter {
     if (status === 'cancelled') {
       extra.completedAt = at;
     }
-    const updated = status === undefined ? updateFields(this.tasks, task, extra) : this.moveStatus(task, status, extra);
+    const updated =
+      status === undefined
+        ? updateFields(this.tasks, task, extra)
+        : this.moveStatus(task, status, extra);
     const eventType: CollectionTaskEvent['type'] =
       status === 'cancelled' ? 'cancelled' : status === 'failed' ? 'failed' : 'resumed';
     const message =
@@ -442,7 +446,7 @@ export class CollectionTaskReporter {
   private moveStatus(
     task: ResearchTask,
     target: TaskStatus,
-    extra: UpdateTaskInput,
+    extra: UpdateTaskInput<ResearchTaskInput>,
   ): ResearchTask | undefined {
     const current = this.tasks.getTask(task.id) ?? task;
     if (current.status === target) {
@@ -459,7 +463,11 @@ export class CollectionTaskReporter {
         status: 'running',
         ...(current.startedAt === undefined ? { startedAt: at } : {}),
       });
-      return updateFields(this.tasks, { ...current, status: 'running' }, { ...extra, status: target });
+      return updateFields(
+        this.tasks,
+        { ...current, status: 'running' },
+        { ...extra, status: target },
+      );
     }
 
     // No legal path (for example blocked -> failed). Keep the observable
@@ -485,7 +493,7 @@ export class CollectionTaskReporter {
   }
 }
 
-function failureFields(failure: CollectionFailure, at: string): UpdateTaskInput {
+function failureFields(failure: CollectionFailure, at: string): UpdateTaskInput<ResearchTaskInput> {
   return {
     lastFailure: failure,
     lastStage: failure.stage,
@@ -508,16 +516,18 @@ function defaultFailureEventType(
 }
 
 function updateFields(
-  tasks: TaskStore,
+  tasks: ResearchTaskStore,
   _task: ResearchTask,
-  patch: UpdateTaskInput,
+  patch: UpdateTaskInput<ResearchTaskInput>,
 ): ResearchTask | undefined {
   tasks.updateTask(_task.id, patch);
   return tasks.getTask(_task.id);
 }
 
 function isTerminal(status: TaskStatus): boolean {
-  return status === 'completed' || status === 'partial' || status === 'failed' || status === 'cancelled';
+  return (
+    status === 'completed' || status === 'partial' || status === 'failed' || status === 'cancelled'
+  );
 }
 
 // Re-exported for callers that inspect step failure JSON.

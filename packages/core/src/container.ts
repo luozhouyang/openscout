@@ -1,3 +1,4 @@
+import type { ResearchTask, ResearchTaskInput, ResearchTaskStep } from '@product-scout/contracts';
 import {
   runDataPipeline,
   deduplicateListings,
@@ -63,12 +64,7 @@ import {
   generateMarkdownReport,
 } from '@product-scout/report-engine';
 import { AppError, newId } from '@product-scout/shared';
-import {
-  sharedTaskScheduler,
-  SqliteTaskStore,
-  TaskExecutor,
-  TaskScheduler,
-} from '@product-scout/task-engine';
+import { sharedTaskScheduler, TaskExecutor, TaskScheduler } from '@product-scout/task-engine';
 import {
   registerMarketplaceConnectors,
   registerSourcingConnectors,
@@ -94,6 +90,7 @@ import { ProductAnalysisService } from './services/product-analysis-service.ts';
 import { ProductReportService } from './services/product-report-service.ts';
 import { ProductService } from './services/product-service.ts';
 import { ResearchService } from './services/research-service.ts';
+import { SqliteResearchTaskStore, type ResearchTaskStore } from './services/research-task-store.ts';
 import {
   ReviewAnalysisService,
   type ReviewAspectLlmClient,
@@ -246,9 +243,9 @@ export interface CoreContainer {
   events: EventBus;
   connectors: ConnectorRegistry;
   repositories: CoreRepositories;
-  taskStore: SqliteTaskStore;
+  taskStore: ResearchTaskStore;
   taskScheduler: TaskScheduler;
-  taskExecutor: TaskExecutor;
+  taskExecutor: TaskExecutor<ResearchTask, ResearchTaskStep, ResearchTaskInput>;
   collectionService: CollectionService;
   researchService: ResearchService;
   researchRunService: ResearchRunService;
@@ -312,7 +309,7 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
   try {
     const events = options.events ?? new EventBus();
     const connectors = options.connectors ?? createDefaultConnectorRegistry(options);
-    const taskStore = new SqliteTaskStore(database.db);
+    const taskStore = new SqliteResearchTaskStore(database.db);
     const taskScheduler = sharedTaskScheduler;
     const taskExecutor = new TaskExecutor(taskStore, taskScheduler);
 

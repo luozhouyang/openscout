@@ -1,12 +1,18 @@
-import type { ResearchTask, ResearchTaskStep, TaskStatus } from '@product-scout/contracts';
 import { AppError, isAppError } from '@product-scout/shared';
 import pRetry from 'p-retry';
 
 import { transition } from './state-machine.ts';
 import type { TaskScheduler } from './scheduler.ts';
 import { sharedTaskScheduler } from './scheduler.ts';
-import type { ExecuteStepInput, StepExecutionResult, TaskExecutorOptions } from './types.ts';
-import type { TaskStore, UpdateTaskInput } from './persistence/task-store.ts';
+import type {
+  ExecuteStepInput,
+  StepExecutionResult,
+  TaskEntity,
+  TaskExecutorOptions,
+  TaskStatus,
+  TaskStepEntity,
+} from './types.ts';
+import type { UpdateStepInput, UpdateTaskInput } from './persistence/task-store.ts';
 
 const TERMINAL_STATUSES: ReadonlySet<TaskStatus> = new Set([
   'completed',
@@ -14,6 +20,21 @@ const TERMINAL_STATUSES: ReadonlySet<TaskStatus> = new Set([
   'failed',
   'cancelled',
 ]);
+
+/**
+ * Minimal persistence surface the executor needs. Any `TaskStore` satisfies
+ * it; keeping it narrow lets the executor work with arbitrary domain entities.
+ */
+export interface TaskExecutorStore<
+  TTask extends TaskEntity = TaskEntity,
+  TStep extends TaskStepEntity = TaskStepEntity,
+  TInput = unknown,
+> {
+  getTask(id: string): TTask | undefined;
+  updateTask(id: string, patch: UpdateTaskInput<TInput>): void;
+  listSteps(taskId: string): TStep[];
+  updateStep(id: string, patch: UpdateStepInput): void;
+}
 
 /**
  * Only errors that explicitly opt into retrying are retried. This avoids
@@ -96,15 +117,19 @@ export async function executeStep(input: ExecuteStepInput): Promise<StepExecutio
  * Retry backoff holds the resource slot for the whole attempt sequence. That is
  * intentional: a rate-limited browser step must not let another step race it.
  */
-export class TaskExecutor {
+export class TaskExecutor<
+  TTask extends TaskEntity = TaskEntity,
+  TStep extends TaskStepEntity = TaskStepEntity,
+  TInput = unknown,
+> {
   constructor(
-    private readonly store: TaskStore,
+    private readonly store: TaskExecutorStore<TTask, TStep, TInput>,
     private readonly scheduler: TaskScheduler = sharedTaskScheduler,
   ) {}
 
   async execute(
-    task: ResearchTask,
-    step: ResearchTaskStep,
+    task: TTask,
+    step: TStep,
     handler: () => unknown | Promise<unknown>,
     options: TaskExecutorOptions,
   ): Promise<StepExecutionResult> {
@@ -157,7 +182,7 @@ export class TaskExecutor {
 
       if (resumableTaskStatus(latestTask.status)) {
         transition(latestTask.status, 'running');
-        const patch: UpdateTaskInput = { status: 'running' };
+        const patch: UpdateTaskInput<TInput> = { status: 'running' };
         if (latestTask.startedAt === undefined) {
           patch.startedAt = nowIso();
         }
@@ -195,7 +220,7 @@ export class TaskExecutor {
       return result;
     }
 
-    const retryCount = step.retryCount + result.attempts - 1;
+    const retryCount = (step.retryCount ?? 0) + result.attempts - 1;
     const completedAt = nowIso();
 
     if (result.ok) {
@@ -234,18 +259,14 @@ export class TaskExecutor {
 
 /**
  * `blocked` requires a user action and `retry_scheduled` is driven by the
- * desktop scheduler at its due time; the executor must not auto-resume either.
+ * scheduler at its due time; the executor must not auto-resume either.
  */
 function awaitingExplicitAuthorization(status: TaskStatus): boolean {
   return status === 'blocked' || status === 'retry_scheduled';
 }
 
 function resumableTaskStatus(status: TaskStatus): boolean {
-  return (
-    status === 'pending' ||
-    status === 'paused' ||
-    status === 'waiting_for_browser'
-  );
+  return status === 'pending' || status === 'paused' || status === 'waiting_for_browser';
 }
 
 function nowIso(): string {

@@ -1,6 +1,5 @@
 import type { CollectionFailure, ResearchTaskInput } from '@product-scout/contracts';
 import { ResearchTaskEventRepository, type DatabaseHandle } from '@product-scout/database';
-import { SqliteTaskStore } from '@product-scout/task-engine';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createTestDatabase } from '../../../../tests/fixtures/database/seed.ts';
@@ -11,6 +10,7 @@ import {
   redactTaskUrl,
   sanitizeCollectionFailure,
 } from './collection-task-reporter.ts';
+import { SqliteResearchTaskStore } from './research-task-store.ts';
 
 const NOW = '2026-12-07T00:00:00.000Z';
 
@@ -29,14 +29,14 @@ function failure(overrides: Partial<CollectionFailure> = {}): CollectionFailure 
 }
 
 let handle: DatabaseHandle;
-let tasks: SqliteTaskStore;
+let tasks: SqliteResearchTaskStore;
 let taskEvents: ResearchTaskEventRepository;
 let events: EventBus;
 let reporter: CollectionTaskReporter;
 
 beforeEach(() => {
   handle = createTestDatabase();
-  tasks = new SqliteTaskStore(handle.db);
+  tasks = new SqliteResearchTaskStore(handle.db);
   taskEvents = new ResearchTaskEventRepository(handle.db);
   events = new EventBus();
   reporter = new CollectionTaskReporter({
@@ -127,7 +127,11 @@ describe('CollectionTaskReporter', () => {
     });
 
     const resumedId = createTask('task-resume');
-    reporter.markRetryScheduled(resumedId, failure({ code: 'BROWSER_DISCONNECTED', kind: 'transient', retryable: true }), NOW);
+    reporter.markRetryScheduled(
+      resumedId,
+      failure({ code: 'BROWSER_DISCONNECTED', kind: 'transient', retryable: true }),
+      NOW,
+    );
     reporter.clearFailure(resumedId, 'running');
     expect(tasks.getTask(resumedId)).toMatchObject({ status: 'running' });
     expect(tasks.getTask(resumedId)?.nextAttemptAt).toBeUndefined();
@@ -180,9 +184,7 @@ describe('CollectionTaskReporter', () => {
     expect(storedFailure?.message.length).toBeLessThanOrEqual(500);
     expect(storedFailure?.message).not.toContain('secret-token-value');
     expect(storedFailure?.message).not.toContain('<div>');
-    expect(taskEvents.listByTask(taskId).at(-1)?.message).not.toContain(
-      'sk-abcdefgh12345678',
-    );
+    expect(taskEvents.listByTask(taskId).at(-1)?.message).not.toContain('sk-abcdefgh12345678');
 
     const sanitized = sanitizeCollectionFailure(
       failure({ context: { authorization: 'Bearer context-secret' } }),
@@ -217,9 +219,7 @@ describe('CollectionTaskReporter', () => {
     expect(JSON.stringify(objectEvent.data)).not.toContain('object-secret-token');
     expect(JSON.stringify(objectEvent.data)).toContain('kept');
 
-    const redactedUrl = redactTaskUrl(
-      'https://x.test/page?token=url-token-secret&q=ok',
-    );
+    const redactedUrl = redactTaskUrl('https://x.test/page?token=url-token-secret&q=ok');
     expect(redactedUrl).not.toContain('url-token-secret');
     expect(redactedUrl).toContain('q=ok');
   });

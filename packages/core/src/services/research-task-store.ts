@@ -1,6 +1,6 @@
 import type {
-  CollectionFailure,
   ResearchTask,
+  ResearchTaskInput,
   ResearchTaskStep,
   TaskStatus,
 } from '@product-scout/contracts';
@@ -14,19 +14,22 @@ import {
   researchTaskSteps,
   researchTasks,
 } from '@product-scout/database';
+import {
+  decideTaskRetry,
+  transition,
+  type CreateStepInput,
+  type CreateTaskInput,
+  type RecoverTaskOptions,
+  type RecoverTaskResult,
+  type TaskFailure,
+  type TaskStore,
+  type UpdateStepInput,
+  type UpdateTaskInput,
+} from '@product-scout/task-engine';
 import { and, asc, eq, inArray, isNotNull, lte, or } from 'drizzle-orm';
 
-import { decideTaskRetry } from '../retry-policy.ts';
-import { transition } from '../state-machine.ts';
-import type {
-  CreateStepInput,
-  CreateTaskInput,
-  RecoverTaskOptions,
-  RecoverTaskResult,
-  TaskStore,
-  UpdateStepInput,
-  UpdateTaskInput,
-} from './task-store.ts';
+/** Domain-specialized task store for research/collection tasks. */
+export type ResearchTaskStore = TaskStore<ResearchTask, ResearchTaskStep, ResearchTaskInput>;
 
 /** Statuses that are not terminal; recovery and scheduling may still touch them. */
 const NON_TERMINAL_STATUSES: TaskStatus[] = [
@@ -50,34 +53,34 @@ const CLAIMABLE_TASK_STATUSES: TaskStatus[] = [
   'paused',
 ];
 
-export interface SqliteTaskStoreOptions {
+export interface SqliteResearchTaskStoreOptions {
   /** Clock used for due-time checks; defaults to the system clock. */
   now?: () => Date;
 }
 
 /**
- * SQLite-backed task store. The research repository already owns the
+ * SQLite-backed research task store. The research repository already owns the
  * JSON.stringify/parse boundary, so callers only see contracts types.
  */
-export class SqliteTaskStore implements TaskStore {
+export class SqliteResearchTaskStore implements ResearchTaskStore {
   private readonly repository: ResearchRepository;
   private readonly now: () => Date;
 
   constructor(
     private readonly db: DatabaseClient,
-    options: SqliteTaskStoreOptions = {},
+    options: SqliteResearchTaskStoreOptions = {},
   ) {
     this.repository = new ResearchRepository(db);
     this.now = options.now ?? (() => new Date());
   }
 
-  createTask(input: CreateTaskInput): ResearchTask {
+  createTask(input: CreateTaskInput<ResearchTaskInput>): ResearchTask {
     return this.repository.createTask({
       id: input.id,
       name: input.name,
       input: input.input,
       status: input.status,
-      platforms: input.platforms,
+      platforms: readPlatforms(input),
       progress: input.progress,
       startedAt: input.startedAt,
       completedAt: input.completedAt,
@@ -86,14 +89,17 @@ export class SqliteTaskStore implements TaskStore {
     } as CreateResearchTaskInput);
   }
 
-  createTaskWithSteps(input: CreateTaskInput, steps: CreateStepInput[]): ResearchTask {
+  createTaskWithSteps(
+    input: CreateTaskInput<ResearchTaskInput>,
+    steps: CreateStepInput[],
+  ): ResearchTask {
     return this.repository.createTaskWithSteps(
       {
         id: input.id,
         name: input.name,
         input: input.input,
         status: input.status,
-        platforms: input.platforms,
+        platforms: readPlatforms(input),
         progress: input.progress,
         startedAt: input.startedAt,
         completedAt: input.completedAt,
@@ -121,7 +127,7 @@ export class SqliteTaskStore implements TaskStore {
     return this.repository.findTask(id);
   }
 
-  updateTask(id: string, patch: UpdateTaskInput): void {
+  updateTask(id: string, patch: UpdateTaskInput<ResearchTaskInput>): void {
     if (patch.status !== undefined) {
       const current = this.repository.findTask(id);
       if (current !== undefined) {
@@ -130,7 +136,13 @@ export class SqliteTaskStore implements TaskStore {
     }
 
     this.repository.updateTask(id, {
-      ...patch,
+      name: patch.name,
+      status: patch.status,
+      input: patch.input,
+      platforms: readPlatforms(patch),
+      progress: patch.progress,
+      startedAt: patch.startedAt,
+      completedAt: patch.completedAt,
       ...taskRuntimeFields(patch),
     } as UpdateResearchTaskInput);
   }
@@ -188,10 +200,7 @@ export class SqliteTaskStore implements TaskStore {
           lte(researchTasks.nextAttemptAt, now),
         ),
       );
-      const conditions = [
-        eq(researchTaskSteps.status, 'pending'),
-        claimableTask!,
-      ];
+      const conditions = [eq(researchTaskSteps.status, 'pending'), claimableTask!];
       if (taskId !== undefined) {
         conditions.push(eq(researchTaskSteps.taskId, taskId));
       }
@@ -266,7 +275,7 @@ export class SqliteTaskStore implements TaskStore {
       if (task.status === 'running') {
         const now = normalizeNow(options.now);
         const recordedFailure = existing?.lastFailure;
-        let failure: CollectionFailure | undefined =
+        let failure: TaskFailure | undefined =
           recordedFailure === undefined
             ? undefined
             : normalizeRecoveryFailure(recordedFailure, existing?.attemptCount ?? 0);
@@ -287,9 +296,7 @@ export class SqliteTaskStore implements TaskStore {
             : decideTaskRetry(failure, {
                 now,
                 ...(options.random === undefined ? {} : { random: options.random }),
-                ...(options.maxAttempts === undefined
-                  ? {}
-                  : { maxAttempts: options.maxAttempts }),
+                ...(options.maxAttempts === undefined ? {} : { maxAttempts: options.maxAttempts }),
               });
 
         if (decision?.action === 'retry') {
@@ -317,7 +324,18 @@ export class SqliteTaskStore implements TaskStore {
   }
 }
 
-function taskRuntimeFields(input: UpdateTaskInput | CreateTaskInput) {
+function readPlatforms(
+  input: CreateTaskInput<ResearchTaskInput> | UpdateTaskInput<ResearchTaskInput>,
+): string[] | undefined {
+  const platforms = input['platforms'];
+  return Array.isArray(platforms)
+    ? platforms.filter((value): value is string => typeof value === 'string')
+    : undefined;
+}
+
+function taskRuntimeFields(
+  input: UpdateTaskInput<ResearchTaskInput> | CreateTaskInput<ResearchTaskInput>,
+) {
   return {
     lastFailure: input.lastFailure,
     lastStage: input.lastStage,
@@ -338,10 +356,7 @@ function stepRuntimeFields(input: UpdateStepInput | CreateStepInput) {
   };
 }
 
-function normalizeRecoveryFailure(
-  failure: CollectionFailure,
-  attemptCount: number,
-): CollectionFailure {
+function normalizeRecoveryFailure(failure: TaskFailure, attemptCount: number): TaskFailure {
   // Honor the failure's own attempt so maxAttempts/backoff are stable across
   // restarts, but never ignore a higher persisted attemptCount.
   const recordedAttempt = Number.isFinite(failure.attempt)

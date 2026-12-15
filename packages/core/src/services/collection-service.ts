@@ -45,22 +45,21 @@ import {
   DEFAULT_MAX_ATTEMPTS,
   canTransition,
   decideTaskRetry,
-  SqliteTaskStore,
-  toCollectionFailure,
   type TaskRetryDecision,
-  type TaskStore,
   type UpdateStepInput,
 } from '@product-scout/task-engine';
 
 import type { EventBus } from '../events/event-bus.ts';
 import type { RecordSearchSnapshotInput } from './keyword-service.ts';
 import type { CollectedReviewBatch } from './review-analysis-service.ts';
+import { toCollectionFailure } from './collection-failure.ts';
 import {
   CollectionTaskReporter,
   redactTaskMessage,
   sanitizeCollectionFailure,
 } from './collection-task-reporter.ts';
 import { deriveCollectionOutcome } from './collection-task-outcome.ts';
+import { SqliteResearchTaskStore, type ResearchTaskStore } from './research-task-store.ts';
 
 /**
  * Collection task orchestration shared by the Electron main process and tests.
@@ -209,8 +208,8 @@ export interface KeywordSnapshotsPort {
 
 export interface CollectionServiceOptions {
   database: DatabaseHandle;
-  /** Defaults to a `SqliteTaskStore` over `database`. */
-  taskStore?: TaskStore;
+  /** Defaults to a `SqliteResearchTaskStore` over `database`. */
+  taskStore?: ResearchTaskStore;
   /** Defaults to a `ResearchTaskEventRepository` over `database`. */
   taskEvents?: ResearchTaskEventRepository;
   /** Defaults to a reporter wired to the store/event repository above. */
@@ -593,7 +592,7 @@ export function searchUrlFor(platform: string, goal: string): string {
 
 export class CollectionService {
   private readonly database: DatabaseHandle;
-  private readonly taskStore: TaskStore;
+  private readonly taskStore: ResearchTaskStore;
   private readonly bus: EventBus | undefined;
   private readonly transport: CollectionTransport | undefined;
   private readonly onListingsIngested: ((batch: CollectedListingBatch) => void) | undefined;
@@ -630,7 +629,7 @@ export class CollectionService {
 
   constructor(options: CollectionServiceOptions) {
     this.database = options.database;
-    this.taskStore = options.taskStore ?? new SqliteTaskStore(options.database.db);
+    this.taskStore = options.taskStore ?? new SqliteResearchTaskStore(options.database.db);
     this.bus = options.events;
     this.transport = options.transport;
     this.onListingsIngested = options.onListingsIngested;
@@ -763,7 +762,7 @@ export class CollectionService {
 
     const startedAt = task.startedAt ?? this.timestamp();
     this.clearRetryTimer(taskId);
-    const patch: Parameters<TaskStore['updateTask']>[1] = {
+    const patch: Parameters<ResearchTaskStore['updateTask']>[1] = {
       status: 'running',
       startedAt,
     };
@@ -3124,7 +3123,10 @@ export class CollectionService {
     };
   }
 
-  private updateTask(taskId: string, patch: Parameters<TaskStore['updateTask']>[1]): ResearchTask {
+  private updateTask(
+    taskId: string,
+    patch: Parameters<ResearchTaskStore['updateTask']>[1],
+  ): ResearchTask {
     this.taskStore.updateTask(taskId, patch);
     const task = this.taskStore.getTask(taskId);
     if (task === undefined) {

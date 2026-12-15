@@ -6,12 +6,12 @@ import {
   type DatabaseHandle,
 } from '@product-scout/database';
 import { runDataPipeline } from '@product-scout/data-engine';
-import { SqliteTaskStore } from '@product-scout/task-engine';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createTestDatabase } from '../../../../tests/fixtures/database/seed.ts';
 import { EventBus } from '../events/event-bus.ts';
 import { CollectionService } from './collection-service.ts';
+import { SqliteResearchTaskStore } from './research-task-store.ts';
 
 const NOW = '2026-12-11T00:00:00.000Z';
 const SESSION_ID = 'session:00000000-0000-4000-8000-000000000000';
@@ -162,7 +162,7 @@ describe('CollectionService session ingestion', () => {
   });
 
   it('resumes a pending task instead of creating a duplicate', () => {
-    new SqliteTaskStore(handle.db).createTask({
+    new SqliteResearchTaskStore(handle.db).createTask({
       id: SESSION_ID,
       name: 'manual capture',
       status: 'pending',
@@ -250,7 +250,7 @@ describe('CollectionService session ingestion', () => {
 
   it('promotes a paused session when its next batch arrives', () => {
     service.ensureSessionTask(sessionPayload());
-    new SqliteTaskStore(handle.db).updateTask(SESSION_ID, { status: 'paused' });
+    new SqliteResearchTaskStore(handle.db).updateTask(SESSION_ID, { status: 'paused' });
     expect(service.status(SESSION_ID)?.status).toBe('paused');
 
     const task = service.ensureSessionTask(sessionPayload({ batchIndex: 1 }));

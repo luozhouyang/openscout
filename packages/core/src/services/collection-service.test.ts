@@ -15,7 +15,6 @@ import {
   type DatabaseHandle,
 } from '@product-scout/database';
 import { AppError } from '@product-scout/shared';
-import { SqliteTaskStore } from '@product-scout/task-engine';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createTestDatabase } from '../../../../tests/fixtures/database/seed.ts';
@@ -27,6 +26,7 @@ import {
   type CollectionTransportRequest,
 } from './collection-service.ts';
 import { KeywordService } from './keyword-service.ts';
+import { SqliteResearchTaskStore } from './research-task-store.ts';
 
 const NOW = '2026-12-07T00:00:00.000Z';
 
@@ -931,7 +931,7 @@ describe('CollectionService', () => {
       createId: createIds('waiting'),
     });
     const task = await waiting.createTask({ goal: 'wall art', platforms: ['etsy'] });
-    const store = new SqliteTaskStore(handle.db);
+    const store = new SqliteResearchTaskStore(handle.db);
     store.updateTask(task.id, { status: 'running' });
     store.updateTask(task.id, { status: 'waiting_for_browser' });
 
@@ -1026,7 +1026,7 @@ describe('CollectionService', () => {
       },
     });
     const task = await flaky.createTask({ goal: 'wall art', platforms: ['etsy'] });
-    const store = new SqliteTaskStore(handle.db);
+    const store = new SqliteResearchTaskStore(handle.db);
     store.updateTask(task.id, { status: 'running', startedAt: NOW });
     const step = flaky.steps(task.id)[0]!;
     store.updateStep(step.id, { status: 'running', startedAt: NOW });
@@ -1102,7 +1102,7 @@ describe('CollectionService', () => {
       },
     });
     const task = await alwaysFailing.createTask({ goal: 'wall art', platforms: ['etsy'] });
-    const store = new SqliteTaskStore(handle.db);
+    const store = new SqliteResearchTaskStore(handle.db);
     store.updateTask(task.id, { status: 'running', startedAt: NOW });
     const step = alwaysFailing.steps(task.id)[0]!;
     store.updateStep(step.id, { status: 'running', startedAt: NOW });
@@ -1783,7 +1783,7 @@ describe('CollectionService', () => {
     });
 
     it('rejects a quick add whose task already failed', async () => {
-      const store = new SqliteTaskStore(handle.db);
+      const store = new SqliteResearchTaskStore(handle.db);
       store.createTaskWithSteps(
         {
           id: QUICK_ID,
@@ -1803,7 +1803,7 @@ describe('CollectionService', () => {
 
     it('promotes a paused task before ingesting', async () => {
       const payloadValue = quickPayload();
-      const store = new SqliteTaskStore(handle.db);
+      const store = new SqliteResearchTaskStore(handle.db);
       store.createTaskWithSteps(
         {
           id: payloadValue.quickId,
@@ -1887,9 +1887,7 @@ describe('CollectionService', () => {
     });
     expect(sends.at(-1)?.rerun).toBeUndefined();
     expect(controlled.status(task.id)?.status).toBe('completed');
-    const temu = controlled
-      .steps(task.id)
-      .find((step) => step.name === 'collect_marketplace:temu');
+    const temu = controlled.steps(task.id).find((step) => step.name === 'collect_marketplace:temu');
     expect(temu).toMatchObject({ status: 'completed' });
     expect(temu?.error).toBeUndefined();
     expect(temu?.errorCode).toBeUndefined();
@@ -2013,7 +2011,7 @@ describe('CollectionService', () => {
       .steps(retryTask.id)
       .find((candidate) => candidate.name === 'collect_marketplace:etsy');
     expect(retryStep?.status).toBe('retry_scheduled');
-    new SqliteTaskStore(handle.db).updateStep(retryStep!.id, { output: { stale: true } });
+    new SqliteResearchTaskStore(handle.db).updateStep(retryStep!.id, { output: { stale: true } });
 
     expect(() => service.handleCompleted(`${retryTask.id}::etsy`)).not.toThrow();
     expect(service.status(retryTask.id)?.status).toBe('completed');
@@ -2090,8 +2088,7 @@ describe('CollectionService', () => {
     await overlapping.start(task.id);
     await vi.waitFor(() => {
       expect(
-        overlapping.steps(task.id).find((step) => step.name === 'collect_marketplace:temu')
-          ?.status,
+        overlapping.steps(task.id).find((step) => step.name === 'collect_marketplace:temu')?.status,
       ).toBe('retry_scheduled');
     });
 
@@ -2115,7 +2112,7 @@ describe('CollectionService', () => {
         taskId: request.taskId ?? 'ext',
         chunkCount: 0,
       }));
-      const store = new SqliteTaskStore(handle.db);
+      const store = new SqliteResearchTaskStore(handle.db);
       const task = await service.createTask({ goal: 'wall art', platforms: ['etsy'] });
       store.updateTask(task.id, { status: 'running' });
       const step = service
@@ -2249,7 +2246,9 @@ describe('CollectionService', () => {
     const scheduledStep = retrying
       .steps(task.id)
       .find((candidate) => candidate.name === 'collect_marketplace:etsy')!;
-    new SqliteTaskStore(handle.db).updateStep(scheduledStep.id, { output: { stale: true } });
+    new SqliteResearchTaskStore(handle.db).updateStep(scheduledStep.id, {
+      output: { stale: true },
+    });
 
     const due = retrying.status(task.id)?.nextAttemptAt;
     current = new Date(Date.parse(due ?? NOW) + 1);
@@ -2269,4 +2268,3 @@ describe('CollectionService', () => {
     expect(retrying.status(task.id)?.status).toBe('completed');
   });
 });
-

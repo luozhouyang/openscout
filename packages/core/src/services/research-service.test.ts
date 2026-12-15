@@ -1,10 +1,10 @@
 import type { ResearchRepository } from '@product-scout/database';
 import type { CollectionTaskEvent, ResearchTask } from '@product-scout/contracts';
-import type { TaskStore } from '@product-scout/task-engine';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { CollectionService } from './collection-service.ts';
 import { ResearchService } from './research-service.ts';
+import type { ResearchTaskStore } from './research-task-store.ts';
 
 const TASK: ResearchTask = {
   id: 'task-1',
@@ -18,8 +18,8 @@ const TASK: ResearchTask = {
 
 function createService(
   overrides: {
-    getTask?: TaskStore['getTask'];
-    updateTask?: TaskStore['updateTask'];
+    getTask?: ResearchTaskStore['getTask'];
+    updateTask?: ResearchTaskStore['updateTask'];
     deleteTask?: ResearchRepository['deleteTask'];
     listReports?: ResearchRepository['listReports'];
     listTasks?: ResearchRepository['listTasks'];
@@ -81,7 +81,7 @@ function createService(
   const listTasks = vi.fn(overrides.listTasks ?? (() => [TASK]));
 
   const service = new ResearchService({
-    tasks: { getTask, updateTask } as unknown as TaskStore,
+    tasks: { getTask, updateTask } as unknown as ResearchTaskStore,
     research: { deleteTask, listReports, listTasks } as unknown as ResearchRepository,
     collection: { cancel } as unknown as CollectionService,
   });
@@ -94,7 +94,7 @@ describe('ResearchService review collection', () => {
     const createTask = vi.fn(async () => TASK);
     const start = vi.fn(async () => ({ ...TASK, status: 'running' as const }));
     const service = new ResearchService({
-      tasks: {} as unknown as TaskStore,
+      tasks: {} as unknown as ResearchTaskStore,
       research: {} as unknown as ResearchRepository,
       collection: { createTask, start } as unknown as CollectionService,
       listings: {
@@ -141,7 +141,7 @@ describe('ResearchService review collection', () => {
     const createTask = vi.fn(async () => TASK);
     const start = vi.fn(async () => ({ ...TASK, status: 'running' as const }));
     const service = new ResearchService({
-      tasks: {} as unknown as TaskStore,
+      tasks: {} as unknown as ResearchTaskStore,
       research: {} as unknown as ResearchRepository,
       collection: { createTask, start } as unknown as CollectionService,
       listings: {
@@ -184,7 +184,7 @@ describe('ResearchService review collection', () => {
   it('refuses a listing without a URL before creating a task', async () => {
     const createTask = vi.fn(async () => TASK);
     const service = new ResearchService({
-      tasks: {} as unknown as TaskStore,
+      tasks: {} as unknown as ResearchTaskStore,
       research: {} as unknown as ResearchRepository,
       collection: { createTask, start: vi.fn() } as unknown as CollectionService,
       listings: {
@@ -224,7 +224,7 @@ describe('ResearchService review collection', () => {
   it('refuses a listing that belongs to another product', async () => {
     const createTask = vi.fn(async () => TASK);
     const service = new ResearchService({
-      tasks: {} as unknown as TaskStore,
+      tasks: {} as unknown as ResearchTaskStore,
       research: {} as unknown as ResearchRepository,
       collection: { createTask, start: vi.fn() } as unknown as CollectionService,
       listings: {
@@ -383,7 +383,7 @@ describe('ResearchService timeline', () => {
   it('reads persisted task events through listEvents and its alias', () => {
     const listByTask = vi.fn(() => [event]);
     const service = new ResearchService({
-      tasks: { getTask: vi.fn(), updateTask: vi.fn() } as unknown as TaskStore,
+      tasks: { getTask: vi.fn(), updateTask: vi.fn() } as unknown as ResearchTaskStore,
       research: {} as unknown as ResearchRepository,
       collection: {} as unknown as CollectionService,
       taskEvents: { listByTask },
@@ -397,7 +397,7 @@ describe('ResearchService timeline', () => {
 
   it('returns an empty timeline when no event repository is wired', () => {
     const service = new ResearchService({
-      tasks: { getTask: vi.fn(), updateTask: vi.fn() } as unknown as TaskStore,
+      tasks: { getTask: vi.fn(), updateTask: vi.fn() } as unknown as ResearchTaskStore,
       research: {} as unknown as ResearchRepository,
       collection: {} as unknown as CollectionService,
     });

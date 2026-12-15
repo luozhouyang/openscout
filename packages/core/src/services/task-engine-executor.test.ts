@@ -1,16 +1,16 @@
 import { createDatabase } from '@product-scout/database';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { TaskExecutor } from './executor.ts';
-import { SqliteTaskStore } from './persistence/sqlite-task-store.ts';
-import { TaskScheduler } from './scheduler.ts';
+import { TaskExecutor, TaskScheduler } from '@product-scout/task-engine';
+
+import { SqliteResearchTaskStore } from './research-task-store.ts';
 
 let handle: ReturnType<typeof createDatabase>;
-let store: SqliteTaskStore;
+let store: SqliteResearchTaskStore;
 
 beforeEach(() => {
   handle = createDatabase({ path: ':memory:', runMigrations: true });
-  store = new SqliteTaskStore(handle.db);
+  store = new SqliteResearchTaskStore(handle.db);
 });
 
 afterEach(() => {
@@ -243,12 +243,11 @@ describe('TaskExecutor', () => {
       });
       store.createStep({ id: `${taskId}-step`, taskId, name: 'collect' });
 
-      const result = await executor.execute(
-        requireTask(taskId),
-        requireStep(taskId),
-        handler,
-        { maxRetries: 0, retryDelayMs: 0, resource: 'sqlite_write' },
-      );
+      const result = await executor.execute(requireTask(taskId), requireStep(taskId), handler, {
+        maxRetries: 0,
+        retryDelayMs: 0,
+        resource: 'sqlite_write',
+      });
 
       expect(result).toMatchObject({ ok: false, attempts: 0 });
       if (!result.ok) {

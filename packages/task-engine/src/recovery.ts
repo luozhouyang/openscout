@@ -1,5 +1,5 @@
 import type { TaskStore } from './persistence/task-store.ts';
-import type { RecoveryReport } from './types.ts';
+import type { RecoveryReport, TaskEntity, TaskStepEntity } from './types.ts';
 
 const RECOVERY_PAGE_SIZE = 100;
 
@@ -18,8 +18,12 @@ const RECOVERY_PAGE_SIZE = 100;
  * All runnable pages are visited; the default store limit cannot silently
  * truncate a large recovery.
  */
-export async function recoverTasks(
-  store: TaskStore,
+export async function recoverTasks<
+  TTask extends TaskEntity = TaskEntity,
+  TStep extends TaskStepEntity = TaskStepEntity,
+  TInput = unknown,
+>(
+  store: TaskStore<TTask, TStep, TInput>,
   now: Date | string = new Date(),
 ): Promise<RecoveryReport> {
   assertValidDate(now);

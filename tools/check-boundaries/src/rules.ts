@@ -7,7 +7,7 @@ export const allowedWorkspaceEdges: Record<string, readonly string[]> = {
   '@product-scout/intelligence': ['contracts', 'shared'],
   '@product-scout/profit-engine': ['contracts', 'shared'],
   '@product-scout/report-engine': ['contracts', 'shared'],
-  '@product-scout/task-engine': ['contracts', 'shared', 'database'],
+  '@product-scout/task-engine': ['shared'],
   '@product-scout/connectors': ['connector-sdk', 'contracts', 'shared'],
   '@product-scout/core': [
     'contracts',

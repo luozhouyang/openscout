@@ -11,10 +11,7 @@
     "test": "vp test"
   },
   "dependencies": {
-    "@product-scout/contracts": "workspace:*",
-    "@product-scout/database": "workspace:*",
     "@product-scout/shared": "workspace:*",
-    "drizzle-orm": "catalog:",
     "p-queue": "catalog:",
     "p-retry": "catalog:",
     "xstate": "catalog:"

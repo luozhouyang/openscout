@@ -1,74 +1,70 @@
-import type {
-  CollectionFailure,
-  ResearchTask,
-  ResearchTaskInput,
-  ResearchTaskStep,
-  TaskStatus,
-} from '@product-scout/contracts';
+import type { TaskEntity, TaskFailure, TaskStatus, TaskStepEntity } from '../types.ts';
 
-/** Runtime summary and lease fields persisted on `research_tasks`. */
+/** Runtime summary and lease fields persisted on a task row. */
 export interface TaskRuntimeFields {
   /** `null` clears a previously recorded failure. */
-  lastFailure?: CollectionFailure | null;
-  lastStage?: string | null;
-  lastProgressMessage?: string | null;
-  lastActivityAt?: string | null;
-  nextAttemptAt?: string | null;
-  attemptCount?: number;
-  leaseOwner?: string | null;
-  leaseExpiresAt?: string | null;
-  heartbeatAt?: string | null;
+  lastFailure?: TaskFailure | null | undefined;
+  lastStage?: string | null | undefined;
+  lastProgressMessage?: string | null | undefined;
+  lastActivityAt?: string | null | undefined;
+  nextAttemptAt?: string | null | undefined;
+  attemptCount?: number | undefined;
+  leaseOwner?: string | null | undefined;
+  leaseExpiresAt?: string | null | undefined;
+  heartbeatAt?: string | null | undefined;
 }
 
-export interface CreateTaskInput extends TaskRuntimeFields {
+export interface CreateTaskInput<TPayload = unknown> extends TaskRuntimeFields {
   id: string;
   name: string;
-  input: ResearchTaskInput;
-  status?: TaskStatus;
-  platforms?: string[];
-  progress?: number;
-  startedAt?: string;
-  completedAt?: string;
-  createdAt?: string;
+  input: TPayload;
+  status?: TaskStatus | undefined;
+  progress?: number | undefined;
+  startedAt?: string | undefined;
+  completedAt?: string | undefined;
+  createdAt?: string | undefined;
+  /** Domain adapters may persist additional fields alongside the generic columns. */
+  [key: string]: unknown;
 }
 
-export interface UpdateTaskInput extends TaskRuntimeFields {
-  name?: string;
-  status?: TaskStatus;
-  input?: ResearchTaskInput;
-  platforms?: string[];
-  progress?: number;
-  startedAt?: string;
-  completedAt?: string;
+export interface UpdateTaskInput<TPayload = unknown> extends TaskRuntimeFields {
+  name?: string | undefined;
+  status?: TaskStatus | undefined;
+  input?: TPayload | undefined;
+  progress?: number | undefined;
+  startedAt?: string | undefined;
+  completedAt?: string | undefined;
+  /** Domain adapters may persist additional fields alongside the generic columns. */
+  [key: string]: unknown;
 }
 
 export interface CreateStepInput {
   id: string;
   taskId: string;
   name: string;
-  status?: TaskStatus;
+  status?: TaskStatus | undefined;
   input?: unknown;
   output?: unknown;
-  startedAt?: string;
-  completedAt?: string;
-  error?: string;
-  errorCode?: string | null;
-  failure?: CollectionFailure | null;
-  retryCount?: number;
-  createdAt?: string;
+  startedAt?: string | undefined;
+  completedAt?: string | undefined;
+  error?: string | undefined;
+  errorCode?: string | null | undefined;
+  failure?: TaskFailure | null | undefined;
+  retryCount?: number | undefined;
+  createdAt?: string | undefined;
 }
 
 export interface UpdateStepInput {
-  name?: string;
-  status?: TaskStatus;
+  name?: string | undefined;
+  status?: TaskStatus | undefined;
   input?: unknown;
   output?: unknown;
-  startedAt?: string;
-  completedAt?: string;
-  error?: string;
-  errorCode?: string | null;
-  failure?: CollectionFailure | null;
-  retryCount?: number;
+  startedAt?: string | undefined;
+  completedAt?: string | undefined;
+  error?: string | undefined;
+  errorCode?: string | null | undefined;
+  failure?: TaskFailure | null | undefined;
+  retryCount?: number | undefined;
 }
 
 export interface RecoverTaskOptions {
@@ -78,14 +74,14 @@ export interface RecoverTaskOptions {
    * conservative, manual recovery. A recorded failure still goes through the
    * retry policy (so blocked/exhausted failures pause instead).
    */
-  scheduleRetry?: boolean;
+  scheduleRetry?: boolean | undefined;
   /** Explicit next attempt time; overrides the policy-computed timestamp. */
-  nextAttemptAt?: string;
+  nextAttemptAt?: string | undefined;
   /** Clock used when computing the default next attempt time. */
-  now?: Date | string;
-  random?: () => number;
+  now?: Date | string | undefined;
+  random?: (() => number) | undefined;
   /** Maximum attempts for transient/ingestion retry decisions. */
-  maxAttempts?: number;
+  maxAttempts?: number | undefined;
 }
 
 export interface RecoverTaskResult {
@@ -96,7 +92,7 @@ export interface RecoverTaskResult {
 }
 
 /**
- * Persistence boundary for the research task engine. Implementations are
+ * Generic persistence boundary for the task engine. Implementations are
  * synchronous because the desktop build uses a single local SQLite writer.
  *
  * Status writes go through the state machine at this boundary, so callers
@@ -104,34 +100,38 @@ export interface RecoverTaskResult {
  * directly. Recovery is the one administrative exception and uses
  * `recoverTask`, whose pause + step requeue happens atomically.
  */
-export interface TaskStore {
-  createTask(input: CreateTaskInput): ResearchTask;
+export interface TaskStore<
+  TTask extends TaskEntity = TaskEntity,
+  TStep extends TaskStepEntity = TaskStepEntity,
+  TInput = unknown,
+> {
+  createTask(input: CreateTaskInput<TInput>): TTask;
   /**
    * Creates the task and all of its steps atomically: a failing step insert
    * rolls the task back. Use this to enqueue a task whose step list is known
-   * up front (for example Quick Add).
+   * up front.
    */
-  createTaskWithSteps(input: CreateTaskInput, steps: CreateStepInput[]): ResearchTask;
-  getTask(id: string): ResearchTask | undefined;
-  updateTask(id: string, patch: UpdateTaskInput): void;
+  createTaskWithSteps(input: CreateTaskInput<TInput>, steps: CreateStepInput[]): TTask;
+  getTask(id: string): TTask | undefined;
+  updateTask(id: string, patch: UpdateTaskInput<TInput>): void;
 
-  createStep(input: CreateStepInput): ResearchTaskStep;
+  createStep(input: CreateStepInput): TStep;
   updateStep(id: string, patch: UpdateStepInput): void;
-  listSteps(taskId: string): ResearchTaskStep[];
+  listSteps(taskId: string): TStep[];
 
   /**
    * Atomically move the oldest pending step of a non-terminal task
    * (optionally scoped to one task) to `running` and return it. Returns
    * `undefined` when nothing is claimable.
    */
-  claimNextStep(taskId?: string): ResearchTaskStep | undefined;
+  claimNextStep(taskId?: string): TStep | undefined;
 
   /**
    * Non-terminal tasks (pending, running, waiting_for_browser, paused,
    * retry_scheduled, blocked), oldest first. Scheduling decides which of
    * those are actually startable.
    */
-  listRunnableTasks(limit?: number, offset?: number): ResearchTask[];
+  listRunnableTasks(limit?: number, offset?: number): TTask[];
 
   /**
    * Recovery primitive: in one transaction, requeue every `running` step of

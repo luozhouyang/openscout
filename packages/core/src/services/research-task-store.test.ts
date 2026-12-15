@@ -1,21 +1,21 @@
 import { createDatabase } from '@product-scout/database';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { SqliteTaskStore } from './sqlite-task-store.ts';
+import { SqliteResearchTaskStore } from './research-task-store.ts';
 
 let handle: ReturnType<typeof createDatabase>;
-let store: SqliteTaskStore;
+let store: SqliteResearchTaskStore;
 
 beforeEach(() => {
   handle = createDatabase({ path: ':memory:', runMigrations: true });
-  store = new SqliteTaskStore(handle.db);
+  store = new SqliteResearchTaskStore(handle.db);
 });
 
 afterEach(() => {
   handle.close();
 });
 
-describe('SqliteTaskStore', () => {
+describe('SqliteResearchTaskStore', () => {
   it('round-trips task and step JSON through the contracts boundary', () => {
     const task = store.createTask({
       id: 'task-1',
@@ -316,7 +316,10 @@ describe('SqliteTaskStore', () => {
     );
 
     store.updateTask('task-lifecycle', { status: 'running' });
-    store.updateTask('task-lifecycle', { status: 'retry_scheduled', nextAttemptAt: '2026-12-16T00:01:00.000Z' });
+    store.updateTask('task-lifecycle', {
+      status: 'retry_scheduled',
+      nextAttemptAt: '2026-12-16T00:01:00.000Z',
+    });
     expect(store.getTask('task-lifecycle')?.status).toBe('retry_scheduled');
     store.updateTask('task-lifecycle', { status: 'failed' });
     expect(store.getTask('task-lifecycle')?.status).toBe('failed');
@@ -357,7 +360,7 @@ describe('SqliteTaskStore', () => {
     });
     store.createStep({ id: 'retry-due-step', taskId: 'retry-due', name: 'collect' });
 
-    const timedStore = new SqliteTaskStore(handle.db, {
+    const timedStore = new SqliteResearchTaskStore(handle.db, {
       now: () => new Date('2026-12-16T01:00:00.000Z'),
     });
 

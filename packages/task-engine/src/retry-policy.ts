@@ -1,9 +1,4 @@
-import {
-  CollectionFailureSchema,
-  type CollectionFailure,
-  type CollectionFailureKind,
-  type JsonObject,
-} from '@product-scout/contracts';
+import type { TaskFailure, TaskFailureKind, TaskJsonObject, TaskJsonValue } from './types.ts';
 
 const TRANSIENT = new Set([
   'BROWSER_DISCONNECTED',
@@ -22,13 +17,22 @@ const NEEDS_USER = new Set([
 const RATE = new Set(['RATE_LIMITED', 'BUDGET_EXHAUSTED']);
 const INVALID = new Set(['INVALID_INPUT', 'PLATFORM_DISABLED', 'UNSUPPORTED_PAGE']);
 
+const FAILURE_KINDS = new Set<TaskFailureKind>([
+  'transient',
+  'rate_limited',
+  'needs_user',
+  'ingestion',
+  'invalid_input',
+  'permanent',
+]);
+
 export const DEFAULT_MAX_ATTEMPTS = 5;
 export const DEFAULT_BACKOFF_BASE_MS = 1000;
 export const DEFAULT_BACKOFF_CAP_MS = 5 * 60_000;
 export const DEFAULT_RATE_LIMIT_DELAY_MS = 15 * 60_000;
 
-/** Classify a collection failure code into the shared failure kind taxonomy. */
-export function classifyCollectionFailureCode(code: string): CollectionFailureKind {
+/** Classify a failure code into the shared failure kind taxonomy. */
+export function classifyTaskFailureCode(code: string): TaskFailureKind {
   if (NEEDS_USER.has(code)) return 'needs_user';
   if (RATE.has(code)) return 'rate_limited';
   if (INVALID.has(code)) return 'invalid_input';
@@ -37,7 +41,7 @@ export function classifyCollectionFailureCode(code: string): CollectionFailureKi
   return 'permanent';
 }
 
-export interface CollectionFailureContext {
+export interface TaskFailureContext {
   code?: string;
   message?: string;
   stage?: string;
@@ -45,7 +49,7 @@ export interface CollectionFailureContext {
   platform?: string;
   pageIndex?: number;
   retryAfterMs?: number;
-  context?: JsonObject;
+  context?: TaskJsonObject;
 }
 
 type FailureErrorLike = {
@@ -76,32 +80,103 @@ function nonNegativeInteger(value: unknown): number | undefined {
     : undefined;
 }
 
-function isRetryableKind(kind: CollectionFailureKind): boolean {
+function schemaNonNegativeInteger(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : undefined;
+}
+
+function isJsonValue(value: unknown, depth = 0): value is TaskJsonValue {
+  if (value === null || typeof value === 'string' || typeof value === 'boolean') {
+    return true;
+  }
+  if (typeof value === 'number') {
+    return Number.isFinite(value);
+  }
+  if (depth >= 32) {
+    return false;
+  }
+  if (Array.isArray(value)) {
+    return value.every((item) => isJsonValue(item, depth + 1));
+  }
+  const record = asRecord(value);
+  return (
+    record !== undefined && Object.values(record).every((item) => isJsonValue(item, depth + 1))
+  );
+}
+
+function asJsonObject(value: unknown): TaskJsonObject | undefined {
+  return asRecord(value) !== undefined && isJsonValue(value)
+    ? (value as TaskJsonObject)
+    : undefined;
+}
+
+function parseTaskFailure(value: unknown): TaskFailure | undefined {
+  const record = asRecord(value);
+  if (record === undefined) {
+    return undefined;
+  }
+
+  const code = nonEmptyString(record['code']);
+  const rawKind = record['kind'];
+  const kind =
+    typeof rawKind === 'string' && FAILURE_KINDS.has(rawKind as TaskFailureKind)
+      ? (rawKind as TaskFailureKind)
+      : undefined;
+  const message = nonEmptyString(record['message']);
+  const stage = nonEmptyString(record['stage']);
+  const retryable = record['retryable'];
+  const attempt = schemaNonNegativeInteger(record['attempt']);
+
+  if (
+    code === undefined ||
+    kind === undefined ||
+    message === undefined ||
+    stage === undefined ||
+    typeof retryable !== 'boolean' ||
+    attempt === undefined
+  ) {
+    return undefined;
+  }
+
+  const failure: TaskFailure = {
+    code,
+    kind,
+    message,
+    stage,
+    retryable,
+    attempt,
+  };
+  const retryAfterMs = schemaNonNegativeInteger(record['retryAfterMs']);
+  if (retryAfterMs !== undefined) failure.retryAfterMs = retryAfterMs;
+  const pageIndex = schemaNonNegativeInteger(record['pageIndex']);
+  if (pageIndex !== undefined) failure.pageIndex = pageIndex;
+  const platform = nonEmptyString(record['platform']);
+  if (platform !== undefined) failure.platform = platform;
+  const context = asJsonObject(record['context']);
+  if (context !== undefined) failure.context = context;
+  return failure;
+}
+
+function isRetryableKind(kind: TaskFailureKind): boolean {
   return kind === 'transient' || kind === 'rate_limited' || kind === 'ingestion';
 }
 
 /**
  * Normalize an Error-like value (or a structured failure payload) into the
- * shared `CollectionFailure` contract.
+ * shared `TaskFailure` shape.
  *
- * A valid nested `context.failure` payload (produced by the gateway when the
- * extension sent a structured failure) is preferred and preserves its
+ * A valid nested `context.failure` payload (produced by a gateway when a
+ * worker sent a structured failure) is preferred and preserves its
  * `retryable` flag. Otherwise the precise failure code is recovered from
  * `context.failureCode` / `context.extensionErrorCode` and `retryable` is
  * normalized from the resolved kind. Explicit context fields override values
- * on the error itself; missing stage/attempt fall back to `collection` and
- * `1`.
+ * on the error itself; missing stage/attempt fall back to `task` and `1`.
  */
-export function toCollectionFailure(
-  error: unknown,
-  context: CollectionFailureContext = {},
-): CollectionFailure {
+export function toTaskFailure(error: unknown, context: TaskFailureContext = {}): TaskFailure {
   const source: FailureErrorLike =
     typeof error === 'object' && error !== null ? (error as FailureErrorLike) : {};
   const errorContext = asRecord(source.context);
 
-  const parsedFailure = CollectionFailureSchema.safeParse(errorContext?.['failure']);
-  const nestedFailure = parsedFailure.success ? parsedFailure.data : undefined;
+  const nestedFailure = parseTaskFailure(errorContext?.['failure']);
 
   const contextFailureCode =
     nonEmptyString(errorContext?.['failureCode']) ??
@@ -111,13 +186,14 @@ export function toCollectionFailure(
   const code =
     context.code ??
     (nestedFailure === undefined
-      ? contextFailureCode ?? nonEmptyString(source.code)
+      ? (contextFailureCode ?? nonEmptyString(source.code))
       : nestedFailure.code) ??
     'INTERNAL_ERROR';
   const kind =
-    nestedFailure !== undefined && (context.code === undefined || context.code === nestedFailure.code)
+    nestedFailure !== undefined &&
+    (context.code === undefined || context.code === nestedFailure.code)
       ? nestedFailure.kind
-      : classifyCollectionFailureCode(code);
+      : classifyTaskFailureCode(code);
   const message =
     context.message ??
     nestedFailure?.message ??
@@ -129,7 +205,7 @@ export function toCollectionFailure(
     nestedFailure?.stage ??
     nonEmptyString(source.stage) ??
     nonEmptyString(errorContext?.['stage']) ??
-    'collection';
+    'task';
   const attempt =
     nonNegativeInteger(context.attempt) ??
     nestedFailure?.attempt ??
@@ -158,13 +234,13 @@ export function toCollectionFailure(
     nonEmptyString(source.platform) ??
     nonEmptyString(errorContext?.['platform']);
 
-  const mergedContext: JsonObject = {
-    ...((nestedFailure?.context ?? {}) as JsonObject),
-    ...((errorContext ?? {}) as JsonObject),
-    ...(context.context ?? {}),
+  const mergedContext: TaskJsonObject = {
+    ...((nestedFailure?.context ?? {}) as TaskJsonObject),
+    ...((errorContext ?? {}) as TaskJsonObject),
+    ...context.context,
   };
 
-  const failure: CollectionFailure = {
+  const failure: TaskFailure = {
     code,
     kind,
     message,
@@ -230,7 +306,7 @@ function resolveNow(value: Date | string | number | undefined): Date {
 }
 
 /**
- * Central task-level retry decision shared by desktop orchestration.
+ * Central task-level retry decision shared by orchestration services.
  *
  * - `needs_user` -> `blocked` (a human must act)
  * - `invalid_input` / `permanent` -> `fail`
@@ -238,7 +314,7 @@ function resolveNow(value: Date | string | number | undefined): Date {
  * - `rate_limited` -> retry at `retryAfterMs` (or a 15 minute default)
  */
 export function decideTaskRetry(
-  failure: CollectionFailure,
+  failure: TaskFailure,
   options: RetryDecisionOptions = {},
 ): TaskRetryDecision {
   const maxAttempts = Math.max(1, Math.floor(options.maxAttempts ?? DEFAULT_MAX_ATTEMPTS));
