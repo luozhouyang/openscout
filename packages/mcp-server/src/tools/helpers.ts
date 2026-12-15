@@ -4,7 +4,7 @@ import { z } from 'zod';
 
 import type { McpServices } from '../services.ts';
 
-export type ToolStatus = 'ok' | 'unsupported' | 'not_found';
+export type ToolStatus = 'ok' | 'unsupported' | 'not_found' | 'insufficient_data';
 
 export interface ToolBaseResult {
   status: ToolStatus;
@@ -15,7 +15,7 @@ export interface ToolBaseResult {
 /** Base output every research tool returns (§13.3 evidence-first contract). */
 export function resultSchema<T extends z.ZodRawShape>(shape: T) {
   return z.object({
-    status: z.enum(['ok', 'unsupported', 'not_found']),
+    status: z.enum(['ok', 'unsupported', 'not_found', 'insufficient_data']),
     warnings: z.array(z.string()),
     evidenceIds: z.array(z.string().min(1)),
     ...shape,

@@ -398,6 +398,11 @@ async function bootstrap(): Promise<void> {
       getCompetitionAnalysis: (input) =>
         container.core.productAnalysis.getCompetitionAnalysis(input),
       getCustomerAnalysis: (input) => container.core.productAnalysis.getCustomerAnalysis(input),
+      findProductIdByOpportunity: (opportunityId) =>
+        container.core.repositories.productLinks.listProductIdsByOpportunity(opportunityId)[0],
+    },
+    entry: {
+      getEntryStrategy: (input) => container.core.entryStrategy.getEntryStrategy(input),
     },
     social: {
       posts: container.core.repositories.socialPosts,
@@ -632,7 +637,17 @@ async function bootstrap(): Promise<void> {
       }),
       products: createProductsIpcHandlers({
         products: container.core.products,
-        analysis: container.core.productAnalysis,
+        analysis: {
+          getDemandAnalysis: (input) => container.core.productAnalysis.getDemandAnalysis(input),
+          getCompetitionAnalysis: (input) =>
+            container.core.productAnalysis.getCompetitionAnalysis(input),
+          getCustomerAnalysis: (input) => container.core.productAnalysis.getCustomerAnalysis(input),
+          getReviewSummary: (productId) =>
+            container.core.productAnalysis.getReviewSummary(productId),
+          listReviews: (productId, options) =>
+            container.core.productAnalysis.listReviews(productId, options),
+          getEntryStrategy: (input) => container.core.entryStrategy.getEntryStrategy(input),
+        },
       }),
       sellers: createSellersIpcHandlers({
         sellers: container.core.repositories.sellers,

@@ -100,6 +100,7 @@ function createPort(overrides: Partial<ProductMcpPort> = {}): ProductMcpPort {
     getDemandAnalysis: async () => demand,
     getCompetitionAnalysis: async () => competition,
     getCustomerAnalysis: async () => customer,
+    findProductIdByOpportunity: () => undefined,
     ...overrides,
   };
 }

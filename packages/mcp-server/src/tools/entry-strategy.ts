@@ -1,3 +1,4 @@
+import type { ProductEntryStrategy } from '@product-scout/contracts';
 import { z } from 'zod';
 
 import type { McpServices } from '../services.ts';
@@ -6,9 +7,11 @@ import {
   clampLimit,
   containsText,
   notFound,
+  recordArtifact,
   resultSchema,
   unsupported,
   uniqueStrings,
+  type ToolBaseResult,
 } from './helpers.ts';
 
 const supplierSchema = z.object({
@@ -36,6 +39,81 @@ const quoteSchema = z.object({
   verifiedAt: z.string().optional(),
   evidenceId: z.string().optional(),
 });
+
+const analysisSchema = z.record(z.string(), z.unknown());
+
+const entryTargetSchema = z.object({
+  opportunityId: z.string().min(1).optional(),
+  productId: z.string().min(1).optional(),
+  market: z.string().min(1).optional(),
+  researchId: z.string().min(1).optional(),
+});
+
+const hasTarget = (input: { opportunityId?: string | undefined; productId?: string | undefined }) =>
+  input.opportunityId !== undefined || input.productId !== undefined;
+const targetMessage = 'opportunityId or productId is required';
+
+type EntryTargetInput = z.infer<typeof entryTargetSchema>;
+
+function failureMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+async function resolveEntry(
+  services: McpServices,
+  input: EntryTargetInput,
+): Promise<
+  { entry: ProductEntryStrategy; productId: string; marketId: string } | { error: ToolBaseResult }
+> {
+  if (services.entry === undefined || services.products === undefined) {
+    return { error: unsupported(['entry strategy service is not configured']) };
+  }
+  const productId =
+    input.productId ??
+    (input.opportunityId === undefined
+      ? undefined
+      : services.products.findProductIdByOpportunity(input.opportunityId));
+  if (productId === undefined) {
+    return { error: notFound('opportunity has no promoted product; promote it or pass productId') };
+  }
+  const opportunityMarket =
+    input.opportunityId === undefined
+      ? undefined
+      : services.opportunities.findById(input.opportunityId)?.targetMarkets[0];
+  const marketId = input.market?.trim() || opportunityMarket;
+  if (marketId === undefined || marketId.length === 0) {
+    return { error: notFound('market is required when the opportunity has no target market') };
+  }
+  try {
+    const entry = await services.entry.getEntryStrategy({
+      productId,
+      market: services.products.resolveMarket(marketId),
+    });
+    return { entry, productId, marketId };
+  } catch (error) {
+    const message = failureMessage(error);
+    if (message.includes('PRODUCT_NOT_FOUND')) {
+      return { error: notFound(message) };
+    }
+    if (message.includes('unsupported market')) {
+      return { error: unsupported([message]) };
+    }
+    return {
+      error: { status: 'insufficient_data', warnings: [message], evidenceIds: [] },
+    };
+  }
+}
+
+function entryBase(entry: ProductEntryStrategy) {
+  return {
+    status: entry.status === 'available' ? ('ok' as const) : ('insufficient_data' as const),
+    warnings: uniqueStrings([
+      ...entry.missing.map((item) => `missing: ${item}`),
+      ...entry.warnings,
+    ]),
+    evidenceIds: entry.evidenceIds,
+  };
+}
 
 export function entryStrategyTools(services: McpServices): McpToolDefinition[] {
   return [
@@ -187,54 +265,91 @@ export function entryStrategyTools(services: McpServices): McpToolDefinition[] {
     defineTool({
       name: 'generate_product_concepts',
       description:
-        'Generate product concepts from evidence. Requires a model-backed concept service; the deterministic engine only projects verified inputs.',
+        'Return evidence-backed product concepts for a product or promoted opportunity. Concepts are only produced from confirmed competition gaps; otherwise the result is insufficient_data with the missing inputs.',
       mutates: false,
-      input: z.object({
-        opportunityId: z.string().min(1).optional(),
-        query: z.string().min(1).optional(),
-        count: z.number().int().positive().max(10).optional(),
+      input: entryTargetSchema
+        .extend({ count: z.number().int().positive().max(10).optional() })
+        .refine(hasTarget, { message: targetMessage }),
+      output: resultSchema({
+        concepts: z.array(z.record(z.string(), z.unknown())),
+        count: z.number(),
       }),
-      output: resultSchema({}),
-      handler: () =>
-        unsupported([
-          'product concept generation requires a model-backed entry service',
-          'no concepts were generated or invented',
-        ]),
+      handler: async (input) => {
+        const resolved = await resolveEntry(services, input);
+        if ('error' in resolved) {
+          return { ...resolved.error, concepts: [], count: 0 };
+        }
+        const concepts = (resolved.entry.strategy?.productConcepts ?? []).slice(
+          0,
+          input.count ?? 10,
+        );
+        const output = { ...entryBase(resolved.entry), concepts, count: concepts.length };
+        await recordArtifact(
+          services,
+          input.researchId,
+          'generate_product_concepts',
+          'entry',
+          { productId: resolved.productId, market: resolved.marketId },
+          output,
+        );
+        return output;
+      },
     }),
 
     defineTool({
       name: 'recommend_differentiation',
       description:
-        'Recommend differentiation strategies. Deterministic competition gaps are available through discover_product_gaps; no generative recommendation service is wired.',
+        'Return differentiation strategies derived from confirmed competition gaps for a product or promoted opportunity. Missing competitor evidence yields insufficient_data.',
       mutates: false,
-      input: z.object({
-        opportunityId: z.string().min(1).optional(),
-        query: z.string().min(1).optional(),
+      input: entryTargetSchema.refine(hasTarget, { message: targetMessage }),
+      output: resultSchema({
+        strategies: z.array(z.string()),
+        count: z.number(),
       }),
-      output: resultSchema({}),
-      handler: () =>
-        unsupported([
-          'differentiation recommendations require a model-backed entry service',
-          'no recommendation was generated or invented',
-        ]),
+      handler: async (input) => {
+        const resolved = await resolveEntry(services, input);
+        if ('error' in resolved) {
+          return { ...resolved.error, strategies: [], count: 0 };
+        }
+        const strategies = resolved.entry.strategy?.differentiationStrategies ?? [];
+        const output = { ...entryBase(resolved.entry), strategies, count: strategies.length };
+        await recordArtifact(
+          services,
+          input.researchId,
+          'recommend_differentiation',
+          'entry',
+          { productId: resolved.productId, market: resolved.marketId },
+          output,
+        );
+        return output;
+      },
     }),
 
     defineTool({
       name: 'generate_market_entry_plan',
       description:
-        'Assemble a market-entry plan from verified pricing, sourcing and strategy inputs. No entry application service is wired.',
+        'Assemble a market-entry plan from persisted price distribution, supplier quotes and competition gaps. Without price evidence the plan is conditional (insufficient_data) and lists what is missing; no price or supplier is invented.',
       mutates: false,
-      input: z.object({
-        opportunityId: z.string().min(1),
-        platform: z.string().min(1).optional(),
-        market: z.string().min(1).optional(),
-      }),
-      output: resultSchema({}),
-      handler: () =>
-        unsupported([
-          'market entry plan needs verified pricing, sourcing and strategy inputs',
-          'no entry plan was generated or invented',
-        ]),
+      input: entryTargetSchema
+        .extend({ platform: z.string().min(1).optional() })
+        .refine(hasTarget, { message: targetMessage }),
+      output: resultSchema({ entry: analysisSchema.optional() }),
+      handler: async (input) => {
+        const resolved = await resolveEntry(services, input);
+        if ('error' in resolved) {
+          return resolved.error;
+        }
+        const output = { ...entryBase(resolved.entry), entry: resolved.entry };
+        await recordArtifact(
+          services,
+          input.researchId,
+          'generate_market_entry_plan',
+          'entry',
+          { productId: resolved.productId, market: resolved.marketId },
+          output,
+        );
+        return output;
+      },
     }),
   ];
 }

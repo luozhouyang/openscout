@@ -13,6 +13,7 @@ import {
   ProductMatchSchema,
   ProductSchema,
 } from './product.ts';
+import { MarketEntryStrategySchema } from './supplier.ts';
 
 export const ProductStatusSchema = z.enum(['provisional', 'confirmed', 'archived']);
 export type ProductStatus = z.infer<typeof ProductStatusSchema>;
@@ -410,3 +411,19 @@ export const ProductReviewListResultSchema = z.object({
   total: NonNegativeIntSchema,
 });
 export type ProductReviewListResult = z.infer<typeof ProductReviewListResultSchema>;
+
+export const ProductEntryStrategySchema = z.object({
+  productId: IdSchema,
+  marketId: IdSchema,
+  status: z.enum(['available', 'conditional']),
+  strategy: MarketEntryStrategySchema.optional(),
+  missing: z.array(z.string().min(1)),
+  warnings: z.array(z.string()),
+  evidenceIds: z.array(IdSchema),
+});
+export type ProductEntryStrategy = z.infer<typeof ProductEntryStrategySchema>;
+
+export const ProductEntryStrategyInputSchema = z.object({
+  productId: IdSchema,
+  marketId: IdSchema,
+});

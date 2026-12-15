@@ -74,6 +74,7 @@ import {
   type CollectionTransport,
 } from './services/collection-service.ts';
 import { syncPlatformCatalogue } from './services/platform-catalogue.ts';
+import { EntryStrategyService } from './services/entry-strategy-service.ts';
 import { ProductAnalysisService } from './services/product-analysis-service.ts';
 import { ProductService } from './services/product-service.ts';
 import { ResearchService } from './services/research-service.ts';
@@ -212,6 +213,8 @@ export interface CoreContainer {
   products: ProductService;
   /** Demand, competition and customer analysis over the product scope. */
   productAnalysis: ProductAnalysisService;
+  /** Evidence-backed market entry strategy for a product. */
+  entryStrategy: EntryStrategyService;
   dataEngine: {
     runPipeline: typeof runDataPipeline;
     normalizeListing: typeof normalizeListing;
@@ -433,6 +436,12 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
       },
     });
 
+    const entryStrategy = new EntryStrategyService({
+      products: productService,
+      analysis: productAnalysis,
+      profits: repositories.profits,
+    });
+
     return {
       database,
       ownsDatabase,
@@ -449,6 +458,7 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
       socialCaptureService,
       products: productService,
       productAnalysis,
+      entryStrategy,
       dataEngine: {
         runPipeline: runDataPipeline,
         normalizeListing,
