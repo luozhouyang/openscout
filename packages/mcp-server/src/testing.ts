@@ -526,6 +526,8 @@ export function createFakeServices(overrides: Partial<FakeMcpServices> = {}): Fa
         segments: [],
         painPoints: [],
         motivations: [],
+        countryDistribution: [],
+        socialThemes: [],
         confidence: 0,
         warnings: [],
         evidenceIds: [],

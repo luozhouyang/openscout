@@ -104,6 +104,8 @@ const baseAnalysis: EntryStrategyAnalysisPort = {
     segments: [],
     painPoints: ['straps too thin'],
     motivations: ['machine washable'],
+    countryDistribution: [],
+    socialThemes: [],
     confidence: 0.6,
     warnings: [],
     evidenceIds: ['ev-review'],

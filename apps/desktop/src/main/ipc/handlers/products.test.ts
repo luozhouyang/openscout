@@ -345,6 +345,8 @@ describe('products IPC handlers', () => {
       segments: [],
       painPoints: [],
       motivations: [],
+      countryDistribution: [],
+      socialThemes: [],
       confidence: 0,
       warnings: [],
       evidenceIds: [],

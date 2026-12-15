@@ -139,7 +139,12 @@ function feeRuleWarnings(feeRule: FeeRule, requiresConfiguration: boolean): stri
   return warnings;
 }
 
-function simulationFeeRuleMissingMessage(input: EconomicsInput): string {
+function simulationFeeRuleMissingMessage(
+  input: EconomicsInput & {
+    markets?: readonly string[] | undefined;
+    platforms?: readonly string[] | undefined;
+  },
+): string {
   const basePlatform = input.platform ?? input.feeRule?.platform;
   const baseMarket = input.market ?? input.feeRule?.market;
   const targets = [

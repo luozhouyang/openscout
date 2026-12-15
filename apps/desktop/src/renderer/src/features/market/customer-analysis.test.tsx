@@ -13,6 +13,7 @@ const ANALYSIS: CustomerAnalysisData = {
   ],
   painPoints: ['Cables fray quickly', 'Setup instructions are unclear'],
   motivations: ['Portable form factor', 'Clear sound at low volume'],
+  countryDistribution: [],
   confidence: 0.63,
   warnings: [{ code: 'test.unknownCustomerWarning', message: 'Based on 48 reviews.' }],
 };
@@ -61,7 +62,14 @@ describe('CustomerAnalysis', () => {
   it('shows an honest empty state when no review-backed data exists', () => {
     renderEn(
       <CustomerAnalysis
-        analysis={{ segments: [], painPoints: [], motivations: [], confidence: 0.2, warnings: [] }}
+        analysis={{
+          segments: [],
+          painPoints: [],
+          motivations: [],
+          countryDistribution: [],
+          confidence: 0.2,
+          warnings: [],
+        }}
       />,
     );
 
@@ -77,6 +85,7 @@ describe('CustomerAnalysis', () => {
           segments: [],
           painPoints: [],
           motivations: [],
+          countryDistribution: [],
           confidence: 0,
           warnings: [
             {
