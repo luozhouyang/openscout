@@ -127,13 +127,15 @@ export function ProductListingsTable({
                         type="button"
                         variant="link"
                         size="sm"
-                        className="h-auto max-w-full justify-start truncate p-0 font-normal"
+                        className="h-auto max-w-full justify-start p-0 font-normal"
                         title={sellerDisplayName(listing.seller, t('products.seller.unknown'))}
                         onClick={() => {
                           onOpenSeller?.(listing.seller!);
                         }}
                       >
-                        {sellerDisplayName(listing.seller, t('products.seller.unknown'))}
+                        <span className="truncate">
+                          {sellerDisplayName(listing.seller, t('products.seller.unknown'))}
+                        </span>
                       </Button>
                     )}
                   </TableCell>
