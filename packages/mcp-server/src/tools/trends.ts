@@ -13,6 +13,8 @@ import {
   uniqueStrings,
 } from './helpers.ts';
 
+const analysisSchema = z.record(z.string(), z.unknown());
+
 const evidenceReferenceSchema = z.object({
   evidenceId: z.string().min(1),
   fieldPath: z.string().optional(),
@@ -38,7 +40,7 @@ export function trendTools(services: McpServices): McpToolDefinition[] {
     defineTool({
       name: 'search_trend_keywords',
       description:
-        'Search external keyword-trend sources for a seed term. No keyword-trend provider is wired.',
+        'Search external keyword-trend sources for a seed term. Returns unsupported when no trend provider is configured; no search volume is synthesized.',
       mutates: false,
       input: z.object({
         query: z.string().min(1),
@@ -46,21 +48,68 @@ export function trendTools(services: McpServices): McpToolDefinition[] {
         limit: z.number().int().positive().max(100).optional(),
         researchId: z.string().min(1).optional(),
       }),
-      output: resultSchema({}),
+      output: resultSchema({ keywords: z.array(analysisSchema) }),
       handler: async (input) => {
-        const output = unsupported([
-          'keyword trend provider is not wired',
-          'no keyword search-volume series was read or synthesized',
-        ]);
+        const scope = {
+          query: input.query,
+          ...(input.market === undefined ? {} : { market: input.market }),
+        };
+        const search = services.trends?.searchKeywords;
+        if (search === undefined) {
+          const output = {
+            ...unsupported([
+              'keyword trend provider is not wired',
+              'no keyword search-volume series was read or synthesized',
+            ]),
+            keywords: [],
+          };
+          await recordArtifact(
+            services,
+            input.researchId,
+            'search_trend_keywords',
+            'trend',
+            scope,
+            output,
+          );
+          return output;
+        }
+        const result = await search({
+          query: input.query,
+          ...(input.market === undefined ? {} : { market: input.market }),
+          ...(input.limit === undefined ? {} : { limit: input.limit }),
+        });
+        const keywords = result.data ?? [];
+        const status =
+          result.status === 'ok'
+            ? ('ok' as const)
+            : result.status === 'unavailable'
+              ? ('unsupported' as const)
+              : ('not_found' as const);
+        const warnings = [...(result.warnings ?? [])];
+        if (status !== 'ok' && warnings.length === 0) {
+          warnings.push(
+            status === 'unsupported'
+              ? 'keyword trend provider is unavailable'
+              : 'keyword trend provider failed to return results',
+          );
+        }
+        const evidenceIds = uniqueStrings(
+          keywords.flatMap((entry) =>
+            entry.observations.map((observation) => observation.evidenceId),
+          ),
+        );
+        const output = {
+          status,
+          warnings,
+          evidenceIds,
+          keywords,
+        };
         await recordArtifact(
           services,
           input.researchId,
           'search_trend_keywords',
           'trend',
-          {
-            query: input.query,
-            ...(input.market === undefined ? {} : { market: input.market }),
-          },
+          scope,
           output,
         );
         return output;
@@ -70,7 +119,7 @@ export function trendTools(services: McpServices): McpToolDefinition[] {
     defineTool({
       name: 'get_keyword_trends',
       description:
-        'Load historical search-interest points for a keyword. No keyword-trend observation store is wired.',
+        'Load persisted historical search-interest points for a keyword. Returns insufficient_data when no evidence-backed observations exist; never synthesizes trend points.',
       mutates: false,
       input: z.object({
         keyword: z.string().min(1),
@@ -79,23 +128,64 @@ export function trendTools(services: McpServices): McpToolDefinition[] {
         to: z.string().optional(),
         researchId: z.string().min(1).optional(),
       }),
-      output: resultSchema({}),
+      output: resultSchema({
+        keyword: analysisSchema.optional(),
+        observations: z.array(analysisSchema),
+        trendPoints: z.array(analysisSchema),
+      }),
       handler: async (input) => {
-        const output = unsupported([
-          'keyword trend observation store is not exposed as an MCP application service',
-          'no trend points were read or synthesized',
-        ]);
+        const scope = {
+          keyword: input.keyword,
+          ...(input.market === undefined ? {} : { market: input.market }),
+          ...(input.from === undefined ? {} : { from: input.from }),
+          ...(input.to === undefined ? {} : { to: input.to }),
+        };
+        const trends = services.trends;
+        if (trends === undefined) {
+          const output = {
+            ...unsupported([
+              'keyword trend observation store is not exposed as an MCP application service',
+              'no trend points were read or synthesized',
+            ]),
+            observations: [],
+            trendPoints: [],
+          };
+          await recordArtifact(
+            services,
+            input.researchId,
+            'get_keyword_trends',
+            'trend',
+            scope,
+            output,
+          );
+          return output;
+        }
+        const result = trends.getKeywordTrends({
+          keyword: input.keyword,
+          ...(input.market === undefined ? {} : { marketId: input.market }),
+          ...(input.from === undefined ? {} : { from: input.from }),
+          ...(input.to === undefined ? {} : { to: input.to }),
+        });
+        const observations = result.observations;
+        const trendPoints = result.trendPoints;
+        const hasData = observations.length > 0 || trendPoints.length > 0;
+        const output = {
+          status: hasData ? ('ok' as const) : ('insufficient_data' as const),
+          warnings: hasData ? [] : ['no persisted trend observations for keyword'],
+          evidenceIds: uniqueStrings([
+            ...observations.map((row) => row.evidenceId),
+            ...trendPoints.map((row) => row.evidenceId),
+          ]),
+          ...(result.keyword === undefined ? {} : { keyword: result.keyword }),
+          observations,
+          trendPoints,
+        };
         await recordArtifact(
           services,
           input.researchId,
           'get_keyword_trends',
           'trend',
-          {
-            keyword: input.keyword,
-            ...(input.market === undefined ? {} : { market: input.market }),
-            ...(input.from === undefined ? {} : { from: input.from }),
-            ...(input.to === undefined ? {} : { to: input.to }),
-          },
+          scope,
           output,
         );
         return output;
@@ -105,7 +195,7 @@ export function trendTools(services: McpServices): McpToolDefinition[] {
     defineTool({
       name: 'analyze_seasonality',
       description:
-        'Compute a monthly seasonality index from at least twelve months of keyword observations. No trend observation source is wired.',
+        'Compute a monthly seasonality index from at least twelve months of persisted keyword observations. Returns insufficient_data when fewer months are observed; never fabricates a seasonal shape.',
       mutates: false,
       input: z.object({
         keyword: z.string().min(1),
@@ -114,23 +204,56 @@ export function trendTools(services: McpServices): McpToolDefinition[] {
         to: z.string().optional(),
         researchId: z.string().min(1).optional(),
       }),
-      output: resultSchema({}),
+      output: resultSchema({ result: analysisSchema.optional() }),
       handler: async (input) => {
-        const output = unsupported([
-          'seasonality needs a keyword observation series, but no trend service is wired',
-          'no seasonal index was computed',
-        ]);
+        const scope = {
+          keyword: input.keyword,
+          ...(input.market === undefined ? {} : { market: input.market }),
+          ...(input.from === undefined ? {} : { from: input.from }),
+          ...(input.to === undefined ? {} : { to: input.to }),
+        };
+        const trends = services.trends;
+        if (trends === undefined) {
+          const output = unsupported([
+            'seasonality needs a keyword observation series, but no trend service is wired',
+            'no seasonal index was computed',
+          ]);
+          await recordArtifact(
+            services,
+            input.researchId,
+            'analyze_seasonality',
+            'trend',
+            scope,
+            output,
+          );
+          return output;
+        }
+        const report = trends.getSeasonality({
+          keyword: input.keyword,
+          ...(input.market === undefined ? {} : { marketId: input.market }),
+        });
+        const output =
+          report.status === 'ok' && report.result !== undefined
+            ? {
+                status: 'ok' as const,
+                warnings: [...report.warnings],
+                evidenceIds: uniqueStrings([...report.evidenceIds, ...report.result.evidenceIds]),
+                result: report.result,
+              }
+            : {
+                status: 'insufficient_data' as const,
+                warnings:
+                  report.warnings.length > 0
+                    ? [...report.warnings]
+                    : ['seasonality unavailable: insufficient_months'],
+                evidenceIds: uniqueStrings(report.evidenceIds),
+              };
         await recordArtifact(
           services,
           input.researchId,
           'analyze_seasonality',
           'trend',
-          {
-            keyword: input.keyword,
-            ...(input.market === undefined ? {} : { market: input.market }),
-            ...(input.from === undefined ? {} : { from: input.from }),
-            ...(input.to === undefined ? {} : { to: input.to }),
-          },
+          scope,
           output,
         );
         return output;

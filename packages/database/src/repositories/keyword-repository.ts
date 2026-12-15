@@ -20,6 +20,28 @@ export interface TrendObservationQuery {
   limit?: number | undefined;
 }
 
+export interface RecordKeywordObservationInput {
+  id: string;
+  keywordId: string;
+  observedAt: string;
+  searchVolume?: number | undefined;
+  trendIndex?: number | undefined;
+  sourceId: string;
+  evidenceId?: string | undefined;
+  createdAt?: string | undefined;
+}
+
+export interface RecordTrendObservationInput {
+  id: string;
+  keywordId: string;
+  periodStart: string;
+  periodEnd: string;
+  value: number;
+  sourceId: string;
+  evidenceId?: string | undefined;
+  createdAt?: string | undefined;
+}
+
 type KeywordRow = typeof keywords.$inferSelect;
 type KeywordObservationRow = typeof keywordObservations.$inferSelect;
 type TrendObservationRow = typeof trendObservations.$inferSelect;
@@ -144,6 +166,42 @@ export class KeywordRepository {
       statement = statement.limit(query.limit);
     }
     return statement.all().map(toTrendObservation);
+  }
+
+  recordKeywordObservation(input: RecordKeywordObservationInput): KeywordObservation {
+    const row = this.db
+      .insert(keywordObservations)
+      .values({
+        id: input.id,
+        keywordId: input.keywordId,
+        observedAt: input.observedAt,
+        searchVolume: input.searchVolume ?? null,
+        trendIndex: input.trendIndex ?? null,
+        sourceId: input.sourceId,
+        evidenceId: input.evidenceId ?? null,
+        createdAt: input.createdAt ?? nowIso(),
+      })
+      .returning()
+      .get();
+    return toKeywordObservation(row);
+  }
+
+  recordTrendObservation(input: RecordTrendObservationInput): TrendObservation {
+    const row = this.db
+      .insert(trendObservations)
+      .values({
+        id: input.id,
+        keywordId: input.keywordId,
+        periodStart: input.periodStart,
+        periodEnd: input.periodEnd,
+        value: input.value,
+        sourceId: input.sourceId,
+        evidenceId: input.evidenceId ?? null,
+        createdAt: input.createdAt ?? nowIso(),
+      })
+      .returning()
+      .get();
+    return toTrendObservation(row);
   }
 
   private selectObservations(
