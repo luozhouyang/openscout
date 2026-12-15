@@ -21,6 +21,7 @@ import { EntryStrategyTab } from '../features/products/entry-strategy-tab';
 import { ProductDetailHeader } from '../features/products/product-detail-header';
 import { EntityDrawer, type EntityDrawerTarget } from '../features/products/entity-drawer';
 import { ProductEvidencePanel } from '../features/products/product-evidence-panel';
+import { ProductKeywordsTab } from '../features/products/product-keywords-tab';
 import { ProductOverview } from '../features/products/product-overview';
 import { ProductQuotesPanel } from '../features/products/product-quotes-panel';
 import { ProductReportsPanel } from '../features/products/product-reports-panel';
@@ -33,6 +34,7 @@ import { ProfitCalculator } from '../features/profit/profit-calculator';
 
 export type TabKey =
   | 'overview'
+  | 'keywords'
   | 'reviews'
   | 'demand'
   | 'competition'
@@ -44,6 +46,7 @@ export type TabKey =
 
 const TABS: readonly { key: TabKey; labelKey: string }[] = [
   { key: 'overview', labelKey: 'products.detail.tabs.overview' },
+  { key: 'keywords', labelKey: 'products.detail.tabs.keywords' },
   { key: 'reviews', labelKey: 'products.detail.tabs.reviews' },
   { key: 'demand', labelKey: 'products.detail.tabs.demand' },
   { key: 'competition', labelKey: 'products.detail.tabs.competition' },
@@ -192,6 +195,8 @@ export function ProductDetailPage({ productId }: ProductDetailPageProps = {}) {
             }}
           />
         );
+      case 'keywords':
+        return <ProductKeywordsTab productId={product.product.id} />;
       case 'reviews':
         return <ProductReviewsPanel productId={product.product.id} listings={product.listings} />;
       case 'demand':

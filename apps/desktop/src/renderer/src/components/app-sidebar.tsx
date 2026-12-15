@@ -21,6 +21,7 @@ import {
   LayoutDashboard,
   PackageSearch,
   Settings2,
+  Tags,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 
@@ -45,6 +46,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
     activePrefix: '/discovery',
   },
   { title: 'common.nav.products', to: '/products', icon: Boxes, activePrefix: '/products' },
+  { title: 'keywords.nav.title', to: '/keywords', icon: Tags, activePrefix: '/keywords' },
   { title: 'common.nav.tracking', to: '/tracking', icon: Activity },
   { title: 'common.nav.suppliers', to: '/suppliers', icon: PackageSearch },
   { title: 'common.nav.reports', to: '/reports', icon: FileBarChart },
