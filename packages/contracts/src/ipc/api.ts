@@ -91,6 +91,13 @@ import {
   TrackingUpdateSettingsInputSchema,
 } from '../domain/tracking.ts';
 import {
+  TrendImportRequestSchema,
+  TrendImportResultSchema,
+  TrendMarketViewInputSchema,
+  TrendMarketViewSchema,
+  TrendSourceDescriptorSchema,
+} from '../domain/trend.ts';
+import {
   ConfidenceSchema,
   CurrencySchema,
   IdSchema,
@@ -975,6 +982,9 @@ export const IpcMap = {
     input: MarketTrendsInputSchema,
     output: z.array(TrendObservationSchema),
   },
+  'trends.import': { input: TrendImportRequestSchema, output: TrendImportResultSchema },
+  'trends.getMarketView': { input: TrendMarketViewInputSchema, output: TrendMarketViewSchema },
+  'trends.listSources': { input: z.undefined(), output: z.array(TrendSourceDescriptorSchema) },
   'market.getCompetition': {
     input: CompetitionAnalysisInputSchema,
     output: CompetitionAnalysisSchema,
