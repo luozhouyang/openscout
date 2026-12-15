@@ -1,4 +1,5 @@
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import type { Evidence } from '@product-scout/contracts';
 import type { ReactElement } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -61,7 +62,7 @@ describe('EvidenceDrawer', () => {
     expect(screen.getByText('24.99')).toBeInTheDocument();
     expect(screen.getByText('Listing price read from the product page.')).toBeInTheDocument();
     expect(screen.getByText('72%')).toBeInTheDocument();
-    expect(screen.getByText('ev-1')).toBeInTheDocument();
+    expect(screen.getAllByText('ev-1').length).toBeGreaterThan(0);
     expect(screen.getByText('Observed at')).toBeInTheDocument();
     expect(screen.getByText('Collected at')).toBeInTheDocument();
   });
@@ -113,6 +114,55 @@ describe('EvidenceDrawer', () => {
 
     expect(screen.getByText('NOT_IMPLEMENTED')).toBeInTheDocument();
     expect(screen.getByText('Evidence retrieval is not implemented')).toBeInTheDocument();
+  });
+
+  it('lists multiple evidence items and loads the selected detail', async () => {
+    useIpcQueryMock.mockImplementation((_channel: string, input: { evidenceId: string }) => ({
+      data:
+        input.evidenceId === 'ev-2'
+          ? { ...EVIDENCE, id: 'ev-2', sourceType: 'manual-note', sourceUrl: undefined }
+          : EVIDENCE,
+      isLoading: false,
+      error: null,
+    }));
+    const user = userEvent.setup();
+
+    renderEn(
+      <EvidenceDrawer
+        open
+        items={[
+          { evidenceId: 'ev-1', context: 'Demand · 80%' },
+          { evidenceId: 'ev-2', context: 'Growth · 60%' },
+        ]}
+        onOpenChange={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole('list', { name: 'Evidence list' })).toBeInTheDocument();
+    expect(screen.getByText('Demand · 80%')).toBeInTheDocument();
+    expect(screen.getByText('Growth · 60%')).toBeInTheDocument();
+    expect(useIpcQueryMock).toHaveBeenCalledWith('evidence.get', { evidenceId: 'ev-1' });
+    expect(screen.getByRole('button', { name: /ev-1/ })).toHaveAttribute('aria-pressed', 'true');
+
+    await user.click(screen.getByRole('button', { name: /ev-2/ }));
+
+    expect(screen.getByRole('button', { name: /ev-2/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(useIpcQueryMock).toHaveBeenCalledWith('evidence.get', { evidenceId: 'ev-2' });
+    expect(screen.getByText('manual-note')).toBeInTheDocument();
+  });
+
+  it('does not query while a multi-item drawer is closed', () => {
+    mockQuery(undefined);
+
+    renderEn(
+      <EvidenceDrawer
+        open={false}
+        items={[{ evidenceId: 'ev-1' }, { evidenceId: 'ev-2' }]}
+        onOpenChange={vi.fn()}
+      />,
+    );
+
+    expect(useIpcQueryMock).not.toHaveBeenCalled();
   });
 
   it('formats timestamps and confidence without inventing values', () => {

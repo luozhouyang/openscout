@@ -148,6 +148,9 @@ export const zh: Record<string, string> = {
   'card.noTargetMarkets': '未记录目标市场',
 
   'evidence.title': '证据',
+  'evidence.button': '证据',
+  'evidence.list.title': '证据列表',
+  'evidence.list.aria': '证据列表',
   'evidence.description': '支撑此结论的持久化来源记录，数值按存储原样显示。',
   'evidence.loading': '正在加载证据…',
   'evidence.error.generic': '无法加载证据记录。',
@@ -370,6 +373,9 @@ export const en: Record<string, string> = {
   'card.noTargetMarkets': 'No target markets recorded',
 
   'evidence.title': 'Evidence',
+  'evidence.button': 'Evidence',
+  'evidence.list.title': 'Evidence list',
+  'evidence.list.aria': 'Evidence list',
   'evidence.description':
     'Persisted source record behind this conclusion. Values are shown exactly as stored.',
   'evidence.loading': 'Loading evidence…',

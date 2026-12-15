@@ -10,7 +10,7 @@ import {
 } from '@product-scout/ui/components/sheet';
 import type { Evidence } from '@product-scout/contracts';
 import { CircleAlert } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 
 import { EmptyState } from '../../components/empty-state';
 import { LoadingState } from '../../components/loading-state';
@@ -133,6 +133,87 @@ function EvidenceDetails({ evidence }: { evidence: Evidence }) {
   );
 }
 
+export interface EvidenceDrawerItem {
+  evidenceId: string;
+  /** Optional association context shown in the list (e.g. dimension, weight, index). */
+  context?: string | undefined;
+}
+
+function dedupeItems(items: readonly EvidenceDrawerItem[]): EvidenceDrawerItem[] {
+  const seen = new Set<string>();
+  const result: EvidenceDrawerItem[] = [];
+  for (const item of items) {
+    if (seen.has(item.evidenceId)) continue;
+    seen.add(item.evidenceId);
+    result.push(item);
+  }
+  return result;
+}
+
+function EvidenceListBody({ items }: { items: readonly EvidenceDrawerItem[] }) {
+  const t = useT();
+  const [selectedId, setSelectedId] = useState<string | undefined>(() => items[0]?.evidenceId);
+  if (items.length === 0) {
+    return (
+      <EmptyState
+        title={t('discovery.evidence.empty.title')}
+        description={t('discovery.evidence.empty.description')}
+      />
+    );
+  }
+
+  const activeId = items.some((item) => item.evidenceId === selectedId)
+    ? selectedId
+    : items[0]?.evidenceId;
+
+  return (
+    <div className="flex flex-col gap-4">
+      <section className="flex flex-col gap-1">
+        <h3 className="text-xs font-medium text-muted-foreground uppercase">
+          {t('discovery.evidence.list.title')}
+        </h3>
+        <ul
+          className="flex max-h-48 flex-col gap-1 overflow-y-auto"
+          aria-label={t('discovery.evidence.list.aria')}
+        >
+          {items.map((item) => {
+            const selected = item.evidenceId === activeId;
+            return (
+              <li key={item.evidenceId}>
+                <button
+                  type="button"
+                  aria-pressed={selected}
+                  onClick={() => {
+                    setSelectedId(item.evidenceId);
+                  }}
+                  className={`flex w-full items-center justify-between gap-2 rounded-md border px-2 py-1.5 text-left text-xs transition-colors ${
+                    selected
+                      ? 'border-primary bg-muted text-foreground'
+                      : 'border-border hover:bg-muted/50'
+                  }`}
+                >
+                  <code className="truncate font-mono text-xs">{item.evidenceId}</code>
+                  {item.context === undefined || item.context === '' ? null : (
+                    <span className="shrink-0 text-xs text-muted-foreground">{item.context}</span>
+                  )}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+      {activeId === undefined ? (
+        <EmptyState
+          title={t('discovery.evidence.empty.title')}
+          description={t('discovery.evidence.empty.description')}
+        />
+      ) : (
+        <EvidenceBody evidenceId={activeId} />
+      )}
+    </div>
+  );
+}
+
 function EvidenceBody({ evidenceId }: { evidenceId: string }) {
   const t = useT();
   const { data, error, isLoading } = useIpcQuery('evidence.get', { evidenceId });
@@ -170,20 +251,25 @@ function EvidenceBody({ evidenceId }: { evidenceId: string }) {
 
 export interface EvidenceDrawerProps {
   open: boolean;
-  /** Persisted evidence id; the query only runs while the drawer is open. */
-  evidenceId: string | undefined;
+  /** Evidence entries shown as a selectable list with detail below. */
+  items?: readonly EvidenceDrawerItem[] | undefined;
+  /** Single persisted evidence id; compatibility shorthand for one-item {@link items}. */
+  evidenceId?: string | undefined;
   onOpenChange: (open: boolean) => void;
 }
 
 /**
  * Right-hand evidence drawer (§15.5).
  *
- * The body mounts only while the drawer is open, so `evidence.get` is never
- * queried for a closed unstyled panel. Errors are redacted before rendering and
- * only persisted fields are displayed.
+ * Shows a selectable list of evidence entries (ID plus available association
+ * context) and the full persisted details for the current selection. The body
+ * mounts only while the drawer is open, so `evidence.get` is never queried for
+ * a closed panel; it only loads the selected item's record. Errors are redacted
+ * before rendering and only persisted fields are displayed.
  */
-export function EvidenceDrawer({ open, evidenceId, onOpenChange }: EvidenceDrawerProps) {
+export function EvidenceDrawer({ open, items, evidenceId, onOpenChange }: EvidenceDrawerProps) {
   const t = useT();
+  const resolvedItems = dedupeItems(items ?? (evidenceId === undefined ? [] : [{ evidenceId }]));
   return (
     <Sheet
       open={open}
@@ -197,14 +283,7 @@ export function EvidenceDrawer({ open, evidenceId, onOpenChange }: EvidenceDrawe
           <SheetDescription>{t('discovery.evidence.description')}</SheetDescription>
         </SheetHeader>
         <div className="flex-1 overflow-y-auto px-4 pb-4">
-          {evidenceId === undefined ? (
-            <EmptyState
-              title={t('discovery.evidence.empty.title')}
-              description={t('discovery.evidence.empty.description')}
-            />
-          ) : (
-            <EvidenceBody evidenceId={evidenceId} />
-          )}
+          <EvidenceListBody items={resolvedItems} />
         </div>
       </SheetContent>
     </Sheet>
