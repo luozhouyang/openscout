@@ -7,13 +7,17 @@ import {
   DESKTOP_FOCUS_ENVELOPE_TYPE,
   type CollectAction,
   type CollectPlatform,
+  type CollectResultAckPayload,
+  type CollectTaskMode,
   type CollectTaskPayload,
   type CollectionEvent,
+  type CollectionFailure,
   type MessageEnvelope,
 } from '@product-scout/contracts';
 import { AppError } from '@product-scout/shared';
 
 export const DEFAULT_TASK_ACCEPT_TIMEOUT_MS = 10_000;
+export const DEFAULT_TASK_LEASE_MS = 60_000;
 
 export interface CollectTaskRequest {
   taskId?: string;
@@ -25,6 +29,12 @@ export interface CollectTaskRequest {
   /** Per-task page cap; omitted keeps the extension's default. */
   maxPages?: number;
   checkpoint?: string;
+  /** Delivery semantic; omitted keeps the extension's legacy behavior. */
+  mode?: CollectTaskMode;
+  /** Stable per-delivery attempt id echoed on accepted/failed events. */
+  attemptId?: string;
+  /** Desktop-side lease duration for heartbeat expiry. */
+  leaseMs?: number;
   /** Explicitly re-run an extension task that already reached a terminal state. */
   rerun?: boolean;
   /** Clear the extension's persisted captcha/403 pause before collecting. */
@@ -35,6 +45,19 @@ export interface CollectControlRequest {
   taskId: string;
   action: 'pause' | 'resume' | 'cancel';
   checkpoint?: string;
+}
+
+export interface CollectResultAckRequest {
+  taskId: string;
+  pageIndex: number;
+  chunkIndex: number;
+  processedAt?: string;
+}
+
+export interface StartTaskResult {
+  taskId: string;
+  attemptId: string;
+  acceptedAt: string;
 }
 
 export interface CollectResult {
@@ -55,13 +78,27 @@ export interface ExtensionGatewayOptions {
   /** Reveals and focuses the desktop window when the extension asks for it. */
   onFocusRequested?: () => void;
   acceptTimeoutMs?: number;
+  /** Default lease duration after task acceptance (60s). */
+  defaultLeaseMs?: number;
+  /** Alias for `defaultLeaseMs`. */
+  leaseMs?: number;
   createId?: () => string;
   now?: () => Date;
 }
 
+type PendingTaskMode = 'start' | 'complete';
+type CollectTaskEnvelopePayload = CollectTaskPayload & { rerun?: boolean };
+
 interface PendingTask {
   taskId: string;
+  mode: PendingTaskMode;
+  attemptId: string;
+  leaseMs: number;
   accepted: boolean;
+  acceptedAt: string | undefined;
+  lastActivityAt: number;
+  acceptTimer: NodeJS.Timeout | undefined;
+  leaseTimer: NodeJS.Timeout | undefined;
   chunks: Set<string>;
   records: unknown[];
   platform: string;
@@ -70,9 +107,10 @@ interface PendingTask {
   warnings: string[];
   totalChunks: number | undefined;
   nextCheckpoint: string | undefined;
-  timer: NodeJS.Timeout;
-  resolve: (result: CollectResult) => void;
-  reject: (error: unknown) => void;
+  resolveAccept?: (result: StartTaskResult) => void;
+  rejectAccept?: (error: unknown) => void;
+  resolveComplete?: (result: CollectResult) => void;
+  rejectComplete?: (error: unknown) => void;
 }
 
 /**
@@ -107,6 +145,76 @@ function failureFromTaskFailed(
   });
 }
 
+function failureFromStructuredFailure(
+  taskId: string,
+  failure: CollectionFailure,
+  errorCode: string | undefined,
+): AppError {
+  const code =
+    failure.code === 'RATE_LIMITED' || failure.kind === 'rate_limited'
+      ? 'RATE_LIMITED'
+      : 'EXTRACTION_FAILED';
+  return new AppError(code, failure.message, {
+    retryable: failure.retryable,
+    context: {
+      taskId,
+      extensionErrorCode: errorCode ?? failure.code,
+      failureCode: failure.code,
+      failureKind: failure.kind,
+      failure,
+      ...(failure.retryAfterMs === undefined ? {} : { retryAfterMs: failure.retryAfterMs }),
+      ...(failure.pageIndex === undefined ? {} : { pageIndex: failure.pageIndex }),
+    },
+  });
+}
+
+function buildTaskPayload(
+  request: CollectTaskRequest,
+  taskId: string,
+  protocol?: { mode: CollectTaskMode; attemptId: string; leaseMs: number },
+): CollectTaskEnvelopePayload {
+  const payload: CollectTaskEnvelopePayload = {
+    taskId,
+    platform: request.platform,
+    action: request.action,
+    url: request.url,
+  };
+  if (request.query !== undefined) {
+    payload.query = request.query;
+  }
+  if (request.maxItems !== undefined) {
+    payload.maxItems = request.maxItems;
+  }
+  if (request.maxPages !== undefined) {
+    payload.maxPages = request.maxPages;
+  }
+  if (request.checkpoint !== undefined) {
+    payload.checkpoint = request.checkpoint;
+  }
+  if (request.rerun === true) {
+    payload.rerun = true;
+  }
+  if (request.clearAttention === true) {
+    payload.clearAttention = true;
+  }
+  if (protocol !== undefined) {
+    payload.mode = protocol.mode;
+    payload.attemptId = protocol.attemptId;
+    payload.leaseMs = protocol.leaseMs;
+  } else {
+    if (request.mode !== undefined) {
+      payload.mode = request.mode;
+    }
+    if (request.attemptId !== undefined) {
+      payload.attemptId = request.attemptId;
+    }
+    if (request.leaseMs !== undefined) {
+      payload.leaseMs = request.leaseMs;
+    }
+  }
+  return payload;
+}
+
 /**
  * Desktop-side extension gateway. It sends collect tasks over the browser
  * channel socket, waits for acceptance, de-duplicates result chunks by
@@ -115,6 +223,7 @@ function failureFromTaskFailed(
 export class ExtensionGateway {
   readonly #send: (envelope: MessageEnvelope) => void;
   readonly #acceptTimeoutMs: number;
+  readonly #defaultLeaseMs: number;
   readonly #createId: () => string;
   readonly #now: () => Date;
   readonly #onFocusRequested: (() => void) | undefined;
@@ -125,6 +234,8 @@ export class ExtensionGateway {
   constructor(options: ExtensionGatewayOptions) {
     this.#send = options.send;
     this.#acceptTimeoutMs = options.acceptTimeoutMs ?? DEFAULT_TASK_ACCEPT_TIMEOUT_MS;
+    this.#defaultLeaseMs =
+      options.defaultLeaseMs ?? options.leaseMs ?? DEFAULT_TASK_LEASE_MS;
     this.#createId = options.createId ?? (() => randomUUID());
     this.#now = options.now ?? (() => new Date());
     this.#onFocusRequested = options.onFocusRequested;
@@ -132,6 +243,10 @@ export class ExtensionGateway {
 
   get pendingCount(): number {
     return this.#pending.size;
+  }
+
+  get defaultLeaseMs(): number {
+    return this.#defaultLeaseMs;
   }
 
   /** Subscribes to collection events; returns an unsubscribe function. */
@@ -153,39 +268,21 @@ export class ExtensionGateway {
     };
   }
 
-  /** Sends a collect.task and resolves when all result chunks arrived. */
-  sendTask(request: CollectTaskRequest): Promise<CollectResult> {
+  /**
+   * Sends a collect.task and resolves once the extension confirms acceptance.
+   * The task keeps running in the background under the gateway lease.
+   */
+  startTask(request: CollectTaskRequest): Promise<StartTaskResult> {
     if (this.#disposed) {
       return Promise.reject(new AppError('INTERNAL_ERROR', 'Extension gateway has been disposed'));
     }
 
     const taskId = request.taskId ?? randomUUID();
-    const payload: CollectTaskPayload & { rerun?: boolean } = {
-      taskId,
-      platform: request.platform,
-      action: request.action,
-      url: request.url,
-    };
-    if (request.query !== undefined) {
-      payload.query = request.query;
-    }
-    if (request.maxItems !== undefined) {
-      payload.maxItems = request.maxItems;
-    }
-    if (request.maxPages !== undefined) {
-      payload.maxPages = request.maxPages;
-    }
-    if (request.checkpoint !== undefined) {
-      payload.checkpoint = request.checkpoint;
-    }
-    if (request.rerun === true) {
-      payload.rerun = true;
-    }
-    if (request.clearAttention === true) {
-      payload.clearAttention = true;
-    }
-
-    const envelope: MessageEnvelope<CollectTaskPayload & { rerun?: boolean }> = {
+    const attemptId = request.attemptId ?? randomUUID();
+    const mode = request.mode ?? 'start';
+    const leaseMs = request.leaseMs ?? this.#defaultLeaseMs;
+    const payload = buildTaskPayload(request, taskId, { mode, attemptId, leaseMs });
+    const envelope: MessageEnvelope<CollectTaskEnvelopePayload> = {
       id: this.#createId(),
       version: '1',
       type: 'collect.task',
@@ -196,35 +293,35 @@ export class ExtensionGateway {
       payload,
     };
 
-    const promise = new Promise<CollectResult>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.#pending.delete(taskId);
-        reject(
-          new AppError(
-            'BROWSER_DISCONNECTED',
-            `Timed out waiting for task.accepted after ${this.#acceptTimeoutMs}ms`,
-            { retryable: true, context: { taskId } },
-          ),
-        );
-      }, this.#acceptTimeoutMs);
-      timer.unref();
-
-      this.#pending.set(taskId, {
-        taskId,
-        accepted: false,
-        chunks: new Set(),
-        records: [],
-        platform: request.platform,
-        pageUrl: request.url,
-        extractedAt: this.#now().toISOString(),
-        warnings: [],
-        totalChunks: undefined,
-        nextCheckpoint: undefined,
-        timer,
-        resolve,
-        reject,
-      });
+    let resolveAccept!: (result: StartTaskResult) => void;
+    let rejectAccept!: (error: unknown) => void;
+    const promise = new Promise<StartTaskResult>((resolve, reject) => {
+      resolveAccept = resolve;
+      rejectAccept = reject;
     });
+
+    const pending: PendingTask = {
+      taskId,
+      mode: 'start',
+      attemptId,
+      leaseMs,
+      accepted: false,
+      acceptedAt: undefined,
+      lastActivityAt: this.#now().getTime(),
+      acceptTimer: undefined,
+      leaseTimer: undefined,
+      chunks: new Set(),
+      records: [],
+      platform: request.platform,
+      pageUrl: request.url,
+      extractedAt: this.#now().toISOString(),
+      warnings: [],
+      totalChunks: undefined,
+      nextCheckpoint: undefined,
+      resolveAccept,
+      rejectAccept,
+    };
+    this.#registerPending(pending);
 
     try {
       this.#send(envelope);
@@ -240,6 +337,113 @@ export class ExtensionGateway {
     }
 
     return promise;
+  }
+
+  /** Sends a collect.task and resolves when all result chunks arrived. */
+  sendTask(request: CollectTaskRequest): Promise<CollectResult> {
+    if (this.#disposed) {
+      return Promise.reject(new AppError('INTERNAL_ERROR', 'Extension gateway has been disposed'));
+    }
+
+    const taskId = request.taskId ?? randomUUID();
+    const payload = buildTaskPayload(request, taskId);
+    const envelope: MessageEnvelope<CollectTaskEnvelopePayload> = {
+      id: this.#createId(),
+      version: '1',
+      type: 'collect.task',
+      timestamp: this.#now().toISOString(),
+      source: 'desktop',
+      target: 'extension',
+      correlationId: taskId,
+      payload,
+    };
+
+    let resolveComplete!: (result: CollectResult) => void;
+    let rejectComplete!: (error: unknown) => void;
+    const promise = new Promise<CollectResult>((resolve, reject) => {
+      resolveComplete = resolve;
+      rejectComplete = reject;
+    });
+
+    const pending: PendingTask = {
+      taskId,
+      mode: 'complete',
+      attemptId: request.attemptId ?? randomUUID(),
+      leaseMs: request.leaseMs ?? this.#defaultLeaseMs,
+      accepted: false,
+      acceptedAt: undefined,
+      lastActivityAt: this.#now().getTime(),
+      acceptTimer: undefined,
+      leaseTimer: undefined,
+      chunks: new Set(),
+      records: [],
+      platform: request.platform,
+      pageUrl: request.url,
+      extractedAt: this.#now().toISOString(),
+      warnings: [],
+      totalChunks: undefined,
+      nextCheckpoint: undefined,
+      resolveComplete,
+      rejectComplete,
+    };
+    this.#registerPending(pending);
+
+    try {
+      this.#send(envelope);
+    } catch (error) {
+      this.#failTask(
+        taskId,
+        new AppError('BROWSER_DISCONNECTED', 'Failed to send collect.task to the extension', {
+          retryable: true,
+          cause: error,
+          context: { taskId },
+        }),
+      );
+    }
+
+    return promise;
+  }
+
+  /**
+   * Acknowledges a committed result chunk so the extension can mark the rows
+   * delivered and prune them. Sent after ingestion succeeds.
+   */
+  ackResult(request: CollectResultAckRequest): Promise<void> {
+    if (this.#disposed) {
+      return Promise.reject(new AppError('INTERNAL_ERROR', 'Extension gateway has been disposed'));
+    }
+
+    const now = this.#now().toISOString();
+    const payload: CollectResultAckPayload = {
+      taskId: request.taskId,
+      pageIndex: request.pageIndex,
+      chunkIndex: request.chunkIndex,
+      processedAt: request.processedAt ?? now,
+    };
+    const envelope: MessageEnvelope<CollectResultAckPayload> = {
+      id: this.#createId(),
+      version: '1',
+      type: 'collect.result.ack',
+      timestamp: now,
+      source: 'desktop',
+      target: 'extension',
+      correlationId: request.taskId,
+      payload,
+    };
+
+    try {
+      this.#send(envelope);
+    } catch (error) {
+      return Promise.reject(
+        new AppError('BROWSER_DISCONNECTED', 'Failed to send collect.result.ack to the extension', {
+          retryable: true,
+          cause: error,
+          context: { taskId: request.taskId },
+        }),
+      );
+    }
+
+    return Promise.resolve();
   }
 
   /**
@@ -318,23 +522,25 @@ export class ExtensionGateway {
     if (pending !== undefined) {
       switch (event.type) {
         case 'task.accepted': {
-          pending.accepted = true;
-          clearTimeout(pending.timer);
+          this.#handleAccepted(pending, event);
+          break;
+        }
+        case 'task.heartbeat':
+        case 'task.progress':
+        case 'task.result': {
+          this.#touch(pending);
           break;
         }
         case 'task.failed': {
-          this.#failTask(
-            event.taskId,
-            failureFromTaskFailed(event.taskId, event.error, event.errorCode),
-          );
+          const error =
+            event.failure !== undefined
+              ? failureFromStructuredFailure(event.taskId, event.failure, event.errorCode)
+              : failureFromTaskFailed(event.taskId, event.error, event.errorCode);
+          this.#failTask(event.taskId, error);
           break;
         }
         case 'task.completed': {
           this.#completeTask(pending);
-          break;
-        }
-        case 'task.progress':
-        case 'task.result': {
           break;
         }
       }
@@ -368,6 +574,149 @@ export class ExtensionGateway {
     this.#emitter.removeAllListeners();
   }
 
+  #registerPending(pending: PendingTask): void {
+    const acceptTimer = setTimeout(() => {
+      const current = this.#pending.get(pending.taskId);
+      if (current !== pending) {
+        return;
+      }
+      this.#clearPendingTimers(pending);
+      this.#pending.delete(pending.taskId);
+      const error = new AppError(
+        'BROWSER_DISCONNECTED',
+        `Timed out waiting for task.accepted after ${this.#acceptTimeoutMs}ms`,
+        {
+          retryable: true,
+          context: {
+            taskId: pending.taskId,
+            ...(pending.mode === 'start' ? { failureCode: 'ACCEPT_TIMEOUT' } : {}),
+          },
+        },
+      );
+      if (pending.mode === 'start') {
+        const reject = pending.rejectAccept;
+        pending.resolveAccept = undefined;
+        pending.rejectAccept = undefined;
+        reject?.(error);
+      } else {
+        const reject = pending.rejectComplete;
+        pending.resolveComplete = undefined;
+        pending.rejectComplete = undefined;
+        reject?.(error);
+      }
+    }, this.#acceptTimeoutMs);
+    acceptTimer.unref?.();
+    pending.acceptTimer = acceptTimer;
+    this.#pending.set(pending.taskId, pending);
+  }
+
+  #handleAccepted(pending: PendingTask, event: CollectionEvent & { type: 'task.accepted' }): void {
+    if (!pending.accepted) {
+      pending.accepted = true;
+      if (pending.acceptTimer !== undefined) {
+        clearTimeout(pending.acceptTimer);
+        pending.acceptTimer = undefined;
+      }
+      const acceptedAt = event.acceptedAt ?? this.#now().toISOString();
+      pending.acceptedAt = acceptedAt;
+      if (event.attemptId !== undefined) {
+        pending.attemptId = event.attemptId;
+      }
+      if (pending.mode === 'start') {
+        const resolve = pending.resolveAccept;
+        pending.resolveAccept = undefined;
+        pending.rejectAccept = undefined;
+        resolve?.({
+          taskId: pending.taskId,
+          attemptId: pending.attemptId,
+          acceptedAt,
+        });
+      }
+    }
+    // Every accepted event (including duplicate deliveries) refreshes the lease.
+    this.#touch(pending);
+  }
+
+  #touch(pending: PendingTask): void {
+    pending.lastActivityAt = this.#now().getTime();
+    if (!pending.accepted) {
+      return;
+    }
+    if (pending.leaseTimer !== undefined) {
+      clearTimeout(pending.leaseTimer);
+    }
+    const leaseTimer = setTimeout(() => {
+      this.#expireLease(pending);
+    }, pending.leaseMs);
+    leaseTimer.unref?.();
+    pending.leaseTimer = leaseTimer;
+  }
+
+  #expireLease(pending: PendingTask): void {
+    const current = this.#pending.get(pending.taskId);
+    if (current !== pending || !pending.accepted) {
+      return;
+    }
+    this.#clearPendingTimers(pending);
+    this.#pending.delete(pending.taskId);
+
+    const failure: CollectionFailure = {
+      code: 'LEASE_EXPIRED',
+      kind: 'transient',
+      message: `Task lease expired after ${pending.leaseMs}ms without activity`,
+      stage: 'extension',
+      retryable: true,
+      attempt: 1,
+      platform: pending.platform,
+      context: { taskId: pending.taskId, attemptId: pending.attemptId },
+    };
+    const error = new AppError('BROWSER_DISCONNECTED', failure.message, {
+      retryable: true,
+      context: {
+        taskId: pending.taskId,
+        attemptId: pending.attemptId,
+        failureCode: failure.code,
+        failureKind: failure.kind,
+        failure,
+      },
+    });
+
+    if (pending.mode === 'start') {
+      const reject = pending.rejectAccept;
+      pending.resolveAccept = undefined;
+      pending.rejectAccept = undefined;
+      reject?.(error);
+    } else {
+      const reject = pending.rejectComplete;
+      pending.resolveComplete = undefined;
+      pending.rejectComplete = undefined;
+      reject?.(error);
+    }
+
+    void this.sendControl({ taskId: pending.taskId, action: 'pause' }).catch(() => undefined);
+
+    const event: CollectionEvent = {
+      type: 'task.failed',
+      taskId: pending.taskId,
+      error: failure.message,
+      errorCode: failure.code,
+      failure,
+      attemptId: pending.attemptId,
+    };
+    this.#emitEvent(event);
+  }
+
+  #clearPendingTimers(pending: PendingTask): void {
+    if (pending.acceptTimer !== undefined) {
+      clearTimeout(pending.acceptTimer);
+      pending.acceptTimer = undefined;
+    }
+    if (pending.leaseTimer !== undefined) {
+      clearTimeout(pending.leaseTimer);
+      pending.leaseTimer = undefined;
+    }
+  }
+
   #handleResult(envelope: MessageEnvelope): void {
     const result = CollectResultPayloadSchema.safeParse(envelope.payload);
     if (!result.success) {
@@ -377,6 +726,10 @@ export class ExtensionGateway {
     const payload = result.data;
     const pending = this.#pending.get(payload.taskId);
     if (pending === undefined) {
+      return;
+    }
+    this.#touch(pending);
+    if (pending.mode !== 'complete') {
       return;
     }
 
@@ -408,9 +761,26 @@ export class ExtensionGateway {
   }
 
   #completeTask(pending: PendingTask): void {
-    clearTimeout(pending.timer);
+    this.#clearPendingTimers(pending);
     this.#pending.delete(pending.taskId);
-    pending.resolve({
+    if (pending.mode === 'start') {
+      const reject = pending.rejectAccept;
+      pending.resolveAccept = undefined;
+      pending.rejectAccept = undefined;
+      if (reject !== undefined) {
+        reject(
+          new AppError('EXTRACTION_FAILED', 'Task completed before acceptance', {
+            context: { taskId: pending.taskId },
+          }),
+        );
+      }
+      return;
+    }
+
+    const resolve = pending.resolveComplete;
+    pending.resolveComplete = undefined;
+    pending.rejectComplete = undefined;
+    resolve?.({
       taskId: pending.taskId,
       platform: pending.platform,
       pageUrl: pending.pageUrl,
@@ -427,9 +797,19 @@ export class ExtensionGateway {
     if (pending === undefined) {
       return;
     }
-    clearTimeout(pending.timer);
+    this.#clearPendingTimers(pending);
     this.#pending.delete(taskId);
-    pending.reject(error);
+    if (pending.mode === 'start') {
+      const reject = pending.rejectAccept;
+      pending.resolveAccept = undefined;
+      pending.rejectAccept = undefined;
+      reject?.(error);
+    } else {
+      const reject = pending.rejectComplete;
+      pending.resolveComplete = undefined;
+      pending.rejectComplete = undefined;
+      reject?.(error);
+    }
   }
 
   #emitEvent(event: CollectionEvent): void {
