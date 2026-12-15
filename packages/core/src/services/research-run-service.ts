@@ -475,7 +475,54 @@ interface ReportPublishOutcome {
   nextDataToCollect: readonly string[];
 }
 
-function buildReportDocument(
+function artifactsOfKind(
+  artifacts: readonly ResearchArtifact[],
+  kind: ResearchArtifactKind,
+): ResearchArtifact[] {
+  return artifacts.filter((artifact) => artifact.kind === kind);
+}
+
+function formatArtifactLines(artifacts: readonly ResearchArtifact[]): string | undefined {
+  if (artifacts.length === 0) return undefined;
+  return artifacts
+    .map(
+      (artifact) =>
+        `- ${artifact.kind}（${artifact.status}，${artifact.computedAt}）：${summarizeOutput(artifact.output)}`,
+    )
+    .join('\n');
+}
+
+function artifactSection(
+  artifacts: readonly ResearchArtifact[],
+  kind: ResearchArtifactKind,
+): string | undefined {
+  return formatArtifactLines(artifactsOfKind(artifacts, kind));
+}
+
+function sourcingSection(artifacts: readonly ResearchArtifact[]): string | undefined {
+  const lines: string[] = [];
+  for (const artifact of artifactsOfKind(artifacts, 'entry')) {
+    const output = artifact.output;
+    if (output === null || typeof output !== 'object' || Array.isArray(output)) continue;
+    const recommendations = (output as Record<string, unknown>)['sourcingRecommendations'];
+    if (!Array.isArray(recommendations) || recommendations.length === 0) continue;
+    lines.push(`- ${artifact.kind} sourcingRecommendations：${summarizeOutput(recommendations)}`);
+  }
+  return lines.length === 0 ? undefined : lines.join('\n');
+}
+
+function evidenceForKinds(
+  artifacts: readonly ResearchArtifact[],
+  kinds: readonly ResearchArtifactKind[],
+): string[] {
+  return uniqueStrings(
+    artifacts
+      .filter((artifact) => kinds.includes(artifact.kind))
+      .flatMap((artifact) => artifact.evidenceIds),
+  );
+}
+
+export function buildReportDocument(
   context: ResearchContext,
   outcome: ReportPublishOutcome,
   evidenceIds: readonly string[],
@@ -493,15 +540,8 @@ function buildReportDocument(
     `- 观测点：${coverage.observationPoints}`,
     `- 评论：${coverage.reviews}`,
   ];
-  const artifactLines =
-    artifacts.length === 0
-      ? ['无可用数据']
-      : artifacts.map(
-          (artifact) =>
-            `- ${artifact.kind}（${artifact.status}，${artifact.computedAt}）：${summarizeOutput(artifact.output)}`,
-        );
   const noteLines = notes.map((note) => `- [${note.kind}] ${note.content}`);
-  const nextDataLines = outcome.nextDataToCollect.map((item) => `- ${item}`);
+  const nextDataLines = outcome.nextDataToCollect.map((item) => `- 待补数据：${item}`);
   // The persisted report records how it was published and what the critic
   // objected to, so a reader never sees a conclusion without its caveats.
   const riskLines = [
@@ -511,7 +551,37 @@ function buildReportDocument(
     ...outcome.findings.map(
       (finding) => `[${finding.severity}] ${finding.code}: ${finding.message}`,
     ),
+    ...nextDataLines,
   ];
+
+  const discovery = artifactSection(artifacts, 'discovery');
+  const customers = artifactSection(artifacts, 'customer');
+  const marketArtifacts = artifactSection(artifacts, 'market');
+  const competition = artifactSection(artifacts, 'competition');
+  const profit = artifactSection(artifacts, 'profit');
+  const entryPlan = artifactSection(artifacts, 'entry');
+  const sourcing = sourcingSection(artifacts);
+
+  const sectionEvidence: NonNullable<ReportDocument['sectionEvidence']> = {};
+  const opportunityEvidence = evidenceForKinds(artifacts, ['discovery']);
+  const customerEvidence = evidenceForKinds(artifacts, ['customer']);
+  const marketEvidence = evidenceForKinds(artifacts, ['market']);
+  const competitionEvidence = evidenceForKinds(artifacts, ['competition']);
+  const profitEvidence = evidenceForKinds(artifacts, ['profit']);
+  const entryEvidence = evidenceForKinds(artifacts, ['entry']);
+  if (opportunityEvidence.length > 0) sectionEvidence.opportunity = opportunityEvidence;
+  if (customerEvidence.length > 0) sectionEvidence.customers = customerEvidence;
+  if (marketEvidence.length > 0) sectionEvidence.market = marketEvidence;
+  if (competitionEvidence.length > 0) sectionEvidence.competition = competitionEvidence;
+  if (profitEvidence.length > 0) sectionEvidence.profit = profitEvidence;
+  if (entryEvidence.length > 0) {
+    sectionEvidence.sourcing = entryEvidence;
+    sectionEvidence.entryPlan = entryEvidence;
+  }
+
+  const opportunityParts = [discovery, noteLines.length > 0 ? noteLines.join('\n') : undefined].filter(
+    (part): part is string => part !== undefined,
+  );
 
   return {
     title: research.objective,
@@ -522,14 +592,17 @@ function buildReportDocument(
       publishStatusLine,
       confidenceLine,
     ].join('\n'),
-    market: coverageLines.join('\n'),
-    competition: artifactLines.join('\n'),
-    opportunity: noteLines.length === 0 ? '无可用数据' : noteLines.join('\n'),
-    entryPlan: nextDataLines.length === 0 ? '无可用数据' : nextDataLines.join('\n'),
+    ...(opportunityParts.length === 0 ? {} : { opportunity: opportunityParts.join('\n') }),
+    ...(customers === undefined ? {} : { customers }),
+    market: marketArtifacts ?? coverageLines.join('\n'),
+    ...(competition === undefined ? {} : { competition }),
+    ...(profit === undefined ? {} : { profit }),
+    ...(sourcing === undefined ? {} : { sourcing }),
+    ...(entryPlan === undefined ? {} : { entryPlan }),
     risks: riskLines,
     sources: evidenceIds.map((id) => ({ title: id })),
     evidence: evidenceIds.map((id) => ({ id })),
-    sectionEvidence: { market: evidenceIds, competition: evidenceIds },
+    ...(Object.keys(sectionEvidence).length === 0 ? {} : { sectionEvidence }),
   };
 }
 
@@ -542,7 +615,7 @@ function summarizeOutput(output: unknown): string {
   }
   try {
     const text = JSON.stringify(output);
-    return text.length > 240 ? `${text.slice(0, 237)}...` : text;
+    return text.length > 2000 ? `${text.slice(0, 1997)}...` : text;
   } catch {
     return String(output);
   }
