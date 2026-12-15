@@ -69,4 +69,54 @@ describe('parseTrendImport', () => {
       ),
     ).toBe('https://example.test/path');
   });
+  it('only allows http(s) source urls and omits unsanitizable urls', () => {
+    for (const raw of ['javascript:alert(1)', 'data:text/html,x', 'file:///etc/passwd']) {
+      expect(sanitizeSourceUrl(raw)).toBeUndefined();
+    }
+
+    const parsed = parseTrendImport({
+      format: 'json',
+      source: { ...SOURCE, url: 'javascript:alert(1)' },
+      content: JSON.stringify({
+        version: 1,
+        series: [
+          {
+            kind: 'keyword',
+            keyword: 'mug',
+            points: [{ observedAt: '2026-01-01T00:00:00.000Z', searchVolume: 1 }],
+          },
+        ],
+      }),
+    });
+    expect(parsed.source).not.toHaveProperty('url');
+  });
+
+  it('rejects invalid calendar dates in CSV without producing points', () => {
+    const parsed = parseTrendImport({
+      format: 'csv',
+      source: SOURCE,
+      content: [
+        'kind,keyword,market,observedAt,periodStart,periodEnd,searchVolume,trendIndex,value',
+        'keyword,mug,US,2026-02-30T00:00:00.000Z,,,,120,',
+        'keyword,mug,US,2026-02-30,,,,120,',
+        'keyword,mug,US,02/30/2026,,,,120,',
+      ].join('\n'),
+    });
+    expect(parsed.series).toHaveLength(0);
+    expect(parsed.errors).toEqual([
+      expect.objectContaining({ row: 2, field: 'observedAt' }),
+      expect.objectContaining({ row: 3, field: 'observedAt' }),
+      expect.objectContaining({ row: 4, field: 'observedAt' }),
+    ]);
+  });
+
+  it('throws INVALID_INPUT for an empty JSON series', () => {
+    expect(() =>
+      parseTrendImport({
+        format: 'json',
+        source: SOURCE,
+        content: JSON.stringify({ version: 1, series: [] }),
+      }),
+    ).toThrow(/INVALID_INPUT|series/i);
+  });
 });
