@@ -21,7 +21,14 @@ describe('DiscoveryRunRepository', () => {
     runs.save({
       runId: 'run-1',
       discoveredAt: '2026-12-15T00:00:00.000Z',
-      scope: { platformId: 'etsy', query: 'wall art', marketId: 'US', listingCount: 4, evidenceCoverage: 0.75, localCorpusOnly: true },
+      scope: {
+        platformId: 'etsy',
+        query: 'wall art',
+        marketId: 'US',
+        listingCount: 4,
+        evidenceCoverage: 0.75,
+        localCorpusOnly: true,
+      },
       stats: { listingsScanned: 4, listingsWithEvidence: 3, clusters: 1, productLinksAdded: 2 },
       warnings: ['local_corpus_only', 'reviews_unavailable'],
       nicheIds: ['niche-1'],

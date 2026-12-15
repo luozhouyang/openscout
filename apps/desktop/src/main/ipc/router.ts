@@ -18,10 +18,7 @@ import { getAppInfo, type AppService } from './handlers/app';
 import type { AgentChatIpcHandlers } from './handlers/agent-chat';
 import type { AiProvidersIpcHandlers } from './handlers/ai-providers';
 import type { DataSourcesIpcHandlers } from './handlers/data-sources';
-import {
-  DISCOVERY_IPC_CHANNELS,
-  type DiscoveryIpcHandlers,
-} from './handlers/discovery';
+import { DISCOVERY_IPC_CHANNELS, type DiscoveryIpcHandlers } from './handlers/discovery';
 import type { McpServersIpcHandlers } from './handlers/mcp-servers';
 import type { SkillsIpcHandlers } from './handlers/skills';
 import type { EvidenceIpcHandlers } from './handlers/evidence';

@@ -26,9 +26,9 @@ describe('opportunity persistence', () => {
     expect(
       services.opportunities.written.every((opportunity) => opportunity.score === undefined),
     ).toBe(true);
-    expect(services.opportunities.written.every((opportunity) => opportunity.confidence !== undefined)).toBe(
-      true,
-    );
+    expect(
+      services.opportunities.written.every((opportunity) => opportunity.confidence !== undefined),
+    ).toBe(true);
     expect(services.opportunities.evidenceLinks.length).toBeGreaterThan(0);
     expect(services.opportunities.evidenceLinks.every((link) => link.dimension === 'demand')).toBe(
       true,

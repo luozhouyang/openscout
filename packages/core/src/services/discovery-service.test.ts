@@ -53,7 +53,11 @@ function harness(overrides: Record<string, unknown> = {}) {
     reviews: { listAll: () => [] },
     niches: {
       upsert: (input: any) => {
-        const record = { ...input, keywordIds: [], createdAt: input.createdAt ?? '2026-12-01T00:00:00.000Z' };
+        const record = {
+          ...input,
+          keywordIds: [],
+          createdAt: input.createdAt ?? '2026-12-01T00:00:00.000Z',
+        };
         niches.set(input.id, record);
         return record;
       },
@@ -124,7 +128,11 @@ describe('DiscoveryService', () => {
 
     expect(first.runId).toBe('run-1');
     expect(first.discoveredAt).toBe('2026-12-15T00:00:00.000Z');
-    expect(first.scope).toMatchObject({ listingCount: 2, evidenceCoverage: 1, localCorpusOnly: true });
+    expect(first.scope).toMatchObject({
+      listingCount: 2,
+      evidenceCoverage: 1,
+      localCorpusOnly: true,
+    });
     expect(first.niches.length).toBeGreaterThan(0);
     const niche = first.niches[0]!;
     expect(niche.id).toMatch(/^niche-[0-9a-f]{16}$/);
@@ -134,7 +142,9 @@ describe('DiscoveryService', () => {
     expect(niche.productIds).toEqual(expect.arrayContaining(['p1', 'p2']));
     expect(niche.opportunityScore).toBeUndefined();
     expect(niche.scoreStatus).toBe('insufficient_data');
-    expect(niche.missingData).toEqual(expect.arrayContaining(['growth', 'competition', 'profitability']));
+    expect(niche.missingData).toEqual(
+      expect.arrayContaining(['growth', 'competition', 'profitability']),
+    );
     expect(first.warnings).toEqual(
       expect.arrayContaining([
         'local_corpus_only',
@@ -142,7 +152,11 @@ describe('DiscoveryService', () => {
         'reviews_unavailable',
       ]),
     );
-    expect(first.stats).toMatchObject({ listingsScanned: 2, listingsWithEvidence: 2, productLinksAdded: 2 });
+    expect(first.stats).toMatchObject({
+      listingsScanned: 2,
+      listingsWithEvidence: 2,
+      productLinksAdded: 2,
+    });
     expect(h.opportunities.size).toBe(1);
     expect([...h.opportunities.values()][0]?.score).toBeUndefined();
     expect([...h.opportunities.values()][0]?.confidence).toBe(niche.confidence);
@@ -197,10 +211,7 @@ describe('DiscoveryService', () => {
   });
 
   it('keeps stable niche/opportunity ids across query changes and warns when listings are truncated', () => {
-    const listings = [
-      listing('l1', 'Ceramic mug blue'),
-      listing('l2', 'Ceramic mug red'),
-    ];
+    const listings = [listing('l1', 'Ceramic mug blue'), listing('l2', 'Ceramic mug red')];
     const h = harness({ listings: { list: () => listings, findById: () => undefined } });
     const all = h.service.discover({});
     const filtered = h.service.discover({ query: 'mug' });
@@ -259,7 +270,12 @@ describe('DiscoveryService', () => {
 
   it('omits niche confidence when there is no linked opportunity', () => {
     const h = harness();
-    h.deps.niches.upsert({ id: 'niche-orphan', name: 'Orphan niche' });
+    h.niches.set('niche-orphan', {
+      id: 'niche-orphan',
+      name: 'Orphan niche',
+      keywordIds: [],
+      createdAt: '2026-12-01T00:00:00.000Z',
+    });
     const list = h.service.listNiches();
     expect(list).toHaveLength(1);
     expect(list[0]).not.toHaveProperty('confidence');

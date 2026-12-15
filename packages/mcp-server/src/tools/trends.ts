@@ -233,7 +233,9 @@ export function trendTools(services: McpServices): McpToolDefinition[] {
           return output;
         }
         const drafts: PersistOpportunityDraft[] = niches.map((niche) => {
-          const demandEvidence = uniqueStrings(niche.demandSignals.map((signal) => signal.evidenceId));
+          const demandEvidence = uniqueStrings(
+            niche.demandSignals.map((signal) => signal.evidenceId),
+          );
           // confidence is not a dimension score: without a measured demand score only
           // the evidence links are recorded and the total score stays unset.
           return {

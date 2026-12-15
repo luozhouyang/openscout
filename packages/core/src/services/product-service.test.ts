@@ -752,8 +752,12 @@ describe('ProductService derived opportunity links', () => {
 
     expect(service.linkDerivedOpportunity(promoted.id, 'op-b')).toBe(false);
     expect(service.linkDerivedOpportunity(rejected.id, 'op-b')).toBe(false);
-    expect(links.listOpportunities(promoted.id).some((link) => link.opportunityId === 'op-b')).toBe(false);
-    expect(links.listOpportunities(rejected.id).some((link) => link.opportunityId === 'op-b')).toBe(false);
+    expect(links.listOpportunities(promoted.id).some((link) => link.opportunityId === 'op-b')).toBe(
+      false,
+    );
+    expect(links.listOpportunities(rejected.id).some((link) => link.opportunityId === 'op-b')).toBe(
+      false,
+    );
   });
 
   it('throws PRODUCT_OPPORTUNITY_NOT_FOUND when the opportunity does not exist', () => {

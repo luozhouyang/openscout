@@ -24,8 +24,8 @@ export interface DiscoveryNicheStorePort extends NicheWriteRepositoryPort {
   list(): Array<{
     id: string;
     name: string;
-    description?: string;
-    marketId?: string;
+    description?: string | undefined;
+    marketId?: string | undefined;
     keywordIds: string[];
     createdAt: string;
   }>;
@@ -33,7 +33,7 @@ export interface DiscoveryNicheStorePort extends NicheWriteRepositoryPort {
 }
 
 export interface DiscoveryOpportunityStorePort extends OpportunityWriteRepositoryPort {
-  listByNiche(nicheId: string): ReadonlyArray<{ id: string; confidence?: number }>;
+  listByNiche(nicheId: string): ReadonlyArray<{ id: string; confidence?: number | undefined }>;
 }
 
 export interface DiscoveryServiceDeps {
@@ -87,7 +87,11 @@ function cleanKeywords(values: readonly string[]): string[] {
   return uniqueStrings(values).filter((term) => term.length >= 3 && !/^\d+$/.test(term));
 }
 
-function deterministicId(prefix: 'niche' | 'opportunity', identityKey: string, name: string): string {
+function deterministicId(
+  prefix: 'niche' | 'opportunity',
+  identityKey: string,
+  name: string,
+): string {
   const digest = createHash('sha256').update(`${identityKey}\0${name}`).digest('hex').slice(0, 16);
   return `${prefix}-${digest}`;
 }
@@ -105,8 +109,10 @@ export class DiscoveryService {
     const platformFilter = input.platformId?.trim().toLowerCase();
     const queryFilter = input.query?.trim().toLowerCase();
     const all = this.deps.listings.list().filter((listing) => {
-      if (platformFilter !== undefined && listing.platformId.toLowerCase() !== platformFilter) return false;
-      if (queryFilter !== undefined && !listing.title.toLowerCase().includes(queryFilter)) return false;
+      if (platformFilter !== undefined && listing.platformId.toLowerCase() !== platformFilter)
+        return false;
+      if (queryFilter !== undefined && !listing.title.toLowerCase().includes(queryFilter))
+        return false;
       return true;
     });
     const limit = input.maxListings ?? DEFAULT_MAX_LISTINGS;
@@ -201,7 +207,8 @@ export class DiscoveryService {
           .map((listingId) => listingById.get(listingId)?.platformId)
           .filter((value): value is string => value !== undefined),
       ).sort();
-      const identityKey = nichePlatforms.length > 0 ? nichePlatforms.join('+') : (platformFilter ?? '*');
+      const identityKey =
+        nichePlatforms.length > 0 ? nichePlatforms.join('+') : (platformFilter ?? '*');
       const id = deterministicId('niche', identityKey, normalizedName);
       const opportunityId = deterministicId('opportunity', identityKey, normalizedName);
       const keywords = cleanKeywords(result.keywords);
@@ -219,7 +226,16 @@ export class DiscoveryService {
           .map((listingId) => listingById.get(listingId)?.productId)
           .filter((productId): productId is string => productId !== undefined),
       );
-      return { result, id, opportunityId, keywords, demandEvidence, scored, listingIds, productIds };
+      return {
+        result,
+        id,
+        opportunityId,
+        keywords,
+        demandEvidence,
+        scored,
+        listingIds,
+        productIds,
+      };
     });
 
     if (prepared.length > 0) {
