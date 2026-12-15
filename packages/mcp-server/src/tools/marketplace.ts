@@ -292,13 +292,13 @@ export function marketplaceTools(services: McpServices): McpToolDefinition[] {
     defineTool({
       name: 'get_listing_reviews',
       description:
-        'Return persisted reviews for one listing. Reviews are not exposed through an application service yet.',
+        'Return persisted reviews for one listing. Persisted review rows are used by competition analysis, but raw review listing is not exposed through this MCP tool yet.',
       mutates: false,
       input: z.object({ listingId: z.string().min(1), researchId: z.string().min(1).optional() }),
       output: resultSchema({}),
       handler: async (input) => {
         const output = unsupported([
-          'review repository is not exposed as an MCP application service',
+          'raw review rows are consumed by analysis tools but are not listed by this tool yet',
           'no review rows were read or synthesized',
         ]);
         await recordArtifact(

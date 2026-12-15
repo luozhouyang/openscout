@@ -1,4 +1,8 @@
-import type { ListingRecord, PersistOpportunityDraft } from '@product-scout/core';
+import {
+  computeObservationTrend,
+  type ListingRecord,
+  type PersistOpportunityDraft,
+} from '@product-scout/core';
 import { newId } from '@product-scout/shared';
 import { z } from 'zod';
 
@@ -11,7 +15,6 @@ import {
   notFound,
   recordArtifact,
   resultSchema,
-  unsupported,
   uniqueStrings,
 } from './helpers.ts';
 
@@ -34,6 +37,32 @@ const sellerConcentrationSchema = z.object({
   hhi: z.number(),
   topShare: z.number(),
 });
+
+const REVIEW_ROWS_UNAVAILABLE_WARNING =
+  'review rows are not available; review volume uses declared observation counts when present';
+const GAP_REVIEW_ROWS_UNAVAILABLE_WARNING =
+  'review rows are not available; review-based gap signals are omitted';
+
+function collectListingReviews(
+  services: McpServices,
+  listings: readonly ListingRecord[],
+): {
+  reviews: Array<{ id: string; listingId: string; content: string }>;
+  evidenceIds: string[];
+} {
+  const rows = listings.flatMap((listing) =>
+    (services.reviews?.listByListing(listing.id) ?? []).map((review) => ({
+      id: review.id,
+      listingId: listing.id,
+      content: review.content,
+      ...(review.evidenceId === undefined ? {} : { evidenceId: review.evidenceId }),
+    })),
+  );
+  return {
+    reviews: rows.map((row) => ({ id: row.id, listingId: row.listingId, content: row.content })),
+    evidenceIds: uniqueStrings(rows.map((row) => row.evidenceId)),
+  };
+}
 
 interface SellerBucket {
   sellerId: string;
@@ -176,7 +205,7 @@ export function marketIntelligenceTools(services: McpServices): McpToolDefinitio
     defineTool({
       name: 'analyze_market_growth',
       description:
-        'Measure market growth from a keyword panel observed at both period endpoints. No keyword observation service is wired.',
+        'Measure observed growth from persisted listing observations over the period. Uses a listing-observation proxy based on review counts, not platform sales.',
       mutates: false,
       input: z.object({
         query: z.string().min(1),
@@ -184,17 +213,52 @@ export function marketIntelligenceTools(services: McpServices): McpToolDefinitio
         period: z.object({ start: z.string().min(1), end: z.string().min(1) }).optional(),
         researchId: z.string().min(1).optional(),
       }),
-      output: resultSchema({}),
+      output: resultSchema({
+        analysis: analysisSchema.optional(),
+        method: z.literal('listing_observation_proxy').optional(),
+      }),
       handler: async (input) => {
-        const output = unsupported([
-          'growth requires keyword observations at both period endpoints',
-          'no keyword observation service is wired; no growth rate was derived',
+        const listings = searchCorpus(services, input);
+        if (listings.length === 0) {
+          return notFound(
+            `no listings tagged with market ${input.market} matched "${input.query}"`,
+          );
+        }
+        const period = input.period ?? defaultPeriod(services);
+        const observations = listings.flatMap((listing) =>
+          services.observations
+            .listByListing(listing.id, { from: period.start, to: period.end })
+            .map((observation) => ({
+              listingId: listing.id,
+              observedAt: observation.observedAt,
+              ...(observation.reviewCount === undefined
+                ? {}
+                : { reviewCount: observation.reviewCount }),
+              ...(observation.evidenceId === undefined
+                ? {}
+                : { evidenceId: observation.evidenceId }),
+            })),
+        );
+        const observedTrend = computeObservationTrend({ period, observations });
+        const warnings = uniqueStrings([
+          'observed growth is a listing-observation proxy, not platform sales',
+          ...observedTrend.warnings,
         ]);
+        const output = {
+          status:
+            observedTrend.status === 'insufficient_data'
+              ? ('insufficient_data' as const)
+              : ('ok' as const),
+          warnings,
+          evidenceIds: observedTrend.evidenceIds,
+          analysis: observedTrend as unknown as Record<string, unknown>,
+          method: 'listing_observation_proxy' as const,
+        };
         await recordArtifact(
           services,
           input.researchId,
           'analyze_market_growth',
-          'competition',
+          'market',
           {
             query: input.query,
             market: input.market,
@@ -209,7 +273,7 @@ export function marketIntelligenceTools(services: McpServices): McpToolDefinitio
     defineTool({
       name: 'analyze_competition',
       description:
-        'Analyze competition for persisted listings: price distribution, concentration, top products/sellers and differentiation gaps. Review rows are unavailable, so declared observation review counts are used when present.',
+        'Analyze competition for persisted listings: price distribution, concentration, top products/sellers and differentiation gaps. Uses persisted review rows when available; otherwise declared observation review counts are used when present.',
       mutates: false,
       input: z.object({
         query: z.string().min(1),
@@ -228,14 +292,16 @@ export function marketIntelligenceTools(services: McpServices): McpToolDefinitio
         if (listings.length === 0) {
           return notFound(`no persisted listings matched "${input.query}"`);
         }
+        const { reviews, evidenceIds: reviewEvidence } = collectListingReviews(services, listings);
         const result = services.intelligence.analyzeCompetition({
           nicheId: input.nicheId ?? `query:${input.query}`,
           listings: listings.map((listing) => toCompetitionListing(services, listing)),
+          ...(reviews.length === 0 ? {} : { reviews }),
           evidenceIds: listings.flatMap((listing) => listingEvidenceIds(services, listing.id)),
         });
         const warnings = [
           ...(result.warnings ?? []).map((warning) => warning.message),
-          'review rows are not available; review volume uses declared observation counts when present',
+          ...(reviews.length === 0 ? [REVIEW_ROWS_UNAVAILABLE_WARNING] : []),
         ];
         const output = {
           status: 'ok' as const,
@@ -243,6 +309,7 @@ export function marketIntelligenceTools(services: McpServices): McpToolDefinitio
           evidenceIds: uniqueStrings([
             ...result.evidenceIds,
             ...collectEvidenceIds(result),
+            ...reviewEvidence,
             ...listings.flatMap((listing) => listingEvidenceIds(services, listing.id)),
           ]),
           analysis: result as unknown as Record<string, unknown>,
@@ -385,22 +452,26 @@ export function marketIntelligenceTools(services: McpServices): McpToolDefinitio
         if (listings.length === 0) {
           return notFound(`no persisted listings matched "${input.query}"`);
         }
+        const { reviews, evidenceIds: reviewEvidence } = collectListingReviews(services, listings);
         const result = services.intelligence.analyzeCompetition({
           nicheId: input.nicheId ?? `query:${input.query}`,
           listings: listings.map((listing) => toCompetitionListing(services, listing)),
+          ...(reviews.length === 0 ? {} : { reviews }),
           evidenceIds: listings.flatMap((listing) => listingEvidenceIds(services, listing.id)),
         });
         const evidenceIds = uniqueStrings([
           ...result.evidenceIds,
           ...collectEvidenceIds(result),
+          ...reviewEvidence,
           ...listings.flatMap((listing) => listingEvidenceIds(services, listing.id)),
         ]);
         const output = {
           status: 'ok' as const,
-          warnings: [
+          warnings: uniqueStrings([
             ...(result.warnings ?? []).map((warning) => warning.message),
+            ...(reviews.length === 0 ? [GAP_REVIEW_ROWS_UNAVAILABLE_WARNING] : []),
             'gaps are deterministic observations from current listing data, not generated recommendations',
-          ],
+          ]),
           evidenceIds,
           gaps: result.differentiationOpportunities,
           priceDistribution: result.priceDistribution as unknown as Record<string, unknown>,

@@ -398,6 +398,9 @@ export function createFakeServices(overrides: Partial<FakeMcpServices> = {}): Fa
       latestForListing: (listingId) =>
         listingId === testObservation.listingId ? testObservation : undefined,
     },
+    reviews: {
+      listByListing: () => [],
+    },
     opportunities,
     profits: {
       findSupplier: () => undefined,

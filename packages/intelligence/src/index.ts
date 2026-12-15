@@ -14,6 +14,7 @@ export {
   type SalesEstimateInput,
 } from './market/engine.ts';
 export * from './market/metrics.ts';
+export * from './market/observation-trend.ts';
 export * from './market/seasonality.ts';
 export * from './competition/engine.ts';
 export * from './competition/distribution.ts';

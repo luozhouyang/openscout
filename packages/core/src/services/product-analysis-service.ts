@@ -2,6 +2,7 @@ import type {
   CustomerAnalysisSegment,
   ListingObservation,
   Market,
+  ObservationTrend,
   ProductCompetitionAnalysis,
   ProductCustomerAnalysis,
   ProductDemandAnalysis,
@@ -44,9 +45,12 @@ import type {
   MarketListingObservation,
   MarketMetrics,
   MetricValue,
+  ObservationTrendMetric,
+  ObservationTrendResult,
   SeasonalityResult,
   validateMarket,
 } from '@product-scout/intelligence';
+import { computeObservationTrend } from '@product-scout/intelligence';
 import { AppError } from '@product-scout/shared';
 
 /**
@@ -257,6 +261,27 @@ export class ProductAnalysisService {
     const scope = await this.resolveScope(input);
     const period = { start: input.period.start, end: input.period.end };
     const keywordIds = uniqueStrings(scope.keywords.confirmed.map((link) => link.keywordId));
+    const observationsPort = this.deps.observations;
+    const observationPoints =
+      observationsPort === undefined
+        ? []
+        : scope.ownListings.flatMap((listing) =>
+            observationsPort
+              .listByListing(listing.id, { from: period.start, to: period.end })
+              .map((observation) => ({
+                listingId: listing.id,
+                observedAt: observation.observedAt,
+                ...(observation.reviewCount === undefined
+                  ? {}
+                  : { reviewCount: observation.reviewCount }),
+                ...(observation.evidenceId === undefined
+                  ? {}
+                  : { evidenceId: observation.evidenceId }),
+              })),
+          );
+    const observedTrend = mergeObservationTrend(
+      computeObservationTrend({ period, observations: observationPoints }),
+    );
 
     // Prices only compare inside one currency; say so instead of silently
     // dropping the listings priced in another one.
@@ -274,13 +299,16 @@ export class ProductAnalysisService {
     }
 
     if (keywordIds.length === 0) {
+      const hasObservedTrend =
+        observedTrend.reviewVelocity !== undefined || observedTrend.reviewGrowthRate !== undefined;
       return {
-        status: 'insufficient_data',
+        status: hasObservedTrend ? 'partial' : 'insufficient_data',
         marketId: input.market.id,
         period,
+        observedTrend,
         trendPoints: [],
-        warnings: uniqueStrings(warnings),
-        evidenceIds: scope.evidenceIds,
+        warnings: uniqueStrings([...warnings, ...observedTrend.warnings]),
+        evidenceIds: uniqueEvidenceIds([...scope.evidenceIds, ...observedTrend.evidenceIds]),
       };
     }
 
@@ -371,12 +399,14 @@ export class ProductAnalysisService {
         : { medianPrice: toProductMetric(metrics.medianPrice) }),
       ...(priceDistribution === undefined ? {} : { priceDistribution }),
       ...(seasonality === undefined ? {} : { seasonality }),
+      observedTrend,
       trendPoints,
-      warnings: uniqueStrings([...warnings, ...metrics.warnings]),
+      warnings: uniqueStrings([...warnings, ...metrics.warnings, ...observedTrend.warnings]),
       evidenceIds: uniqueEvidenceIds([
         ...listingEvidence,
         ...collectMetricEvidence(metrics),
         ...trendPoints.map((point) => point.evidenceId),
+        ...observedTrend.evidenceIds,
       ]),
     };
   }
@@ -885,6 +915,31 @@ function uniqueStrings(values: readonly string[]): string[] {
     result.push(trimmed);
   }
   return result;
+}
+
+/** Contract projection of the observation-trend engine result. */
+function mergeObservationTrend(result: ObservationTrendResult): ObservationTrend {
+  return {
+    status: result.status,
+    observationPoints: result.observationPoints,
+    ...(result.reviewVelocity === undefined
+      ? {}
+      : { reviewVelocity: toObservationMetric(result.reviewVelocity) }),
+    ...(result.reviewGrowthRate === undefined
+      ? {}
+      : { reviewGrowthRate: toObservationMetric(result.reviewGrowthRate) }),
+    warnings: [...result.warnings],
+    evidenceIds: [...result.evidenceIds],
+  };
+}
+
+function toObservationMetric(metric: ObservationTrendMetric): ProductMetric {
+  return {
+    value: metric.value,
+    confidence: metric.confidence,
+    evidenceIds: [...metric.evidenceIds],
+    method: metric.method,
+  };
 }
 
 /** Contract projection of a market metric; provenance travels with the value. */

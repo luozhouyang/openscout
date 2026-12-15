@@ -376,6 +376,9 @@ async function bootstrap(): Promise<void> {
   const mcpServices: McpServices = {
     listings: container.core.repositories.listings,
     observations: container.core.repositories.observations,
+    reviews: {
+      listByListing: (listingId) => container.core.repositories.reviews.listByListing(listingId),
+    },
     opportunities: container.core.repositories.opportunities,
     profits: container.core.repositories.profits,
     evidence: container.core.repositories.evidence,

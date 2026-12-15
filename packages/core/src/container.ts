@@ -158,15 +158,20 @@ export {
   analyzeCompetition,
   analyzeCustomerSegments,
   analyzeCustomerSegmentsDetailed,
+  computeObservationTrend,
   discoverProductOpportunities,
   extractReviewThemes,
   validateMarket,
+  type ObservationTrendInput,
+  type ObservationTrendResult,
   type ReviewInput,
   type ReviewTheme,
 } from '@product-scout/intelligence';
 export {
   calculateBreakEvenPrice,
   calculateProfit,
+  feeRuleConfidence,
+  feeRuleRequiresConfiguration,
   resolveFeeRule,
   simulateProfit,
 } from '@product-scout/profit-engine';

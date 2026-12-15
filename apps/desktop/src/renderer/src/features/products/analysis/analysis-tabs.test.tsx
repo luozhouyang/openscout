@@ -82,6 +82,47 @@ describe('DemandTab', () => {
     expect(screen.getByText('product.futureWarning')).toBeInTheDocument();
   });
 
+  it('renders observation-backed trend metrics and their warnings', () => {
+    mockDemand({
+      status: 'partial',
+      marketId: 'US',
+      period: PERIOD,
+      observedTrend: {
+        status: 'ok',
+        observationPoints: 2,
+        reviewVelocity: {
+          value: 5,
+          confidence: 1,
+          evidenceIds: ['ev-o1', 'ev-o2'],
+          method: 'listing_observation_proxy',
+        },
+        reviewGrowthRate: {
+          value: 0.5,
+          confidence: 1,
+          evidenceIds: ['ev-o1', 'ev-o2'],
+          method: 'listing_observation_proxy',
+        },
+        warnings: ['observed-trend warning'],
+        evidenceIds: ['ev-o1', 'ev-o2'],
+      },
+      trendPoints: [],
+      warnings: ['product.keywordsMissing'],
+      evidenceIds: ['ev-o1', 'ev-o2'],
+    });
+    render(
+      <I18nProvider initialLocale="en">
+        <DemandTab productId="p1" marketId="US" period={PERIOD} />
+      </I18nProvider>,
+    );
+    expect(
+      screen.getByRole('heading', { name: 'Observed growth (review proxy)' }),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Observation points: 2')).toBeInTheDocument();
+    expect(screen.getByText('Review velocity: 5 / day')).toBeInTheDocument();
+    expect(screen.getByText('Review growth rate: 0.5')).toBeInTheDocument();
+    expect(screen.getByText('observed-trend warning')).toBeInTheDocument();
+  });
+
   it('localizes known warnings inside the Chinese UI', () => {
     mockDemand({
       status: 'insufficient_data',
