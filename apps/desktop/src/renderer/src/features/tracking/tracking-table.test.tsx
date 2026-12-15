@@ -206,6 +206,47 @@ describe('TrackingTable', () => {
     expect(screen.getByRole('button', { name: 'Refreshing…' })).toBeDisabled();
   });
 
+  it('keeps refresh enabled for waiting/failed rows without faking completion', () => {
+    const onRefresh = vi.fn();
+    render(
+      <I18nProvider initialLocale="en">
+        <TrackingTable
+          items={[
+            baseItem({
+              tracking: {
+                cadence: 'manual',
+                lastRefreshStatus: 'waiting_for_browser',
+                lastRefreshError: 'tracking_extension_disconnected',
+              },
+            }),
+            baseItem({
+              productId: 'p2',
+              name: 'Mug B',
+              tracking: {
+                cadence: 'manual',
+                lastRefreshStatus: 'failed',
+                lastRefreshError: 'tracking_refresh_start_failed',
+              },
+            }),
+          ]}
+          total={2}
+          onChanged={vi.fn()}
+          onRefresh={onRefresh}
+        />
+      </I18nProvider>,
+    );
+    expect(
+      screen.getByText('Open and pair the browser extension first.'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Could not start the refresh task. Please retry.')).toBeInTheDocument();
+    const buttons = screen.getAllByRole('button', { name: 'Refresh now' });
+    expect(buttons).toHaveLength(2);
+    for (const button of buttons) {
+      expect(button).toBeEnabled();
+    }
+    expect(screen.queryByText(/completed/i)).not.toBeInTheDocument();
+  });
+
   it('renders only real non-zero deltas and the first observation label', () => {
     renderTable({
       items: [

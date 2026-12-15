@@ -60,6 +60,13 @@ export const zh: Record<string, string> = {
   'feedback.retry': '重试',
   'feedback.actionError': '操作失败：{message}',
 
+  'refresh.started': '刷新任务已开始',
+  'refresh.startedDescription': '正在刷新主 Listing；完成后列表会自动更新。',
+  'refresh.waitingTitle': '需要打开并配对浏览器扩展',
+  'refresh.extensionSettingsLink': '打开扩展设置',
+  'refresh.failedTitle': '刷新失败',
+  'refresh.retry': '重试',
+
   'errors.extensionDisconnected': '需要打开并配对浏览器扩展。',
   'errors.taskInterrupted': '上次刷新任务中断，可重试。',
   'errors.taskMissing': '刷新任务已不存在，可重试。',
@@ -126,6 +133,13 @@ export const en: Record<string, string> = {
   'feedback.openTracking': 'Open tracking',
   'feedback.retry': 'Retry',
   'feedback.actionError': 'Action failed: {message}',
+
+  'refresh.started': 'Refresh task started.',
+  'refresh.startedDescription': 'Refreshing the primary listing; the list updates when it finishes.',
+  'refresh.waitingTitle': 'Browser extension required',
+  'refresh.extensionSettingsLink': 'Open extension settings',
+  'refresh.failedTitle': 'Refresh failed',
+  'refresh.retry': 'Retry',
 
   'errors.extensionDisconnected': 'Open and pair the browser extension first.',
   'errors.taskInterrupted': 'The previous refresh task was interrupted. You can retry.',

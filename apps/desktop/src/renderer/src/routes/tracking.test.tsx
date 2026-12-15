@@ -258,6 +258,157 @@ describe('TrackingPage', () => {
     }
   });
 
+  it('starts a refresh, shows the started notice and refetches the list', async () => {
+    const user = userEvent.setup();
+    window.location.hash = '#/tracking?stage=watch';
+    const refetch = vi.fn();
+    useIpcQueryMock.mockImplementation((channel: string) => {
+      if (channel !== 'tracking.list') return queryResult(undefined);
+      return queryResult(
+        { items: [item()], total: 1, counts: { watch: 1, pursue: 0 }, warnings: [] },
+        { refetch },
+      );
+    });
+    invokeIpcMock.mockResolvedValue({ status: 'started', taskId: 't1' });
+    try {
+      render(
+        <I18nProvider initialLocale="en">
+          <TrackingPage />
+        </I18nProvider>,
+      );
+      await user.click(screen.getByRole('button', { name: 'Refresh now' }));
+      await waitFor(() => {
+        expect(invokeIpcMock).toHaveBeenCalledWith('tracking.refresh', { productId: 'p1' });
+      });
+      expect(await screen.findByText('Refresh task started.')).toBeInTheDocument();
+      expect(refetch).toHaveBeenCalled();
+    } finally {
+      window.location.hash = '';
+    }
+  });
+
+  it('shows extension guidance and settings link when refresh waits for the browser', async () => {
+    const user = userEvent.setup();
+    window.location.hash = '#/tracking?stage=watch';
+    invokeIpcMock.mockResolvedValue({
+      status: 'waiting_for_browser',
+      taskId: 't1',
+      message: 'tracking_extension_disconnected',
+    });
+    try {
+      render(
+        <I18nProvider initialLocale="en">
+          <TrackingPage />
+        </I18nProvider>,
+      );
+      await user.click(screen.getByRole('button', { name: 'Refresh now' }));
+      expect(
+        await screen.findByText('Open and pair the browser extension first.'),
+      ).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Open extension settings' })).toHaveAttribute(
+        'href',
+        '#/settings/extension',
+      );
+      expect(screen.queryByText('Refresh task started.')).not.toBeInTheDocument();
+      expect(screen.queryByText(/completed/i)).not.toBeInTheDocument();
+    } finally {
+      window.location.hash = '';
+    }
+  });
+
+  it('shows a translated failure with retry when refresh returns failed', async () => {
+    const user = userEvent.setup();
+    window.location.hash = '#/tracking?stage=watch';
+    invokeIpcMock.mockResolvedValue({
+      status: 'failed',
+      message: 'tracking_refresh_start_failed',
+    });
+    try {
+      render(
+        <I18nProvider initialLocale="en">
+          <TrackingPage />
+        </I18nProvider>,
+      );
+      await user.click(screen.getByRole('button', { name: 'Refresh now' }));
+      const alert = await screen.findByRole('alert');
+      expect(alert).toHaveTextContent('Could not start the refresh task. Please retry.');
+      expect(screen.queryByText('tracking_refresh_start_failed')).not.toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Retry' }));
+      await waitFor(() => {
+        expect(invokeIpcMock).toHaveBeenCalledTimes(2);
+      });
+    } finally {
+      window.location.hash = '';
+    }
+  });
+
+  it('shows a redacted failure with retry when the refresh call rejects', async () => {
+    const user = userEvent.setup();
+    window.location.hash = '#/tracking?stage=watch';
+    invokeIpcMock.mockRejectedValue(new Error('socket closed'));
+    try {
+      render(
+        <I18nProvider initialLocale="en">
+          <TrackingPage />
+        </I18nProvider>,
+      );
+      await user.click(screen.getByRole('button', { name: 'Refresh now' }));
+      const alert = await screen.findByRole('alert');
+      expect(alert).toHaveTextContent('Refresh failed');
+      expect(alert).toHaveTextContent('socket closed');
+      expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    } finally {
+      window.location.hash = '';
+    }
+  });
+
+  it('shows interrupted or missing refresh errors as retryable row hints', () => {
+    window.location.hash = '#/tracking?stage=watch';
+    useIpcQueryMock.mockImplementation((channel: string) => {
+      if (channel !== 'tracking.list') return queryResult(undefined);
+      return queryResult({
+        items: [
+          item({
+            productId: 'p1',
+            tracking: {
+              cadence: 'manual',
+              lastRefreshStatus: 'failed',
+              lastRefreshError: 'tracking_refresh_task_interrupted',
+            },
+          }),
+          item({
+            productId: 'p2',
+            name: 'Mug B',
+            tracking: {
+              cadence: 'manual',
+              lastRefreshStatus: 'failed',
+              lastRefreshError: 'tracking_refresh_task_missing',
+            },
+          }),
+        ],
+        total: 2,
+        counts: { watch: 2, pursue: 0 },
+        warnings: [],
+      });
+    });
+    try {
+      render(
+        <I18nProvider initialLocale="en">
+          <TrackingPage />
+        </I18nProvider>,
+      );
+      expect(
+        screen.getByText('The previous refresh task was interrupted. You can retry.'),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText('The refresh task no longer exists. You can retry.'),
+      ).toBeInTheDocument();
+      expect(screen.getAllByRole('button', { name: 'Refresh now' })[0]).toBeEnabled();
+    } finally {
+      window.location.hash = '';
+    }
+  });
+
   it('refreshes the list when the hash changes externally', () => {
     window.location.hash = '#/tracking?stage=watch';
     try {

@@ -1,4 +1,5 @@
-import { buttonVariants } from '@product-scout/ui/components/button';
+import { Alert, AlertDescription, AlertTitle } from '@product-scout/ui/components/alert';
+import { Button, buttonVariants } from '@product-scout/ui/components/button';
 import { Tabs, TabsList, TabsTrigger } from '@product-scout/ui/components/tabs';
 import { useEffect, useState } from 'react';
 
@@ -8,9 +9,10 @@ import { PageHeader } from '../components/page-header';
 import { PageShell } from '../components/page-shell';
 import { redactFailureReason } from '../components/task-diagnostics';
 import { TrackingEmpty } from '../features/tracking/tracking-empty';
-import { TrackingTable } from '../features/tracking/tracking-table';
+import { TrackingTable, trackingErrorKey } from '../features/tracking/tracking-table';
 import { useIpcQuery } from '../hooks/use-ipc-query';
 import { useT } from '../i18n';
+import { invokeIpc } from '../lib/ipc';
 
 const PAGE_SIZE = 50;
 const PAGE_SIZE_MAX = 200;
@@ -30,10 +32,18 @@ function currentStage(): 'watch' | 'pursue' {
  * explicit actions. All rows come from `tracking.list`; the page never
  * fabricates updated rows locally.
  */
+interface RefreshState {
+  productId: string;
+  status: 'started' | 'waiting_for_browser' | 'failed';
+  message?: string | undefined;
+}
+
 export function TrackingPage() {
   const t = useT();
   const [stage, setStage] = useState<'watch' | 'pursue'>(currentStage);
   const [limit, setLimit] = useState(PAGE_SIZE);
+  const [refreshingId, setRefreshingId] = useState<string | undefined>(undefined);
+  const [refreshState, setRefreshState] = useState<RefreshState | undefined>(undefined);
 
   useEffect(() => {
     const onChange = () => {
@@ -67,6 +77,47 @@ export function TrackingPage() {
     window.location.hash = `#/tracking?stage=${next}`;
   };
 
+  const refreshMessage = (message: string): string => {
+    const key = trackingErrorKey(message);
+    return key === undefined ? message : t(key);
+  };
+
+  const handleRefresh = (productId: string): void => {
+    if (refreshingId === productId) return;
+    setRefreshingId(productId);
+    setRefreshState(undefined);
+    void (async () => {
+      try {
+        const result = await invokeIpc('tracking.refresh', { productId });
+        if (result.status === 'started') {
+          setRefreshState({ productId, status: 'started', message: result.message });
+        } else if (result.status === 'waiting_for_browser') {
+          setRefreshState({
+            productId,
+            status: 'waiting_for_browser',
+            message: result.message ?? 'tracking_extension_disconnected',
+          });
+        } else {
+          setRefreshState({
+            productId,
+            status: 'failed',
+            message: result.message ?? 'tracking_refresh_start_failed',
+          });
+        }
+      } catch (caught) {
+        const raw = caught instanceof Error ? caught.message : undefined;
+        setRefreshState({
+          productId,
+          status: 'failed',
+          message: redactFailureReason(raw) ?? t('tracking.error.fallback'),
+        });
+      } finally {
+        setRefreshingId(undefined);
+        void listQuery.refetch();
+      }
+    })();
+  };
+
   const data = listQuery.data;
   const items = data?.items ?? [];
   const counts = data?.counts ?? { watch: 0, pursue: 0 };
@@ -85,6 +136,47 @@ export function TrackingPage() {
           </TabsTrigger>
         </TabsList>
       </Tabs>
+
+      {refreshState === undefined ? null : refreshState.status === 'started' ? (
+        <Alert>
+          <AlertTitle>{t('tracking.refresh.started')}</AlertTitle>
+          <AlertDescription>{t('tracking.refresh.startedDescription')}</AlertDescription>
+        </Alert>
+      ) : refreshState.status === 'waiting_for_browser' ? (
+        <Alert>
+          <AlertTitle>{t('tracking.refresh.waitingTitle')}</AlertTitle>
+          <AlertDescription className="flex flex-col gap-1">
+            <span>
+              {refreshMessage(refreshState.message ?? 'tracking_extension_disconnected')}
+            </span>
+            <a
+              className="underline underline-offset-3"
+              href="#/settings/extension"
+            >
+              {t('tracking.refresh.extensionSettingsLink')}
+            </a>
+          </AlertDescription>
+        </Alert>
+      ) : (
+        <Alert variant="destructive">
+          <AlertTitle>{t('tracking.refresh.failedTitle')}</AlertTitle>
+          <AlertDescription className="flex flex-wrap items-center gap-2">
+            <span>
+              {refreshMessage(refreshState.message ?? 'tracking_refresh_start_failed')}
+            </span>
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              onClick={() => {
+                handleRefresh(refreshState.productId);
+              }}
+            >
+              {t('tracking.refresh.retry')}
+            </Button>
+          </AlertDescription>
+        </Alert>
+      )}
 
       {listQuery.isLoading && data === undefined ? (
         <LoadingState label={t('tracking.loading')} rows={4} />
@@ -142,6 +234,8 @@ export function TrackingPage() {
           onChanged={() => {
             void listQuery.refetch();
           }}
+          onRefresh={handleRefresh}
+          refreshingId={refreshingId}
         />
       )}
 
