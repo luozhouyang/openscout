@@ -40,6 +40,10 @@ export const zh: Record<string, string> = {
   'warning.customer.reviewsWithoutEvidence': '{count} 条评论没有证据 ID，无法支撑主题。',
   'warning.customer.noThemes': '未找到重复且有证据支撑的评论主题；客户细分保持为空。',
   'warning.customer.nicheNotStored': '评论未存储细分市场 ID；该分析覆盖此市场的全部已存储评论。',
+  'warning.customer.reviewerDistribution':
+    '国家分布描述的是留下已持久化评论的评论者，而非该市场的全部买家。',
+  'warning.customer.countryDistributionUnavailable':
+    '已有持久化评论，但没有任何评论带有可规范化的国家字段；国家分布保持不可用。',
   'warning.analysis.country-signals-missing': '未提供有来源的国家信号，因此未推断目标国家。',
   'warning.analysis.review-themes-missing': '未提供评论主题；兴趣、痛点和购买动机保持为空。',
   'warning.analysis.review-themes-malformed': '计数无效或情感未知的评论主题已被忽略。',
@@ -195,6 +199,10 @@ export const en: Record<string, string> = {
     'No repeated, evidence-backed review themes were found; customer segments stay empty.',
   'warning.customer.nicheNotStored':
     'nicheId is not stored on reviews; the analysis covers all persisted reviews for the market.',
+  'warning.customer.reviewerDistribution':
+    'Country distribution describes reviewers who left persisted reviews, not all buyers of the market.',
+  'warning.customer.countryDistributionUnavailable':
+    'Reviews are persisted but none carry a normalizable country field; country distribution stays unavailable.',
   'warning.analysis.country-signals-missing':
     'No sourced country signals were provided; target countries were not inferred.',
   'warning.analysis.review-themes-missing':

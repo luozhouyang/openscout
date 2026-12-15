@@ -317,6 +317,48 @@ describe('opportunity scoring closed loop', () => {
     ]);
   });
 
+  it('clears a stale profitability assessment when a product scenario has no valid quote evidence', () => {
+    seedOpportunity('opp-1');
+    links.linkOpportunity({ productId: 'p1', opportunityId: 'opp-1', origin: 'promoted' });
+    service.replaceProductDimension('p1', 'growth', {
+      score: scoreGrowthRate(0.1),
+      confidence: 0.8,
+      evidenceIds: ['ev-growth'],
+      method: 'growth_rate_centered_50',
+      assessedAt: NOW,
+    });
+    service.replaceProductDimension('p1', 'competition', {
+      score: scoreCompetitionHhi(0.2),
+      confidence: 0.4,
+      evidenceIds: ['ev-competition'],
+      method: 'competition_hhi_inverse',
+      assessedAt: NOW,
+    });
+    service.recordProfitability('p1', profitScenario(0.3));
+    expect(service.recompute('opp-1').totalScore).toBeDefined();
+
+    const noQuote = profitScenario(0.3);
+    delete noQuote.input.quoteEvidenceId;
+    service.recordProfitability('p1', noQuote);
+
+    expect(assessments.list('opp-1').map((entry) => entry.dimension)).toEqual([
+      'competition',
+      'growth',
+    ]);
+    const breakdown = service.recompute('opp-1');
+    expect(breakdown.dimensions).toEqual({ growth: 60, competition: 80 });
+    expect(breakdown.coverage).toBeCloseTo(0.35);
+    expect(breakdown.totalScore).toBeUndefined();
+    expect(breakdown.status).toBe('insufficient_data');
+    expect(opportunities.findById('opp-1')?.score).toBeUndefined();
+    expect(
+      opportunities
+        .listScores('opp-1')
+        .map((row) => row.dimension)
+        .sort(),
+    ).toEqual(['competition', 'growth']);
+  });
+
   it('recomputes every opportunity linked to a product and returns method scores', () => {
     seedOpportunity('opp-1');
     seedOpportunity('opp-2');

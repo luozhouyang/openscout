@@ -111,12 +111,18 @@ export interface SaveProfitScenarioInput {
 /** The narrow repository surface the `profit.*` handlers need. */
 export interface ProfitScenarioStore {
   saveScenario: (input: SaveProfitScenarioInput) => ProfitScenario;
+  findScenario: (id: string) => ProfitScenario | undefined;
   listScenarios: (limit?: number, offset?: number, productId?: string) => ProfitScenario[];
   deleteScenario: (id: string) => boolean;
 }
 
 export interface ProfitScoringSource {
   recordProfitability: (productId: string, scenario: ProfitScenario) => unknown;
+  replaceProductDimension: (
+    productId: string,
+    dimension: 'profitability',
+    assessment: undefined,
+  ) => unknown;
 }
 
 export interface ProfitIpcDependencies {
@@ -190,8 +196,63 @@ function runEngine<T>(operation: () => T): T {
   }
 }
 
+const PRODUCT_SCENARIO_PAGE_SIZE = 100;
+
+function listProductScenarios(profits: ProfitScenarioStore, productId: string): ProfitScenario[] {
+  const scenarios: ProfitScenario[] = [];
+  for (let offset = 0; ; offset += PRODUCT_SCENARIO_PAGE_SIZE) {
+    const page = profits.listScenarios(PRODUCT_SCENARIO_PAGE_SIZE, offset, productId);
+    scenarios.push(...page);
+    if (page.length < PRODUCT_SCENARIO_PAGE_SIZE) {
+      return scenarios;
+    }
+  }
+}
+
+/**
+ * Picks the newest remaining product scenario whose margin is backed by a
+ * non-blank quote evidence id. Scenarios without usable evidence are ignored
+ * rather than allowed to keep an older assessment alive.
+ */
+function latestQuoteBackedScenario(
+  productId: string,
+  scenarios: readonly ProfitScenario[],
+): ProfitScenario | undefined {
+  return scenarios
+    .filter((scenario) => {
+      if (scenario.productId !== productId) return false;
+      const evidenceId = scenario.input.quoteEvidenceId?.trim();
+      return (
+        evidenceId !== undefined &&
+        evidenceId.length > 0 &&
+        Number.isFinite(scenario.result.netMargin)
+      );
+    })
+    .sort(
+      (left, right) =>
+        right.createdAt.localeCompare(left.createdAt) || left.id.localeCompare(right.id),
+    )[0];
+}
+
 export function createProfitIpcHandlers(dependencies: ProfitIpcDependencies): ProfitIpcHandlers {
   const createId = dependencies.createId ?? newId;
+
+  const reconcileProfitability = (productId: string): void => {
+    const scoring = dependencies.scoring;
+    if (scoring === undefined) return;
+    try {
+      const scenarios = listProductScenarios(dependencies.profits, productId);
+      const latest = latestQuoteBackedScenario(productId, scenarios);
+      if (latest === undefined) {
+        scoring.replaceProductDimension(productId, 'profitability', undefined);
+      } else {
+        scoring.recordProfitability(productId, latest);
+      }
+    } catch (error) {
+      // Scoring is derivative and must never roll back or block scenario writes.
+      console.warn('[profit] failed to sync profitability assessment', error);
+    }
+  };
 
   return {
     'profit.calculate': async (input) => {
@@ -222,13 +283,8 @@ export function createProfitIpcHandlers(dependencies: ProfitIpcDependencies): Pr
         input: input.input,
         result: toProfitResult(result),
       });
-      if (saved.productId !== undefined && dependencies.scoring !== undefined) {
-        try {
-          dependencies.scoring.recordProfitability(saved.productId, saved);
-        } catch (error) {
-          // Scoring is derivative and must never roll back the saved scenario.
-          console.warn('[profit] failed to record profitability assessment', error);
-        }
+      if (saved.productId !== undefined) {
+        reconcileProfitability(saved.productId);
       }
       return saved;
     },
@@ -240,8 +296,13 @@ export function createProfitIpcHandlers(dependencies: ProfitIpcDependencies): Pr
       }
       return dependencies.profits.listScenarios(limit, offset, input.productId);
     },
-    'profit.deleteScenario': async (input) => ({
-      deleted: dependencies.profits.deleteScenario(input.id),
-    }),
+    'profit.deleteScenario': async (input) => {
+      const existing = dependencies.profits.findScenario(input.id);
+      const deleted = dependencies.profits.deleteScenario(input.id);
+      if (deleted && existing?.productId !== undefined) {
+        reconcileProfitability(existing.productId);
+      }
+      return { deleted };
+    },
   };
 }

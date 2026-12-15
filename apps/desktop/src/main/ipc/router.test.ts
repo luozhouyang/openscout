@@ -621,6 +621,7 @@ describe('createIpcRouter', () => {
         },
         profits: {
           saveScenario: (input) => ({ ...input, createdAt: '2026-12-08T00:00:00.000Z' }),
+          findScenario: () => undefined,
           listScenarios: () => [],
           deleteScenario: () => true,
         },
@@ -712,6 +713,7 @@ describe('createIpcRouter', () => {
         },
         profits: {
           saveScenario: (input) => ({ ...input, createdAt: '2026-12-08T00:00:00.000Z' }),
+          findScenario: () => undefined,
           listScenarios: () => [],
           deleteScenario: () => true,
         },

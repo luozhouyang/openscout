@@ -72,9 +72,63 @@ function stubStore(): ProfitScenarioStore {
       result: input.result,
       createdAt: '2026-12-08T00:00:00.000Z',
     })),
+    findScenario: vi.fn(() => undefined),
     listScenarios: vi.fn(() => []),
     deleteScenario: vi.fn(() => true),
   };
+}
+
+function profitScenario(overrides: Partial<ProfitScenario> = {}): ProfitScenario {
+  const { input: overrideInput, ...rest } = overrides;
+  return {
+    id: 'scenario-1',
+    productId: 'product-1',
+    name: 'Base case',
+    input: { ...INPUT, ...overrideInput },
+    result: RESULT,
+    createdAt: '2026-12-07T00:00:00.000Z',
+    ...rest,
+  };
+}
+
+function statefulStore(initial: ProfitScenario[] = []): ProfitScenarioStore {
+  const scenarios = [...initial];
+  const store: ProfitScenarioStore = {
+    saveScenario: vi.fn((input) => {
+      const saved: ProfitScenario = {
+        id: input.id,
+        ...(input.productId === undefined ? {} : { productId: input.productId }),
+        name: input.name,
+        input: input.input,
+        result: input.result,
+        createdAt: input.createdAt ?? '2026-12-08T00:00:00.000Z',
+      };
+      const index = scenarios.findIndex((scenario) => scenario.id === saved.id);
+      if (index === -1) {
+        scenarios.push(saved);
+      } else {
+        scenarios[index] = saved;
+      }
+      return saved;
+    }),
+    findScenario: vi.fn((id) => scenarios.find((scenario) => scenario.id === id)),
+    listScenarios: vi.fn((limit = 50, offset = 0, productId) =>
+      scenarios
+        .filter((scenario) => productId === undefined || scenario.productId === productId)
+        .sort(
+          (left, right) =>
+            right.createdAt.localeCompare(left.createdAt) || left.id.localeCompare(right.id),
+        )
+        .slice(offset, offset + limit),
+    ),
+    deleteScenario: vi.fn((id) => {
+      const index = scenarios.findIndex((scenario) => scenario.id === id);
+      if (index === -1) return false;
+      scenarios.splice(index, 1);
+      return true;
+    }),
+  };
+  return store;
 }
 
 describe('profit.calculate', () => {
@@ -280,13 +334,20 @@ describe('profit.deleteScenario', () => {
   });
 });
 
+function scoringStub() {
+  return {
+    recordProfitability: vi.fn(),
+    replaceProductDimension: vi.fn(),
+  };
+}
+
 describe('profit.saveScenario scoring hook', () => {
   it('records profitability after saving a product scenario with quote evidence', async () => {
-    const recordProfitability = vi.fn();
+    const scoring = scoringStub();
     const handlers = createProfitIpcHandlers({
       profitEngine: stubEngine(),
-      profits: stubStore(),
-      scoring: { recordProfitability },
+      profits: statefulStore(),
+      scoring,
       createId: () => 'scenario-1',
     });
 
@@ -297,7 +358,7 @@ describe('profit.saveScenario scoring hook', () => {
       input,
     });
 
-    expect(recordProfitability).toHaveBeenCalledWith(
+    expect(scoring.recordProfitability).toHaveBeenCalledWith(
       'product-1',
       expect.objectContaining({
         id: 'scenario-1',
@@ -305,31 +366,34 @@ describe('profit.saveScenario scoring hook', () => {
         input: expect.objectContaining({ quoteEvidenceId: 'ev-quote' }),
       }),
     );
+    expect(scoring.replaceProductDimension).not.toHaveBeenCalled();
     expect(saved).toMatchObject({ id: 'scenario-1', productId: 'product-1' });
   });
 
   it('does not record profitability for a scenario without a product', async () => {
-    const recordProfitability = vi.fn();
+    const scoring = scoringStub();
     const handlers = createProfitIpcHandlers({
       profitEngine: stubEngine(),
-      profits: stubStore(),
-      scoring: { recordProfitability },
+      profits: statefulStore(),
+      scoring,
       createId: () => 'scenario-1',
     });
 
     await handlers['profit.saveScenario']({ name: 'Global case', input: INPUT });
-    expect(recordProfitability).not.toHaveBeenCalled();
+    expect(scoring.recordProfitability).not.toHaveBeenCalled();
+    expect(scoring.replaceProductDimension).not.toHaveBeenCalled();
   });
 
   it('keeps the saved scenario when the scoring hook fails', async () => {
-    const recordProfitability = vi.fn(() => {
+    const scoring = scoringStub();
+    scoring.recordProfitability.mockImplementation(() => {
       throw new Error('scoring down');
     });
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const handlers = createProfitIpcHandlers({
       profitEngine: stubEngine(),
-      profits: stubStore(),
-      scoring: { recordProfitability },
+      profits: statefulStore(),
+      scoring,
       createId: () => 'scenario-1',
     });
 
@@ -339,6 +403,132 @@ describe('profit.saveScenario scoring hook', () => {
       input: { ...INPUT, quoteEvidenceId: 'ev-quote' },
     });
     expect(saved).toMatchObject({ id: 'scenario-1', productId: 'product-1' });
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it('clears profitability when saving replaces the only quote-backed scenario without quote evidence', async () => {
+    const scoring = scoringStub();
+    const store = statefulStore([
+      profitScenario({ input: { ...INPUT, quoteEvidenceId: 'ev-quote' } }),
+    ]);
+    const handlers = createProfitIpcHandlers({
+      profitEngine: stubEngine(),
+      profits: store,
+      scoring,
+      createId: () => 'scenario-1',
+    });
+
+    await handlers['profit.saveScenario']({
+      name: 'Replacement without quote',
+      productId: 'product-1',
+      input: INPUT,
+    });
+
+    expect(scoring.recordProfitability).not.toHaveBeenCalled();
+    expect(scoring.replaceProductDimension).toHaveBeenCalledWith(
+      'product-1',
+      'profitability',
+      undefined,
+    );
+  });
+
+  it('keeps the remaining quote-backed assessment when saving a newer scenario without quote evidence', async () => {
+    const scoring = scoringStub();
+    const olderQuote = profitScenario({
+      id: 'scenario-old',
+      name: 'Older quote scenario',
+      input: { ...INPUT, quoteEvidenceId: 'ev-quote-old' },
+      createdAt: '2026-12-07T00:00:00.000Z',
+    });
+    const store = statefulStore([olderQuote]);
+    const handlers = createProfitIpcHandlers({
+      profitEngine: stubEngine(),
+      profits: store,
+      scoring,
+      createId: () => 'scenario-new',
+    });
+
+    await handlers['profit.saveScenario']({
+      name: 'Newer no-quote scenario',
+      productId: 'product-1',
+      input: INPUT,
+    });
+
+    expect(scoring.replaceProductDimension).not.toHaveBeenCalled();
+    expect(scoring.recordProfitability).toHaveBeenCalledWith('product-1', olderQuote);
+  });
+});
+
+describe('profit.deleteScenario scoring sync', () => {
+  it('clears profitability and updates scoring after deleting the last quote-backed product scenario', async () => {
+    const scoring = scoringStub();
+    const quoteScenario = profitScenario({
+      input: { ...INPUT, quoteEvidenceId: 'ev-quote' },
+    });
+    const store = statefulStore([quoteScenario]);
+    const handlers = createProfitIpcHandlers({
+      profitEngine: stubEngine(),
+      profits: store,
+      scoring,
+    });
+
+    await expect(handlers['profit.deleteScenario']({ id: 'scenario-1' })).resolves.toEqual({
+      deleted: true,
+    });
+    expect(store.findScenario).toHaveBeenCalledWith('scenario-1');
+    expect(scoring.recordProfitability).not.toHaveBeenCalled();
+    expect(scoring.replaceProductDimension).toHaveBeenCalledWith(
+      'product-1',
+      'profitability',
+      undefined,
+    );
+  });
+
+  it('updates profitability to the remaining quote-backed scenario after deleting a newer one', async () => {
+    const scoring = scoringStub();
+    const olderQuote = profitScenario({
+      id: 'scenario-old',
+      input: { ...INPUT, quoteEvidenceId: 'ev-quote-old' },
+      createdAt: '2026-12-07T00:00:00.000Z',
+    });
+    const newerQuote = profitScenario({
+      id: 'scenario-new',
+      input: { ...INPUT, quoteEvidenceId: 'ev-quote-new' },
+      createdAt: '2026-12-08T00:00:00.000Z',
+    });
+    const store = statefulStore([olderQuote, newerQuote]);
+    const handlers = createProfitIpcHandlers({
+      profitEngine: stubEngine(),
+      profits: store,
+      scoring,
+    });
+
+    await expect(handlers['profit.deleteScenario']({ id: 'scenario-new' })).resolves.toEqual({
+      deleted: true,
+    });
+    expect(scoring.replaceProductDimension).not.toHaveBeenCalled();
+    expect(scoring.recordProfitability).toHaveBeenCalledWith('product-1', olderQuote);
+  });
+
+  it('keeps deletion successful when profitability scoring fails', async () => {
+    const scoring = scoringStub();
+    scoring.replaceProductDimension.mockImplementation(() => {
+      throw new Error('scoring down');
+    });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const store = statefulStore([
+      profitScenario({ input: { ...INPUT, quoteEvidenceId: 'ev-quote' } }),
+    ]);
+    const handlers = createProfitIpcHandlers({
+      profitEngine: stubEngine(),
+      profits: store,
+      scoring,
+    });
+
+    await expect(handlers['profit.deleteScenario']({ id: 'scenario-1' })).resolves.toEqual({
+      deleted: true,
+    });
     expect(warn).toHaveBeenCalled();
     warn.mockRestore();
   });

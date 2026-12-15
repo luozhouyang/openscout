@@ -25,7 +25,6 @@ export const DISCOVERY_WARNING_KEYS: Record<string, string> = {
   no_matching_listings: 'discovery.niches.warning.noMatchingListings',
   no_clusters_formed: 'discovery.niches.warning.noClusters',
   listings_truncated: 'discovery.niches.warning.listingsTruncated',
-  listings_without_market: 'discovery.niches.warning.listingsWithoutMarket',
   listings_without_product: 'discovery.niches.warning.listingsWithoutProduct',
 };
 

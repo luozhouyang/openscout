@@ -9,7 +9,7 @@
 核心链路已实现：Amazon/Etsy/Temu 采集、数据清洗与观测、六大分析引擎、机会评分、利润计算（含固定投入/MOQ/回本测算）、报告导出、产品六问报告、Agent 流式对话、MCP 工具（共 42 个，含 4 个 social、5 个 product 与 entry strategy 工具）、Skills 与 Prompt Injection 防护；设置页覆盖平台、数据源、扩展、AI Provider、Skills 与数据库。
 
 - 评论 Repository 已接入产品与市场客户分析；没有评论证据时保持显式缺失，不补 0。
-- 趋势源按配置可选（如 Google Trends connector）；未配置或没有观测时，趋势能力保持显式不足，不伪造增长。
+- 趋势页仅展示已持久化观测；外部趋势关键词搜索（`search_trend_keywords`）依赖注入趋势 provider，当前桌面端未注入时显式返回 unsupported，未配置或无观测时保持显式不足，不伪造增长。
 - 桌面端包含仪表盘、产品库、独立追踪页、发现页（细分市场/机会/市场与趋势/社媒）、利润、采购、报告与设置。
 
 ## 功能概览
@@ -108,7 +108,7 @@ pnpm build
 
 - Amazon/Etsy/Temu 页面结构会变化；选择器集中在 Adapter，失败时返回 `EXTRACTION_FAILED`，不猜测数据。Amazon 仅支持 `amazon.com`/`www.amazon.com`，不采集其他 ccTLD。
 - 评论、关键词、趋势、销量或销售额等缺少来源时显示“数据不足/不可用”，不补 0。评论 Repository 已接入产品/市场客户分析，但市场客户分析仍依赖评论证据；国家分布反映评论者分布，不代表买家全量。
-- 关键词/趋势需要接入外部数据源（如已配置的 TrendConnector）或导入观测；未配置时趋势工具显式不足，发现引擎当前趋势方向为 `unknown`，趋势页在无关键词观测时显示空状态。
+- 关键词/趋势需要导入观测或注入外部趋势 provider（如 TrendConnector）；未注入时趋势工具显式不足，桌面端趋势页仅展示已有观测、无观测时显示空状态，发现引擎当前趋势方向为 `unknown`。
 - 销量/销售额仍需外部来源或明确的估算方法学，不推测。
 - 市场分析基于本地持久化 Listings，不代表平台全量市场；按市场/平台统一过滤（桌面、MCP、发现共用 `market-matching`），未标记旧数据按币种 fallback 并带 warning；跨平台市场分析需要先校准商品口径、市场覆盖、统计周期与销量估算方法，首期不做直接对比。
 - SG/SGD 语料按币种统计，不能证明是新加坡买家；市场概览在无匹配币种 Listing 时提示切换市场，不自动换算币种。SG 无内置 Etsy/Temu 费用规则时需手动填写或返回 `requiresConfiguration`/`fee_rule_requires_configuration`，不编造费率。

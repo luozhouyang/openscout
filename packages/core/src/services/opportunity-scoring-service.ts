@@ -135,15 +135,19 @@ export class OpportunityScoringService {
   }
 
   recordProfitability(productId: string, scenario: ProfitScenario): void {
-    const evidenceId = scenario.input.quoteEvidenceId?.trim();
-    if (scenario.productId !== productId || evidenceId === undefined || evidenceId.length === 0) {
+    if (scenario.productId !== productId) {
       return;
     }
-    if (!Number.isFinite(scenario.result.netMargin)) {
+    const evidenceId = scenario.input.quoteEvidenceId?.trim();
+    const netMargin = scenario.result.netMargin;
+    if (evidenceId === undefined || evidenceId.length === 0 || !Number.isFinite(netMargin)) {
+      // Recording a product scenario without valid quote evidence must clear
+      // any previous evidence-backed assessment rather than leave it stale.
+      this.replaceProductDimension(productId, 'profitability', undefined);
       return;
     }
     this.replaceProductDimension(productId, 'profitability', {
-      score: scoreProfitabilityMargin(scenario.result.netMargin),
+      score: scoreProfitabilityMargin(netMargin),
       evidenceIds: [evidenceId],
       method: DIMENSION_SCORING_METHODS.profitability,
       assessedAt: this.now(),

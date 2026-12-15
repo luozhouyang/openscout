@@ -7,6 +7,7 @@ import { I18nProvider } from '../../i18n';
 import {
   MARKET_OPTIONS,
   MarketSelector,
+  MarketWarnings,
   buildTrendSeries,
   formatConfidence,
   formatCount,
@@ -91,6 +92,67 @@ describe('MarketSelector', () => {
 
     await user.click(trigger);
     expect(await screen.findByRole('option', { name: 'DE — Germany' })).toBeInTheDocument();
+  });
+});
+
+describe('MarketWarnings', () => {
+  const CUSTOMER_WARNINGS = [
+    {
+      code: 'customer.reviewerDistribution',
+      message: 'Raw backend reviewer distribution message.',
+    },
+    {
+      code: 'customer.countryDistributionUnavailable',
+      message: 'Raw backend country distribution unavailable message.',
+    },
+  ] as const;
+
+  it('resolves customer warning codes to localized text in Chinese', () => {
+    render(
+      <I18nProvider initialLocale="zh-CN">
+        <MarketWarnings warnings={CUSTOMER_WARNINGS} />
+      </I18nProvider>,
+    );
+
+    expect(
+      screen.getByText('国家分布描述的是留下已持久化评论的评论者，而非该市场的全部买家。'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        '已有持久化评论，但没有任何评论带有可规范化的国家字段；国家分布保持不可用。',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText('Raw backend reviewer distribution message.'),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText('Raw backend country distribution unavailable message.'),
+    ).not.toBeInTheDocument();
+  });
+
+  it('resolves customer warning codes to localized text in English', () => {
+    render(
+      <I18nProvider initialLocale="en">
+        <MarketWarnings warnings={CUSTOMER_WARNINGS} />
+      </I18nProvider>,
+    );
+
+    expect(
+      screen.getByText(
+        'Country distribution describes reviewers who left persisted reviews, not all buyers of the market.',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Reviews are persisted but none carry a normalizable country field; country distribution stays unavailable.',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText('Raw backend reviewer distribution message.'),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText('Raw backend country distribution unavailable message.'),
+    ).not.toBeInTheDocument();
   });
 });
 
