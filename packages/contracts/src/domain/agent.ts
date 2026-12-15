@@ -89,6 +89,7 @@ export const AgentPlanStepSchema = z.object({
   tool: z.string().min(1),
   input: z.unknown(),
   dependsOn: z.array(IdSchema),
+  inputFrom: z.record(z.string().min(1), z.string().min(1)).optional(),
   estimatedStage: z.string().optional(),
 });
 

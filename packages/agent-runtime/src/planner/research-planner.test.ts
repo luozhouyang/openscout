@@ -122,6 +122,45 @@ describe('ResearchPlanner (AI SDK)', () => {
     });
   });
 
+  it('preserves inputFrom dependency mappings from the model plan', async () => {
+    const planner = new ResearchPlanner({
+      model: planModel({
+        steps: [
+          { id: 's1', name: 'Discover', tool: 'discover', input: {} },
+          {
+            id: 's2',
+            name: 'Plan',
+            tool: 'plan_entry',
+            input: {},
+            dependsOn: ['s1'],
+            inputFrom: { opportunityId: 's1.opportunityIds.0' },
+          },
+        ],
+      }),
+      allowedTools: ['discover', 'plan_entry'],
+    });
+
+    const plan = await planner.createPlan('find niches', {});
+
+    expect(plan.steps[1]?.inputFrom).toEqual({ opportunityId: 's1.opportunityIds.0' });
+  });
+
+  it('rejects inputFrom that references a non-dependency step', async () => {
+    const planner = new ResearchPlanner({
+      model: planModel({
+        steps: [
+          { id: 's1', name: 'Discover', tool: 'discover', input: {} },
+          { id: 's2', name: 'Plan', tool: 'plan_entry', input: {}, inputFrom: { x: 's1.value' } },
+        ],
+      }),
+      allowedTools: ['discover', 'plan_entry'],
+    });
+
+    await expect(planner.createPlan('find niches', {})).rejects.toMatchObject({
+      code: 'AGENT_ERROR',
+    });
+  });
+
   it('requests structured JSON output from the model', async () => {
     const model = planModel({ steps: [step()] });
     const planner = new ResearchPlanner({

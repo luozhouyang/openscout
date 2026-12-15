@@ -44,6 +44,7 @@ const PlannerOutputSchema = z.object({
       tool: z.string().min(1),
       input: z.unknown(),
       dependsOn: z.array(z.string().min(1)).optional(),
+      inputFrom: z.record(z.string().min(1), z.string().min(1)).optional(),
       estimatedStage: z.string().min(1).optional(),
     }),
   ),
