@@ -23,6 +23,13 @@ export {
   type RunPlanOptions,
 } from './executor/plan-runner.ts';
 export {
+  EntryContentGenerator,
+  type EntryContentDraft,
+  type EntryContentInput,
+  type EntryContentModelCall,
+  type EntryContentModelOutput,
+} from './entry/entry-content-generator.ts';
+export {
   AgentExecutor,
   DEFAULT_TOOL_TIMEOUT_MS,
   type AgentExecutorOptions,

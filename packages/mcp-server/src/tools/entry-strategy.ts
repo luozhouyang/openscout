@@ -1,7 +1,7 @@
 import type { ProductEntryStrategy } from '@product-scout/contracts';
 import { z } from 'zod';
 
-import type { McpServices } from '../services.ts';
+import type { EntryContentDraft, McpServices } from '../services.ts';
 import { defineTool, type McpToolDefinition } from '../tool-registry.ts';
 import {
   clampLimit,
@@ -41,6 +41,23 @@ const quoteSchema = z.object({
 });
 
 const analysisSchema = z.record(z.string(), z.unknown());
+
+const draftSchema = z.object({
+  productConcepts: z.array(z.record(z.string(), z.unknown())),
+  differentiationStrategies: z.array(z.string()),
+  listingStrategy: z.object({
+    descriptionPoints: z.array(z.string()),
+    imageGuidance: z.array(z.string()),
+  }),
+  marketingStrategy: z.object({
+    channels: z.array(z.string()),
+    messaging: z.array(z.string()),
+    launchPlan: z.array(z.string()),
+  }),
+  assumptions: z.array(z.string()),
+  warnings: z.array(z.string()),
+  generatedAt: z.string().optional(),
+});
 
 const entryTargetSchema = z.object({
   opportunityId: z.string().min(1).optional(),
@@ -113,6 +130,48 @@ function entryBase(entry: ProductEntryStrategy) {
     ]),
     evidenceIds: entry.evidenceIds,
   };
+}
+
+async function attachDraft<T extends ToolBaseResult>(
+  services: McpServices,
+  resolved: { entry: ProductEntryStrategy; productId: string; marketId: string },
+  base: T,
+): Promise<T & { draft?: EntryContentDraft }> {
+  const { entry, productId, marketId } = resolved;
+  if (
+    services.entryContent === undefined ||
+    entry.status !== 'available' ||
+    entry.strategy === undefined
+  ) {
+    return base;
+  }
+  const strategy = entry.strategy;
+  const productName = services.products?.get?.(productId)?.product.canonicalName ?? productId;
+  try {
+    const draft = await services.entryContent.generate({
+      productName,
+      market: marketId,
+      allowedEvidenceIds: entry.evidenceIds,
+      competitionGaps: strategy.differentiationStrategies,
+      customerPainPoints: strategy.listingStrategy.descriptionPoints,
+      customerMotivations: [],
+      pricing: {
+        currency: strategy.pricingStrategy.currency,
+        targetPrice: strategy.pricingStrategy.targetPrice,
+        minimumPrice: strategy.pricingStrategy.minimumPrice,
+        maximumPrice: strategy.pricingStrategy.maximumPrice,
+      },
+    });
+    return { ...base, draft };
+  } catch (error) {
+    return {
+      ...base,
+      warnings: uniqueStrings([
+        ...base.warnings,
+        `model-backed draft was not generated: ${failureMessage(error)}`,
+      ]),
+    };
+  }
 }
 
 export function entryStrategyTools(services: McpServices): McpToolDefinition[] {
@@ -273,6 +332,7 @@ export function entryStrategyTools(services: McpServices): McpToolDefinition[] {
       output: resultSchema({
         concepts: z.array(z.record(z.string(), z.unknown())),
         count: z.number(),
+        draft: draftSchema.optional(),
       }),
       handler: async (input) => {
         const resolved = await resolveEntry(services, input);
@@ -283,7 +343,11 @@ export function entryStrategyTools(services: McpServices): McpToolDefinition[] {
           0,
           input.count ?? 10,
         );
-        const output = { ...entryBase(resolved.entry), concepts, count: concepts.length };
+        const output = await attachDraft(services, resolved, {
+          ...entryBase(resolved.entry),
+          concepts,
+          count: concepts.length,
+        });
         await recordArtifact(
           services,
           input.researchId,
@@ -305,6 +369,7 @@ export function entryStrategyTools(services: McpServices): McpToolDefinition[] {
       output: resultSchema({
         strategies: z.array(z.string()),
         count: z.number(),
+        draft: draftSchema.optional(),
       }),
       handler: async (input) => {
         const resolved = await resolveEntry(services, input);
@@ -312,7 +377,11 @@ export function entryStrategyTools(services: McpServices): McpToolDefinition[] {
           return { ...resolved.error, strategies: [], count: 0 };
         }
         const strategies = resolved.entry.strategy?.differentiationStrategies ?? [];
-        const output = { ...entryBase(resolved.entry), strategies, count: strategies.length };
+        const output = await attachDraft(services, resolved, {
+          ...entryBase(resolved.entry),
+          strategies,
+          count: strategies.length,
+        });
         await recordArtifact(
           services,
           input.researchId,
@@ -333,13 +402,16 @@ export function entryStrategyTools(services: McpServices): McpToolDefinition[] {
       input: entryTargetSchema
         .extend({ platform: z.string().min(1).optional() })
         .refine(hasTarget, { message: targetMessage }),
-      output: resultSchema({ entry: analysisSchema.optional() }),
+      output: resultSchema({ entry: analysisSchema.optional(), draft: draftSchema.optional() }),
       handler: async (input) => {
         const resolved = await resolveEntry(services, input);
         if ('error' in resolved) {
           return resolved.error;
         }
-        const output = { ...entryBase(resolved.entry), entry: resolved.entry };
+        const output = await attachDraft(services, resolved, {
+          ...entryBase(resolved.entry),
+          entry: resolved.entry,
+        });
         await recordArtifact(
           services,
           input.researchId,
