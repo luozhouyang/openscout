@@ -805,6 +805,7 @@ describe('database', () => {
       'connector_configs',
       'cost_profiles',
       'data_sources',
+      'discovery_runs',
       'evidence',
       'fee_profiles',
       'keyword_observations',
