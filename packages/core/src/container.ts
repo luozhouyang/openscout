@@ -422,6 +422,7 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
       products: productService,
       listings: repositories.listings,
       observations: repositories.observations,
+      links: repositories.productLinks,
       settings: repositories.tracking,
       research: researchService,
       ...(options.isBrowserConnected === undefined

@@ -55,6 +55,20 @@ export const TrackingDeltaSchema = z.object({
 });
 export type TrackingDelta = z.infer<typeof TrackingDeltaSchema>;
 
+export const TrackingNextActionCodeSchema = z.enum([
+  'add_keywords',
+  'link_opportunity',
+  'calculate_profit',
+  'confirm_competitors',
+  'refresh_listing',
+  'open_entry_strategy',
+  'open_report',
+]);
+export type TrackingNextActionCode = z.infer<typeof TrackingNextActionCodeSchema>;
+
+export const TrackingNextActionSchema = z.object({ code: TrackingNextActionCodeSchema });
+export type TrackingNextAction = z.infer<typeof TrackingNextActionSchema>;
+
 export const TrackedProductSchema = z.object({
   productId: IdSchema,
   name: z.string().min(1),
@@ -85,6 +99,7 @@ export const TrackedProductSchema = z.object({
   latestObservation: TrackingObservationSchema.optional(),
   observationCount: NonNegativeIntSchema.default(0),
   delta: TrackingDeltaSchema.optional(),
+  nextActions: z.array(TrackingNextActionSchema).default([]),
 });
 export type TrackedProduct = z.infer<typeof TrackedProductSchema>;
 

@@ -25,6 +25,7 @@ export const zh: Record<string, string> = {
   'columns.margin': '利润率',
   'columns.lastRefresh': '最近刷新',
   'columns.nextRefresh': '下次刷新',
+  'columns.nextAction': '下一步',
   'columns.actions': '操作',
 
   'primaryListing.label': '主 Listing',
@@ -47,6 +48,14 @@ export const zh: Record<string, string> = {
 
   'decision.watch': '观察',
   'decision.pursue': '推进',
+
+  'nextAction.addKeywords': '添加关键词',
+  'nextAction.linkOpportunity': '关联机会',
+  'nextAction.calculateProfit': '测算利润',
+  'nextAction.confirmCompetitors': '确认竞品',
+  'nextAction.refreshListing': '刷新主 Listing',
+  'nextAction.openEntryStrategy': '查看进入策略',
+  'nextAction.openReport': '查看报告',
 
   'notice.title': '刷新限制',
   'notice.description':
@@ -99,6 +108,7 @@ export const en: Record<string, string> = {
   'columns.margin': 'Margin',
   'columns.lastRefresh': 'Last refresh',
   'columns.nextRefresh': 'Next refresh',
+  'columns.nextAction': 'Next action',
   'columns.actions': 'Actions',
 
   'primaryListing.label': 'Primary listing',
@@ -121,6 +131,14 @@ export const en: Record<string, string> = {
 
   'decision.watch': 'Watch',
   'decision.pursue': 'Pursue',
+
+  'nextAction.addKeywords': 'Add keywords',
+  'nextAction.linkOpportunity': 'Link opportunity',
+  'nextAction.calculateProfit': 'Calculate profit',
+  'nextAction.confirmCompetitors': 'Confirm competitors',
+  'nextAction.refreshListing': 'Refresh listing',
+  'nextAction.openEntryStrategy': 'Open entry strategy',
+  'nextAction.openReport': 'Open report',
 
   'notice.title': 'Refresh limits',
   'notice.description':

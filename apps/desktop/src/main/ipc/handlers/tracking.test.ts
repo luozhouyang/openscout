@@ -12,6 +12,7 @@ const TRACKED = {
   listingCount: 1,
   tracking: { cadence: 'manual' as const },
   observationCount: 0,
+  nextActions: [],
 };
 
 function createService(): TrackingServicePort {

@@ -6,6 +6,7 @@ import type {
   TrackedProduct,
   TrackingCadence,
   TrackingDelta,
+  TrackingNextAction,
   TrackingListInput,
   TrackingListResult,
   TrackingObservation,
@@ -16,6 +17,7 @@ import type {
   ListingRecord,
   ListingRepository,
   ObservationRepository,
+  ProductLinkRepository,
   TrackingRepository,
   TrackingSettingsRecord,
 } from '@product-scout/database';
@@ -53,6 +55,7 @@ export interface TrackingServiceDeps {
   products: Pick<ProductService, 'list' | 'get'>;
   listings: Pick<ListingRepository, 'listByProduct'>;
   observations: Pick<ObservationRepository, 'listByListing'>;
+  links: Pick<ProductLinkRepository, 'listKeywords' | 'listOpportunities' | 'listCompetitors'>;
   settings: TrackingRepository;
   research: {
     create(input: ResearchTaskInput): Promise<ResearchTask>;
@@ -412,7 +415,35 @@ export class TrackingService {
       ...(latestObservation === undefined ? {} : { latestObservation }),
       observationCount,
       ...(delta === undefined ? {} : { delta }),
+      nextActions: this.deriveNextActions(
+        summary.id,
+        summary.decision,
+        summary.profitMargin,
+        settings,
+      ),
     };
+  }
+
+  private deriveNextActions(
+    productId: string,
+    decision: 'watch' | 'pursue',
+    profitMargin: number | undefined,
+    settings: TrackingSettingsRecord | undefined,
+  ): TrackingNextAction[] {
+    const actions: TrackingNextAction[] = [];
+    if (this.deps.links.listKeywords(productId).length === 0) actions.push({ code: 'add_keywords' });
+    if (this.deps.links.listOpportunities(productId).length === 0) {
+      actions.push({ code: 'link_opportunity' });
+    }
+    if (profitMargin === undefined) actions.push({ code: 'calculate_profit' });
+    if (this.deps.links.listCompetitors(productId).length === 0) {
+      actions.push({ code: 'confirm_competitors' });
+    }
+    if (settings?.lastRefreshAt === undefined) actions.push({ code: 'refresh_listing' });
+    if (actions.length === 0 && decision === 'pursue') {
+      actions.push({ code: 'open_entry_strategy' }, { code: 'open_report' });
+    }
+    return actions;
   }
 
   private computeDelta(

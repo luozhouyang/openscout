@@ -247,6 +247,32 @@ describe('TrackingTable', () => {
     expect(screen.queryByText(/completed/i)).not.toBeInTheDocument();
   });
 
+  it('renders next actions and routes refresh_listing to onRefresh', async () => {
+    const user = userEvent.setup();
+    const onRefresh = vi.fn();
+    render(
+      <I18nProvider initialLocale="en">
+        <TrackingTable
+          items={[
+            baseItem({
+              nextActions: [{ code: 'calculate_profit' }, { code: 'refresh_listing' }],
+            }),
+          ]}
+          total={1}
+          onChanged={vi.fn()}
+          onRefresh={onRefresh}
+        />
+      </I18nProvider>,
+    );
+    expect(screen.getByRole('columnheader', { name: 'Next action' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Calculate profit' })).toHaveAttribute(
+      'href',
+      '#/products/p1?tab=profit',
+    );
+    await user.click(screen.getByRole('button', { name: 'Refresh listing' }));
+    expect(onRefresh).toHaveBeenCalledWith('p1');
+  });
+
   it('renders only real non-zero deltas and the first observation label', () => {
     renderTable({
       items: [

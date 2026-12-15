@@ -21,6 +21,7 @@ import { redactFailureReason } from '../../components/task-diagnostics';
 import { useT } from '../../i18n';
 import { invokeIpc } from '../../lib/ipc';
 import { MISSING_VALUE, formatDate, formatMargin } from '../products/format';
+import { TrackingNextActions } from './tracking-next-actions';
 
 const ERROR_KEYS: Record<TrackingErrorCode, string> = {
   tracking_extension_disconnected: 'tracking.errors.extensionDisconnected',
@@ -217,6 +218,7 @@ export function TrackingTable({
               <TableHead>{t('tracking.columns.margin')}</TableHead>
               <TableHead>{t('tracking.columns.lastRefresh')}</TableHead>
               <TableHead>{t('tracking.columns.nextRefresh')}</TableHead>
+              <TableHead>{t('tracking.columns.nextAction')}</TableHead>
               <TableHead>{t('tracking.columns.actions')}</TableHead>
             </TableRow>
           </TableHeader>
@@ -301,6 +303,15 @@ export function TrackingTable({
                         ? t('tracking.value.manual')
                         : t('tracking.value.notScheduled')
                       : formatDate(item.tracking.nextRefreshAt)}
+                  </TableCell>
+                  <TableCell className="min-w-44 whitespace-normal">
+                    <TrackingNextActions
+                      productId={item.productId}
+                      actions={item.nextActions ?? []}
+                      onRefresh={() => {
+                        onRefresh?.(item.productId);
+                      }}
+                    />
                   </TableCell>
                   <TableCell className="min-w-48 whitespace-normal">
                     <div className="flex flex-wrap items-center gap-1">

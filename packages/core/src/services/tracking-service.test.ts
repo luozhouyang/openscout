@@ -1,3 +1,4 @@
+import { TrackedProductSchema } from '@product-scout/contracts';
 import { describe, expect, it, vi } from 'vitest';
 import { TrackingService } from './tracking-service.ts';
 
@@ -82,12 +83,17 @@ function harness(overrides: Record<string, unknown> = {}) {
       ]),
     },
     settings: repo,
+    links: {
+      listKeywords: vi.fn(() => []),
+      listOpportunities: vi.fn(() => []),
+      listCompetitors: vi.fn(() => []),
+    },
     research,
     isBrowserConnected: () => true,
     now: () => new Date('2026-12-15T00:00:00.000Z'),
     ...overrides,
   };
-  return { service: new TrackingService(deps as never), deps, settings, research };
+  return { service: new TrackingService(deps as never), deps, settings, research, links: deps.links };
 }
 
 describe('TrackingService', () => {
@@ -332,6 +338,94 @@ describe('TrackingService', () => {
     const next = h.service.list({ limit: 2, offset: 2 });
     expect(next.items).toEqual([]);
     expect(next.total).toBe(2);
+  });
+
+  it('derives concrete next actions from persisted links, profit and refresh state', () => {
+    const listOne = (h: ReturnType<typeof harness>, profitMargin?: number) =>
+      h.service.list({ stage: 'watch' });
+    const withSummary = (overrides: Record<string, unknown> = {}) =>
+      harness({
+        products: {
+          list: vi.fn(() => ({ items: [summary(overrides)], total: 1 })),
+          get: vi.fn(),
+        },
+      });
+
+    const empty = withSummary();
+    expect(listOne(empty).items[0]?.nextActions.map((action) => action.code)).toEqual([
+      'add_keywords',
+      'link_opportunity',
+      'calculate_profit',
+      'confirm_competitors',
+      'refresh_listing',
+    ]);
+
+    const linksExcept = (missing: 'keywords' | 'opportunities' | 'competitors') => ({
+      listKeywords: vi.fn(() => (missing === 'keywords' ? [] : [{ keywordId: 'k1' }])),
+      listOpportunities: vi.fn(() => (missing === 'opportunities' ? [] : [{ opportunityId: 'op1' }])),
+      listCompetitors: vi.fn(() => (missing === 'competitors' ? [] : [{ listingId: 'c1' }])),
+    });
+    const noKeywords = withSummary({ profitMargin: 0.3 });
+    noKeywords.deps.links = linksExcept('keywords') as never;
+    noKeywords.settings.set('p1', { productId: 'p1', cadence: 'manual', lastRefreshAt: '2026-12-10T00:00:00.000Z' });
+    const noKeywordsService = new TrackingService(noKeywords.deps as never);
+    expect(noKeywordsService.list({ stage: 'watch' }).items[0]?.nextActions).toEqual([
+      { code: 'add_keywords' },
+    ]);
+
+    const noOpportunity = withSummary({ profitMargin: 0.3 });
+    noOpportunity.deps.links = linksExcept('opportunities') as never;
+    noOpportunity.settings.set('p1', { productId: 'p1', cadence: 'manual', lastRefreshAt: '2026-12-10T00:00:00.000Z' });
+    expect(new TrackingService(noOpportunity.deps as never).list({ stage: 'watch' }).items[0]?.nextActions).toEqual([
+      { code: 'link_opportunity' },
+    ]);
+
+    const noProfit = withSummary({ profitMargin: undefined });
+    noProfit.deps.links = linksExcept('competitors') as never;
+    noProfit.settings.set('p1', { productId: 'p1', cadence: 'manual', lastRefreshAt: '2026-12-10T00:00:00.000Z' });
+    expect(new TrackingService(noProfit.deps as never).list({ stage: 'watch' }).items[0]?.nextActions).toEqual([
+      { code: 'calculate_profit' },
+      { code: 'confirm_competitors' },
+    ]);
+
+    const noCompetitors = withSummary({ profitMargin: 0.3 });
+    noCompetitors.deps.links = linksExcept('competitors') as never;
+    noCompetitors.settings.set('p1', { productId: 'p1', cadence: 'manual', lastRefreshAt: '2026-12-10T00:00:00.000Z' });
+    expect(new TrackingService(noCompetitors.deps as never).list({ stage: 'watch' }).items[0]?.nextActions).toEqual([
+      { code: 'confirm_competitors' },
+    ]);
+
+    const neverRefreshed = withSummary({ profitMargin: 0.3 });
+    neverRefreshed.deps.links = linksExcept('none' as never) as never;
+    expect(new TrackingService(neverRefreshed.deps as never).list({ stage: 'watch' }).items[0]?.nextActions).toEqual([
+      { code: 'refresh_listing' },
+    ]);
+
+    const watchReady = withSummary({ profitMargin: 0.3 });
+    watchReady.deps.links = linksExcept('none' as never) as never;
+    watchReady.settings.set('p1', { productId: 'p1', cadence: 'manual', lastRefreshAt: '2026-12-10T00:00:00.000Z' });
+    expect(new TrackingService(watchReady.deps as never).list({ stage: 'watch' }).items[0]?.nextActions).toEqual([]);
+
+    const pursueReady = withSummary({ decision: 'pursue', profitMargin: 0.3 });
+    pursueReady.deps.links = linksExcept('none' as never) as never;
+    pursueReady.settings.set('p1', { productId: 'p1', cadence: 'manual', lastRefreshAt: '2026-12-10T00:00:00.000Z' });
+    expect(new TrackingService(pursueReady.deps as never).list({ stage: 'watch' }).items[0]?.nextActions).toEqual([
+      { code: 'open_entry_strategy' },
+      { code: 'open_report' },
+    ]);
+  });
+
+  it('keeps TrackedProductSchema backward compatible when nextActions is absent', () => {
+    const parsed = TrackedProductSchema.parse({
+      productId: 'p1',
+      name: 'Ceramic mug',
+      decision: 'watch',
+      platforms: ['etsy'],
+      listingCount: 1,
+      tracking: { cadence: 'manual' },
+    });
+    expect(parsed.nextActions).toEqual([]);
+    expect(parsed.observationCount).toBe(0);
   });
 
   it('records waiting_for_browser when research.start reports a disconnected transport', async () => {
