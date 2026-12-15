@@ -2,10 +2,16 @@ import { createHash } from 'node:crypto';
 
 import { and, asc, count, desc, eq, inArray, isNull, type SQL } from 'drizzle-orm';
 
-import type { Keyword, KeywordObservation, TrendObservation } from '@product-scout/contracts';
+import type {
+  EvidenceSourceType,
+  JsonObject,
+  Keyword,
+  KeywordObservation,
+  TrendObservation,
+} from '@product-scout/contracts';
 
 import type { DatabaseClient } from '../client.ts';
-import { keywordObservations, keywords, trendObservations } from '../schema/index.ts';
+import { evidence, keywordObservations, keywords, trendObservations } from '../schema/index.ts';
 import { nowIso } from './json.ts';
 
 export interface KeywordObservationQuery {
@@ -40,6 +46,47 @@ export interface RecordTrendObservationInput {
   sourceId: string;
   evidenceId?: string | undefined;
   createdAt?: string | undefined;
+}
+
+export interface TrendEvidenceWrite {
+  id: string;
+  sourceType: EvidenceSourceType;
+  sourceId?: string;
+  sourceUrl?: string;
+  observedAt?: string;
+  collectedAt: string;
+  fieldPath?: string;
+  rawValue?: string;
+  normalizedValue?: string;
+  methodology?: string;
+  confidence?: number;
+  metadata?: JsonObject;
+}
+
+export interface KeywordObservationWrite extends RecordKeywordObservationInput {
+  evidence: TrendEvidenceWrite;
+  evidenceId: string;
+}
+
+export interface TrendObservationWrite extends RecordTrendObservationInput {
+  evidence: TrendEvidenceWrite;
+  evidenceId: string;
+}
+
+export interface TrendWriteResult {
+  inserted: number;
+  updated: number;
+  unchanged: number;
+}
+
+export interface TrendSourceSummaryRow {
+  sourceId: string;
+  sourceType?: EvidenceSourceType;
+  units: Array<'searchVolume' | 'trendIndex'>;
+  keywordCount: number;
+  pointCount: number;
+  earliestAt?: string;
+  latestAt?: string;
 }
 
 type KeywordRow = typeof keywords.$inferSelect;
@@ -270,6 +317,218 @@ export class KeywordRepository {
       .returning()
       .get();
     return toTrendObservation(row);
+  }
+
+  upsertKeywordObservations(entries: readonly KeywordObservationWrite[]): TrendWriteResult {
+    return this.db.transaction((tx) => {
+      const result: TrendWriteResult = { inserted: 0, updated: 0, unchanged: 0 };
+      for (const entry of entries) {
+        tx.insert(evidence)
+          .values({
+            id: entry.evidence.id,
+            sourceType: entry.evidence.sourceType,
+            sourceId: entry.evidence.sourceId ?? null,
+            sourceUrl: entry.evidence.sourceUrl ?? null,
+            observedAt: entry.evidence.observedAt ?? null,
+            collectedAt: entry.evidence.collectedAt,
+            fieldPath: entry.evidence.fieldPath ?? null,
+            rawValue: entry.evidence.rawValue ?? null,
+            normalizedValue: entry.evidence.normalizedValue ?? null,
+            methodology: entry.evidence.methodology ?? null,
+            confidence: entry.evidence.confidence ?? null,
+            metadataJson: JSON.stringify(entry.evidence.metadata ?? {}),
+          })
+          .onConflictDoNothing()
+          .run();
+        const existing = tx
+          .select()
+          .from(keywordObservations)
+          .where(eq(keywordObservations.id, entry.id))
+          .get();
+        const next = {
+          searchVolume: entry.searchVolume ?? null,
+          trendIndex: entry.trendIndex ?? null,
+          sourceId: entry.sourceId,
+          evidenceId: entry.evidenceId,
+        };
+        if (existing === undefined) {
+          tx.insert(keywordObservations)
+            .values({
+              id: entry.id,
+              keywordId: entry.keywordId,
+              observedAt: entry.observedAt,
+              ...next,
+              createdAt: entry.createdAt ?? nowIso(),
+            })
+            .run();
+          result.inserted += 1;
+        } else if (
+          existing.searchVolume === next.searchVolume &&
+          existing.trendIndex === next.trendIndex &&
+          existing.sourceId === next.sourceId &&
+          existing.evidenceId === next.evidenceId
+        ) {
+          result.unchanged += 1;
+        } else {
+          tx.update(keywordObservations)
+            .set(next)
+            .where(eq(keywordObservations.id, entry.id))
+            .run();
+          result.updated += 1;
+        }
+      }
+      return result;
+    });
+  }
+
+  upsertTrendObservations(entries: readonly TrendObservationWrite[]): TrendWriteResult {
+    return this.db.transaction((tx) => {
+      const result: TrendWriteResult = { inserted: 0, updated: 0, unchanged: 0 };
+      for (const entry of entries) {
+        tx.insert(evidence)
+          .values({
+            id: entry.evidence.id,
+            sourceType: entry.evidence.sourceType,
+            sourceId: entry.evidence.sourceId ?? null,
+            sourceUrl: entry.evidence.sourceUrl ?? null,
+            observedAt: entry.evidence.observedAt ?? null,
+            collectedAt: entry.evidence.collectedAt,
+            fieldPath: entry.evidence.fieldPath ?? null,
+            rawValue: entry.evidence.rawValue ?? null,
+            normalizedValue: entry.evidence.normalizedValue ?? null,
+            methodology: entry.evidence.methodology ?? null,
+            confidence: entry.evidence.confidence ?? null,
+            metadataJson: JSON.stringify(entry.evidence.metadata ?? {}),
+          })
+          .onConflictDoNothing()
+          .run();
+        const existing = tx
+          .select()
+          .from(trendObservations)
+          .where(eq(trendObservations.id, entry.id))
+          .get();
+        const next = {
+          periodStart: entry.periodStart,
+          periodEnd: entry.periodEnd,
+          value: entry.value,
+          sourceId: entry.sourceId,
+          evidenceId: entry.evidenceId,
+        };
+        if (existing === undefined) {
+          tx.insert(trendObservations)
+            .values({
+              id: entry.id,
+              keywordId: entry.keywordId,
+              ...next,
+              createdAt: entry.createdAt ?? nowIso(),
+            })
+            .run();
+          result.inserted += 1;
+        } else if (
+          existing.periodStart === next.periodStart &&
+          existing.periodEnd === next.periodEnd &&
+          existing.value === next.value &&
+          existing.sourceId === next.sourceId &&
+          existing.evidenceId === next.evidenceId
+        ) {
+          result.unchanged += 1;
+        } else {
+          tx.update(trendObservations)
+            .set(next)
+            .where(eq(trendObservations.id, entry.id))
+            .run();
+          result.updated += 1;
+        }
+      }
+      return result;
+    });
+  }
+
+  findEvidenceSourceTypes(ids: readonly string[]): Record<string, EvidenceSourceType> {
+    const unique = [...new Set(ids.filter((id) => id.trim().length > 0))];
+    if (unique.length === 0) return {};
+    const rows = this.db
+      .select({ id: evidence.id, sourceType: evidence.sourceType })
+      .from(evidence)
+      .where(inArray(evidence.id, unique))
+      .all();
+    return Object.fromEntries(
+      rows.map((row) => [row.id, row.sourceType as EvidenceSourceType]),
+    );
+  }
+
+  summarizeTrendSources(): TrendSourceSummaryRow[] {
+    const summaries = new Map<string, TrendSourceSummaryRow>();
+    const observe = (
+      sourceId: string,
+      sourceType: EvidenceSourceType | undefined,
+      unit: 'searchVolume' | 'trendIndex',
+      at: string,
+    ): void => {
+      const existing = summaries.get(sourceId) ?? {
+        sourceId,
+        ...(sourceType === undefined ? {} : { sourceType }),
+        units: [],
+        keywordCount: 0,
+        pointCount: 0,
+      };
+      if (!existing.units.includes(unit)) existing.units.push(unit);
+      existing.pointCount += 1;
+      if (existing.earliestAt === undefined || at < existing.earliestAt) existing.earliestAt = at;
+      if (existing.latestAt === undefined || at > existing.latestAt) existing.latestAt = at;
+      summaries.set(sourceId, existing);
+    };
+    const keywordIdsBySource = new Map<string, Set<string>>();
+    const addKeyword = (sourceId: string, keywordId: string): void => {
+      const set = keywordIdsBySource.get(sourceId) ?? new Set<string>();
+      set.add(keywordId);
+      keywordIdsBySource.set(sourceId, set);
+    };
+    const keywordRows = this.db
+      .select({
+        keywordId: keywordObservations.keywordId,
+        observedAt: keywordObservations.observedAt,
+        sourceId: keywordObservations.sourceId,
+        searchVolume: keywordObservations.searchVolume,
+        trendIndex: keywordObservations.trendIndex,
+        sourceType: evidence.sourceType,
+      })
+      .from(keywordObservations)
+      .leftJoin(evidence, eq(keywordObservations.evidenceId, evidence.id))
+      .all();
+    for (const row of keywordRows) {
+      const sourceType = row.sourceType as EvidenceSourceType | null;
+      if (row.searchVolume !== null) {
+        observe(row.sourceId, sourceType ?? undefined, 'searchVolume', row.observedAt);
+      }
+      if (row.trendIndex !== null) {
+        observe(row.sourceId, sourceType ?? undefined, 'trendIndex', row.observedAt);
+      }
+      addKeyword(row.sourceId, row.keywordId);
+    }
+    const trendRows = this.db
+      .select({
+        keywordId: trendObservations.keywordId,
+        periodStart: trendObservations.periodStart,
+        sourceId: trendObservations.sourceId,
+        sourceType: evidence.sourceType,
+      })
+      .from(trendObservations)
+      .leftJoin(evidence, eq(trendObservations.evidenceId, evidence.id))
+      .all();
+    for (const row of trendRows) {
+      observe(
+        row.sourceId,
+        (row.sourceType as EvidenceSourceType | null) ?? undefined,
+        'trendIndex',
+        row.periodStart,
+      );
+      addKeyword(row.sourceId, row.keywordId);
+    }
+    for (const [sourceId, summary] of summaries) {
+      summary.keywordCount = keywordIdsBySource.get(sourceId)?.size ?? 0;
+    }
+    return [...summaries.values()].sort((a, b) => a.sourceId.localeCompare(b.sourceId));
   }
 
   private selectObservations(
