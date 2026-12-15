@@ -437,8 +437,6 @@ export function ProductsPage() {
         t('products.columns.platforms'),
         t('products.columns.price'),
         t('products.columns.reviews'),
-        t('products.columns.opportunity'),
-        t('products.columns.margin'),
         t('products.columns.lastSeen'),
       ];
       const lines = [
@@ -450,8 +448,6 @@ export function ProductsPage() {
           row.platforms.join(' | '),
           row.priceRanges.map((range) => `${range.currency} ${range.min}-${range.max}`).join(' | '),
           row.reviewCount === undefined ? '' : String(row.reviewCount),
-          row.opportunityScore === undefined ? '' : String(row.opportunityScore),
-          row.profitMargin === undefined ? '' : String(row.profitMargin),
           row.lastSeenAt ?? '',
         ]),
       ];

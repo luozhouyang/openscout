@@ -481,7 +481,7 @@ export const zh: Record<string, string> = {
 
   'detail.profit.unmeasuredTitle': '尚未保存利润场景',
   'detail.profit.unmeasuredDescription':
-    '在下方计算器填写售价和成本并保存场景后，利润率会回写到这里和产品列表。',
+    '在下方计算器填写售价和成本并保存场景后，利润率会显示在这里。',
 
   'detail.quotes.title': '供应商报价',
   'detail.quotes.description': '与此产品关联的供应商报价。',
@@ -1048,7 +1048,7 @@ export const en: Record<string, string> = {
 
   'detail.profit.unmeasuredTitle': 'No saved profit scenario yet',
   'detail.profit.unmeasuredDescription':
-    'Fill in the price and costs in the calculator below and save a scenario; the margin then appears here and in the product list.',
+    'Fill in the price and costs in the calculator below and save a scenario; the margin then appears here.',
 
   'detail.quotes.title': 'Supplier quotes',
   'detail.quotes.description': 'Supplier quotes linked to this product.',

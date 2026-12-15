@@ -15,7 +15,7 @@ import { ImageOff, Star, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 
 import { useT } from '../../i18n';
-import { MISSING_VALUE, formatDate, formatMargin, formatPriceRanges } from './format';
+import { MISSING_VALUE, formatDate, formatPriceRanges } from './format';
 import { sellerDisplayName } from './seller-display';
 import type { EntityDrawerTarget } from './entity-drawer';
 
@@ -75,9 +75,10 @@ interface ProductTableProps {
 }
 
 /**
- * Product list table. Every optional metric that the read model left absent
- * renders an honest missing label (never zero); opportunity score and margin
- * explain their missing state in a title and still open their drawers.
+ * Product list table. Optional listing fields that the read model left absent
+ * render an honest missing label (never zero). Opportunity score and margin are
+ * not shown here because they need data the collector cannot provide; the
+ * product detail keeps those views for manually entered scenarios.
  */
 export function ProductTable({
   rows,
@@ -116,8 +117,6 @@ export function ProductTable({
             <TableHead>{t('products.columns.platforms')}</TableHead>
             <TableHead className="text-right">{t('products.columns.price')}</TableHead>
             <TableHead className="text-right">{t('products.columns.reviews')}</TableHead>
-            <TableHead className="text-right">{t('products.columns.opportunity')}</TableHead>
-            <TableHead className="text-right">{t('products.columns.margin')}</TableHead>
             <TableHead>{t('products.columns.lastSeen')}</TableHead>
             <TableHead className="w-10 text-right">
               <span className="sr-only">{t('products.columns.actions')}</span>
@@ -320,62 +319,6 @@ export function ProductTable({
                           <span className="text-xs text-muted-foreground">({row.reviewCount})</span>
                         )}
                       </span>
-                    )}
-                  </Button>
-                </TableCell>
-                <TableCell className="text-right tabular-nums">
-                  <Button
-                    type="button"
-                    variant="link"
-                    size="sm"
-                    className="h-auto w-full justify-end p-0 tabular-nums"
-                    aria-label={t('products.drawer.opportunity.openAria', {
-                      name: row.canonicalName,
-                    })}
-                    onClick={() => {
-                      onOpenDrawer({
-                        kind: 'opportunity',
-                        productId: row.id,
-                        productName: row.canonicalName,
-                      });
-                    }}
-                  >
-                    {row.opportunityScore === undefined ? (
-                      <span
-                        title={t('products.score.unratedTitle')}
-                        className="text-muted-foreground"
-                      >
-                        {t('products.score.unrated')}
-                      </span>
-                    ) : (
-                      row.opportunityScore
-                    )}
-                  </Button>
-                </TableCell>
-                <TableCell className="text-right tabular-nums">
-                  <Button
-                    type="button"
-                    variant="link"
-                    size="sm"
-                    className="h-auto w-full justify-end p-0 tabular-nums"
-                    aria-label={t('products.drawer.profit.openAria', { name: row.canonicalName })}
-                    onClick={() => {
-                      onOpenDrawer({
-                        kind: 'profit',
-                        productId: row.id,
-                        productName: row.canonicalName,
-                      });
-                    }}
-                  >
-                    {row.profitMargin === undefined ? (
-                      <span
-                        title={t('products.margin.unmeasuredTitle')}
-                        className="text-muted-foreground"
-                      >
-                        {t('products.margin.unmeasured')}
-                      </span>
-                    ) : (
-                      formatMargin(row.profitMargin)
                     )}
                   </Button>
                 </TableCell>

@@ -243,7 +243,7 @@ describe('ProductsPage', () => {
     expect(screen.queryByRole('button', { name: 'Preview backfill' })).not.toBeInTheDocument();
   });
 
-  it('renders decision columns with formatted price and margin', () => {
+  it('renders decision columns without uncomputed opportunity and margin columns', () => {
     render(
       <I18nProvider initialLocale="en">
         <ProductsPage />
@@ -254,7 +254,10 @@ describe('ProductsPage', () => {
       '#/products/p1',
     );
     expect(screen.getByText('USD 20.00 – 30.00')).toBeInTheDocument();
-    expect(screen.getByText('31%')).toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: 'Opportunity' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: 'Margin' })).not.toBeInTheDocument();
+    expect(screen.queryByText('82')).not.toBeInTheDocument();
+    expect(screen.queryByText('31%')).not.toBeInTheDocument();
   });
 
   it('shows the decision badge under the product name and hides the separate status column', () => {
@@ -382,10 +385,11 @@ describe('ProductsPage', () => {
       </I18nProvider>,
     );
 
-    // Price, reviews, rating, last seen and sellers are absent; score/margin show honest labels.
+    // Price, reviews, last seen and sellers are absent; the removed score/margin columns
+    // must not leak an Unrated or Not measured placeholder back into the table.
     expect(screen.getAllByText('—')).toHaveLength(4);
-    expect(screen.getByText('Unrated')).toBeInTheDocument();
-    expect(screen.getByText('Not measured')).toBeInTheDocument();
+    expect(screen.queryByText('Unrated')).not.toBeInTheDocument();
+    expect(screen.queryByText('Not measured')).not.toBeInTheDocument();
   });
 
   it('shows seller display names and opens the seller drawer', async () => {
@@ -627,29 +631,6 @@ describe('ProductsPage', () => {
     expect(screen.getByText(/soft linen/)).toBeInTheDocument();
   });
 
-  it('opens the profit and opportunity drawers from their cells', async () => {
-    render(
-      <I18nProvider initialLocale="en">
-        <ProductsPage />
-      </I18nProvider>,
-    );
-
-    await userEvent.click(screen.getByRole('button', { name: 'View margin for Linen tote' }));
-    expect(await screen.findByText('Base case')).toBeInTheDocument();
-    expect(screen.getByText('30%')).toBeInTheDocument();
-    // The cost side of the scenario renders with the costs currency.
-    const profitDialog = await screen.findByRole('dialog');
-    expect(within(profitDialog).getByText('USD 10.00')).toBeInTheDocument();
-
-    // The open sheet layers an inert region over the table, so dismiss it
-    // before opening the next drawer.
-    await userEvent.click(screen.getByRole('button', { name: 'Close' }));
-    await userEvent.click(
-      await screen.findByRole('button', { name: 'View opportunity for Linen tote' }),
-    );
-    expect(await screen.findByText('Linen niche')).toBeInTheDocument();
-  });
-
   it('opens the price drawer without an extra query', async () => {
     render(
       <I18nProvider initialLocale="en">
@@ -753,7 +734,7 @@ describe('ProductsPage', () => {
     expect(within(dialog).getByRole('button', { name: 'LinenShop' })).toBeInTheDocument();
   });
 
-  it('shows honest empty states in the listings and profit drawers', async () => {
+  it('shows an honest empty state in the listings drawer', async () => {
     useIpcQueryMock.mockImplementation((channel: string) => {
       if (channel === 'products.list') return queryResult({ items: [row], total: 1 });
       if (channel === 'products.listMatches') return queryResult({ groups: [], total: 0 });
@@ -792,12 +773,5 @@ describe('ProductsPage', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'View listings for Linen tote' }));
     expect(await screen.findByText('No linked listings')).toBeInTheDocument();
-
-    // Dismiss the inert sheet, then confirm the profit drawer's empty state.
-    await userEvent.click(screen.getByRole('button', { name: 'Close' }));
-    await userEvent.click(
-      await screen.findByRole('button', { name: 'View margin for Linen tote' }),
-    );
-    expect(await screen.findByText('No profit scenarios')).toBeInTheDocument();
   });
 });

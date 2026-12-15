@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -18,7 +18,7 @@ const BASE_ROW = {
 };
 
 function renderTable(
-  row: typeof BASE_ROW & { opportunityScore?: number; profitMargin?: number } = BASE_ROW,
+  row: typeof BASE_ROW = BASE_ROW,
   onOpenDrawer: (target: unknown) => void = () => undefined,
   onDeleteRow: (target: unknown) => void = () => undefined,
 ) {
@@ -68,58 +68,5 @@ describe('ProductTable row actions', () => {
     await user.click(screen.getByRole('button', { name: 'Delete product Mug' }));
 
     expect(onDeleteRow).toHaveBeenCalledWith(BASE_ROW);
-  });
-});
-
-describe('ProductTable honest missing metrics', () => {
-  it('shows Unrated and Not measured with titles instead of 0 or a dash', () => {
-    renderTable();
-
-    const opportunityButton = screen.getByRole('button', { name: 'View opportunity for Mug' });
-    const unrated = within(opportunityButton).getByText('Unrated');
-    expect(unrated).toHaveAttribute(
-      'title',
-      'No evidence-backed score yet; open to review opportunity details.',
-    );
-    expect(within(opportunityButton).queryByText('0')).not.toBeInTheDocument();
-    expect(within(opportunityButton).queryByText('—')).not.toBeInTheDocument();
-
-    const marginButton = screen.getByRole('button', { name: 'View margin for Mug' });
-    const unmeasured = within(marginButton).getByText('Not measured');
-    expect(unmeasured).toHaveAttribute(
-      'title',
-      'No profit scenario measured yet; open to measure profit.',
-    );
-    expect(within(marginButton).queryByText('0')).not.toBeInTheDocument();
-    expect(within(marginButton).queryByText('—')).not.toBeInTheDocument();
-  });
-
-  it('keeps rendering the numeric score and formatted margin when present', () => {
-    renderTable({ ...BASE_ROW, opportunityScore: 72, profitMargin: 0.31 });
-
-    const opportunityButton = screen.getByRole('button', { name: 'View opportunity for Mug' });
-    expect(within(opportunityButton).getByText('72')).toBeInTheDocument();
-    const marginButton = screen.getByRole('button', { name: 'View margin for Mug' });
-    expect(within(marginButton).getByText('31%')).toBeInTheDocument();
-  });
-
-  it('still opens the opportunity and profit drawers when the cells are clicked', async () => {
-    const user = userEvent.setup();
-    const onOpenDrawer = vi.fn();
-    renderTable(BASE_ROW, onOpenDrawer);
-
-    await user.click(screen.getByRole('button', { name: 'View opportunity for Mug' }));
-    expect(onOpenDrawer).toHaveBeenCalledWith({
-      kind: 'opportunity',
-      productId: 'p1',
-      productName: 'Mug',
-    });
-
-    await user.click(screen.getByRole('button', { name: 'View margin for Mug' }));
-    expect(onOpenDrawer).toHaveBeenCalledWith({
-      kind: 'profit',
-      productId: 'p1',
-      productName: 'Mug',
-    });
   });
 });
