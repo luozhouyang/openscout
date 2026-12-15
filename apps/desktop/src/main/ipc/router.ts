@@ -18,6 +18,10 @@ import { getAppInfo, type AppService } from './handlers/app';
 import type { AgentChatIpcHandlers } from './handlers/agent-chat';
 import type { AiProvidersIpcHandlers } from './handlers/ai-providers';
 import type { DataSourcesIpcHandlers } from './handlers/data-sources';
+import {
+  DISCOVERY_IPC_CHANNELS,
+  type DiscoveryIpcHandlers,
+} from './handlers/discovery';
 import type { McpServersIpcHandlers } from './handlers/mcp-servers';
 import type { SkillsIpcHandlers } from './handlers/skills';
 import type { EvidenceIpcHandlers } from './handlers/evidence';
@@ -165,6 +169,8 @@ export interface IpcServices {
   evidence?: EvidenceIpcHandlers;
   /** `opportunities.list` / `opportunities.get` (explorer and detail tabs). */
   opportunities?: OpportunitiesIpcHandlers;
+  /** `discovery.*` manual niche discovery and persisted niche listing. */
+  discovery?: DiscoveryIpcHandlers;
   /** `market.*` overview, trends, competition and customer analysis. */
   market?: MarketIpcHandlers;
   /** `listings.list` (collected-listings page). */
@@ -489,6 +495,16 @@ function buildHandlers(services: IpcServices): Record<IpcChannel, IpcHandler> {
     handlers['opportunities.get'] = fromMap('opportunities.get', (input) =>
       opportunities['opportunities.get'](input),
     );
+  }
+
+  if (services.discovery !== undefined) {
+    const discovery = services.discovery;
+    for (const channel of DISCOVERY_IPC_CHANNELS) {
+      const dispatch = discovery[channel] as unknown as (
+        input: IpcInput<typeof channel>,
+      ) => IpcOutput<typeof channel>;
+      handlers[channel] = fromMap(channel, (input) => dispatch(input));
+    }
   }
 
   if (services.market !== undefined) {

@@ -4,6 +4,7 @@ export * from './schema/index.ts';
 
 export * from './repositories/agent-repository.ts';
 export * from './repositories/collection-chunk-repository.ts';
+export * from './repositories/discovery-run-repository.ts';
 export * from './repositories/evidence-repository.ts';
 export * from './repositories/fts-repository.ts';
 export * from './repositories/keyword-repository.ts';

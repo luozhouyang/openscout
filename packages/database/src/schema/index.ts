@@ -1,5 +1,6 @@
 export * from './agent.ts';
 export * from './collection.ts';
+export * from './discovery.ts';
 export * from './evidence.ts';
 export * from './fts.ts';
 export * from './image.ts';

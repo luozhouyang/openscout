@@ -248,18 +248,20 @@ export class ProductLinkRepository {
       .map(toOpportunityRecord);
   }
 
-  /** Linking is idempotent: an existing link keeps its original row. */
-  linkOpportunity(input: LinkOpportunityInput): void {
-    this.db
-      .insert(productOpportunities)
-      .values({
-        productId: input.productId,
-        opportunityId: input.opportunityId,
-        origin: input.origin,
-        createdAt: input.createdAt ?? nowIso(),
-      })
-      .onConflictDoNothing()
-      .run();
+  /** Linking is idempotent: an existing link keeps its original row. Returns whether a row was added. */
+  linkOpportunity(input: LinkOpportunityInput): boolean {
+    return (
+      this.db
+        .insert(productOpportunities)
+        .values({
+          productId: input.productId,
+          opportunityId: input.opportunityId,
+          origin: input.origin,
+          createdAt: input.createdAt ?? nowIso(),
+        })
+        .onConflictDoNothing()
+        .run().changes > 0
+    );
   }
 
   unlinkOpportunity(productId: string, opportunityId: string): boolean {

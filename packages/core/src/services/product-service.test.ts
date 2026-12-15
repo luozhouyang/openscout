@@ -722,3 +722,44 @@ describe('ProductService match review', () => {
     expect(service.listMatches()).toEqual({ groups: [], total: 0 });
   });
 });
+
+describe('ProductService derived opportunity links', () => {
+  it('links a derived opportunity once and reports whether the link was added', () => {
+    const product = service.ensureProductForListing(seedListing('l1'));
+    seedOpportunity('op-derived', 'Botanical wall art');
+
+    expect(service.linkDerivedOpportunity(product.id, 'op-derived')).toBe(true);
+    expect(service.linkDerivedOpportunity(product.id, 'op-derived')).toBe(false);
+
+    const detail = detailOf(product.id);
+    expect(detail.opportunities).toEqual([
+      {
+        productId: product.id,
+        opportunityId: 'op-derived',
+        name: 'Botanical wall art',
+        origin: 'derived',
+        status: 'candidate',
+      },
+    ]);
+  });
+
+  it('skips archived and rejected products without writing links', () => {
+    const promoted = service.promoteOpportunity(seedOpportunity('op-a', 'Archived idea').id);
+    service.archive(promoted.id);
+    seedOpportunity('op-b', 'Rejected idea');
+    const rejected = service.promoteOpportunity(seedOpportunity('op-c', 'Rejected idea two').id);
+    service.update(rejected.id, { decision: 'reject' });
+
+    expect(service.linkDerivedOpportunity(promoted.id, 'op-b')).toBe(false);
+    expect(service.linkDerivedOpportunity(rejected.id, 'op-b')).toBe(false);
+    expect(links.listOpportunities(promoted.id).some((link) => link.opportunityId === 'op-b')).toBe(false);
+    expect(links.listOpportunities(rejected.id).some((link) => link.opportunityId === 'op-b')).toBe(false);
+  });
+
+  it('throws PRODUCT_OPPORTUNITY_NOT_FOUND when the opportunity does not exist', () => {
+    const product = service.ensureProductForListing(seedListing('l1'));
+    expect(() => service.linkDerivedOpportunity(product.id, 'missing-op')).toThrow(
+      /PRODUCT_OPPORTUNITY_NOT_FOUND/,
+    );
+  });
+});
