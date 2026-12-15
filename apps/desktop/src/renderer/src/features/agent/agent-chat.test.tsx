@@ -240,8 +240,11 @@ describe('MessageParts', () => {
     expect(screen.getAllByText('Checking demand first.')[0]).toBeVisible();
 
     expect(screen.getByText('Two listings corroborate demand.')).toBeInTheDocument();
-    expect(screen.getByText('ev-1')).toBeInTheDocument();
-    expect(screen.getByText('ev-2')).toBeInTheDocument();
+    const evidenceButton = screen.getByRole('button', { name: 'Evidence ids' });
+    expect(evidenceButton).toHaveTextContent('Evidence');
+    expect(screen.getAllByRole('button', { name: 'Evidence ids' })).toHaveLength(1);
+    expect(screen.queryByText('ev-1')).not.toBeInTheDocument();
+    expect(screen.queryByText('ev-2')).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Example listing' })).toHaveAttribute(
       'href',
       'https://example.com/listing',
@@ -547,6 +550,21 @@ describe('EvidenceCitations', () => {
     );
 
     expect(screen.getByText('No evidence collected yet.')).toBeInTheDocument();
+  });
+
+  it('renders one evidence button for multiple cited ids', () => {
+    renderEn(
+      <EvidenceCitations
+        evidence={{ ids: ['ev-1', 'ev-2', 'ev-3'], summary: 'Three listings corroborate demand.' }}
+      />,
+    );
+
+    expect(screen.getByText('Three listings corroborate demand.')).toBeInTheDocument();
+    const buttons = screen.getAllByRole('button', { name: 'Evidence ids' });
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0]).toHaveTextContent('Evidence');
+    expect(screen.queryByText('ev-1')).not.toBeInTheDocument();
+    expect(screen.queryByText('ev-2')).not.toBeInTheDocument();
   });
 });
 

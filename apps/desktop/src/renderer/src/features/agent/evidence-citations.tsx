@@ -1,4 +1,3 @@
-import { Badge } from '@product-scout/ui/components/badge';
 import {
   Card,
   CardContent,
@@ -8,6 +7,7 @@ import {
 } from '@product-scout/ui/components/card';
 
 import { useT } from '../../i18n/hooks';
+import { EvidenceButton } from '../evidence/evidence-button';
 import type { AgentDataParts } from './types';
 
 /** Evidence data part payload emitted by the research runtime. */
@@ -37,15 +37,11 @@ export function EvidenceCitations({ evidence }: { evidence: AgentEvidence }) {
         )}
       </CardHeader>
       <CardContent>
-        <ul className="flex flex-wrap gap-2" aria-label={t('agent.evidence.idsAria')}>
-          {ids.map((id) => (
-            <li key={id}>
-              <Badge variant="outline" className="font-mono">
-                {id}
-              </Badge>
-            </li>
-          ))}
-        </ul>
+        <EvidenceButton
+          size="sm"
+          items={ids.map((id) => ({ evidenceId: id }))}
+          ariaLabel={t('agent.evidence.idsAria')}
+        />
       </CardContent>
     </Card>
   );

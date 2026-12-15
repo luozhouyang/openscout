@@ -10,6 +10,7 @@ import {
 } from '@product-scout/ui/components/card';
 
 import { useT } from '../../../i18n';
+import { EvidenceButton } from '../../evidence/evidence-button';
 
 const KIND_KEYS: Record<ResearchArtifactKind, string> = {
   market: 'research.cards.artifact.kind.market',
@@ -83,6 +84,12 @@ export function ArtifactCard({ artifact, onViewDetails, onRecompute }: ArtifactC
       </CardHeader>
       <CardContent className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         <span>{t('research.cards.artifact.evidence', { count: artifact.evidenceIds.length })}</span>
+        {artifact.evidenceIds.length === 0 ? null : (
+          <EvidenceButton
+            size="sm"
+            items={artifact.evidenceIds.map((evidenceId) => ({ evidenceId }))}
+          />
+        )}
         <span aria-hidden="true">·</span>
         <span className="font-mono">{artifact.computedAt}</span>
         <Button

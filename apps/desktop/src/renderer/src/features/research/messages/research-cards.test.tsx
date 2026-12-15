@@ -1,6 +1,8 @@
+import type { ResearchArtifact } from '@product-scout/contracts';
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
+import { ArtifactCard } from './artifact-card.tsx';
 import { CriticCard } from './critic-card.tsx';
 import { ContractRefusalCard } from './contract-refusal-card.tsx';
 import { ResearchContextCard } from './research-context-card.tsx';
@@ -55,5 +57,44 @@ describe('research cards', () => {
       />,
     );
     expect(screen.getByText('no_trend_points')).toBeInTheDocument();
+  });
+
+  it('renders one evidence button for an artifact with evidence', () => {
+    const artifact: ResearchArtifact = {
+      id: 'a1',
+      researchId: 'r1',
+      kind: 'market',
+      scope: { market: 'US' },
+      output: {},
+      evidenceIds: ['ev-1', 'ev-2'],
+      unknowns: [],
+      inputHash: 'hash',
+      status: 'fresh',
+      computedAt: '2026-12-10T00:00:00.000Z',
+    };
+    render(<ArtifactCard artifact={artifact} />);
+
+    expect(screen.getByText('2 条证据')).toBeInTheDocument();
+    const buttons = screen.getAllByRole('button', { name: '证据' });
+    expect(buttons).toHaveLength(1);
+  });
+
+  it('hides the artifact evidence button when there is no evidence', () => {
+    const artifact: ResearchArtifact = {
+      id: 'a2',
+      researchId: 'r1',
+      kind: 'market',
+      scope: { market: 'US' },
+      output: {},
+      evidenceIds: [],
+      unknowns: [],
+      inputHash: 'hash',
+      status: 'fresh',
+      computedAt: '2026-12-10T00:00:00.000Z',
+    };
+    render(<ArtifactCard artifact={artifact} />);
+
+    expect(screen.getByText('0 条证据')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '证据' })).not.toBeInTheDocument();
   });
 });
