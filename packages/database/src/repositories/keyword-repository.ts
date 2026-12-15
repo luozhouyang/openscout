@@ -40,6 +40,28 @@ export class KeywordRepository {
   }
 
   /**
+   * Look up the keyword for `(normalizedTerm, marketId)` without creating it.
+   * Uses the same trim/whitespace/lowercase normalization and null-market scope
+   * as `ensureKeyword`.
+   */
+  findByTerm(term: string, marketId?: string): Keyword | undefined {
+    const normalizedTerm = normalizeKeywordTerm(term);
+    if (normalizedTerm.length === 0) {
+      return undefined;
+    }
+    const market = normalizeMarketId(marketId);
+    const marketCondition =
+      market === undefined ? isNull(keywords.marketId) : eq(keywords.marketId, market);
+    const row = this.db
+      .select()
+      .from(keywords)
+      .where(and(eq(keywords.normalizedTerm, normalizedTerm), marketCondition))
+      .orderBy(asc(keywords.id))
+      .get();
+    return row === undefined ? undefined : toKeyword(row);
+  }
+
+  /**
    * Return the keyword for `(normalizedTerm, marketId)`, creating it on first
    * use. The id is derived from the same pair, so a replay returns the row that
    * already exists instead of inserting a duplicate.
@@ -51,28 +73,15 @@ export class KeywordRepository {
    */
   ensureKeyword(term: string, marketId?: string): Keyword {
     const displayTerm = term.trim();
-    const normalizedTerm = displayTerm.replace(/\s+/gu, ' ').toLowerCase();
+    const normalizedTerm = normalizeKeywordTerm(term);
     if (normalizedTerm.length === 0) {
       throw new Error('keyword term must not be empty');
     }
-    const trimmedMarket = marketId?.trim();
-    const market =
-      trimmedMarket === undefined || trimmedMarket.length === 0 ? undefined : trimmedMarket;
+    const market = normalizeMarketId(marketId);
 
-    const findExisting = (): KeywordRow | undefined => {
-      const marketCondition =
-        market === undefined ? isNull(keywords.marketId) : eq(keywords.marketId, market);
-      return this.db
-        .select()
-        .from(keywords)
-        .where(and(eq(keywords.normalizedTerm, normalizedTerm), marketCondition))
-        .orderBy(asc(keywords.id))
-        .get();
-    };
-
-    const existing = findExisting();
+    const existing = this.findByTerm(term, marketId);
     if (existing !== undefined) {
-      return toKeyword(existing);
+      return existing;
     }
 
     const id = `keyword-${createHash('sha256')
@@ -92,11 +101,11 @@ export class KeywordRepository {
       .returning()
       .get();
 
-    const created = findExisting();
+    const created = this.findByTerm(term, marketId);
     if (created === undefined) {
       throw new Error(`keyword ${normalizedTerm} could not be ensured`);
     }
-    return toKeyword(created);
+    return created;
   }
 
   listKeywords(marketId?: string): Keyword[] {
@@ -154,6 +163,15 @@ export class KeywordRepository {
     }
     return statement.all().map(toKeywordObservation);
   }
+}
+
+function normalizeKeywordTerm(term: string): string {
+  return term.trim().replace(/\s+/gu, ' ').toLowerCase();
+}
+
+function normalizeMarketId(marketId: string | undefined): string | undefined {
+  const trimmed = marketId?.trim();
+  return trimmed === undefined || trimmed.length === 0 ? undefined : trimmed;
 }
 
 function conditionFor(

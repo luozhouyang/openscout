@@ -74,6 +74,7 @@ import {
   type CollectionTransport,
 } from './services/collection-service.ts';
 import { syncPlatformCatalogue } from './services/platform-catalogue.ts';
+import { KeywordBackfillService } from './services/keyword-backfill-service.ts';
 import { ProductAnalysisService } from './services/product-analysis-service.ts';
 import { ProductService } from './services/product-service.ts';
 import { ResearchService } from './services/research-service.ts';
@@ -210,6 +211,7 @@ export interface CoreContainer {
   socialIngestService: SocialIngestService;
   socialCaptureService: SocialCaptureService;
   products: ProductService;
+  keywordBackfill: KeywordBackfillService;
   /** Demand, competition and customer analysis over the product scope. */
   productAnalysis: ProductAnalysisService;
   dataEngine: {
@@ -392,6 +394,11 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
       sellers: repositories.sellers,
     });
     productServiceRef = productService;
+    const keywordBackfill = new KeywordBackfillService({
+      research: repositories.research,
+      chunks: repositories.collectionChunks,
+      products: productService,
+    });
     // Startup backfill: existing listings get a provisional product so the
     // product workspace is populated on first open. Failures propagate.
     productService.backfillFromListings();
@@ -448,6 +455,7 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
       socialIngestService,
       socialCaptureService,
       products: productService,
+      keywordBackfill,
       productAnalysis,
       dataEngine: {
         runPipeline: runDataPipeline,

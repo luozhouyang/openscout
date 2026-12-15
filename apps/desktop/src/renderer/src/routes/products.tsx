@@ -25,6 +25,7 @@ import { LoadingState } from '../components/loading-state';
 import { PageHeader } from '../components/page-header';
 import { PageShell } from '../components/page-shell';
 import { MISSING_VALUE } from '../features/products/format';
+import { KeywordBackfillAlert } from '../features/products/keyword-backfill-alert';
 import {
   MergeReview,
   type MergeReviewGroup,
@@ -533,6 +534,15 @@ export function ProductsPage() {
         </section>
       ) : (
         <>
+          {keywordFacetsQuery.data !== undefined && keywordFacets.length === 0 ? (
+            <KeywordBackfillAlert
+              onCompleted={() => {
+                void keywordFacetsQuery.refetch();
+                void listQuery.refetch();
+              }}
+            />
+          ) : null}
+
           <ProductFilters
             platforms={platforms}
             platformId={platformId}

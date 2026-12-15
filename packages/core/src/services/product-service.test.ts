@@ -722,3 +722,134 @@ describe('ProductService match review', () => {
     expect(service.listMatches()).toEqual({ groups: [], total: 0 });
   });
 });
+
+describe('ProductService collected keyword backfill', () => {
+  it('estimates keyword and link stats in dryRun without writing any rows', () => {
+    const l1 = seedListing('l1', 'Linen tote bag');
+    const l2 = seedListing('l2', 'Ceramic mug');
+    seedListing('l3', 'Linen tote extra');
+    const p1 = service.ensureProductForListing(l1);
+    const p2 = service.ensureProductForListing(l2);
+
+    const stats = service.linkCollectedListings({
+      term: 'linen tote',
+      marketId: 'US',
+      platform: 'etsy',
+      listingExternalIds: ['ext-l1', 'ext-l2', 'ext-l3', 'ext-missing'],
+      dryRun: true,
+    });
+
+    expect(stats).toEqual({
+      listingsScanned: 3,
+      keywordsCreated: 1,
+      linksCreated: 2,
+      linksConfirmed: 1,
+      linksProposed: 1,
+    });
+    expect(keywords.countKeywords()).toBe(0);
+    expect(service.list({ limit: 20, offset: 0 }).total).toBe(2);
+    expect(detailOf(p1.id).keywords).toEqual([]);
+    expect(detailOf(p2.id).keywords).toEqual([]);
+    expect(listings.findById('l1')?.productId).toBe(p1.id);
+    expect(listings.findById('l2')?.productId).toBe(p2.id);
+    expect(listings.findById('l3')?.productId).toBeUndefined();
+  });
+
+  it('writes keyword links once and reports zero new work on replay', () => {
+    seedListing('l1', 'Linen tote bag');
+
+    const first = service.linkCollectedListings({
+      term: 'linen tote',
+      marketId: 'US',
+      platform: 'etsy',
+      listingExternalIds: ['ext-l1', 'ext-l1'],
+    });
+    expect(first).toEqual({
+      listingsScanned: 1,
+      keywordsCreated: 1,
+      linksCreated: 1,
+      linksConfirmed: 1,
+      linksProposed: 0,
+    });
+
+    const second = service.linkCollectedListings({
+      term: 'linen tote',
+      marketId: 'US',
+      platform: 'etsy',
+      listingExternalIds: ['ext-l1'],
+    });
+    expect(second).toEqual({
+      listingsScanned: 1,
+      keywordsCreated: 0,
+      linksCreated: 0,
+      linksConfirmed: 0,
+      linksProposed: 0,
+    });
+
+    expect(keywords.countKeywords()).toBe(1);
+    const product = service.list({ limit: 10, offset: 0 }).items[0];
+    expect(product?.keywords).toEqual([
+      expect.objectContaining({ term: 'linen tote', status: 'confirmed' }),
+    ]);
+    expect(detailOf(product?.id ?? '').keywords).toHaveLength(1);
+  });
+});
+
+describe('ProductService collected keyword link status transitions', () => {
+  it('previews an upgrade of a proposed link and confirms it once on execute', () => {
+    const listing = seedListing('l1', 'Linen tote bag');
+    const product = service.ensureProductForListing(listing);
+    const keyword = keywords.ensureKeyword('linen tote', 'US');
+    links.upsertKeyword({
+      productId: product.id,
+      keywordId: keyword.id,
+      origin: 'derived',
+      status: 'proposed',
+    });
+
+    const preview = service.linkCollectedListings({
+      term: 'linen tote',
+      marketId: 'US',
+      platform: 'etsy',
+      listingExternalIds: ['ext-l1'],
+      dryRun: true,
+    });
+    expect(preview).toEqual({
+      listingsScanned: 1,
+      keywordsCreated: 0,
+      linksCreated: 0,
+      linksConfirmed: 1,
+      linksProposed: 0,
+    });
+    expect(detailOf(product.id).keywords[0]?.status).toBe('proposed');
+
+    const executed = service.linkCollectedListings({
+      term: 'linen tote',
+      marketId: 'US',
+      platform: 'etsy',
+      listingExternalIds: ['ext-l1'],
+    });
+    expect(executed).toEqual({
+      listingsScanned: 1,
+      keywordsCreated: 0,
+      linksCreated: 0,
+      linksConfirmed: 1,
+      linksProposed: 0,
+    });
+    expect(detailOf(product.id).keywords[0]?.status).toBe('confirmed');
+
+    const replay = service.linkCollectedListings({
+      term: 'linen tote',
+      marketId: 'US',
+      platform: 'etsy',
+      listingExternalIds: ['ext-l1'],
+    });
+    expect(replay).toEqual({
+      listingsScanned: 1,
+      keywordsCreated: 0,
+      linksCreated: 0,
+      linksConfirmed: 0,
+      linksProposed: 0,
+    });
+  });
+});

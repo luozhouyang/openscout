@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, like } from 'drizzle-orm';
 
 import type { DatabaseClient } from '../client.ts';
 import { collectionResultChunks } from '../schema/index.ts';
@@ -142,6 +142,17 @@ export class CollectionChunkRepository {
       .select()
       .from(collectionResultChunks)
       .where(eq(collectionResultChunks.taskId, taskId))
+      .orderBy(asc(collectionResultChunks.pageIndex), asc(collectionResultChunks.chunkIndex))
+      .all()
+      .map(toRecord);
+  }
+
+  /** Chunks belonging to one research task; extension task ids use the `taskId::platform` prefix. */
+  listByTaskPrefix(taskId: string): CollectionChunkRecord[] {
+    return this.db
+      .select()
+      .from(collectionResultChunks)
+      .where(like(collectionResultChunks.taskId, `${taskId}::%`))
       .orderBy(asc(collectionResultChunks.pageIndex), asc(collectionResultChunks.chunkIndex))
       .all()
       .map(toRecord);

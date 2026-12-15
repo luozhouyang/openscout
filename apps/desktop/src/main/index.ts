@@ -633,6 +633,7 @@ async function bootstrap(): Promise<void> {
       products: createProductsIpcHandlers({
         products: container.core.products,
         analysis: container.core.productAnalysis,
+        backfillKeywords: (input) => container.core.keywordBackfill.backfill(input),
       }),
       sellers: createSellersIpcHandlers({
         sellers: container.core.repositories.sellers,

@@ -68,6 +68,43 @@ describe('products IPC handlers', () => {
     expect(Object.keys(handlers)).toHaveLength(PRODUCT_IPC_CHANNELS.length);
   });
 
+  it('delegates keyword backfill and forwards dryRun', async () => {
+    const backfillKeywords = vi.fn(() => ({
+      tasksScanned: 1,
+      tasksWithChunks: 1,
+      listingsScanned: 2,
+      keywordsCreated: 1,
+      linksCreated: 2,
+      linksConfirmed: 1,
+      linksProposed: 1,
+      warnings: [],
+    }));
+    const handlers = createProductsIpcHandlers({
+      products: createService(),
+      backfillKeywords,
+    });
+
+    await expect(handlers['products.backfillKeywords']({ dryRun: true })).resolves.toEqual({
+      tasksScanned: 1,
+      tasksWithChunks: 1,
+      listingsScanned: 2,
+      keywordsCreated: 1,
+      linksCreated: 2,
+      linksConfirmed: 1,
+      linksProposed: 1,
+      warnings: [],
+    });
+    expect(backfillKeywords).toHaveBeenCalledWith({ dryRun: true });
+  });
+
+  it('returns NOT_IMPLEMENTED when keyword backfill is not wired', async () => {
+    const handlers = createProductsIpcHandlers({ products: createService() });
+
+    await expect(handlers['products.backfillKeywords']({ dryRun: true })).rejects.toMatchObject({
+      code: 'NOT_IMPLEMENTED',
+    });
+  });
+
   it('delegates keyword facets for the list filter', async () => {
     const listKeywordFacets = vi.fn(() => [
       { keywordId: 'k1', term: 'linen tote', productCount: 2 },

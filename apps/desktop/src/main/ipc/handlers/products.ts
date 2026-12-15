@@ -3,6 +3,7 @@ import type {
   IpcInput,
   IpcOutput,
   Market,
+  ProductBackfillKeywordsResult,
   ProductCompetitionAnalysis,
   ProductCompetitorLink,
   ProductCustomerAnalysis,
@@ -64,6 +65,7 @@ export const PRODUCT_IPC_CHANNELS = [
   'products.getCustomerAnalysis',
   'products.getReviewSummary',
   'products.getReviews',
+  'products.backfillKeywords',
 ] as const;
 
 export type ProductIpcChannel = (typeof PRODUCT_IPC_CHANNELS)[number];
@@ -135,6 +137,10 @@ export function createProductsIpcHandlers(deps: {
   products: ProductsServicePort;
   /** Optional so callers without the analysis service fail closed, not silently. */
   analysis?: ProductsAnalysisPort | undefined;
+  /** Optional keyword backfill port, kept separate from ProductsServicePort. */
+  backfillKeywords?:
+    | ((input: { dryRun?: boolean | undefined }) => ProductBackfillKeywordsResult)
+    | undefined;
 }): ProductsIpcHandlers {
   const requireAnalysis = (): ProductsAnalysisPort => {
     if (deps.analysis === undefined) {
@@ -201,5 +207,11 @@ export function createProductsIpcHandlers(deps: {
         ...(input.limit === undefined ? {} : { limit: input.limit }),
         ...(input.offset === undefined ? {} : { offset: input.offset }),
       }),
+    'products.backfillKeywords': async (input) => {
+      if (deps.backfillKeywords === undefined) {
+        throw new AppError('NOT_IMPLEMENTED', 'Keyword backfill is not wired');
+      }
+      return deps.backfillKeywords({ ...input });
+    },
   };
 }

@@ -160,6 +160,17 @@ export class ResearchRepository {
       .map(toTask);
   }
 
+  /** Search-mode tasks only; quick/session/review tasks are not backfill sources. */
+  listSearchTasks(): ResearchTask[] {
+    return this.db
+      .select()
+      .from(researchTasks)
+      .where(sql`json_extract(${researchTasks.inputJson}, '$.mode') = 'search'`)
+      .orderBy(desc(researchTasks.createdAt), asc(researchTasks.id))
+      .all()
+      .map(toTask);
+  }
+
   createStep(input: CreateResearchTaskStepInput): ResearchTaskStep {
     const row = this.db.insert(researchTaskSteps).values(stepValues(input)).returning().get();
 

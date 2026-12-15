@@ -190,6 +190,32 @@ describe('ProductsPage', () => {
     }
   });
 
+  it('shows the keyword backfill alert when there are no keyword facets', () => {
+    useIpcQueryMock.mockImplementation((channel: string) => {
+      if (channel === 'products.list') return queryResult({ items: [row], total: 1 });
+      if (channel === 'products.listMatches') return queryResult({ groups: [], total: 0 });
+      if (channel === 'platforms.list') return queryResult([]);
+      if (channel === 'products.listKeywordFacets') return queryResult([]);
+      return queryResult(undefined);
+    });
+    render(
+      <I18nProvider initialLocale="en">
+        <ProductsPage />
+      </I18nProvider>,
+    );
+    expect(screen.getByRole('button', { name: 'Preview backfill' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Execute backfill' })).toBeDisabled();
+  });
+
+  it('hides the keyword backfill alert when keyword facets exist', () => {
+    render(
+      <I18nProvider initialLocale="en">
+        <ProductsPage />
+      </I18nProvider>,
+    );
+    expect(screen.queryByRole('button', { name: 'Preview backfill' })).not.toBeInTheDocument();
+  });
+
   it('renders decision columns with formatted price and margin', () => {
     render(
       <I18nProvider initialLocale="en">
