@@ -109,6 +109,25 @@ const PROFIT_RESULT: ProfitCalculationResult = {
   breakEvenPrice: 8,
 };
 
+const PAYBACK_INPUT = {
+  netProfitPerUnit: 5,
+  purchaseCostPerUnit: 8,
+  fixedCosts: 1000,
+  minimumOrderQuantity: 100,
+  expectedMonthlyUnits: 40,
+  currency: 'USD' as const,
+};
+
+const PAYBACK_RESULT = {
+  breakEvenUnits: 200,
+  inventoryInvestment: 800,
+  totalUpfrontCost: 1800,
+  paybackMonths: 9,
+  warnings: [],
+  assumptions: [],
+  method: 'unit_economics_payback_v1' as const,
+};
+
 function trustedRouter(services: IpcServices = {}, options: IpcRouterOptions = {}) {
   return createIpcRouter(services, { rendererRoot: RENDERER_ROOT, ...options });
 }
@@ -597,6 +616,7 @@ describe('createIpcRouter', () => {
       profit: createProfitIpcHandlers({
         profitEngine: {
           calculateProfit: () => PROFIT_RESULT,
+          calculatePayback: () => PAYBACK_RESULT,
           simulateProfit: () => ({ scenarios: [] }),
         },
         profits: {
@@ -631,6 +651,9 @@ describe('createIpcRouter', () => {
     await expect(router.invoke('profit.calculate', FILE_EVENT, PROFIT_INPUT)).resolves.toEqual(
       PROFIT_RESULT,
     );
+    await expect(
+      router.invoke('profit.calculatePayback', FILE_EVENT, PAYBACK_INPUT),
+    ).resolves.toEqual(PAYBACK_RESULT);
     await expect(router.invoke('sourcing.listSuppliers', FILE_EVENT, {})).resolves.toEqual([]);
 
     const saved = await router.invoke('profit.saveScenario', FILE_EVENT, {
@@ -684,6 +707,7 @@ describe('createIpcRouter', () => {
       profit: createProfitIpcHandlers({
         profitEngine: {
           calculateProfit: () => PROFIT_RESULT,
+          calculatePayback: () => PAYBACK_RESULT,
           simulateProfit: () => ({ scenarios: [] }),
         },
         profits: {
@@ -810,6 +834,7 @@ describe('createIpcRouter', () => {
       ['market.getCompetition', { marketId: 'US' }],
       ['market.getCustomer', { marketId: 'US' }],
       ['profit.calculate', PROFIT_INPUT],
+      ['profit.calculatePayback', PAYBACK_INPUT],
       ['profit.simulate', { base: PROFIT_INPUT }],
       ['profit.saveScenario', { name: 'Base case', input: PROFIT_INPUT }],
       ['profit.listScenarios', {}],

@@ -20,6 +20,7 @@ import { AppError, newId } from '@product-scout/shared';
 
 export const PROFIT_IPC_CHANNELS = [
   'profit.calculate',
+  'profit.calculatePayback',
   'profit.simulate',
   'profit.saveScenario',
   'profit.listScenarios',
@@ -70,9 +71,31 @@ export interface ProfitSimulationRequest {
   exchangeRates?: readonly number[] | undefined;
 }
 
+export interface PaybackInputLike {
+  netProfitPerUnit: number;
+  purchaseCostPerUnit: number;
+  fixedCosts: number;
+  minimumOrderQuantity: number;
+  expectedMonthlyUnits?: number | undefined;
+  currency: string;
+  reportingExchangeRate?: number | undefined;
+}
+
+export interface PaybackResultLike {
+  breakEvenUnits?: number | undefined;
+  inventoryInvestment: number;
+  totalUpfrontCost: number;
+  reportingTotalUpfrontCost?: number | undefined;
+  paybackMonths?: number | undefined;
+  warnings: string[];
+  assumptions: string[];
+  method: 'unit_economics_payback_v1';
+}
+
 /** The narrow profit-engine surface these handlers need. */
 export interface ProfitEnginePort {
   calculateProfit(this: void, input: ProfitCalculationInput): ProfitResultLike;
+  calculatePayback(this: void, input: PaybackInputLike): PaybackResultLike;
   simulateProfit(this: void, input: ProfitSimulationRequest): ProfitSimulationLike;
 }
 
@@ -175,6 +198,7 @@ export function createProfitIpcHandlers(dependencies: ProfitIpcDependencies): Pr
       const result = runEngine(() => dependencies.profitEngine.calculateProfit(input));
       return toProfitResult(result);
     },
+    'profit.calculatePayback': async (input) => dependencies.profitEngine.calculatePayback(input),
     'profit.simulate': async (input) => {
       const simulation = runEngine(() =>
         dependencies.profitEngine.simulateProfit(toSimulationRequest(input)),

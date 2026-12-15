@@ -73,6 +73,32 @@ export const ProfitCalculationResultSchema = z.object({
 
 export type ProfitCalculationResult = z.infer<typeof ProfitCalculationResultSchema>;
 
+export const ProfitPaybackInputSchema = z.object({
+  netProfitPerUnit: z.number(),
+  purchaseCostPerUnit: NonNegativeNumberSchema,
+  fixedCosts: NonNegativeNumberSchema,
+  minimumOrderQuantity: PositiveIntSchema,
+  expectedMonthlyUnits: z.number().positive().optional(),
+  currency: CurrencySchema,
+  /** Explicit display-only assumption; never used to change the calculation currency. */
+  reportingExchangeRate: z.number().positive().optional(),
+});
+
+export type ProfitPaybackInput = z.infer<typeof ProfitPaybackInputSchema>;
+
+export const ProfitPaybackResultSchema = z.object({
+  breakEvenUnits: NonNegativeNumberSchema.optional(),
+  inventoryInvestment: NonNegativeNumberSchema,
+  totalUpfrontCost: NonNegativeNumberSchema,
+  reportingTotalUpfrontCost: NonNegativeNumberSchema.optional(),
+  paybackMonths: NonNegativeNumberSchema.optional(),
+  warnings: z.array(z.string()),
+  assumptions: z.array(z.string()),
+  method: z.literal('unit_economics_payback_v1'),
+});
+
+export type ProfitPaybackResult = z.infer<typeof ProfitPaybackResultSchema>;
+
 export const ProfitScenarioSchema = z.object({
   id: IdSchema,
   productId: IdSchema.optional(),

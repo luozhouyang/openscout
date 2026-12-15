@@ -29,6 +29,7 @@ import {
   analyzeCustomerSegments,
   createOpportunityWriter,
   calculateBreakEvenPrice,
+  calculatePayback,
   calculateProfit,
   discoverProductOpportunities,
   generateCsvReport,
@@ -598,6 +599,7 @@ export function createFakeServices(overrides: Partial<FakeMcpServices> = {}): Fa
     profitEngine: {
       calculateProfit,
       calculateBreakEvenPrice,
+      calculatePayback,
       resolveFeeRule,
       simulateProfit,
     },

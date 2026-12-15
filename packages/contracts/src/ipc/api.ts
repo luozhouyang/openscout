@@ -28,6 +28,8 @@ import { DataSourceSchema, PlatformSchema } from '../domain/platform.ts';
 import {
   ProfitCalculationInputSchema,
   ProfitCalculationResultSchema,
+  ProfitPaybackInputSchema,
+  ProfitPaybackResultSchema,
   ProfitScenarioSchema,
 } from '../domain/profit.ts';
 import {
@@ -980,6 +982,10 @@ export const IpcMap = {
   'profit.calculate': {
     input: ProfitCalculationInputSchema,
     output: ProfitCalculationResultSchema,
+  },
+  'profit.calculatePayback': {
+    input: ProfitPaybackInputSchema,
+    output: ProfitPaybackResultSchema,
   },
   'profit.simulate': {
     input: ProfitSimulationInputSchema,

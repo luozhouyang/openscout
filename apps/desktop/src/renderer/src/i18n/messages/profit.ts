@@ -76,6 +76,32 @@ export const zh: Record<string, string> = {
   'metric.netMargin': '净利率',
   'metric.breakEvenPrice': '盈亏平衡价格',
 
+  'payback.title': '回本测算',
+  'payback.description':
+    '基于最近一次单件利润结果，结合固定投入、MOQ 与预计月销量估算回本。未填写的数据不会被假设。',
+  'payback.requiresResult': '先完成单件利润测算',
+  'payback.fixedCosts': '固定投入',
+  'payback.moq': '最小起订量（MOQ）',
+  'payback.monthlyUnits': '预计月销量',
+  'payback.reportingExchangeRate': '展示汇率（可选）',
+  'payback.reportingExchangeRateHint': '仅用于展示换算，不改变计算币种，也不会自动填入。',
+  'payback.calculate': '计算回本',
+  'payback.calculating': '计算中…',
+  'payback.error.title': '无法计算回本',
+  'payback.result.title': '回本结果',
+  'payback.result.breakEvenUnits': '盈亏平衡销量',
+  'payback.result.inventory': '备货投入',
+  'payback.result.totalUpfront': '总前期投入',
+  'payback.result.reportingTotalUpfront': '展示换算金额（仅假设）',
+  'payback.result.reportingNote': '按展示汇率 {rate} 仅作展示换算；实际计算与币种仍为 {currency}。',
+  'payback.result.months': '回本月数',
+  'payback.result.warnings': '警告',
+  'payback.result.assumptions': '假设',
+  'payback.validation.required': '{field}为必填项。',
+  'payback.validation.nonNegative': '{field}必须是非负数字。',
+  'payback.validation.positiveInteger': '{field}必须是正整数。',
+  'payback.validation.positive': '{field}必须是正数。',
+
   'simulation.title': '模拟',
   'simulation.description':
     '逗号分隔的数值会发送到模拟通道。退款率是百分比；汇率是收入乘数。空字段会被省略。',
@@ -166,6 +192,7 @@ export const zh: Record<string, string> = {
 
   'error.calculateFailed': '利润计算失败。',
   'error.simulationFailed': '模拟失败。',
+  'error.paybackFailed': '回本测算失败。',
   'error.saveFailed': '保存方案失败。',
   'error.deleteFailed': '删除方案失败。',
   'error.listFailed': '无法加载已保存方案。',
@@ -253,6 +280,34 @@ export const en: Record<string, string> = {
   'metric.grossMargin': 'Gross margin',
   'metric.netMargin': 'Net margin',
   'metric.breakEvenPrice': 'Break-even price',
+
+  'payback.title': 'Payback analysis',
+  'payback.description':
+    'Estimate payback from the last unit-profit result, using fixed costs, MOQ and expected monthly units. Missing inputs are never assumed.',
+  'payback.requiresResult': 'Calculate unit profit first',
+  'payback.fixedCosts': 'Fixed costs',
+  'payback.moq': 'Minimum order quantity (MOQ)',
+  'payback.monthlyUnits': 'Expected monthly units',
+  'payback.reportingExchangeRate': 'Reporting exchange rate (optional)',
+  'payback.reportingExchangeRateHint':
+    'Display-only conversion assumption; it never changes the calculation currency and is not filled in automatically.',
+  'payback.calculate': 'Calculate payback',
+  'payback.calculating': 'Calculating…',
+  'payback.error.title': 'Could not calculate payback',
+  'payback.result.title': 'Payback result',
+  'payback.result.breakEvenUnits': 'Break-even units',
+  'payback.result.inventory': 'Inventory investment',
+  'payback.result.totalUpfront': 'Total upfront cost',
+  'payback.result.reportingTotalUpfront': 'Display conversion (assumption only)',
+  'payback.result.reportingNote':
+    'Converted at reporting rate {rate} for display only; the calculation and currency remain {currency}.',
+  'payback.result.months': 'Payback months',
+  'payback.result.warnings': 'Warnings',
+  'payback.result.assumptions': 'Assumptions',
+  'payback.validation.required': '{field} is required.',
+  'payback.validation.nonNegative': '{field} must be a non-negative number.',
+  'payback.validation.positiveInteger': '{field} must be a positive whole number.',
+  'payback.validation.positive': '{field} must be positive.',
 
   'simulation.title': 'Simulation',
   'simulation.description':
@@ -349,6 +404,7 @@ export const en: Record<string, string> = {
 
   'error.calculateFailed': 'The profit calculation failed.',
   'error.simulationFailed': 'The simulation failed.',
+  'error.paybackFailed': 'The payback calculation failed.',
   'error.saveFailed': 'Saving the scenario failed.',
   'error.deleteFailed': 'Deleting the scenario failed.',
   'error.listFailed': 'The saved scenarios could not be loaded.',

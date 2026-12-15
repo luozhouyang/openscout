@@ -48,6 +48,7 @@ import {
 } from '@product-scout/intelligence';
 import {
   calculateBreakEvenPrice,
+  calculatePayback,
   calculateProfit,
   resolveFeeRule,
   simulateProfit,
@@ -178,6 +179,7 @@ export {
 } from '@product-scout/intelligence';
 export {
   calculateBreakEvenPrice,
+  calculatePayback,
   calculateProfit,
   feeRuleConfidence,
   feeRuleRequiresConfiguration,
@@ -262,6 +264,7 @@ export interface CoreContainer {
   profitEngine: {
     calculateProfit: typeof calculateProfit;
     calculateBreakEvenPrice: typeof calculateBreakEvenPrice;
+    calculatePayback: typeof calculatePayback;
     resolveFeeRule: typeof resolveFeeRule;
     simulateProfit: typeof simulateProfit;
   };
@@ -586,6 +589,7 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
       profitEngine: {
         calculateProfit,
         calculateBreakEvenPrice,
+        calculatePayback,
         resolveFeeRule,
         simulateProfit,
       },
