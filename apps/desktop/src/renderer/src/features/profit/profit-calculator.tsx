@@ -6,6 +6,7 @@ import type {
   ProfitScenario,
   ProfitSimulationInput,
   ProfitSimulationResult,
+  SupplierQuote,
 } from '@product-scout/contracts';
 import { Alert, AlertDescription, AlertTitle } from '@product-scout/ui/components/alert';
 import { Button } from '@product-scout/ui/components/button';
@@ -19,7 +20,7 @@ import {
 import { Input } from '@product-scout/ui/components/input';
 import { Label } from '@product-scout/ui/components/label';
 import { CircleAlert, CircleCheck } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 
 import { SelectField } from '../../components/select-field';
 import { useT, type TranslateFunction } from '../../i18n';
@@ -81,8 +82,15 @@ const PLATFORM_OPTIONS = [
   { value: 'temu', label: 'Temu' },
 ] as const;
 
-/** Markets covered by the built-in Etsy/Temu fee rules. */
-const MARKET_CODES = ['US', 'GB', 'DE', 'FR', 'CA', 'AU'] as const;
+/**
+ * Markets offered in the form. Only some of them carry a built-in fee rule;
+ * `SG` is selectable but has no built-in rule, so the form warns instead of
+ * inventing rates (see `NO_BUILT_IN_FEE_RULE_MARKETS`).
+ */
+const MARKET_CODES = ['US', 'GB', 'DE', 'FR', 'CA', 'AU', 'SG'] as const;
+
+/** Markets without a built-in Etsy/Temu fee rule; rates must be entered manually. */
+const NO_BUILT_IN_FEE_RULE_MARKETS = new Set<string>(['SG']);
 
 const KNOWN_PLATFORMS = new Set<string>(PLATFORM_OPTIONS.map((option) => option.value));
 
@@ -113,13 +121,25 @@ function todayDateInput(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
-function createEmptyForm(): FormState {
+/**
+ * First-render defaults supplied by the caller (the product detail page).
+ * Every value must come from the same primary listing; missing values stay
+ * blank so no price, cost or fee is invented.
+ */
+export interface ProfitCalculatorDefaults {
+  currency?: string | undefined;
+  platform?: string | undefined;
+  market?: string | undefined;
+  sellingPrice?: number | undefined;
+}
+
+function createEmptyForm(defaults?: ProfitCalculatorDefaults): FormState {
   return {
-    sellingPrice: '',
+    sellingPrice: defaults?.sellingPrice === undefined ? '' : String(defaults.sellingPrice),
     quantity: '1',
-    currency: 'USD',
-    platform: '',
-    market: '',
+    currency: defaults?.currency?.toUpperCase() ?? 'USD',
+    platform: defaults?.platform ?? '',
+    market: defaults?.market?.toUpperCase() ?? '',
     effectiveFrom: todayDateInput(),
     effectiveTo: '',
     transactionFeeRate: '',
@@ -646,6 +666,16 @@ function resultMetrics(
 export interface ProfitCalculatorProps {
   /** When set, saved scenarios are linked to this product. */
   productId?: string | undefined;
+  /**
+   * Quote applied by the user. Its unit price fills the purchase cost only
+   * when the currencies match; a mismatch shows an explicit warning instead of
+   * converting silently. Re-applies only when the quote changes.
+   */
+  initialQuote?: SupplierQuote | undefined;
+  /** First-render defaults; later reloads never overwrite user edits. */
+  defaults?: ProfitCalculatorDefaults | undefined;
+  /** Called after a scenario is saved, so the caller can refresh its data. */
+  onSaved?: (() => void) | undefined;
 }
 
 /**
@@ -656,9 +686,14 @@ export interface ProfitCalculatorProps {
  * The form starts empty apart from the quantity, currency and effective date,
  * so no fee rate or cost is invented before the user enters one.
  */
-export function ProfitCalculator({ productId }: ProfitCalculatorProps = {}) {
+export function ProfitCalculator({
+  productId,
+  initialQuote,
+  defaults,
+  onSaved,
+}: ProfitCalculatorProps = {}) {
   const t = useT();
-  const [form, setForm] = useState<FormState>(createEmptyForm);
+  const [form, setForm] = useState<FormState>(() => createEmptyForm(defaults));
   const [result, setResult] = useState<ProfitCalculationResult | undefined>(undefined);
   const [resultCurrency, setResultCurrency] = useState('USD');
   const [calculateError, setCalculateError] = useState<ActionError | undefined>(undefined);
@@ -676,9 +711,66 @@ export function ProfitCalculator({ productId }: ProfitCalculatorProps = {}) {
   const [savedScenarioName, setSavedScenarioName] = useState<string | undefined>(undefined);
   const [loadedScenarioName, setLoadedScenarioName] = useState<string | undefined>(undefined);
   const [scenarioListVersion, setScenarioListVersion] = useState(0);
+  const [quoteWarning, setQuoteWarning] = useState<string | undefined>(undefined);
+  const [appliedQuote, setAppliedQuote] = useState<SupplierQuote | undefined>(undefined);
+  /**
+   * Identity of the quote the effect last handled, and whether automatic
+   * application is suppressed (after a manual cost edit, a loaded scenario or
+   * a currency change). A new quote object is an explicit "use quote" action
+   * and always resets the suppression.
+   */
+  const handledQuote = useRef<SupplierQuote | undefined>(undefined);
+  const quoteSuppressed = useRef(false);
 
   const setField = (key: keyof FormState, value: string): void => {
     setForm((current) => ({ ...current, [key]: value }));
+  };
+
+  useEffect(() => {
+    if (initialQuote === undefined) {
+      return;
+    }
+
+    // A different quote object (including a fresh copy passed by an explicit
+    // "use quote" click) wins over an earlier manual edit or loaded scenario.
+    if (initialQuote !== handledQuote.current) {
+      handledQuote.current = initialQuote;
+      quoteSuppressed.current = false;
+    }
+
+    if (initialQuote.currency.toUpperCase() !== form.currency.toUpperCase()) {
+      // No implicit conversion: the filled cost would silently be relabelled
+      // in another currency, so drop its attribution and say why.
+      setAppliedQuote(undefined);
+      setQuoteWarning(
+        t('profit.quote.currencyMismatch', {
+          quoteCurrency: initialQuote.currency,
+          calculationCurrency: form.currency,
+        }),
+      );
+      return;
+    }
+
+    // A previous warning no longer applies once the currencies match again.
+    setQuoteWarning(undefined);
+    if (quoteSuppressed.current) {
+      return;
+    }
+
+    setAppliedQuote(initialQuote);
+    setForm((current) => ({ ...current, purchaseCost: String(initialQuote.unitPrice) }));
+  }, [initialQuote, form.currency, appliedQuote, t]);
+
+  /**
+   * Manual purchase-cost edits drop the attribution: the saved scenario must
+   * not claim the cost still comes from the quote.
+   */
+  const handleCostChange = (key: CostFieldKey, value: string): void => {
+    if (key === 'purchaseCost') {
+      quoteSuppressed.current = true;
+      setAppliedQuote(undefined);
+    }
+    setField(key, value);
   };
 
   const handleCalculate = (event: FormEvent<HTMLFormElement>): void => {
@@ -802,15 +894,28 @@ export function ProfitCalculator({ productId }: ProfitCalculatorProps = {}) {
     setSaveError(undefined);
     setSavedScenarioName(undefined);
     setSaving(true);
+    // Provenance is recorded only while the purchase cost still belongs to the
+    // applied quote; manual edits clear `appliedQuote`.
+    const input: ProfitCalculationInput =
+      appliedQuote === undefined
+        ? built.input
+        : {
+            ...built.input,
+            quoteId: appliedQuote.id,
+            ...(appliedQuote.evidenceId === undefined
+              ? {}
+              : { quoteEvidenceId: appliedQuote.evidenceId }),
+          };
     void (async () => {
       try {
         const scenario = await invokeIpc('profit.saveScenario', {
           name,
-          input: built.input,
+          input,
           ...(productId === undefined ? {} : { productId }),
         });
         setSavedScenarioName(scenario.name);
         setScenarioListVersion((current) => current + 1);
+        onSaved?.();
       } catch (error) {
         setSaveError(describeActionError(error, t('profit.error.saveFailed')));
       } finally {
@@ -820,6 +925,12 @@ export function ProfitCalculator({ productId }: ProfitCalculatorProps = {}) {
   };
 
   const handleLoadScenario = (scenario: ProfitScenario): void => {
+    // The loaded input replaces the form, so a quote applied earlier no longer
+    // owns the purchase cost. Drop its provenance and keep the effect from
+    // re-applying it over the restored numbers.
+    quoteSuppressed.current = true;
+    setAppliedQuote(undefined);
+    setQuoteWarning(undefined);
     setForm(formFromInput(scenario.input));
     setResult(undefined);
     setCalculateError(undefined);
@@ -831,6 +942,13 @@ export function ProfitCalculator({ productId }: ProfitCalculatorProps = {}) {
   };
 
   const metrics = resultMetrics(result, resultCurrency, t);
+  const normalizedPlatform = normalizePlatform(form.platform);
+  const marketCode = normalizeMarket(form.market);
+  // SG (and any other market without a built-in rule) needs manual rates; the
+  // form says so instead of pretending a rate exists.
+  const missingFeeRule =
+    NO_BUILT_IN_FEE_RULE_MARKETS.has(marketCode) &&
+    (normalizedPlatform === 'etsy' || normalizedPlatform === 'temu');
   const platformOptions = withCurrentOption(PLATFORM_OPTIONS, form.platform);
   const marketOptions = withCurrentOption(
     MARKET_CODES.map((code) => ({ value: code, label: t(`profit.market.${code}`) })),
@@ -893,9 +1011,27 @@ export function ProfitCalculator({ productId }: ProfitCalculatorProps = {}) {
                 min="0"
                 step="0.01"
                 value={form[field.key]}
-                onChange={(value) => setField(field.key, value)}
+                onChange={(value) => handleCostChange(field.key, value)}
               />
             ))}
+            {appliedQuote === undefined ? null : (
+              <p className="text-xs text-muted-foreground sm:col-span-2 xl:col-span-3">
+                {t('profit.quote.provenance', {
+                  quoteId: appliedQuote.id,
+                  supplier: appliedQuote.supplierId,
+                  moq: appliedQuote.minimumOrderQuantity,
+                  currency: appliedQuote.currency,
+                })}
+              </p>
+            )}
+            {quoteWarning === undefined ? null : (
+              <div className="sm:col-span-2 xl:col-span-3">
+                <Alert variant="destructive">
+                  <CircleAlert />
+                  <AlertDescription>{quoteWarning}</AlertDescription>
+                </Alert>
+              </div>
+            )}
           </CardContent>
         </Card>
 
@@ -905,6 +1041,16 @@ export function ProfitCalculator({ productId }: ProfitCalculatorProps = {}) {
             <CardDescription>{t('profit.form.fee.description')}</CardDescription>
           </CardHeader>
           <CardContent className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+            {missingFeeRule ? (
+              <div className="sm:col-span-2 xl:col-span-3">
+                <Alert>
+                  <CircleAlert />
+                  <AlertDescription>
+                    {t('profit.quote.noBuiltInFeeRule', { market: marketCode })}
+                  </AlertDescription>
+                </Alert>
+              </div>
+            ) : null}
             <Field
               id="profit-platform"
               label={t('profit.form.platform')}

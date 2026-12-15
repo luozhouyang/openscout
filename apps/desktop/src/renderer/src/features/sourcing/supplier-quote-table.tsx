@@ -56,6 +56,8 @@ export interface SupplierQuoteTableProps {
   now?: Date | undefined;
   onEdit?: ((quote: SupplierQuote) => void) | undefined;
   onDelete?: ((quote: SupplierQuote) => void) | undefined;
+  /** Hands the selected quote to a profit calculator as purchase-cost provenance. */
+  onUseQuote?: ((quote: SupplierQuote) => void) | undefined;
   /** True while the quote being deleted is in flight. */
   deletingQuoteId?: string | undefined;
 }
@@ -74,6 +76,7 @@ export function SupplierQuoteTable({
   now,
   onEdit,
   onDelete,
+  onUseQuote,
   deletingQuoteId,
 }: SupplierQuoteTableProps) {
   const t = useT();
@@ -96,7 +99,7 @@ export function SupplierQuoteTable({
   }
 
   const clock = now ?? new Date();
-  const hasActions = onEdit !== undefined || onDelete !== undefined;
+  const hasActions = onEdit !== undefined || onDelete !== undefined || onUseQuote !== undefined;
 
   return (
     <Table aria-label={t('sourcing.quote.table.label')}>
@@ -151,6 +154,18 @@ export function SupplierQuoteTable({
               {hasActions ? (
                 <TableCell>
                   <div className="flex flex-wrap items-center gap-2">
+                    {onUseQuote === undefined ? null : (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        aria-label={t('sourcing.quote.table.useQuoteAria', {
+                          supplier: quote.supplierId,
+                        })}
+                        onClick={() => onUseQuote(quote)}
+                      >
+                        {t('sourcing.quote.table.useQuote')}
+                      </Button>
+                    )}
                     {onEdit === undefined ? null : (
                       <Button
                         variant="outline"

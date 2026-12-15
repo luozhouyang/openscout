@@ -1,4 +1,5 @@
-import type { ProductDetail } from '@product-scout/contracts';
+import type { ProductDetail, SupplierQuote } from '@product-scout/contracts';
+import { Alert, AlertDescription, AlertTitle } from '@product-scout/ui/components/alert';
 import { Button, buttonVariants } from '@product-scout/ui/components/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@product-scout/ui/components/tabs';
 import { useMemo, useState, type ReactNode } from 'react';
@@ -30,7 +31,7 @@ import { useT } from '../i18n';
 import { sellerDisplayName } from '../features/products/seller-display';
 import { ProfitCalculator } from '../features/profit/profit-calculator';
 
-type TabKey =
+export type TabKey =
   | 'overview'
   | 'reviews'
   | 'demand'
@@ -74,6 +75,16 @@ export function readProductIdFromHash(hash: string): string | undefined {
   }
 }
 
+/**
+ * Read the deep-linked tab from a hash route. Unknown or absent values fall
+ * back to the overview so a stale link never renders a blank page.
+ */
+export function readProductDetailTab(hash: string): TabKey {
+  const query = hash.split('?')[1] ?? '';
+  const value = new URLSearchParams(query).get('tab');
+  return value !== null && TABS.some((tab) => tab.key === value) ? (value as TabKey) : 'overview';
+}
+
 function currentProductId(): string | undefined {
   if (typeof window === 'undefined') {
     return undefined;
@@ -90,6 +101,35 @@ function isNotFound(error: Error | null | undefined): boolean {
   return error !== null && error !== undefined && error.message.includes('PRODUCT_NOT_FOUND');
 }
 
+/**
+ * Calculator defaults for the product's profit tab.
+ *
+ * Every value comes from the same primary listing (earliest first-seen, id as
+ * tiebreak), so a currency from one listing is never combined with a price or
+ * platform from another. Without listings only the observed price-range
+ * currency is known; costs and fees stay blank.
+ */
+function profitDefaultsFor(detail: ProductDetail | undefined) {
+  if (detail === undefined) return undefined;
+  const primary = [...detail.listings].sort(
+    (a, b) => a.firstSeenAt.localeCompare(b.firstSeenAt) || a.id.localeCompare(b.id),
+  )[0];
+  const range = detail.summary.priceRanges[0];
+  if (primary === undefined) {
+    return range?.currency === undefined ? undefined : { currency: range.currency };
+  }
+  const currency = primary.currency ?? range?.currency;
+  const platform = primary.platform;
+  const market = primary.marketId;
+  const sellingPrice = primary.price;
+  return {
+    ...(currency === undefined ? {} : { currency }),
+    ...(platform === undefined ? {} : { platform }),
+    ...(market === undefined ? {} : { market }),
+    ...(sellingPrice === undefined ? {} : { sellingPrice }),
+  };
+}
+
 function isAnalysisTab(tab: TabKey): boolean {
   return tab === 'demand' || tab === 'competition' || tab === 'customer' || tab === 'entry';
 }
@@ -102,7 +142,9 @@ export interface ProductDetailPageProps {
 /** Product detail shell with the nine workspace tabs (§15.3). */
 export function ProductDetailPage({ productId }: ProductDetailPageProps = {}) {
   const t = useT();
-  const [tab, setTab] = useState<TabKey>('overview');
+  const [tab, setTab] = useState<TabKey>(() =>
+    readProductDetailTab(typeof window === 'undefined' ? '' : window.location.hash),
+  );
   const resolvedId = productId ?? currentProductId();
   const query = useIpcQuery(
     'products.get',
@@ -115,6 +157,7 @@ export function ProductDetailPage({ productId }: ProductDetailPageProps = {}) {
     void query.refetch();
   };
   const [drawerTarget, setDrawerTarget] = useState<EntityDrawerTarget | null>(null);
+  const [selectedQuote, setSelectedQuote] = useState<SupplierQuote | undefined>(undefined);
 
   const [selectedMarketId, setSelectedMarketId] = useState<string | undefined>(undefined);
   const [analysisDays, setAnalysisDays] = useState<number>(DEFAULT_ANALYSIS_PERIOD_DAYS);
@@ -160,8 +203,28 @@ export function ProductDetailPage({ productId }: ProductDetailPageProps = {}) {
       case 'profit':
         return (
           <div className="flex flex-col gap-6">
-            <ProfitCalculator productId={product.product.id} />
-            <ProductQuotesPanel productId={product.product.id} />
+            {product.summary.profitMargin === undefined ? (
+              <Alert>
+                <AlertTitle>{t('products.detail.profit.unmeasuredTitle')}</AlertTitle>
+                <AlertDescription>
+                  {t('products.detail.profit.unmeasuredDescription')}
+                </AlertDescription>
+              </Alert>
+            ) : null}
+            <ProfitCalculator
+              productId={product.product.id}
+              defaults={profitDefaultsFor(product)}
+              initialQuote={selectedQuote}
+              onSaved={refetch}
+            />
+            <ProductQuotesPanel
+              productId={product.product.id}
+              onUseQuote={(quote) =>
+                // A fresh object makes every click an explicit "use quote"
+                // action, even when the same quote is chosen twice.
+                setSelectedQuote({ ...quote })
+              }
+            />
           </div>
         );
       case 'entry':

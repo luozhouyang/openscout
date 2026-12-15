@@ -128,6 +128,29 @@ describe('profit.simulate', () => {
     ]);
     expect(engine.simulateProfit).toHaveBeenCalledWith(simulationInput);
   });
+
+  it('maps a missing fee rule (unconfigured market) to INVALID_INPUT with a configuration marker', async () => {
+    const error = new Error(
+      'No effective fee rule for platform "etsy", market "SG" at "2026-01-01T00:00:00.000Z".',
+    );
+    error.name = 'FeeRuleNotFoundError';
+    const engine = stubEngine({
+      simulateProfit: vi.fn(() => {
+        throw error;
+      }),
+    });
+    const handlers = createProfitIpcHandlers({ profitEngine: engine, profits: stubStore() });
+
+    await expect(
+      handlers['profit.simulate']({
+        base: { ...INPUT, feeRule: { ...INPUT.feeRule, platform: 'etsy', market: 'SG' } },
+      }),
+    ).rejects.toMatchObject({
+      code: 'INVALID_INPUT',
+      message: expect.stringContaining('FEE_RULE_REQUIRES_CONFIGURATION'),
+      context: { reason: 'FeeRuleNotFoundError' },
+    });
+  });
 });
 
 describe('profit.saveScenario', () => {

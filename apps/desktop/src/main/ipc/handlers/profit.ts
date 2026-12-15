@@ -148,6 +148,15 @@ function runEngine<T>(operation: () => T): T {
         context: { reason: error.name },
       });
     }
+    // A market without a built-in fee rule (e.g. SG for Etsy/Temu) needs a
+    // configured rule. Surface it as correctable input instead of an
+    // unhandled engine fault; no rate is invented here.
+    if (isNamedError(error, 'FeeRuleNotFoundError')) {
+      throw new AppError('INVALID_INPUT', `FEE_RULE_REQUIRES_CONFIGURATION: ${error.message}`, {
+        cause: error,
+        context: { reason: error.name },
+      });
+    }
     throw error;
   }
 }
