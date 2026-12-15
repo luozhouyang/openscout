@@ -13,6 +13,7 @@ import {
   ProductMatchSchema,
   ProductSchema,
 } from './product.ts';
+import { AnalysisScopeSchema, MetricDefinitionsSchema } from './analysis.ts';
 import { CountryDistributionEntrySchema, SocialThemeEntrySchema } from './customer.ts';
 import { MarketEntryStrategySchema } from './supplier.ts';
 
@@ -346,6 +347,8 @@ export const ProductDemandAnalysisSchema = z.object({
   ),
   warnings: z.array(z.string()),
   evidenceIds: z.array(IdSchema),
+  scope: AnalysisScopeSchema.optional(),
+  metricDefinitions: MetricDefinitionsSchema.optional(),
 });
 export type ProductDemandAnalysis = z.infer<typeof ProductDemandAnalysisSchema>;
 
@@ -367,6 +370,8 @@ export const ProductCompetitionAnalysisSchema = z.object({
   confidence: ConfidenceSchema,
   warnings: z.array(z.string()),
   evidenceIds: z.array(IdSchema),
+  scope: AnalysisScopeSchema.optional(),
+  metricDefinitions: MetricDefinitionsSchema.optional(),
 });
 export type ProductCompetitionAnalysis = z.infer<typeof ProductCompetitionAnalysisSchema>;
 
@@ -382,6 +387,8 @@ export const ProductCustomerAnalysisSchema = z.object({
   confidence: ConfidenceSchema,
   warnings: z.array(z.string()),
   evidenceIds: z.array(IdSchema),
+  scope: AnalysisScopeSchema.optional(),
+  metricDefinitions: MetricDefinitionsSchema.optional(),
 });
 export type ProductCustomerAnalysis = z.infer<typeof ProductCustomerAnalysisSchema>;
 

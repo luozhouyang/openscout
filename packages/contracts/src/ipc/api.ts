@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { AgentMessageSchema, AgentPlanSchema, AgentSessionSchema } from '../domain/agent.ts';
+import { AnalysisScopeSchema, MetricDefinitionsSchema } from '../domain/analysis.ts';
 import { ReasoningEffortSchema } from '../domain/ai.ts';
 import { EvidenceSchema } from '../domain/evidence.ts';
 import { MarketSchema, TrendObservationSchema } from '../domain/market.ts';
@@ -436,6 +437,8 @@ export const MarketOverviewSchema = z.object({
   averagePrice: NonNegativeNumberSchema.optional(),
   confidence: ConfidenceSchema,
   warnings: z.array(MarketWarningSchema),
+  scope: AnalysisScopeSchema.optional(),
+  metricDefinitions: MetricDefinitionsSchema.optional(),
 });
 
 export type MarketOverview = z.infer<typeof MarketOverviewSchema>;
@@ -469,6 +472,8 @@ export const CompetitionAnalysisSchema = z.object({
   priceRange: PriceRangeSchema.optional(),
   confidence: ConfidenceSchema,
   warnings: z.array(MarketWarningSchema),
+  scope: AnalysisScopeSchema.optional(),
+  metricDefinitions: MetricDefinitionsSchema.optional(),
 });
 
 export type CompetitionAnalysis = z.infer<typeof CompetitionAnalysisSchema>;

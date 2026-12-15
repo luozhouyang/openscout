@@ -55,6 +55,7 @@ import type {
 import { computeObservationTrend } from '@product-scout/intelligence';
 import { AppError } from '@product-scout/shared';
 
+import { metricDefinitionsFor, productScope } from './analysis-scope.ts';
 import {
   DIMENSION_SCORING_METHODS,
   scoreCompetitionHhi,
@@ -343,6 +344,7 @@ export class ProductAnalysisService {
    */
   async getDemandAnalysis(input: ProductAnalysisScopeInput): Promise<ProductDemandAnalysis> {
     const scope = await this.resolveScope(input);
+    const outputScope = productScope(scope.product.id, input.market.id);
     const period = { start: input.period.start, end: input.period.end };
     const keywordIds = uniqueStrings(scope.keywords.confirmed.map((link) => link.keywordId));
     const observationsPort = this.deps.observations;
@@ -393,6 +395,8 @@ export class ProductAnalysisService {
         trendPoints: [],
         warnings: uniqueStrings([...warnings, ...observedTrend.warnings]),
         evidenceIds: uniqueEvidenceIds([...scope.evidenceIds, ...observedTrend.evidenceIds]),
+        scope: outputScope,
+        metricDefinitions: metricDefinitionsFor(outputScope),
       };
       this.syncDemandScoring(input.productId, result);
       return result;
@@ -494,6 +498,8 @@ export class ProductAnalysisService {
         ...trendPoints.map((point) => point.evidenceId),
         ...observedTrend.evidenceIds,
       ]),
+      scope: outputScope,
+      metricDefinitions: metricDefinitionsFor(outputScope),
     };
     this.syncDemandScoring(input.productId, result);
     return result;
@@ -515,6 +521,7 @@ export class ProductAnalysisService {
       market: input.market,
       period: UNBOUNDED_PERIOD,
     });
+    const outputScope = productScope(scope.product.id, input.market.id);
     const confirmed = scope.competitors.confirmed;
 
     if (confirmed.length === 0) {
@@ -533,6 +540,8 @@ export class ProductAnalysisService {
           ),
         ),
         evidenceIds: [],
+        scope: outputScope,
+        metricDefinitions: metricDefinitionsFor(outputScope),
       };
       this.syncCompetitionScoring(input.productId, result);
       return result;
@@ -624,6 +633,8 @@ export class ProductAnalysisService {
         ...reviewEvidence,
         ...result.evidenceIds,
       ]),
+      scope: outputScope,
+      metricDefinitions: metricDefinitionsFor(outputScope),
     };
     this.syncCompetitionScoring(input.productId, analysisResult);
     return analysisResult;
@@ -646,6 +657,7 @@ export class ProductAnalysisService {
       market: input.market,
       period: UNBOUNDED_PERIOD,
     });
+    const outputScope = productScope(scope.product.id, input.market.id);
     const warnings = scope.warnings.filter(
       (warning) => warning !== PRODUCT_ANALYSIS_WARNINGS.competitorsMissing,
     );
@@ -707,6 +719,7 @@ export class ProductAnalysisService {
         confidence: 0,
         warnings: uniqueStrings(warnings),
         evidenceIds: uniqueEvidenceIds(outputSocialThemes.flatMap((theme) => theme.evidenceIds)),
+        scope: outputScope,
       };
     }
 
@@ -825,6 +838,7 @@ export class ProductAnalysisService {
       confidence,
       warnings: allWarnings,
       evidenceIds,
+      scope: outputScope,
     };
   }
 

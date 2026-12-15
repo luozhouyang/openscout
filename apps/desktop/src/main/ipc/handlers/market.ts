@@ -15,6 +15,8 @@ import {
   analyzeCustomerSegmentsDetailed,
   extractReviewThemes,
   marketMatchesListing,
+  marketScope,
+  metricDefinitionsFor,
   normalizeCountry,
   resolveMarketDefinition,
   type MarketDefinition,
@@ -366,6 +368,7 @@ export function createMarketIpcHandlers(dependencies: MarketIpcDependencies): Ma
       });
 
       const mean = averagePrice(corpus.prices);
+      const scope = marketScope(market.id);
       const overview: MarketOverview = {
         market,
         available,
@@ -376,6 +379,8 @@ export function createMarketIpcHandlers(dependencies: MarketIpcDependencies): Ma
         confidence:
           corpus.listings.length === 0 ? 0 : corpus.prices.length / corpus.listings.length,
         warnings,
+        scope,
+        metricDefinitions: metricDefinitionsFor(scope),
       };
       return overview;
     },
@@ -467,6 +472,7 @@ export function createMarketIpcHandlers(dependencies: MarketIpcDependencies): Ma
 
       const mean = averagePrice(corpus.prices);
       const range = priceRange(corpus.prices);
+      const scope = marketScope(market.id);
       const competition: CompetitionAnalysis = {
         competitorCount: sellerCounts.size,
         sellerConcentration: listingShareConcentration([...sellerCounts.values()]),
@@ -474,6 +480,8 @@ export function createMarketIpcHandlers(dependencies: MarketIpcDependencies): Ma
         ...(range === undefined ? {} : { priceRange: range }),
         confidence: corpus.listings.length === 0 ? 0 : listingsWithSeller / corpus.listings.length,
         warnings,
+        scope,
+        metricDefinitions: metricDefinitionsFor(scope),
       };
       return competition;
     },
