@@ -47,6 +47,7 @@ import { createListingsIpcHandlers } from './ipc/handlers/listings';
 import { createMarketIpcHandlers, resolveMarket } from './ipc/handlers/market';
 import { createOpportunitiesIpcHandlers } from './ipc/handlers/opportunities';
 import { createProductsIpcHandlers } from './ipc/handlers/products';
+import { createTrackingIpcHandlers } from './ipc/handlers/tracking';
 import { createProfitIpcHandlers } from './ipc/handlers/profit';
 import { createReportsIpcHandlers } from './ipc/handlers/reports';
 import { createResearchIpcHandlers } from './ipc/handlers/research';
@@ -653,6 +654,7 @@ async function bootstrap(): Promise<void> {
         },
         backfillKeywords: (input) => container.core.keywordBackfill.backfill(input),
       }),
+      tracking: createTrackingIpcHandlers({ tracking: container.core.tracking }),
       sellers: createSellersIpcHandlers({
         sellers: container.core.repositories.sellers,
       }),

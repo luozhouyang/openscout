@@ -12,6 +12,7 @@ export * from './services/keyword-backfill-service.ts';
 export * from './services/product-analysis-service.ts';
 export * from './services/product-report-service.ts';
 export * from './services/product-service.ts';
+export * from './services/tracking-service.ts';
 export * from './services/research-run-service.ts';
 export * from './services/social-capture-service.ts';
 export * from './services/social-ingest-service.ts';
