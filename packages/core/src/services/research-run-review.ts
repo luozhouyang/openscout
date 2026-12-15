@@ -8,6 +8,7 @@ import type {
 } from '@product-scout/contracts';
 
 import { deriveUnknowns } from './research-run-coverage.ts';
+import { validateSixQuestionArtifacts } from './six-question-artifacts.ts';
 
 export type { ResearchBudget };
 
@@ -39,6 +40,7 @@ const PUBLISH_BLOCKING_CODES = new Set([
   'unsupported_claim',
   'contradiction',
   'no_coverage',
+  'empty_artifact',
 ]);
 
 const NO_COVERAGE_MESSAGE = 'No listings were collected, so no conclusion can be published.';
@@ -70,6 +72,7 @@ export function reviewRun(input: ReviewInput): ResearchCriticReport {
       });
     }
   }
+  findings.push(...validateSixQuestionArtifacts(input.artifacts, input.coverage));
   if (input.coverage.listings > 0 && input.coverage.listings < 10) {
     findings.push({
       code: 'small_sample',
