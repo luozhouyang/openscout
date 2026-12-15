@@ -15,8 +15,6 @@ import {
 import { useIpcQuery } from '../../hooks/use-ipc-query';
 import { useT } from '../../i18n';
 
-const TREND_OBSERVATION_LIMIT = 200;
-
 const MARKET_TABS = ['overview', 'customer', 'competition', 'trend'] as const;
 type MarketTabValue = (typeof MARKET_TABS)[number];
 
@@ -85,16 +83,18 @@ function CompetitionAnalysisTab({ marketId }: { marketId: MarketCode }) {
 
 function TrendAnalysisTab({ marketId }: { marketId: MarketCode }) {
   const t = useT();
-  const query = useIpcQuery('market.getTrends', {
-    marketId,
-    limit: TREND_OBSERVATION_LIMIT,
-  });
-
+  const query = useIpcQuery('trends.getMarketView', { marketId, limit: 200 });
+  const sources = useIpcQuery('trends.listSources');
   return (
     <TrendAnalysis
-      observations={query.data}
+      view={query.data}
+      sources={sources.data}
       isLoading={query.isLoading}
       error={normalizeMarketError(query.error, t('market.error.fallback'))}
+      onImported={() => {
+        void query.refetch();
+        void sources.refetch();
+      }}
     />
   );
 }

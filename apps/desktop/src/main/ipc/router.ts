@@ -34,6 +34,7 @@ import type { ResearchIpcHandlers } from './handlers/research';
 import type { SellersIpcHandlers } from './handlers/sellers';
 import type { SocialIpcHandlers } from './handlers/social';
 import type { SourcingIpcHandlers } from './handlers/sourcing';
+import type { TrendsIpcHandlers } from './handlers/trends';
 import { getDashboardSummary, type DashboardService } from './handlers/dashboard';
 import { backupDatabase, getDatabaseInfo, type DatabaseService } from './handlers/database';
 import type { ChannelService } from '../channel/service.ts';
@@ -172,6 +173,8 @@ export interface IpcServices {
   discovery?: DiscoveryIpcHandlers;
   /** `market.*` overview, trends, competition and customer analysis. */
   market?: MarketIpcHandlers;
+  /** `trends.*` import, market view and source catalog. */
+  trends?: TrendsIpcHandlers;
   /** `listings.list` (collected-listings page). */
   listings?: ListingsIpcHandlers;
   /** `products.*` workspace channels (list, detail, merge, links, suggestions). */
@@ -546,6 +549,17 @@ function buildHandlers(services: IpcServices): Record<IpcChannel, IpcHandler> {
     );
     handlers['market.getCustomer'] = fromMap('market.getCustomer', (input) =>
       market['market.getCustomer'](input),
+    );
+  }
+
+  if (services.trends !== undefined) {
+    const trends = services.trends;
+    handlers['trends.import'] = fromMap('trends.import', (input) => trends['trends.import'](input));
+    handlers['trends.getMarketView'] = fromMap('trends.getMarketView', (input) =>
+      trends['trends.getMarketView'](input),
+    );
+    handlers['trends.listSources'] = fromMap('trends.listSources', (input) =>
+      trends['trends.listSources'](input),
     );
   }
 

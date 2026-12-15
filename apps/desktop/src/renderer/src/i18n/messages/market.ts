@@ -143,6 +143,18 @@ export const zh: Record<string, string> = {
   'trend.figcaption': '{observations}，涉及 {keywords}。没有观察记录的周期留空，不进行任何插值。',
   'trend.source':
     '来源：{channel}。每个点都是某个关键词和周期的已存储 TrendObservation；数值不是需求或销量预估。',
+  'trend.import.title': '导入趋势数据',
+  'trend.import.description': '导入 JSON 或 CSV 趋势数据；不会抓取 Google Trends 页面。',
+  'trend.import.sourceId': '来源标识',
+  'trend.import.sourceType': '来源类型',
+  'trend.import.userProvided': '用户提供',
+  'trend.import.thirdParty': '第三方导出',
+  'trend.import.action': '导入',
+  'trend.import.importing': '正在导入…',
+  'trend.import.failed': '导入失败',
+  'trend.import.result': '状态 {status}：新增 {inserted}，未变 {unchanged}，错误 {errors}',
+  'trend.unit.searchVolume': '搜索量（绝对）',
+  'trend.unit.trendIndex': '相对趋势指数',
 };
 
 export const en: Record<string, string> = {
@@ -317,4 +329,18 @@ export const en: Record<string, string> = {
     '{observations} across {keywords}. Periods without an observation are left blank; no values are interpolated.',
   'trend.source':
     'Source: {channel}. Each point is a stored TrendObservation for a keyword and period; values are not demand or sales estimates.',
+  'trend.import.title': 'Import trend data',
+  'trend.import.description':
+    'Import JSON or CSV trend data; Google Trends pages are never scraped.',
+  'trend.import.sourceId': 'Source ID',
+  'trend.import.sourceType': 'Source type',
+  'trend.import.userProvided': 'User provided',
+  'trend.import.thirdParty': 'Third-party export',
+  'trend.import.action': 'Import',
+  'trend.import.importing': 'Importing…',
+  'trend.import.failed': 'Import failed',
+  'trend.import.result':
+    'Status {status}: inserted {inserted}, unchanged {unchanged}, errors {errors}',
+  'trend.unit.searchVolume': 'Search volume (absolute)',
+  'trend.unit.trendIndex': 'Relative trend index',
 };

@@ -34,10 +34,12 @@ describe('MarketTab', () => {
       'aria-selected',
       'true',
     );
-    expect(useIpcQueryMock).toHaveBeenCalledWith('market.getTrends', {
+    expect(useIpcQueryMock).toHaveBeenCalledWith('trends.getMarketView', {
       marketId: 'US',
       limit: 200,
     });
+    expect(useIpcQueryMock).toHaveBeenCalledWith('trends.listSources');
+    expect(useIpcQueryMock).not.toHaveBeenCalledWith('market.getTrends', expect.anything());
     expect(useIpcQueryMock).not.toHaveBeenCalledWith('market.getOverview', expect.anything());
     expect(useIpcQueryMock).not.toHaveBeenCalledWith('market.getCustomer', expect.anything());
     expect(useIpcQueryMock).not.toHaveBeenCalledWith('market.getCompetition', expect.anything());
@@ -60,7 +62,7 @@ describe('MarketTab', () => {
     await userEvent.click(await screen.findByRole('option', { name: 'DE — Germany' }));
 
     expect(selector).toHaveTextContent('DE — Germany');
-    expect(useIpcQueryMock).toHaveBeenCalledWith('market.getTrends', {
+    expect(useIpcQueryMock).toHaveBeenCalledWith('trends.getMarketView', {
       marketId: 'DE',
       limit: 200,
     });

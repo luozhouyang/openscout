@@ -1,4 +1,8 @@
-import type { TrendObservation } from '@product-scout/contracts';
+import type {
+  TrendMarketView,
+  TrendObservation,
+  TrendSourceDescriptor,
+} from '@product-scout/contracts';
 import { Badge } from '@product-scout/ui/components/badge';
 import {
   Card,
@@ -11,6 +15,7 @@ import {
 import { EmptyState } from '../../components/empty-state';
 import { LoadingState } from '../../components/loading-state';
 import { useT } from '../../i18n';
+import { TrendImportPanel } from './trend-import-panel';
 import {
   TrendLineChart,
   buildTrendSeries,
@@ -19,25 +24,16 @@ import {
 } from './market-charts';
 
 export interface TrendAnalysisProps {
-  observations?: readonly TrendObservation[] | undefined;
+  view?: TrendMarketView | undefined;
+  sources?: readonly TrendSourceDescriptor[] | undefined;
   isLoading?: boolean | undefined;
   error?: MarketViewError | null | undefined;
+  onImported?: (() => void) | undefined;
 }
 
-/**
- * Trend analysis surface (§15.1/§15.5).
- *
- * Points come straight from `market.getTrends`; the contract exposes no
- * time-range filter, so the page plots exactly the observations it receives.
- * An empty payload is shown as an empty state, never as a flat zero line.
- */
-export function TrendAnalysis({ observations, isLoading, error }: TrendAnalysisProps) {
+export function TrendAnalysis({ view, sources, isLoading, error, onImported }: TrendAnalysisProps) {
   const t = useT();
-
-  if (isLoading === true) {
-    return <LoadingState label={t('market.trend.loading')} rows={2} />;
-  }
-
+  if (isLoading === true) return <LoadingState label={t('market.trend.loading')} rows={2} />;
   if (error !== undefined && error !== null) {
     return (
       <EmptyState
@@ -46,51 +42,76 @@ export function TrendAnalysis({ observations, isLoading, error }: TrendAnalysisP
       />
     );
   }
-
-  if (observations === undefined || observations.length === 0) {
+  if (view === undefined || view.series.length === 0) {
     return (
-      <EmptyState
-        title={t('market.trend.empty.title')}
-        description={t('market.trend.empty.description')}
-      />
+      <div className="flex flex-col gap-4">
+        <EmptyState
+          title={t('market.trend.empty.title')}
+          description={t('market.trend.empty.description')}
+        />
+        <TrendImportPanel onImported={onImported} />
+      </div>
     );
   }
-
-  const series = buildTrendSeries(observations, (id) => t('market.trend.keywordLabel', { id }));
-  const observationsLabel = t(
-    series.observationCount === 1
-      ? 'market.trend.observations.one'
-      : 'market.trend.observations.other',
-    { count: series.observationCount },
-  );
-  const keywordsLabel = t(
-    series.keywords.length === 1 ? 'market.trend.keywords.one' : 'market.trend.keywords.other',
-    { count: series.keywords.length },
-  );
-
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <Badge variant="secondary">{observationsLabel}</Badge>
-        <Badge variant="outline">{keywordsLabel}</Badge>
-        <span className="text-xs text-muted-foreground">{t('market.trend.note')}</span>
+      <div className="flex flex-wrap gap-2">
+        {view.sources.map((source) => (
+          <Badge key={source.sourceId} variant="secondary">
+            {source.sourceId} · {source.units.join('/')} · {source.pointCount}
+          </Badge>
+        ))}
+        {sources?.map((source) => (
+          <Badge key={`catalog:${source.id}`} variant="outline">
+            {source.label} · {source.status}
+          </Badge>
+        ))}
       </div>
-
-      <Card size="sm">
-        <CardHeader>
-          <CardTitle role="heading" aria-level={2}>
-            {t('market.trend.card.title')}
-          </CardTitle>
-          <CardDescription>{t('market.trend.card.description')}</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <TrendLineChart series={series} />
-        </CardContent>
-      </Card>
-
-      <p className="text-xs leading-5 text-muted-foreground">
-        {t('market.trend.source', { channel: 'market.getTrends' })}
-      </p>
+      {view.consensus.map((entry) => (
+        <Card key={entry.keywordId} size="sm">
+          <CardHeader>
+            <CardTitle>{entry.keyword}</CardTitle>
+            <CardDescription>
+              {entry.agreement} · {entry.direction}
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="text-xs text-muted-foreground">
+            {entry.signals.map((signal) => (
+              <p key={`${entry.keywordId}:${signal.sourceId}:${signal.unit}`}>
+                {signal.sourceId} {signal.unit}: {signal.direction} ({signal.pointCount})
+              </p>
+            ))}
+            {entry.warnings.join('; ')}
+          </CardContent>
+        </Card>
+      ))}
+      {(['searchVolume', 'trendIndex'] as const).map((unit) => {
+        const rows = view.series.filter((row) => row.unit === unit);
+        if (rows.length === 0) return null;
+        const observations: TrendObservation[] = rows.flatMap((row) =>
+          row.points.map((point) => ({
+            id: `${row.keywordId}:${row.sourceId}:${point.at}`,
+            keywordId: row.keywordId,
+            periodStart: point.at,
+            periodEnd: point.endAt ?? point.at,
+            value: point.value,
+            sourceId: row.sourceId,
+            ...(point.evidenceId === undefined ? {} : { evidenceId: point.evidenceId }),
+          })),
+        );
+        const series = buildTrendSeries(observations, (id) => id);
+        return (
+          <Card key={unit} size="sm">
+            <CardHeader>
+              <CardTitle>{t(`market.trend.unit.${unit}`)}</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <TrendLineChart series={series} />
+            </CardContent>
+          </Card>
+        );
+      })}
+      <TrendImportPanel onImported={onImported} />
     </div>
   );
 }

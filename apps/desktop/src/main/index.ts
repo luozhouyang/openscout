@@ -56,6 +56,7 @@ import { createResearchIpcHandlers } from './ipc/handlers/research';
 import { createSellersIpcHandlers } from './ipc/handlers/sellers';
 import { createSocialIpcHandlers } from './ipc/handlers/social';
 import { createSourcingIpcHandlers } from './ipc/handlers/sourcing';
+import { createTrendsIpcHandlers } from './ipc/handlers/trends';
 import { registerIpcHandlers } from './ipc/router';
 import { registerLifecycle } from './lifecycle';
 import { createLogger } from './logging/logger';
@@ -683,6 +684,13 @@ async function bootstrap(): Promise<void> {
         listings: container.core.repositories.listings,
         reviews: container.core.repositories.reviews,
         keywords: container.core.repositories.keywords,
+      }),
+      trends: createTrendsIpcHandlers({
+        trends: {
+          importDocument: (input) => container.core.keywordTrendService.importDocument(input),
+          getMarketView: (input) => container.core.keywordTrendService.getMarketView(input),
+          listSources: () => container.core.keywordTrendService.listSources(),
+        },
       }),
       listings: createListingsIpcHandlers({
         listings: container.core.repositories.listings,

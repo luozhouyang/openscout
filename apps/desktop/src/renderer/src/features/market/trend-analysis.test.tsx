@@ -1,4 +1,4 @@
-import type { TrendObservation } from '@product-scout/contracts';
+import type { TrendMarketView, TrendSourceDescriptor } from '@product-scout/contracts';
 import { render, screen } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
@@ -6,22 +6,104 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../../i18n';
 import { TrendAnalysis } from './trend-analysis';
 
-const OBSERVATIONS: readonly TrendObservation[] = [
-  {
-    id: 'obs-2',
-    keywordId: 'kw-tripod',
-    periodStart: '2026-01-01T00:00:00.000Z',
-    periodEnd: '2026-01-31T23:59:59.000Z',
-    value: 41,
-    sourceId: 'source-1',
+const VIEW: TrendMarketView = {
+  status: 'ok',
+  marketId: 'US',
+  series: [
+    {
+      keywordId: 'kw-mug',
+      keyword: 'ceramic mug',
+      sourceId: 'manual',
+      sourceType: 'user_provided',
+      unit: 'trendIndex',
+      points: [
+        { at: '2026-01-01T00:00:00.000Z', endAt: '2026-01-07T00:00:00.000Z', value: 40 },
+        { at: '2026-02-01T00:00:00.000Z', endAt: '2026-02-07T00:00:00.000Z', value: 80 },
+      ],
+    },
+    {
+      keywordId: 'kw-mug',
+      keyword: 'ceramic mug',
+      sourceId: 'third_party_csv',
+      sourceType: 'third_party',
+      unit: 'searchVolume',
+      points: [
+        { at: '2026-01-01T00:00:00.000Z', value: 1200 },
+        { at: '2026-02-01T00:00:00.000Z', value: 1500 },
+      ],
+    },
+  ],
+  sources: [
+    {
+      sourceId: 'manual',
+      sourceType: 'user_provided',
+      units: ['trendIndex'],
+      keywordCount: 1,
+      pointCount: 2,
+      earliestAt: '2026-01-01T00:00:00.000Z',
+      latestAt: '2026-02-01T00:00:00.000Z',
+    },
+    {
+      sourceId: 'third_party_csv',
+      sourceType: 'third_party',
+      units: ['searchVolume'],
+      keywordCount: 1,
+      pointCount: 2,
+      earliestAt: '2026-01-01T00:00:00.000Z',
+      latestAt: '2026-02-01T00:00:00.000Z',
+    },
+  ],
+  consensus: [
+    {
+      keywordId: 'kw-mug',
+      keyword: 'ceramic mug',
+      direction: 'mixed',
+      agreement: 'insufficient_data',
+      sourceCount: 2,
+      signals: [
+        {
+          sourceId: 'manual',
+          sourceType: 'user_provided',
+          unit: 'trendIndex',
+          direction: 'rising',
+          pointCount: 2,
+          latestAt: '2026-02-01T00:00:00.000Z',
+          evidenceIds: ['ev-1'],
+        },
+        {
+          sourceId: 'third_party_csv',
+          sourceType: 'third_party',
+          unit: 'searchVolume',
+          direction: 'declining',
+          pointCount: 2,
+          latestAt: '2026-02-01T00:00:00.000Z',
+          evidenceIds: ['ev-2'],
+        },
+      ],
+      warnings: ['source units disagree; confidence is limited'],
+      evidenceIds: ['ev-1', 'ev-2'],
+    },
+  ],
+  coverage: {
+    keywordCount: 1,
+    seriesCount: 2,
+    pointCount: 4,
+    earliestAt: '2026-01-01T00:00:00.000Z',
+    latestAt: '2026-02-01T00:00:00.000Z',
   },
+  warnings: [],
+};
+
+const SOURCES: TrendSourceDescriptor[] = [
   {
-    id: 'obs-3',
-    keywordId: 'kw-tripod',
-    periodStart: '2026-02-01T00:00:00.000Z',
-    periodEnd: '2026-02-28T23:59:59.000Z',
-    value: 55,
-    sourceId: 'source-1',
+    id: 'manual',
+    label: 'Manual import',
+    kind: 'import',
+    subjectKinds: ['keyword'],
+    capabilities: { search: false, history: true, refresh: false },
+    authRequired: false,
+    units: ['searchVolume', 'trendIndex'],
+    status: 'available',
   },
 ];
 
@@ -41,38 +123,50 @@ function renderEn(ui: ReactElement) {
 }
 
 describe('TrendAnalysis', () => {
-  it('renders a line chart only when observations exist', () => {
-    renderEn(<TrendAnalysis observations={OBSERVATIONS} />);
-
-    expect(screen.getByRole('img', { name: 'Keyword trend line chart' })).toBeInTheDocument();
-    expect(screen.getByText('2 observations')).toBeInTheDocument();
-    expect(screen.getByText(/1 keyword\./)).toBeInTheDocument();
-  });
-
-  it('localizes the trend chart and counts in Chinese', () => {
-    render(
-      <I18nProvider initialLocale="zh-CN">
-        <TrendAnalysis observations={OBSERVATIONS} />
-      </I18nProvider>,
-    );
-
-    expect(screen.getByRole('img', { name: '关键词趋势折线图' })).toBeInTheDocument();
-    expect(screen.getByText('2 条观察记录')).toBeInTheDocument();
-    expect(screen.getByText('1 个关键词')).toBeInTheDocument();
-  });
-
-  it('shows an empty state and draws no line for an empty payload', () => {
-    renderEn(<TrendAnalysis observations={[]} />);
-
-    expect(screen.getByText('No trend observations yet')).toBeInTheDocument();
-    expect(screen.queryByRole('img', { name: 'Keyword trend line chart' })).not.toBeInTheDocument();
-  });
-
-  it('does not fabricate points for an undefined payload', () => {
+  it('shows an empty state and the import panel when no view exists', () => {
     renderEn(<TrendAnalysis />);
 
     expect(screen.getByText('No trend observations yet')).toBeInTheDocument();
-    expect(screen.queryByText('0')).not.toBeInTheDocument();
+    expect(screen.getByText('Import trend data')).toBeInTheDocument();
+    expect(screen.queryByRole('img', { name: 'Keyword trend line chart' })).not.toBeInTheDocument();
+  });
+
+  it('shows an empty state and draws no line for an empty view', () => {
+    renderEn(
+      <TrendAnalysis
+        view={{
+          ...VIEW,
+          status: 'insufficient_data',
+          series: [],
+          sources: [],
+          consensus: [],
+        }}
+      />,
+    );
+
+    expect(screen.getByText('No trend observations yet')).toBeInTheDocument();
+    expect(screen.getByText('Import trend data')).toBeInTheDocument();
+    expect(screen.queryByRole('img', { name: 'Keyword trend line chart' })).not.toBeInTheDocument();
+  });
+
+  it('renders source badges and consensus cards for a populated view', () => {
+    renderEn(<TrendAnalysis view={VIEW} sources={SOURCES} />);
+
+    expect(screen.getByText('manual · trendIndex · 2')).toBeInTheDocument();
+    expect(screen.getByText('third_party_csv · searchVolume · 2')).toBeInTheDocument();
+    expect(screen.getByText('Manual import · available')).toBeInTheDocument();
+    expect(screen.getByText('insufficient_data · mixed')).toBeInTheDocument();
+    expect(screen.getByText('manual trendIndex: rising (2)')).toBeInTheDocument();
+    expect(screen.getByText('third_party_csv searchVolume: declining (2)')).toBeInTheDocument();
+    expect(screen.getByText('source units disagree; confidence is limited')).toBeInTheDocument();
+  });
+
+  it('renders units in separate cards and draws no synthetic line for mixed/insufficient_data', () => {
+    renderEn(<TrendAnalysis view={VIEW} />);
+
+    expect(screen.getByText('Relative trend index')).toBeInTheDocument();
+    expect(screen.getByText('Search volume (absolute)')).toBeInTheDocument();
+    expect(screen.getAllByRole('img', { name: 'Keyword trend line chart' })).toHaveLength(2);
   });
 
   it('renders loading and error states honestly', () => {
