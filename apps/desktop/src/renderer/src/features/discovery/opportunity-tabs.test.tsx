@@ -1,15 +1,41 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { Opportunity, OpportunityDetail, OpportunityScore } from '@product-scout/contracts';
+import type {
+  Evidence,
+  Opportunity,
+  OpportunityDetail,
+  OpportunityScore,
+} from '@product-scout/contracts';
 import type { ReactElement } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { I18nProvider } from '../../i18n';
 import { OpportunityTabs } from './opportunity-tabs';
 
+const { useIpcQueryMock } = vi.hoisted(() => ({
+  useIpcQueryMock: vi.fn(),
+}));
+
+vi.mock('../../hooks/use-ipc-query', () => ({
+  useIpcQuery: (...args: unknown[]) => useIpcQueryMock(...args),
+}));
+
 function renderEn(ui: ReactElement) {
   return render(<I18nProvider initialLocale="en">{ui}</I18nProvider>);
 }
+
+const EVIDENCE: Evidence = {
+  id: 'ev-1',
+  sourceType: 'marketplace',
+  sourceUrl: 'https://www.etsy.com/listing/123',
+  observedAt: '2026-12-01T10:00:00.000Z',
+  collectedAt: '2026-12-02T11:00:00.000Z',
+  rawValue: '$24.99',
+  normalizedValue: '24.99',
+  methodology: 'Listing price read from the product page.',
+  confidence: 0.72,
+  metadata: {},
+};
 
 const OPPORTUNITY: Opportunity = {
   id: 'opp-1',
@@ -52,8 +78,17 @@ const DETAIL: OpportunityDetail = {
 };
 
 describe('OpportunityTabs', () => {
+  beforeEach(() => {
+    useIpcQueryMock.mockReset();
+    useIpcQueryMock.mockImplementation((_channel: string, input: { evidenceId: string }) => ({
+      data: { ...EVIDENCE, id: input.evidenceId },
+      isLoading: false,
+      error: null,
+    }));
+  });
+
   it('shows score, coverage, missing data and confidence in Overview', () => {
-    renderEn(<OpportunityTabs detail={DETAIL} onEvidence={vi.fn()} />);
+    renderEn(<OpportunityTabs detail={DETAIL} />);
 
     expect(screen.getByRole('tab', { name: 'Overview' })).toBeInTheDocument();
     expect(screen.getAllByText('82').length).toBeGreaterThan(0);
@@ -66,7 +101,7 @@ describe('OpportunityTabs', () => {
 
   it('opens the six tabs with honest no-persisted-data states', async () => {
     const user = userEvent.setup();
-    renderEn(<OpportunityTabs detail={DETAIL} onEvidence={vi.fn()} />);
+    renderEn(<OpportunityTabs detail={DETAIL} />);
 
     await user.click(screen.getByRole('tab', { name: 'Customer' }));
     expect(screen.getByText('No persisted customer data')).toBeInTheDocument();
@@ -94,16 +129,53 @@ describe('OpportunityTabs', () => {
     );
   });
 
-  it('opens the evidence drawer for the clicked dimension evidence', async () => {
+  it('renders one Evidence button per dimension and opens the list-plus-detail drawer', async () => {
     const user = userEvent.setup();
-    const onEvidence = vi.fn();
-    renderEn(<OpportunityTabs detail={DETAIL} onEvidence={onEvidence} />);
+    renderEn(
+      <OpportunityTabs
+        detail={{
+          ...DETAIL,
+          evidence: [
+            ...DETAIL.evidence,
+            { opportunityId: 'opp-1', evidenceId: 'ev-5', dimension: 'demand', weight: 0.4 },
+          ],
+        }}
+      />,
+    );
 
-    await user.click(screen.getByRole('button', { name: 'Evidence for Demand (ev-1)' }));
-    expect(onEvidence).toHaveBeenCalledWith('ev-1');
+    expect(useIpcQueryMock).not.toHaveBeenCalled();
+    const demandButtons = screen.getAllByRole('button', { name: 'Demand Evidence' });
+    expect(demandButtons).toHaveLength(1);
+    expect(demandButtons[0]).toHaveTextContent('Evidence');
+    expect(screen.getAllByRole('button', { name: 'Profitability Evidence' })).toHaveLength(1);
 
-    await user.click(screen.getByRole('button', { name: 'Evidence for Profitability (ev-4)' }));
-    expect(onEvidence).toHaveBeenCalledWith('ev-4');
+    await user.click(demandButtons[0]!);
+
+    expect(useIpcQueryMock).toHaveBeenCalledWith('evidence.get', { evidenceId: 'ev-1' });
+    expect(await screen.findByRole('heading', { name: 'Evidence' })).toBeInTheDocument();
+    const list = screen.getByRole('list', { name: 'Evidence list' });
+    expect(within(list).getByText('ev-1')).toBeInTheDocument();
+    expect(within(list).getByText('ev-5')).toBeInTheDocument();
+    expect(within(list).getByText('Demand · Linked evidence weight 80%')).toBeInTheDocument();
+    expect(within(list).getByText('Demand · Linked evidence weight 40%')).toBeInTheDocument();
+    expect(screen.getByText('https://www.etsy.com/listing/123')).toBeInTheDocument();
+
+    await user.click(within(list).getByRole('button', { name: /ev-5/ }));
+
+    expect(useIpcQueryMock).toHaveBeenCalledWith('evidence.get', { evidenceId: 'ev-5' });
+    expect(within(list).getByRole('button', { name: /ev-5/ })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+  });
+
+  it('keeps a disabled single Evidence button with legacy aria text when nothing is linked', () => {
+    renderEn(<OpportunityTabs detail={{ ...DETAIL, evidence: [] }} />);
+
+    const demandButton = screen.getByRole('button', { name: 'No evidence linked for Demand' });
+    expect(demandButton).toBeDisabled();
+    expect(demandButton).toHaveTextContent('Evidence');
+    expect(useIpcQueryMock).not.toHaveBeenCalled();
   });
 
   it('shows Insufficient data when a score dimension was not persisted', async () => {
@@ -115,14 +187,15 @@ describe('OpportunityTabs', () => {
           score: { ...SCORE, dimensions: {}, status: 'insufficient_data' },
           evidence: [],
         }}
-        onEvidence={vi.fn()}
       />,
     );
 
     expect(screen.getAllByText('Insufficient data').length).toBeGreaterThan(0);
     await user.click(screen.getByRole('tab', { name: 'Market' }));
     expect(screen.getAllByText('Insufficient data')).toHaveLength(2);
-    expect(screen.getByRole('button', { name: 'No evidence linked for Demand' })).toBeDisabled();
+    const demandButton = screen.getByRole('button', { name: 'No evidence linked for Demand' });
+    expect(demandButton).toBeDisabled();
+    expect(demandButton).toHaveTextContent('Evidence');
   });
 });
 
@@ -157,7 +230,6 @@ describe('OpportunityTabs scoring transparency', () => {
           ],
           evidence: [],
         }}
-        onEvidence={vi.fn()}
       />,
     );
 

@@ -95,7 +95,10 @@ const DETAIL: OpportunityDetail = {
   opportunity: OPPORTUNITY,
   score: SCORE,
   linkedProductIds: [],
-  evidence: [{ opportunityId: 'opp-1', evidenceId: 'ev-1', dimension: 'demand', weight: 0.8 }],
+  evidence: [
+    { opportunityId: 'opp-1', evidenceId: 'ev-1', dimension: 'demand', weight: 0.8 },
+    { opportunityId: 'opp-1', evidenceId: 'ev-2', dimension: 'demand', weight: 0.4 },
+  ],
 };
 
 const EVIDENCE: Evidence = {
@@ -217,12 +220,17 @@ describe('OpportunityExplorerPage', () => {
     expect(screen.getByRole('tab', { name: 'Overview' })).toBeInTheDocument();
     expect(screen.getByText('opportunity-v1')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Evidence for Demand (ev-1)' }));
+    await user.click(screen.getByRole('button', { name: 'Demand Evidence' }));
 
     expect(useIpcQueryMock).toHaveBeenCalledWith('evidence.get', { evidenceId: 'ev-1' });
     expect(await screen.findByText('https://www.etsy.com/listing/123')).toBeInTheDocument();
     const drawer = await screen.findByRole('dialog');
     expect(within(drawer).getByText('72%')).toBeInTheDocument();
+    const list = within(drawer).getByRole('list', { name: 'Evidence list' });
+    expect(within(list).getByText('ev-1')).toBeInTheDocument();
+    expect(within(list).getByText('ev-2')).toBeInTheDocument();
+    expect(within(list).getByText('Demand · Linked evidence weight 80%')).toBeInTheDocument();
+    expect(within(list).getByText('Demand · Linked evidence weight 40%')).toBeInTheDocument();
   });
 
   it('reports an unimplemented detail endpoint without fabricating tabs', async () => {
