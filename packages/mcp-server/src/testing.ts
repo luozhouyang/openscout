@@ -528,6 +528,14 @@ export function createFakeServices(overrides: Partial<FakeMcpServices> = {}): Fa
       }),
       findProductIdByOpportunity: () => 'p1',
     },
+    trends: {
+      getKeywordTrends: () => ({ observations: [], trendPoints: [] }),
+      getSeasonality: () => ({
+        status: 'insufficient_data',
+        warnings: ['no persisted observations'],
+        evidenceIds: [],
+      }),
+    },
     entry: {
       getEntryStrategy: async () => ({
         productId: 'p1',

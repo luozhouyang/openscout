@@ -1,5 +1,7 @@
 import type {
   Evidence,
+  Keyword,
+  KeywordObservation,
   ListingObservation,
   Market,
   Opportunity,
@@ -21,6 +23,7 @@ import type {
   SocialSignalSubjectType,
   Supplier,
   SupplierQuote,
+  TrendObservation,
 } from '@product-scout/contracts';
 import type {
   AddOpportunityEvidenceInput,
@@ -29,6 +32,7 @@ import type {
   ListingRecord,
   OpportunityScoreRecord,
   ResearchRunServicePort,
+  SeasonalityReport,
   SellerRecord,
   SellerStats,
   UpsertOpportunityInput,
@@ -229,6 +233,40 @@ export interface EntryServicePort {
   getEntryStrategy(input: { productId: string; market: Market }): Promise<ProductEntryStrategy>;
 }
 
+/**
+ * Keyword-trend application service used by the three trend tools.
+ *
+ * Optional like `sellers`: a deployment without persisted keyword
+ * observations still exposes the other tools, and the trend tools answer
+ * `unsupported` rather than fabricating volumes or seasonal indices.
+ */
+export interface TrendServicePort {
+  searchKeywords?: (input: { query: string; market?: string; limit?: number }) => Promise<{
+    status: 'ok' | 'unavailable' | 'failed';
+    data?: Array<{
+      keyword: string;
+      observations: Array<{
+        observedAt: string;
+        searchVolume?: number;
+        trendIndex?: number;
+        evidenceId?: string;
+      }>;
+    }>;
+    warnings?: string[];
+  }>;
+  getKeywordTrends(input: { keyword: string; marketId?: string; from?: string; to?: string }): {
+    keyword?: Keyword;
+    observations: KeywordObservation[];
+    trendPoints: TrendObservation[];
+  };
+  getSeasonality(input: {
+    keyword: string;
+    marketId?: string;
+    from?: string;
+    to?: string;
+  }): SeasonalityReport;
+}
+
 export interface McpServices {
   listings: ListingRepositoryPort;
   observations: ObservationRepositoryPort;
@@ -247,6 +285,8 @@ export interface McpServices {
   products?: ProductMcpPort;
   /** Entry strategy service; optional for the same reason as `sellers`. */
   entry?: EntryServicePort | undefined;
+  /** Keyword-trend service; optional for the same reason as `sellers`. */
+  trends?: TrendServicePort | undefined;
   intelligence: IntelligencePort;
   profitEngine: ProfitEnginePort;
   reportEngine: ReportEnginePort;

@@ -290,4 +290,152 @@ describe('KeywordRepository', () => {
     expect(repository.listObservations()).toEqual([]);
     expect(repository.listTrends()).toEqual([]);
   });
+
+  it('records keyword observations and omits unmeasured optional fields', () => {
+    const keyword = new KeywordRepository(handle.db).ensureKeyword('ceramic mug', 'US');
+    const repository = new KeywordRepository(handle.db);
+
+    const full = repository.recordKeywordObservation({
+      id: 'obs-full',
+      keywordId: keyword.id,
+      observedAt: '2026-11-01T00:00:00.000Z',
+      searchVolume: 120,
+      trendIndex: 41.5,
+      sourceId: 'google_trends',
+      evidenceId: 'ev-1',
+      createdAt: '2026-12-01T00:00:00.000Z',
+    });
+    expect(KeywordObservationSchema.parse(full)).toEqual(full);
+    expect(full).toMatchObject({
+      id: 'obs-full',
+      searchVolume: 120,
+      trendIndex: 41.5,
+      evidenceId: 'ev-1',
+    });
+
+    const sparse = repository.recordKeywordObservation({
+      id: 'obs-sparse',
+      keywordId: keyword.id,
+      observedAt: '2026-10-01T00:00:00.000Z',
+      sourceId: 'manual',
+    });
+    expect(KeywordObservationSchema.parse(sparse)).toEqual(sparse);
+    expect(sparse).not.toHaveProperty('searchVolume');
+    expect(sparse).not.toHaveProperty('trendIndex');
+    expect(sparse).not.toHaveProperty('evidenceId');
+    expect(sparse.sourceId).toBe('manual');
+
+    expect(repository.listObservations([keyword.id]).map((row) => row.id)).toEqual([
+      'obs-full',
+      'obs-sparse',
+    ]);
+  });
+
+  it('records trend observations with and without evidence', () => {
+    const keyword = new KeywordRepository(handle.db).ensureKeyword('ceramic mug', 'US');
+    const repository = new KeywordRepository(handle.db);
+
+    const full = repository.recordTrendObservation({
+      id: 'trend-full',
+      keywordId: keyword.id,
+      periodStart: '2026-10-01T00:00:00.000Z',
+      periodEnd: '2026-10-31T00:00:00.000Z',
+      value: 55.5,
+      sourceId: 'google_trends',
+      evidenceId: 'ev-2',
+      createdAt: '2026-12-01T00:00:00.000Z',
+    });
+    expect(TrendObservationSchema.parse(full)).toEqual(full);
+    expect(full).toMatchObject({ id: 'trend-full', value: 55.5, evidenceId: 'ev-2' });
+
+    const sparse = repository.recordTrendObservation({
+      id: 'trend-sparse',
+      keywordId: keyword.id,
+      periodStart: '2026-11-01T00:00:00.000Z',
+      periodEnd: '2026-11-30T00:00:00.000Z',
+      value: 0,
+      sourceId: 'manual',
+    });
+    expect(TrendObservationSchema.parse(sparse)).toEqual(sparse);
+    expect(sparse).not.toHaveProperty('evidenceId');
+
+    expect(repository.listTrends({ keywordIds: [keyword.id] }).map((row) => row.id)).toEqual([
+      'trend-sparse',
+      'trend-full',
+    ]);
+  });
+
+  it('treats repeated keyword observation writes as idempotent', () => {
+    const keyword = new KeywordRepository(handle.db).ensureKeyword('ceramic mug', 'US');
+    const repository = new KeywordRepository(handle.db);
+    const first = repository.recordKeywordObservation({
+      id: 'obs-1',
+      keywordId: keyword.id,
+      observedAt: '2026-11-01T00:00:00.000Z',
+      searchVolume: 120,
+      sourceId: 'google_trends',
+      evidenceId: 'ev-1',
+      createdAt: '2026-12-01T00:00:00.000Z',
+    });
+
+    const repeated = repository.recordKeywordObservation({
+      id: 'obs-2',
+      keywordId: keyword.id,
+      observedAt: '2026-11-01T00:00:00.000Z',
+      searchVolume: 120,
+      sourceId: 'google_trends',
+      evidenceId: 'ev-1',
+      createdAt: '2026-12-02T00:00:00.000Z',
+    });
+    expect(repeated).toEqual(first);
+
+    const sameIdRetry = repository.recordKeywordObservation({
+      id: 'obs-1',
+      keywordId: keyword.id,
+      observedAt: '2026-11-01T00:00:00.000Z',
+      searchVolume: 999,
+      sourceId: 'google_trends',
+      evidenceId: 'ev-1',
+    });
+    expect(sameIdRetry).toEqual(first);
+    expect(repository.listObservations([keyword.id])).toHaveLength(1);
+  });
+
+  it('treats repeated trend observation writes as idempotent', () => {
+    const keyword = new KeywordRepository(handle.db).ensureKeyword('ceramic mug', 'US');
+    const repository = new KeywordRepository(handle.db);
+    const first = repository.recordTrendObservation({
+      id: 'trend-1',
+      keywordId: keyword.id,
+      periodStart: '2026-10-01T00:00:00.000Z',
+      periodEnd: '2026-10-31T00:00:00.000Z',
+      value: 55,
+      sourceId: 'google_trends',
+      evidenceId: 'ev-2',
+      createdAt: '2026-12-01T00:00:00.000Z',
+    });
+
+    const repeated = repository.recordTrendObservation({
+      id: 'trend-2',
+      keywordId: keyword.id,
+      periodStart: '2026-10-01T00:00:00.000Z',
+      periodEnd: '2026-10-31T00:00:00.000Z',
+      value: 55,
+      sourceId: 'google_trends',
+      evidenceId: 'ev-2',
+    });
+    expect(repeated).toEqual(first);
+
+    const sameIdRetry = repository.recordTrendObservation({
+      id: 'trend-1',
+      keywordId: keyword.id,
+      periodStart: '2026-10-01T00:00:00.000Z',
+      periodEnd: '2026-10-31T00:00:00.000Z',
+      value: 99,
+      sourceId: 'google_trends',
+      evidenceId: 'ev-2',
+    });
+    expect(sameIdRetry).toEqual(first);
+    expect(repository.listTrends({ keywordIds: [keyword.id] })).toHaveLength(1);
+  });
 });

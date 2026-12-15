@@ -9,6 +9,7 @@ export * from './services/opportunity-scoring.ts';
 export * from './services/opportunity-writer.ts';
 export * from './services/entry-strategy-service.ts';
 export * from './services/keyword-backfill-service.ts';
+export * from './services/keyword-trend-service.ts';
 export * from './services/product-analysis-service.ts';
 export * from './services/product-report-service.ts';
 export * from './services/product-service.ts';

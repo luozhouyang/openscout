@@ -79,6 +79,7 @@ import { DiscoveryService } from './services/discovery-service.ts';
 import { syncPlatformCatalogue } from './services/platform-catalogue.ts';
 import { EntryStrategyService } from './services/entry-strategy-service.ts';
 import { KeywordBackfillService } from './services/keyword-backfill-service.ts';
+import { KeywordTrendService } from './services/keyword-trend-service.ts';
 import { ProductAnalysisService } from './services/product-analysis-service.ts';
 import { ProductReportService } from './services/product-report-service.ts';
 import { ProductService } from './services/product-service.ts';
@@ -220,6 +221,8 @@ export interface CoreContainer {
   /** Local-data aggregation behind the dashboard summary. */
   dashboard: DashboardService;
   keywordBackfill: KeywordBackfillService;
+  /** Evidence-backed keyword/trend observation writer and reader. */
+  keywordTrendService: KeywordTrendService;
   /** Demand, competition and customer analysis over the product scope. */
   productAnalysis: ProductAnalysisService;
   /** Evidence-backed market entry strategy for a product. */
@@ -479,6 +482,13 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
       ...(options.now === undefined ? {} : { now: options.now }),
     });
 
+    const keywordTrendService = new KeywordTrendService({
+      keywords: repositories.keywords,
+      recordKeywordObservation: (input) => repositories.keywords.recordKeywordObservation(input),
+      recordTrendObservation: (input) => repositories.keywords.recordTrendObservation(input),
+      createId: options.createId ?? newId,
+    });
+
     const discovery = new DiscoveryService({
       listings: repositories.listings,
       observations: repositories.observations,
@@ -510,6 +520,7 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
       products: productService,
       dashboard,
       keywordBackfill,
+      keywordTrendService,
       productAnalysis,
       entryStrategy,
       productReports,
