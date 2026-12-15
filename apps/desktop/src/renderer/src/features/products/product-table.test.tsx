@@ -33,7 +33,9 @@ describe('ProductTable seller button', () => {
         />
       </I18nProvider>,
     );
-    const button = screen.getByRole('button', { name: /Open seller Very long seller display name/i });
+    const button = screen.getByRole('button', {
+      name: /Open seller Very long seller display name/i,
+    });
     expect(button.className).toContain('hover:underline');
     expect(button.className).toContain('decoration-1');
     expect(button.className).toContain('cursor-pointer');
