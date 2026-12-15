@@ -69,4 +69,15 @@ describe('research control IPC handlers', () => {
     expect(service.retry).toHaveBeenCalledWith('task-1');
     expect(service.rerunStep).toHaveBeenCalledWith('task-1', 'step-1');
   });
+
+  it('forwards an explicit retry mode to the research service', async () => {
+    const service = fakeService();
+    const handlers = createResearchControlIpcHandlers(service as unknown as ResearchService);
+
+    await expect(
+      handlers['research.retry']({ id: 'task-1', mode: 'rerun' }),
+    ).resolves.toMatchObject({ status: 'running' });
+
+    expect(service.retry).toHaveBeenCalledWith('task-1', { mode: 'rerun' });
+  });
 });

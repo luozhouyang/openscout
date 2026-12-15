@@ -4,6 +4,8 @@ export * from './events/app-events.ts';
 export * from './events/event-bus.ts';
 export * from './services/analysis-scope.ts';
 export * from './services/collection-service.ts';
+export * from './services/collection-task-outcome.ts';
+export * from './services/collection-task-reporter.ts';
 export * from './services/discovery-service.ts';
 export * from './services/research-service.ts';
 export * from './services/opportunity-scoring.ts';

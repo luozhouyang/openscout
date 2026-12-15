@@ -26,6 +26,7 @@ import {
   ProfitRepository,
   ResearchRepository,
   ResearchRunRepository,
+  ResearchTaskEventRepository,
   ReviewAspectRepository,
   ReviewRepository,
   SellerRepository,
@@ -81,6 +82,7 @@ import {
   type CollectionServiceOptions,
   type CollectionTransport,
 } from './services/collection-service.ts';
+import { CollectionTaskReporter } from './services/collection-task-reporter.ts';
 import { createDashboardService, type DashboardService } from './services/dashboard-service.ts';
 import { DiscoveryService } from './services/discovery-service.ts';
 import { syncPlatformCatalogue } from './services/platform-catalogue.ts';
@@ -320,9 +322,19 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
     let productServiceRef: ProductService | undefined;
     let keywordServiceRef: KeywordService | undefined;
     let reviewAnalysisServiceRef: ReviewAnalysisService | undefined;
+    const taskEvents = new ResearchTaskEventRepository(database.db);
+    const taskReporter = new CollectionTaskReporter({
+      tasks: taskStore,
+      taskEvents,
+      events,
+      ...(options.now === undefined ? {} : { now: options.now }),
+      ...(options.createId === undefined ? {} : { createId: options.createId }),
+    });
     const collectionService = new CollectionService({
       database,
       taskStore,
+      taskEvents,
+      reporter: taskReporter,
       events,
       ...(options.transport === undefined ? {} : { transport: options.transport }),
       ...(options.pipeline === undefined ? {} : { pipeline: options.pipeline }),

@@ -12,7 +12,7 @@ import type {
 import { AppError } from '@product-scout/shared';
 import { isTerminalTaskStatus, type TaskStore } from '@product-scout/task-engine';
 
-import type { CollectionService } from './collection-service.ts';
+import type { CollectionRetryOptions, CollectionService } from './collection-service.ts';
 
 export interface ResearchServiceOptions {
   tasks: TaskStore;
@@ -82,8 +82,10 @@ export class ResearchService {
     return this.collection.cancel(taskId);
   }
 
-  retry(taskId: string): Promise<ResearchTask> {
-    return this.collection.retry(taskId);
+  retry(taskId: string, options?: CollectionRetryOptions): Promise<ResearchTask> {
+    return options === undefined
+      ? this.collection.retry(taskId)
+      : this.collection.retry(taskId, options);
   }
 
   /**

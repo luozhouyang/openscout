@@ -532,16 +532,12 @@ describe('CollectionService', () => {
     });
   });
 
-  it('retries a failed collection step and asks the extension to clear the pause', async () => {
+  it('blocks on a captcha and retries with clearAttention using resume mode', async () => {
     const sends: CollectionTransportRequest[] = [];
     const sendTask = vi.fn(async (request: CollectionTransportRequest) => {
       sends.push(request);
       if (sends.length === 1) {
-        throw new AppError(
-          'EXTRACTION_FAILED',
-          'The platform requires user attention before collection can continue',
-          { retryable: false },
-        );
+        throw new AppError('CAPTCHA', 'Solve the captcha before collection can continue');
       }
       return { taskId: request.taskId ?? 'ext-etsy', chunkCount: 0 };
     });
@@ -555,7 +551,10 @@ describe('CollectionService', () => {
 
     await retrying.start(task.id);
     await retrying.whenIdle(task.id);
-    expect(retrying.status(task.id)?.status).toBe('failed');
+    expect(retrying.status(task.id)).toMatchObject({
+      status: 'blocked',
+      lastFailure: { code: 'CAPTCHA', kind: 'needs_user' },
+    });
 
     const retried = await retrying.retry(task.id);
     expect(retried.status).toBe('running');
@@ -564,24 +563,53 @@ describe('CollectionService', () => {
     expect(sendTask).toHaveBeenCalledTimes(2);
     expect(sends[1]).toMatchObject({
       platform: 'etsy',
-      rerun: true,
+      mode: 'resume',
       clearAttention: true,
     });
+    expect(sends[1]?.rerun).toBeUndefined();
     expect(
       retrying.steps(task.id).find((step) => step.name === 'collect_marketplace:etsy'),
     ).toMatchObject({ status: 'completed', retryCount: 1 });
   });
 
-  it('retries only the failed platform of a multi-platform task', async () => {
+  it('fails a task permanently on an invalid input failure and can retry with rerun', async () => {
+    const sends: CollectionTransportRequest[] = [];
+    const sendTask = vi.fn(async (request: CollectionTransportRequest) => {
+      sends.push(request);
+      if (sends.length === 1) {
+        throw new AppError('INVALID_INPUT', 'Unsupported listing page', { retryable: false });
+      }
+      return { taskId: request.taskId ?? 'ext-etsy', chunkCount: 0 };
+    });
+    const retrying = new CollectionService({
+      database: handle,
+      transport: { sendTask },
+      now: () => new Date(NOW),
+      createId: createIds('permanent'),
+    });
+    const task = await retrying.createTask({ goal: 'ceramic mug', platforms: ['etsy'] });
+
+    await retrying.start(task.id);
+    await retrying.whenIdle(task.id);
+    expect(retrying.status(task.id)).toMatchObject({
+      status: 'failed',
+      lastFailure: { code: 'INVALID_INPUT', kind: 'invalid_input' },
+    });
+
+    await retrying.retry(task.id, { mode: 'rerun' });
+    await retrying.whenIdle(task.id);
+    expect(sends[1]).toMatchObject({ platform: 'etsy', mode: 'rerun', rerun: true });
+    expect(retrying.status(task.id)?.status).toBe('completed');
+  });
+
+  it('retries only the scheduled platform of a multi-platform task and preserves the completed sibling', async () => {
     const platforms: string[] = [];
+    const sends: CollectionTransportRequest[] = [];
     const sendTask = vi.fn(async (request: CollectionTransportRequest) => {
       platforms.push(request.platform);
-      if (request.platform === 'temu') {
-        throw new AppError(
-          'EXTRACTION_FAILED',
-          'The platform requires user attention before collection can continue',
-          { retryable: false },
-        );
+      sends.push(request);
+      if (request.platform === 'temu' && sends.filter((entry) => entry.platform === 'temu').length === 1) {
+        throw new AppError('BROWSER_DISCONNECTED', 'extension disconnected', { retryable: true });
       }
       return { taskId: request.taskId ?? 'ext', chunkCount: 0 };
     });
@@ -598,18 +626,310 @@ describe('CollectionService', () => {
 
     await retrying.start(task.id);
     await retrying.whenIdle(task.id);
-    expect(retrying.status(task.id)?.status).toBe('failed');
+    expect(retrying.status(task.id)).toMatchObject({
+      status: 'retry_scheduled',
+      lastFailure: { code: 'BROWSER_DISCONNECTED', kind: 'transient' },
+    });
+    expect(retrying.status(task.id)?.nextAttemptAt).toBeDefined();
     expect(
       retrying.steps(task.id).find((step) => step.name === 'collect_marketplace:etsy'),
     ).toMatchObject({ status: 'completed' });
+    expect(
+      retrying.steps(task.id).find((step) => step.name === 'collect_marketplace:temu'),
+    ).toMatchObject({ status: 'retry_scheduled' });
 
     await retrying.retry(task.id);
     await retrying.whenIdle(task.id);
 
     expect(platforms).toEqual(['etsy', 'temu', 'temu']);
-    expect(sendTask).toHaveBeenLastCalledWith(
-      expect.objectContaining({ platform: 'temu', clearAttention: true }),
-    );
+    expect(sends.at(-1)).toMatchObject({
+      platform: 'temu',
+      mode: 'resume',
+    });
+    expect(sends.at(-1)?.rerun).toBeUndefined();
+    expect(
+      retrying.steps(task.id).find((step) => step.name === 'collect_marketplace:etsy'),
+    ).toMatchObject({ status: 'completed', retryCount: 0 });
+    expect(
+      retrying.steps(task.id).find((step) => step.name === 'collect_marketplace:temu'),
+    ).toMatchObject({ status: 'completed', retryCount: 1 });
+  });
+
+  it('dispatches every platform even when the first dispatch rejects and waits for completion', async () => {
+    const dispatched: CollectionTransportRequest[] = [];
+    let counter = 0;
+    const dispatchTask = vi.fn(async (request: CollectionTransportRequest) => {
+      dispatched.push(request);
+      if (request.platform === 'etsy') {
+        throw new AppError('CAPTCHA', 'Solve the captcha');
+      }
+      counter += 1;
+      return {
+        taskId: request.taskId ?? 'ext',
+        attemptId: request.attemptId ?? `attempt-${counter}`,
+        acceptedAt: NOW,
+      };
+    });
+    const sendTask = vi.fn(async () => ({ taskId: 'legacy', chunkCount: 0 }));
+    const multipath = new CollectionService({
+      database: handle,
+      transport: { sendTask, dispatchTask },
+      now: () => new Date(NOW),
+      createId: createIds('dispatch'),
+    });
+    const task = await multipath.createTask({ goal: 'ceramic mug', platforms: ['etsy', 'temu'] });
+
+    await multipath.start(task.id);
+    await multipath.whenIdle(task.id);
+
+    expect(dispatchTask).toHaveBeenCalledTimes(2);
+    expect(dispatched.map((request) => request.platform)).toEqual(['etsy', 'temu']);
+    expect(dispatched.every((request) => request.mode === 'start')).toBe(true);
+    expect(dispatched.every((request) => typeof request.attemptId === 'string')).toBe(true);
+    expect(dispatched.every((request) => request.leaseMs === 60_000)).toBe(true);
+    expect(sendTask).not.toHaveBeenCalled();
+
+    expect(
+      multipath.steps(task.id).find((step) => step.name === 'collect_marketplace:etsy'),
+    ).toMatchObject({ status: 'blocked' });
+    expect(
+      multipath.steps(task.id).find((step) => step.name === 'collect_marketplace:temu'),
+    ).toMatchObject({ status: 'running' });
+    expect(multipath.status(task.id)).toMatchObject({
+      status: 'running',
+      lastFailure: { code: 'CAPTCHA' },
+    });
+
+    multipath.handleCompleted(`${task.id}::temu`);
+    expect(multipath.status(task.id)?.status).toBe('blocked');
+  });
+
+  it('marks CAPTCHA failures blocked and retries with clearAttention on only the failed platform', async () => {
+    const platforms: string[] = [];
+    const sends: CollectionTransportRequest[] = [];
+    const sendTask = vi.fn(async (request: CollectionTransportRequest) => {
+      platforms.push(request.platform);
+      sends.push(request);
+      if (request.platform === 'temu' && sends.filter((entry) => entry.platform === 'temu').length === 1) {
+        throw new AppError('CAPTCHA', 'Solve the captcha');
+      }
+      return { taskId: request.taskId ?? 'ext', chunkCount: 0 };
+    });
+    const blocked = new CollectionService({
+      database: handle,
+      transport: { sendTask },
+      now: () => new Date(NOW),
+      createId: createIds('blocked'),
+    });
+    const task = await blocked.createTask({ goal: 'ceramic mug', platforms: ['etsy', 'temu'] });
+
+    await blocked.start(task.id);
+    await blocked.whenIdle(task.id);
+
+    expect(blocked.status(task.id)).toMatchObject({
+      status: 'blocked',
+      lastFailure: { code: 'CAPTCHA', kind: 'needs_user' },
+    });
+    expect(
+      blocked.steps(task.id).find((step) => step.name === 'collect_marketplace:etsy'),
+    ).toMatchObject({ status: 'completed' });
+    expect(
+      blocked.steps(task.id).find((step) => step.name === 'collect_marketplace:temu'),
+    ).toMatchObject({ status: 'blocked' });
+
+    await blocked.retry(task.id);
+    await blocked.whenIdle(task.id);
+
+    expect(platforms).toEqual(['etsy', 'temu', 'temu']);
+    expect(sends.at(-1)).toMatchObject({
+      platform: 'temu',
+      mode: 'resume',
+      clearAttention: true,
+    });
+    expect(blocked.status(task.id)?.status).toBe('completed');
+  });
+
+  it('schedules retry with nextAttemptAt for transient and rate-limited failures', async () => {
+    const transient = await service.createTask({ goal: 'wall art', platforms: ['etsy'] });
+    service.handleFailure(`${transient.id}::etsy`, {
+      code: 'BROWSER_DISCONNECTED',
+      kind: 'transient',
+      message: 'extension disconnected',
+      stage: 'collect',
+      retryable: true,
+      attempt: 1,
+      platform: 'etsy',
+    });
+    const transientTask = service.status(transient.id);
+    expect(transientTask).toMatchObject({
+      status: 'retry_scheduled',
+      lastFailure: { code: 'BROWSER_DISCONNECTED', kind: 'transient' },
+    });
+    expect(transientTask?.nextAttemptAt).toBeDefined();
+    expect(
+      service.steps(transient.id).find((step) => step.name === 'collect_marketplace:etsy'),
+    ).toMatchObject({ status: 'retry_scheduled', errorCode: 'BROWSER_DISCONNECTED' });
+
+    const limited = await service.createTask({ goal: 'wall art', platforms: ['etsy'] });
+    service.handleFailure(`${limited.id}::etsy`, {
+      code: 'RATE_LIMITED',
+      kind: 'rate_limited',
+      message: 'Slow down',
+      stage: 'collect',
+      retryable: true,
+      retryAfterMs: 5_000,
+      attempt: 1,
+      platform: 'etsy',
+    });
+    const limitedTask = service.status(limited.id);
+    expect(limitedTask).toMatchObject({
+      status: 'retry_scheduled',
+      nextAttemptAt: new Date(Date.parse(NOW) + 5_000).toISOString(),
+      lastFailure: { code: 'RATE_LIMITED', kind: 'rate_limited' },
+    });
+  });
+
+  it('normalizes a legacy rate-limited failure into a scheduled retry instead of a terminal failure', async () => {
+    const task = await service.createTask({ goal: 'wall art', platforms: ['etsy'] });
+
+    service.handleFailed(`${task.id}::etsy`, 'Slow down', 'RATE_LIMITED');
+
+    expect(service.status(task.id)).toMatchObject({
+      status: 'retry_scheduled',
+      nextAttemptAt: new Date(Date.parse(NOW) + 15 * 60_000).toISOString(),
+      lastFailure: {
+        code: 'RATE_LIMITED',
+        kind: 'rate_limited',
+        retryable: true,
+        message: 'Slow down',
+      },
+    });
+    expect(
+      service.steps(task.id).find((step) => step.name === 'collect_marketplace:etsy'),
+    ).toMatchObject({ status: 'retry_scheduled', error: 'Slow down', errorCode: 'RATE_LIMITED' });
+  });
+
+  it('retry default resume preserves stored chunks and sends resume mode', async () => {
+    const sends: CollectionTransportRequest[] = [];
+    const sendTask = vi.fn(async (request: CollectionTransportRequest) => {
+      sends.push(request);
+      return { taskId: request.taskId ?? 'ext', chunkCount: 0 };
+    });
+    const retrying = new CollectionService({
+      database: handle,
+      transport: { sendTask },
+      now: () => new Date(NOW),
+      createId: createIds('resume'),
+    });
+    const task = await retrying.createTask({ goal: 'wall art', platforms: ['etsy'] });
+    new CollectionChunkRepository(handle.db).save({
+      id: 'chunk-resume',
+      taskId: `${task.id}::etsy`,
+      pageIndex: 0,
+      chunkIndex: 0,
+      payload: payload({ taskId: `${task.id}::etsy` }),
+    });
+    retrying.handleFailure(`${task.id}::etsy`, {
+      code: 'CAPTCHA',
+      kind: 'needs_user',
+      message: 'Solve the captcha',
+      stage: 'collect',
+      retryable: false,
+      attempt: 1,
+      platform: 'etsy',
+    });
+    expect(retrying.status(task.id)?.status).toBe('blocked');
+    expect(retrying.getStoredResultCount(task.id)).toBe(1);
+
+    await retrying.retry(task.id);
+    expect(retrying.getStoredResultCount(task.id)).toBe(1);
+    await retrying.whenIdle(task.id);
+
+    expect(sends.at(-1)).toMatchObject({ platform: 'etsy', mode: 'resume' });
+    expect(sends.at(-1)?.rerun).toBeUndefined();
+    expect(retrying.getStoredResultCount(task.id)).toBe(1);
+    expect(retrying.status(task.id)?.status).toBe('completed');
+  });
+
+  it('retry rerun purges chunks for retried platforms and preserves completed siblings', async () => {
+    const platforms: string[] = [];
+    const sends: CollectionTransportRequest[] = [];
+    const sendTask = vi.fn(async (request: CollectionTransportRequest) => {
+      platforms.push(request.platform);
+      sends.push(request);
+      if (request.platform === 'temu' && sends.filter((entry) => entry.platform === 'temu').length === 1) {
+        throw new AppError('CAPTCHA', 'Solve the captcha');
+      }
+      return { taskId: request.taskId ?? 'ext', chunkCount: 0 };
+    });
+    const retrying = new CollectionService({
+      database: handle,
+      transport: { sendTask },
+      now: () => new Date(NOW),
+      createId: createIds('rerun'),
+    });
+    const task = await retrying.createTask({ goal: 'wall art', platforms: ['etsy', 'temu'] });
+    const chunks = new CollectionChunkRepository(handle.db);
+    chunks.save({
+      id: 'chunk-etsy',
+      taskId: `${task.id}::etsy`,
+      pageIndex: 0,
+      chunkIndex: 0,
+      payload: payload({ taskId: `${task.id}::etsy` }),
+    });
+    chunks.save({
+      id: 'chunk-temu',
+      taskId: `${task.id}::temu`,
+      pageIndex: 0,
+      chunkIndex: 0,
+      payload: payload({ taskId: `${task.id}::temu`, platform: 'temu' }),
+    });
+
+    await retrying.start(task.id);
+    await retrying.whenIdle(task.id);
+    expect(retrying.status(task.id)?.status).toBe('blocked');
+    expect(retrying.getStoredResultCount(task.id)).toBe(2);
+
+    await retrying.retry(task.id, { mode: 'rerun' });
+    expect(retrying.getStoredResultCount(task.id)).toBe(1);
+    await retrying.whenIdle(task.id);
+
+    expect(platforms).toEqual(['etsy', 'temu', 'temu']);
+    expect(sends.at(-1)).toMatchObject({
+      platform: 'temu',
+      mode: 'rerun',
+      rerun: true,
+    });
+    expect(
+      retrying.steps(task.id).find((step) => step.name === 'collect_marketplace:etsy'),
+    ).toMatchObject({ status: 'completed', retryCount: 0 });
+    expect(
+      retrying.steps(task.id).find((step) => step.name === 'collect_marketplace:temu'),
+    ).toMatchObject({ status: 'completed', retryCount: 1 });
+    expect(retrying.status(task.id)?.status).toBe('completed');
+  });
+
+  it('retryWaitingTasks still resumes waiting_for_browser tasks', async () => {
+    const sendTask = vi.fn(async (request: CollectionTransportRequest) => ({
+      taskId: request.taskId ?? 'ext',
+      chunkCount: 0,
+    }));
+    const waiting = new CollectionService({
+      database: handle,
+      transport: { sendTask },
+      now: () => new Date(NOW),
+      createId: createIds('waiting'),
+    });
+    const task = await waiting.createTask({ goal: 'wall art', platforms: ['etsy'] });
+    const store = new SqliteTaskStore(handle.db);
+    store.updateTask(task.id, { status: 'running' });
+    store.updateTask(task.id, { status: 'waiting_for_browser' });
+
+    expect(await waiting.retryWaitingTasks()).toContain(task.id);
+    await waiting.whenIdle(task.id);
+
+    expect(sendTask).toHaveBeenCalledTimes(1);
+    expect(waiting.status(task.id)?.status).toBe('completed');
   });
 
   it('stores raw chunks after cancellation without writing marketplace rows', async () => {
@@ -673,11 +993,14 @@ describe('CollectionService', () => {
     );
   });
 
-  it('parks retryable disconnects as waiting_for_browser and resumes on reconnect', async () => {
+  it('schedules transient disconnects for automatic retry and requeues when due', async () => {
     let attempts = 0;
+    let current = new Date(NOW);
+    const sends: CollectionTransportRequest[] = [];
     const transport: CollectionTransport = {
-      sendTask: vi.fn(async () => {
+      sendTask: vi.fn(async (request: CollectionTransportRequest) => {
         attempts += 1;
+        sends.push(request);
         if (attempts === 1) {
           throw new AppError('BROWSER_DISCONNECTED', 'extension client disconnected', {
             retryable: true,
@@ -689,7 +1012,7 @@ describe('CollectionService', () => {
     const resilient = new CollectionService({
       database: handle,
       transport,
-      now: () => new Date(NOW),
+      now: () => current,
       createId: createIds('resilient'),
     });
     const task = await resilient.createTask({ goal: 'wall art', platforms: ['etsy'] });
@@ -697,15 +1020,26 @@ describe('CollectionService', () => {
     await resilient.start(task.id);
     await resilient.whenIdle(task.id);
 
-    expect(resilient.status(task.id)?.status).toBe('waiting_for_browser');
+    const scheduled = resilient.status(task.id);
+    expect(scheduled).toMatchObject({
+      status: 'retry_scheduled',
+      lastFailure: { code: 'BROWSER_DISCONNECTED', kind: 'transient' },
+    });
+    expect(scheduled?.nextAttemptAt).toBeDefined();
     expect(
       resilient.steps(task.id).find((step) => step.name === 'collect_marketplace:etsy'),
-    ).toMatchObject({ status: 'waiting_for_browser' });
+    ).toMatchObject({ status: 'retry_scheduled' });
 
-    await resilient.retryWaitingTasks();
+    // Not due yet: requeue does nothing.
+    expect(await resilient.requeueRetryTasks()).toEqual([]);
+
+    current = new Date(Date.parse(scheduled?.nextAttemptAt ?? NOW) + 1);
+    expect(await resilient.requeueRetryTasks()).toEqual([task.id]);
     await resilient.whenIdle(task.id);
 
     expect(attempts).toBe(2);
+    expect(sends[1]).toMatchObject({ mode: 'resume' });
+    expect(sends[1]?.rerun).toBeUndefined();
     expect(resilient.status(task.id)?.status).toBe('completed');
   });
 
@@ -739,7 +1073,7 @@ describe('CollectionService', () => {
     expect(idle).toBe(true);
   });
 
-  it('pauses interrupted running tasks and requeues their steps on recovery', async () => {
+  it('schedules interrupted running tasks for retry on recovery', async () => {
     let release: () => void = () => undefined;
     const gate = new Promise<void>((resolve) => {
       release = resolve;
@@ -763,7 +1097,11 @@ describe('CollectionService', () => {
     const recovered = stalled.recoverInterruptedTasks();
 
     expect(recovered).toContain(task.id);
-    expect(stalled.status(task.id)?.status).toBe('paused');
+    expect(stalled.status(task.id)).toMatchObject({
+      status: 'retry_scheduled',
+      lastFailure: { code: 'BROWSER_DISCONNECTED', kind: 'transient' },
+    });
+    expect(stalled.status(task.id)?.nextAttemptAt).toBeDefined();
     expect(
       stalled.steps(task.id).find((step) => step.name === 'collect_marketplace:etsy'),
     ).toMatchObject({ status: 'pending' });

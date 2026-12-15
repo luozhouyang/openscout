@@ -29,7 +29,10 @@ export function createResearchControlIpcHandlers(
     'research.pause': async (input) => research.pause(input.id),
     'research.resume': async (input) => research.resume(input.id),
     'research.cancel': async (input) => research.cancel(input.id),
-    'research.retry': async (input) => research.retry(input.id),
+    'research.retry': async (input) =>
+      input.mode === undefined
+        ? research.retry(input.id)
+        : research.retry(input.id, { mode: input.mode }),
     'research.rerunStep': async (input) => research.rerunStep(input.taskId, input.stepId),
   };
 }

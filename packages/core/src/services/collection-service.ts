@@ -4,6 +4,7 @@ import type {
   CollectPlatform,
   CollectResultPayload,
   CollectionEvent,
+  CollectionFailure,
   QuickCollectPayload,
   ResearchTask,
   ResearchTaskInput,
@@ -33,16 +34,31 @@ import {
   ListingRepository,
   MatchRepository,
   ObservationRepository,
+  ResearchTaskEventRepository,
   SellerRepository,
   reviews,
   type DatabaseHandle,
 } from '@product-scout/database';
 import { AppError, newId } from '@product-scout/shared';
-import { SqliteTaskStore, type TaskStore } from '@product-scout/task-engine';
+import {
+  canTransition,
+  decideTaskRetry,
+  SqliteTaskStore,
+  toCollectionFailure,
+  type TaskRetryDecision,
+  type TaskStore,
+  type UpdateStepInput,
+} from '@product-scout/task-engine';
 
 import type { EventBus } from '../events/event-bus.ts';
 import type { RecordSearchSnapshotInput } from './keyword-service.ts';
 import type { CollectedReviewBatch } from './review-analysis-service.ts';
+import {
+  CollectionTaskReporter,
+  redactTaskMessage,
+  sanitizeCollectionFailure,
+} from './collection-task-reporter.ts';
+import { deriveCollectionOutcome } from './collection-task-outcome.ts';
 
 /**
  * Collection task orchestration shared by the Electron main process and tests.
@@ -94,6 +110,8 @@ export class CollectionServiceError extends Error {
   }
 }
 
+export type CollectionTaskMode = 'start' | 'resume' | 'rerun';
+
 export interface CollectionTransportRequest {
   taskId?: string;
   platform: CollectPlatform;
@@ -102,11 +120,17 @@ export interface CollectionTransportRequest {
   url: string;
   maxItems?: number;
   checkpoint?: string;
-  /** Set only by `rerunStep`; terminal extension tasks reject unmarked re-accepts. */
+  /** Delivery semantic understood by the extension dispatcher. */
+  mode?: CollectionTaskMode;
+  /** Stable id echoed on task.accepted / task.failed for this delivery. */
+  attemptId?: string;
+  /** Desktop-side lease duration for heartbeat expiry. */
+  leaseMs?: number;
+  /** Set only by `rerunStep` / rerun retry; terminal extension tasks reject unmarked re-accepts. */
   rerun?: boolean;
   /**
-   * Set only by `retry` after the user handled a platform block; the
-   * extension clears its persisted captcha/403 pause before collecting.
+   * Set only when retrying a blocked platform after the user handled the
+   * platform block; the extension clears its persisted captcha/403 pause.
    */
   clearAttention?: boolean;
 }
@@ -114,6 +138,20 @@ export interface CollectionTransportRequest {
 export interface CollectionTransportResult {
   taskId: string;
   chunkCount: number;
+}
+
+/** Acceptance envelope returned by a non-blocking extension transport. */
+export interface CollectionTaskDispatchResult {
+  taskId: string;
+  attemptId: string;
+  acceptedAt: string;
+}
+
+export interface CollectionRetryOptions {
+  /** Default resume preserves the extension checkpoint and stored chunks. */
+  mode?: 'resume' | 'rerun';
+  /** Optional injected attempt override (kept internal for tests). */
+  attemptId?: string;
 }
 
 export type CollectionControlAction = 'pause' | 'resume' | 'cancel';
@@ -128,7 +166,16 @@ export interface CollectionControlRequest {
 
 /** Narrow interface implemented by the desktop `ExtensionGateway`. */
 export interface CollectionTransport {
+  /**
+   * Legacy completion-oriented delivery. When `dispatchTask` is absent the
+   * service still awaits `sendTask` and marks the step complete on resolve.
+   */
   sendTask(request: CollectionTransportRequest): Promise<CollectionTransportResult>;
+  /**
+   * Non-blocking dispatch: resolves when the extension acknowledges the task
+   * (`task.accepted`); completion/failure arrives later as events.
+   */
+  dispatchTask?(request: CollectionTransportRequest): Promise<CollectionTaskDispatchResult>;
   /**
    * Optional control channel. When absent, lifecycle intent is still persisted
    * locally and the next `sendTask`/extension recovery reconciles it.
@@ -162,6 +209,10 @@ export interface CollectionServiceOptions {
   database: DatabaseHandle;
   /** Defaults to a `SqliteTaskStore` over `database`. */
   taskStore?: TaskStore;
+  /** Defaults to a `ResearchTaskEventRepository` over `database`. */
+  taskEvents?: ResearchTaskEventRepository;
+  /** Defaults to a reporter wired to the store/event repository above. */
+  reporter?: CollectionTaskReporter;
   events?: EventBus;
   /**
    * Called after a search task chunk commits, so the product side can group
@@ -192,6 +243,7 @@ export interface CollectionServiceOptions {
 
 const EXTENSION_TASK_SEPARATOR = '::';
 const COLLECT_STEP_PREFIX = 'collect_marketplace:';
+const DEFAULT_LEASE_MS = 60_000;
 const NORMALIZE_STEP = 'normalize';
 const PERSIST_STEP = 'persist';
 const SUPPORTED_PLATFORMS: ReadonlySet<string> = new Set(COLLECT_PLATFORMS);
@@ -202,16 +254,6 @@ const TERMINAL_STATUSES: ReadonlySet<TaskStatus> = new Set([
   'failed',
   'cancelled',
 ]);
-
-function isRetryableError(error: unknown): boolean {
-  if (error instanceof AppError) {
-    return error.retryable;
-  }
-  if (typeof error === 'object' && error !== null && 'retryable' in error) {
-    return (error as { retryable?: unknown }).retryable === true;
-  }
-  return false;
-}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -557,8 +599,15 @@ export class CollectionService {
   private readonly now: () => Date;
   private readonly createId: () => string;
   private readonly chunks: CollectionChunkRepository;
+  private readonly reporter: CollectionTaskReporter;
   /** Steps whose next dispatch must also clear the extension's platform pause. */
   private readonly attentionRetries = new Set<string>();
+  /** Steps whose next dispatch should resume from the extension checkpoint. */
+  private readonly resumeSteps = new Set<string>();
+  /** Steps whose next dispatch is an explicit full rerun. */
+  private readonly rerunSteps = new Set<string>();
+  /** Wake-up timers for `retry_scheduled` task due times. */
+  private readonly retryTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly inFlight = new Map<string, Promise<void>>();
   private readonly inFlightChunks = new Map<string, Promise<void>>();
   private ingestionQueue: Promise<unknown> = Promise.resolve();
@@ -583,6 +632,16 @@ export class CollectionService {
     this.now = options.now ?? (() => new Date());
     this.createId = options.createId ?? newId;
     this.chunks = new CollectionChunkRepository(options.database.db);
+    const taskEvents = options.taskEvents ?? new ResearchTaskEventRepository(options.database.db);
+    this.reporter =
+      options.reporter ??
+      new CollectionTaskReporter({
+        tasks: this.taskStore,
+        taskEvents,
+        ...(this.bus === undefined ? {} : { events: this.bus }),
+        now: this.now,
+        createId: this.createId,
+      });
   }
 
   get events(): EventBus | undefined {
@@ -650,6 +709,14 @@ export class CollectionService {
       });
     }
 
+    this.reporter.append(taskId, {
+      at: createdAt,
+      level: 'info',
+      type: 'created',
+      message: 'Task created',
+      stage: 'created',
+      data: { platforms },
+    });
     this.emitTaskUpdated(task);
     return task;
   }
@@ -681,11 +748,18 @@ export class CollectionService {
     }
 
     const startedAt = task.startedAt ?? this.timestamp();
+    this.clearRetryTimer(taskId);
     const updated =
-      task.status === 'running' ? task : this.updateTask(taskId, { status: 'running', startedAt });
+      task.status === 'running'
+        ? task
+        : this.updateTask(taskId, {
+            status: 'running',
+            startedAt,
+            ...(task.nextAttemptAt === undefined ? {} : { nextAttemptAt: null }),
+          });
 
     this.emitTaskUpdated(updated);
-    this.emitProgress(taskId, 0, 'Collecting marketplace pages');
+    this.emitProgress(taskId, updated.progress, 'Collecting marketplace pages');
     this.ensureDispatch(taskId);
 
     return updated;
@@ -694,7 +768,8 @@ export class CollectionService {
   /**
    * Re-dispatches tasks parked in `waiting_for_browser` after the browser extension
    * reconnects. Extension task ids are stable, so re-sending is idempotent on
-   * the extension side.
+   * the extension side. Also requeues `retry_scheduled` tasks whose due time
+   * has arrived.
    */
   async retryWaitingTasks(): Promise<string[]> {
     if (this.transport === undefined) {
@@ -707,9 +782,17 @@ export class CollectionService {
         continue;
       }
 
+      this.clearRetryTimer(task.id);
       const updated = this.updateTask(task.id, {
         status: 'running',
         startedAt: task.startedAt ?? this.timestamp(),
+        ...(task.nextAttemptAt === undefined ? {} : { nextAttemptAt: null }),
+      });
+      this.reporter.append(task.id, {
+        level: 'info',
+        type: 'resumed',
+        message: 'Browser reconnected; resuming collection',
+        stage: 'browser',
       });
       this.emitTaskUpdated(updated);
       this.emitProgress(task.id, updated.progress, 'Browser reconnected; resuming collection');
@@ -717,17 +800,92 @@ export class CollectionService {
       resumed.push(task.id);
     }
 
-    return resumed;
+    const retried = await this.requeueRetryTasks();
+    return [...new Set([...resumed, ...retried])];
   }
 
   /**
-   * Startup reconciliation. A task left `running` by a crash is paused and its
-   * running steps are requeued through the task engine, so the UI never shows
-   * a ghost running task. `waiting_for_browser` tasks are retried on the first
-   * extension envelope instead of being failed.
+   * Transitions due `retry_scheduled` tasks (or running tasks with a scheduled
+   * platform retry) back to running and dispatches only the due platforms.
+   * Safe to call on startup, on extension reconnect and from timers.
+   */
+  async requeueRetryTasks(): Promise<string[]> {
+    if (this.transport === undefined) {
+      return [];
+    }
+
+    const nowMs = this.now().getTime();
+    const requeued: string[] = [];
+    for (const task of this.taskStore.listRunnableTasks(1_000)) {
+      if (isSessionTaskId(task.id)) {
+        continue;
+      }
+      if (task.status !== 'retry_scheduled' && task.status !== 'running') {
+        continue;
+      }
+
+      const steps = this.taskStore.listSteps(task.id);
+      const retrySteps = steps.filter(
+        (step) => step.name.startsWith(COLLECT_STEP_PREFIX) && step.status === 'retry_scheduled',
+      );
+      if (task.status === 'running' && retrySteps.length === 0) {
+        continue;
+      }
+
+      if (task.nextAttemptAt !== undefined) {
+        const dueAt = Date.parse(task.nextAttemptAt);
+        if (Number.isFinite(dueAt) && dueAt > nowMs) {
+          continue;
+        }
+      }
+
+      const candidates =
+        retrySteps.length > 0
+          ? retrySteps
+          : steps.filter(
+              (step) =>
+                step.name.startsWith(COLLECT_STEP_PREFIX) &&
+                (step.status === 'pending' || step.status === 'waiting_for_browser'),
+            );
+      if (candidates.length === 0) {
+        continue;
+      }
+
+      this.clearRetryTimer(task.id);
+      for (const step of candidates) {
+        if (step.status === 'retry_scheduled') {
+          // Step retry_scheduled -> pending is an administrative reset; the
+          // task state machine has no such edge for steps.
+          this.database.sqlite
+            .prepare(
+              `UPDATE research_task_steps
+                  SET status = 'pending',
+                      started_at = NULL,
+                      completed_at = NULL
+                WHERE id = ? AND status = 'retry_scheduled'`,
+            )
+            .run(step.id);
+        }
+        this.resumeSteps.add(step.id);
+      }
+
+      this.reporter.clearFailure(task.id, 'running');
+      this.ensureDispatch(task.id);
+      requeued.push(task.id);
+    }
+
+    return requeued;
+  }
+
+  /**
+   * Startup reconciliation. A task left `running` by a crash has its running
+   * steps requeued and is moved to `retry_scheduled` so transient
+   * interruptions recover automatically instead of requiring a manual resume.
+   * `waiting_for_browser` tasks are retried on the first extension envelope
+   * instead of being failed.
    */
   recoverInterruptedTasks(): string[] {
-    const paused: string[] = [];
+    const recoveredTasks: string[] = [];
 
     for (const task of this.taskStore.listRunnableTasks(1_000)) {
       // A session is driven by user browsing and extension batches, not by a
@@ -737,20 +895,51 @@ export class CollectionService {
         continue;
       }
 
-      const recovered = this.taskStore.recoverTask(task.id);
+      const recovered = this.taskStore.recoverTask(task.id, {
+        scheduleRetry: true,
+        now: this.now(),
+      });
       const updated = this.taskStore.getTask(task.id);
-      if (recovered.paused && updated !== undefined) {
+      if (updated === undefined) {
+        continue;
+      }
+
+      if (updated.status === 'retry_scheduled') {
+        for (const stepId of recovered.requeuedStepIds) {
+          this.resumeSteps.add(stepId);
+        }
+        const attempt = (task.attemptCount ?? 0) + 1;
+        const nextAttemptAt =
+          updated.nextAttemptAt ?? new Date(this.now().getTime() + 1_000).toISOString();
+        const baseFailure: CollectionFailure = task.lastFailure ?? {
+          code: 'BROWSER_DISCONNECTED',
+          kind: 'transient',
+          message: 'Collection task was interrupted while running',
+          stage: 'recovery',
+          retryable: true,
+          attempt: 1,
+        };
+        const failure: CollectionFailure = {
+          ...baseFailure,
+          attempt: task.lastFailure === undefined
+            ? attempt
+            : Math.max(1, baseFailure.attempt, task.attemptCount ?? 0),
+        };
+        this.reporter.markRetryScheduled(task.id, failure, nextAttemptAt);
+        this.scheduleRetryTimer(task.id, nextAttemptAt);
+        recoveredTasks.push(task.id);
+      } else if (recovered.paused) {
         this.emitTaskUpdated(updated);
         this.emitProgress(
           task.id,
           updated.progress,
           'Recovered an interrupted collection task; resume when ready',
         );
-        paused.push(task.id);
+        recoveredTasks.push(task.id);
       }
     }
 
-    return paused;
+    return recoveredTasks;
   }
 
   /** Resolves when the background dispatch loop for a task has settled. */
@@ -774,7 +963,12 @@ export class CollectionService {
     if (task.status === 'paused') {
       return task;
     }
-    if (task.status !== 'running' && task.status !== 'waiting_for_browser') {
+    if (
+      task.status !== 'running' &&
+      task.status !== 'waiting_for_browser' &&
+      task.status !== 'retry_scheduled' &&
+      task.status !== 'blocked'
+    ) {
       throw new AppError(
         'INVALID_INPUT',
         `cannot pause a task in status ${task.status}; cancel a queued task instead`,
@@ -783,7 +977,14 @@ export class CollectionService {
 
     // Persist intent first so a crash before the envelope is delivered still
     // leaves the task paused and resumable.
+    this.clearRetryTimer(taskId);
     const paused = this.updateTask(taskId, { status: 'paused' });
+    this.reporter.append(taskId, {
+      level: 'info',
+      type: 'progress',
+      message: 'Collection paused',
+      stage: 'pause',
+    });
     this.emitTaskUpdated(paused);
     this.emitProgress(taskId, paused.progress, 'Collection paused');
     await this.sendControls(taskId, 'pause');
@@ -811,12 +1012,13 @@ export class CollectionService {
       );
     }
 
-    const resumed = this.updateTask(taskId, {
-      status: 'running',
-      startedAt: task.startedAt ?? this.timestamp(),
-    });
-    this.emitTaskUpdated(resumed);
-    this.emitProgress(taskId, resumed.progress, 'Collection resumed from checkpoint');
+    this.clearRetryTimer(taskId);
+    const resumed =
+      this.reporter.clearFailure(taskId, 'running') ??
+      this.updateTask(taskId, {
+        status: 'running',
+        startedAt: task.startedAt ?? this.timestamp(),
+      });
     // The extension's persisted cursor is authoritative and fresher than any
     // desktop copy (it commits before/after every page), so no checkpoint is
     // forced from here; `collect.resume` lets the extension continue from it.
@@ -834,10 +1036,13 @@ export class CollectionService {
     // Capture the platforms before their steps become terminal; the extension
     // must receive collect.cancel even though the local rows are cancelled.
     const platforms = this.activeCollectPlatforms(taskId);
-    const cancelled = this.updateTask(taskId, {
-      status: 'cancelled',
-      completedAt: this.timestamp(),
-    });
+    this.clearRetryTimer(taskId);
+    const cancelled =
+      this.reporter.clearFailure(taskId, 'cancelled') ??
+      this.updateTask(taskId, {
+        status: 'cancelled',
+        completedAt: this.timestamp(),
+      });
     for (const step of this.taskStore.listSteps(taskId)) {
       if (!TERMINAL_STATUSES.has(step.status)) {
         this.taskStore.updateStep(step.id, {
@@ -847,8 +1052,6 @@ export class CollectionService {
       }
     }
 
-    this.emitTaskUpdated(cancelled);
-    this.emitProgress(taskId, cancelled.progress, 'Collection cancelled');
     await this.sendControls(taskId, 'cancel', platforms);
     return cancelled;
   }
@@ -899,6 +1102,7 @@ export class CollectionService {
     }
 
     const now = this.timestamp();
+    this.clearRetryTimer(taskId);
     if (TERMINAL_STATUSES.has(task.status)) {
       this.database.sqlite
         .prepare(
@@ -909,9 +1113,9 @@ export class CollectionService {
             WHERE id = ?`,
         )
         .run(now, taskId);
-    } else if (task.status === 'paused') {
-      this.updateTask(taskId, { status: 'running', startedAt: task.startedAt ?? now });
     }
+    this.reporter.clearFailure(taskId, 'running');
+    this.updateTask(taskId, { attemptCount: 0 });
 
     this.database.sqlite
       .prepare(
@@ -920,6 +1124,8 @@ export class CollectionService {
                 started_at = NULL,
                 completed_at = NULL,
                 error = NULL,
+                error_code = NULL,
+                failure_json = NULL,
                 output_json = NULL,
                 retry_count = retry_count + 1
           WHERE id = ? AND status IN ('failed', 'completed')`,
@@ -929,13 +1135,11 @@ export class CollectionService {
     if (isCollectStep) {
       const platform = step.name.slice(COLLECT_STEP_PREFIX.length);
       this.chunks.purgeByTask(extensionTaskId(taskId, platform));
+      this.rerunSteps.add(stepId);
+      this.resumeSteps.delete(stepId);
     }
 
-    const updatedTask = this.taskStore.getTask(taskId);
-    if (updatedTask !== undefined) {
-      this.emitTaskUpdated(updatedTask);
-      this.emitProgress(taskId, updatedTask.progress, `Rerunning step ${step.name}`);
-    }
+    this.reporter.progress(taskId, `Rerunning step ${step.name}`, step.name);
     this.ensureDispatch(taskId);
 
     const rerun = this.taskStore.listSteps(taskId).find((candidate) => candidate.id === stepId);
@@ -946,16 +1150,15 @@ export class CollectionService {
   }
 
   /**
-   * Restarts the failed collection steps of a failed task after the user
-   * handled a captcha or access block in the browser.
+   * Retries failed / blocked / retry_scheduled / waiting_for_browser tasks.
    *
-   * The next `collect.task` carries `clearAttention`, so the extension clears
-   * its persisted pause for that platform before opening a page. Completed
-   * steps are preserved; raw chunks for the retried platforms are purged so a
-   * replay cannot mix runs. A failed task with no failed collection step (for
-   * example a normalize failure) is not retryable here.
+   * Default `resume` preserves the extension checkpoint and stored chunks;
+   * only an explicit `rerun` purges chunks for the retried platforms. Completed
+   * sibling platform steps are never rerun. A blocked platform state adds
+   * `clearAttention` to the next `collect.task` so the extension clears its
+   * persisted captcha/403 pause before collecting.
    */
-  async retry(taskId: string): Promise<ResearchTask> {
+  async retry(taskId: string, options: CollectionRetryOptions = {}): Promise<ResearchTask> {
     const task = this.requireTask(taskId);
     if (isSessionTaskId(taskId)) {
       throw new AppError(
@@ -963,7 +1166,13 @@ export class CollectionService {
         'session captures cannot be retried; start a new capture instead',
       );
     }
-    if (task.status !== 'failed') {
+    const retryableTaskStatuses: ReadonlySet<TaskStatus> = new Set([
+      'failed',
+      'blocked',
+      'retry_scheduled',
+      'waiting_for_browser',
+    ]);
+    if (!retryableTaskStatuses.has(task.status)) {
       throw new AppError('INVALID_INPUT', `cannot retry a ${task.status} research task`);
     }
     if (this.inFlight.has(taskId)) {
@@ -973,27 +1182,53 @@ export class CollectionService {
       );
     }
 
-    const failedCollectSteps = this.taskStore
+    const mode = options.mode ?? 'resume';
+    if (mode !== 'resume' && mode !== 'rerun') {
+      throw new AppError('INVALID_INPUT', `unsupported retry mode: ${String(mode)}`);
+    }
+
+    const retryableStepStatuses: ReadonlySet<TaskStatus> = new Set([
+      'failed',
+      'blocked',
+      'retry_scheduled',
+      'waiting_for_browser',
+    ]);
+    const collectSteps = this.taskStore
       .listSteps(taskId)
-      .filter((step) => step.name.startsWith(COLLECT_STEP_PREFIX) && step.status === 'failed');
-    if (failedCollectSteps.length === 0) {
-      throw new AppError('INVALID_INPUT', 'the task has no failed collection step to retry');
+      .filter((step) => step.name.startsWith(COLLECT_STEP_PREFIX));
+    const retryableSteps = collectSteps.filter(
+      (step) =>
+        retryableStepStatuses.has(step.status) ||
+        (task.status === 'retry_scheduled' && step.status === 'pending'),
+    );
+    if (retryableSteps.length === 0) {
+      throw new AppError(
+        'INVALID_INPUT',
+        'the task has no failed, blocked, scheduled or waiting collection step to retry',
+      );
     }
 
     const now = this.timestamp();
-    // The task state machine deliberately has no terminal -> running edge, so
-    // the same administrative SQL path as `rerunStep` is used.
-    this.database.sqlite
-      .prepare(
-        `UPDATE research_tasks
-            SET status = 'running',
-                completed_at = NULL,
-                started_at = COALESCE(started_at, ?)
-          WHERE id = ?`,
-      )
-      .run(now, taskId);
+    this.clearRetryTimer(taskId);
 
-    for (const step of failedCollectSteps) {
+    // Terminal failed tasks have no state-machine edge back to running; use
+    // the same administrative SQL path as `rerunStep`. Non-terminal statuses
+    // go through the reporter's legal state-machine transition.
+    if (task.status === 'failed') {
+      this.database.sqlite
+        .prepare(
+          `UPDATE research_tasks
+              SET status = 'running',
+                  completed_at = NULL,
+                  started_at = COALESCE(started_at, ?)
+            WHERE id = ?`,
+        )
+        .run(now, taskId);
+    }
+    this.reporter.clearFailure(taskId, 'running');
+    this.updateTask(taskId, { attemptCount: 0 });
+
+    for (const step of retryableSteps) {
       this.database.sqlite
         .prepare(
           `UPDATE research_task_steps
@@ -1001,24 +1236,45 @@ export class CollectionService {
                   started_at = NULL,
                   completed_at = NULL,
                   error = NULL,
+                  error_code = NULL,
+                  failure_json = NULL,
                   output_json = NULL,
                   retry_count = retry_count + 1
-            WHERE id = ? AND status = 'failed'`,
+            WHERE id = ? AND status IN ('failed', 'blocked', 'retry_scheduled', 'waiting_for_browser', 'pending')`,
         )
         .run(step.id);
-      this.attentionRetries.add(step.id);
-      const platform = step.name.slice(COLLECT_STEP_PREFIX.length);
-      this.chunks.purgeByTask(extensionTaskId(taskId, platform));
+
+      if (task.status === 'blocked' || step.status === 'blocked') {
+        this.attentionRetries.add(step.id);
+      }
+      if (mode === 'rerun') {
+        const platform = step.name.slice(COLLECT_STEP_PREFIX.length);
+        this.chunks.purgeByTask(extensionTaskId(taskId, platform));
+        this.rerunSteps.add(step.id);
+        this.resumeSteps.delete(step.id);
+      } else {
+        this.resumeSteps.add(step.id);
+        this.rerunSteps.delete(step.id);
+      }
     }
 
-    const updated = this.taskStore.getTask(taskId);
+    const message =
+      mode === 'rerun'
+        ? 'Rerunning collection from start'
+        : task.status === 'blocked'
+          ? 'Retrying after the platform block was handled'
+          : 'Retrying collection from checkpoint';
+    const updated = this.reporter.progress(taskId, message, 'retry');
     if (updated === undefined) {
       throw new AppError('INTERNAL_ERROR', `research task disappeared after retry: ${taskId}`);
     }
-    this.emitTaskUpdated(updated);
-    this.emitProgress(taskId, updated.progress, 'Retrying after the platform block was handled');
     this.ensureDispatch(taskId);
     return updated;
+  }
+
+  /** Next scheduled automatic retry time for a task, when one is pending. */
+  retryDueAt(taskId: string): string | undefined {
+    return this.taskStore.getTask(taskId)?.nextAttemptAt;
   }
 
   status(taskId: string): ResearchTask | undefined {
@@ -1463,13 +1719,23 @@ export class CollectionService {
         : items.length;
     const warnings = isSellerChunk ? [...sellerWarnings, ...pipelineResult.warnings] : [];
     const progress = this.progressFor(task, result);
+    const message = collectedMessage(result.action, collected, warnings);
     const updated = this.updateTask(researchTaskId, { progress });
+    this.reporter.append(researchTaskId, {
+      level: 'info',
+      type: 'page_committed',
+      message,
+      stage: result.platform,
+      pageIndex,
+      url: result.pageUrl,
+      data: {
+        platform: result.platform,
+        chunkIndex,
+        records: collected,
+      },
+    });
     this.emitTaskUpdated(updated);
-    this.emitProgress(
-      researchTaskId,
-      progress,
-      collectedMessage(result.action, collected, warnings),
-    );
+    this.emitProgress(researchTaskId, progress, message);
   }
 
   private notifyReviewsIngested(
@@ -1613,55 +1879,94 @@ export class CollectionService {
     const researchTaskId = researchTaskIdOf(extensionTask);
     const platform = platformOfExtensionTask(extensionTask) ?? 'unknown';
     const task = this.ensureRunning(researchTaskId);
-    if (task === undefined) {
+    if (task === undefined || task.status === 'paused') {
       return;
     }
 
     const step = this.taskStore
       .listSteps(researchTaskId)
       .find((candidate) => candidate.name === `${COLLECT_STEP_PREFIX}${platform}`);
-    if (step !== undefined && !TERMINAL_STATUSES.has(step.status)) {
+    if (step === undefined) {
+      return;
+    }
+    if (!TERMINAL_STATUSES.has(step.status)) {
       this.markStepRunning(step);
-      this.taskStore.updateStep(step.id, {
-        status: 'completed',
-        completedAt: this.timestamp(),
-      });
+      this.transitionStep(step.id, 'completed', { completedAt: this.timestamp() });
     }
 
-    this.finalizeIfCollected(researchTaskId);
+    this.reconcileTaskOutcome(researchTaskId);
   }
 
-  /** Handles a `task.failed` event from the extension. */
-  handleFailed(extensionTask: string, error: string): void {
+  /**
+   * Handles a structured `task.failed` event (or a dispatch rejection) for one
+   * platform-scoped extension task. The retry policy decides between blocked,
+   * scheduled auto-retry and terminal failure; sibling platforms are untouched.
+   */
+  handleFailure(extensionTask: string, failure: CollectionFailure): void {
     const researchTaskId = researchTaskIdOf(extensionTask);
     const platform = platformOfExtensionTask(extensionTask) ?? 'unknown';
     const task = this.ensureRunning(researchTaskId);
-    if (task === undefined) {
+    if (task === undefined || task.status === 'paused') {
       return;
     }
+
+    const attempt = Math.max(
+      Number.isFinite(failure.attempt) && failure.attempt > 0 ? Math.floor(failure.attempt) : 1,
+      (task.attemptCount ?? 0) + 1,
+    );
+    const effective = sanitizeCollectionFailure({
+      ...failure,
+      stage: failure.stage.length > 0 ? failure.stage : 'collection',
+      attempt,
+      ...(failure.platform === undefined && platform !== 'unknown' ? { platform } : {}),
+    });
+    const decision = decideTaskRetry(effective, { now: this.now() });
 
     const step = this.taskStore
       .listSteps(researchTaskId)
       .find((candidate) => candidate.name === `${COLLECT_STEP_PREFIX}${platform}`);
-    if (step !== undefined && !TERMINAL_STATUSES.has(step.status)) {
-      this.markStepRunning(step);
-      this.taskStore.updateStep(step.id, {
-        status: 'failed',
-        error,
-        completedAt: this.timestamp(),
-      });
+
+    if (step === undefined) {
+      this.applyWholeTaskFailure(researchTaskId, effective, decision);
+      return;
+    }
+    if (TERMINAL_STATUSES.has(step.status)) {
+      return;
     }
 
-    const updated = this.taskStore.getTask(researchTaskId);
-    if (updated !== undefined) {
-      this.emitTaskUpdated(updated);
-      this.emitProgress(researchTaskId, updated.progress, error);
-    }
+    const target: TaskStatus =
+      decision.action === 'blocked'
+        ? 'blocked'
+        : decision.action === 'retry'
+          ? 'retry_scheduled'
+          : 'failed';
+    this.transitionStep(step.id, target, {
+      error: effective.message,
+      errorCode: effective.code,
+      failure: effective,
+      ...(target === 'failed' ? { completedAt: this.timestamp() } : {}),
+    });
 
-    // Do not fail the whole research task while another platform is still
-    // collecting. `finalizeIfCollected` turns the settled task into `partial`
-    // when at least one platform succeeded, preserving its results.
-    this.finalizeIfCollected(researchTaskId);
+    this.reconcileTaskOutcome(researchTaskId, {
+      failure: effective,
+      decision,
+      ...(decision.action === 'retry' ? { nextAttemptAt: decision.nextAttemptAt } : {}),
+    });
+  }
+
+  /**
+   * Legacy adapter for older callers that only send a string error and an
+   * optional error code. Normalizes into the shared failure contract.
+   */
+  handleFailed(extensionTask: string, error: string, errorCode?: string): void {
+    const platform = platformOfExtensionTask(extensionTask);
+    const failure = toCollectionFailure(new Error(error), {
+      code: errorCode ?? 'INTERNAL_ERROR',
+      message: error,
+      stage: 'collection',
+      ...(platform === undefined ? {} : { platform }),
+    });
+    this.handleFailure(extensionTask, failure);
   }
 
   /**
@@ -1734,6 +2039,10 @@ export class CollectionService {
     );
   }
 
+  /**
+   * Dispatches every runnable platform concurrently and independently. One
+   * platform rejection records its own failure and never aborts siblings.
+   */
   private async dispatch(taskId: string): Promise<void> {
     const transport = this.transport;
     if (transport === undefined) {
@@ -1742,94 +2051,192 @@ export class CollectionService {
 
     try {
       const initial = this.taskStore.getTask(taskId);
-      if (initial === undefined || TERMINAL_STATUSES.has(initial.status)) {
+      if (
+        initial === undefined ||
+        TERMINAL_STATUSES.has(initial.status) ||
+        initial.status === 'paused' ||
+        initial.status === 'blocked' ||
+        initial.status === 'retry_scheduled'
+      ) {
         return;
       }
 
-      const collectSteps = this.taskStore
+      const runnable = this.taskStore
         .listSteps(taskId)
-        .filter((step) => step.name.startsWith(COLLECT_STEP_PREFIX));
-
-      for (const step of collectSteps) {
-        const task = this.taskStore.getTask(taskId);
-        if (task === undefined || TERMINAL_STATUSES.has(task.status)) {
-          return;
-        }
-        if (task.status === 'paused') {
-          return;
-        }
-
-        const platform = step.name.slice(COLLECT_STEP_PREFIX.length);
-        const current = this.taskStore
-          .listSteps(taskId)
-          .find((candidate) => candidate.id === step.id);
-        if (current === undefined || TERMINAL_STATUSES.has(current.status)) {
-          continue;
-        }
-        if (current.status === 'pending' || current.status === 'waiting_for_browser') {
-          this.taskStore.updateStep(current.id, {
-            status: 'running',
-            startedAt: this.timestamp(),
-          });
-        }
-
-        try {
-          const mode = task.input.mode ?? 'search';
-          const action =
-            mode === 'reviews' ? 'reviews' : mode === 'link' ? 'listing_detail' : 'search';
-          // Consume the marker before sending so an extension re-dispatch
-          // cannot silently clear a pause the user did not acknowledge again.
-          const clearAttention = this.attentionRetries.delete(current.id);
-          await transport.sendTask({
-            taskId: extensionTaskId(taskId, platform),
-            platform: platform as CollectPlatform,
-            action,
-            ...(mode === 'search' ? { query: task.input.goal } : {}),
-            url:
-              mode === 'search'
-                ? searchUrlFor(platform, task.input.goal)
-                : (task.input.url as string),
-            ...(mode === 'reviews'
-              ? { maxPages: REVIEW_MAX_PAGES, maxItems: REVIEW_MAX_ITEMS }
-              : {}),
-            ...(current.retryCount > 0 ? { rerun: true } : {}),
-            ...(clearAttention ? { clearAttention: true } : {}),
-          });
-        } catch (error) {
-          this.failStep(taskId, current.id, error);
-          return;
-        }
-
-        // Cancellation/failure/pause can happen while the extension is working.
-        // Never complete a step based on a task that is no longer runnable.
-        const latestTask = this.taskStore.getTask(taskId);
-        if (
-          latestTask === undefined ||
-          TERMINAL_STATUSES.has(latestTask.status) ||
-          latestTask.status === 'paused' ||
-          latestTask.status === 'waiting_for_browser'
-        ) {
-          return;
-        }
-
-        const latestStep = this.taskStore
-          .listSteps(taskId)
-          .find((candidate) => candidate.id === current.id);
-        if (latestStep !== undefined && latestStep.status === 'running') {
-          this.taskStore.updateStep(current.id, {
-            status: 'completed',
-            completedAt: this.timestamp(),
-          });
-        }
-        this.finalizeIfCollected(taskId);
+        .filter(
+          (step) =>
+            step.name.startsWith(COLLECT_STEP_PREFIX) &&
+            (step.status === 'pending' || step.status === 'waiting_for_browser'),
+        );
+      if (runnable.length === 0) {
+        return;
       }
+
+      await Promise.allSettled(
+        runnable.map((step) => this.dispatchStep(taskId, step.id, transport)),
+      );
     } catch (error) {
       // Dispatch errors are task failures, not worker crashes.
       try {
-        this.failStep(taskId, '', error);
+        const task = this.taskStore.getTask(taskId);
+        if (task !== undefined && !TERMINAL_STATUSES.has(task.status) && task.status !== 'paused') {
+          const attempt = (task.attemptCount ?? 0) + 1;
+          const failure = sanitizeCollectionFailure(
+            toCollectionFailure(error, { stage: 'dispatch', attempt }),
+          );
+          this.applyWholeTaskFailure(taskId, failure, decideTaskRetry(failure, { now: this.now() }));
+        }
       } catch (persistError) {
         console.error('[collection] failed to record task failure', persistError);
       }
+    }
+  }
+
+  private async dispatchStep(
+    taskId: string,
+    stepId: string,
+    transport: CollectionTransport,
+  ): Promise<void> {
+    const task = this.taskStore.getTask(taskId);
+    if (
+      task === undefined ||
+      TERMINAL_STATUSES.has(task.status) ||
+      task.status === 'paused' ||
+      task.status === 'blocked' ||
+      task.status === 'retry_scheduled'
+    ) {
+      return;
+    }
+
+    const current = this.taskStore
+      .listSteps(taskId)
+      .find((candidate) => candidate.id === stepId);
+    if (current === undefined || TERMINAL_STATUSES.has(current.status)) {
+      return;
+    }
+    if (current.status !== 'pending' && current.status !== 'waiting_for_browser') {
+      return;
+    }
+
+    const platform = current.name.slice(COLLECT_STEP_PREFIX.length);
+    const rerun = this.rerunSteps.delete(current.id);
+    const resumeMarker = rerun
+      ? (this.resumeSteps.delete(current.id), false)
+      : this.resumeSteps.delete(current.id);
+    const deliveryMode: CollectionTaskMode = rerun
+      ? 'rerun'
+      : resumeMarker ||
+          current.retryCount > 0 ||
+          (task.attemptCount ?? 0) > 0 ||
+          current.status === 'waiting_for_browser'
+        ? 'resume'
+        : 'start';
+
+    this.markStepRunning(current);
+
+    const inputMode = task.input.mode ?? 'search';
+    const action: CollectAction =
+      inputMode === 'reviews' ? 'reviews' : inputMode === 'link' ? 'listing_detail' : 'search';
+    // Consume the marker before sending so an extension re-dispatch cannot
+    // silently clear a pause the user did not acknowledge again.
+    const clearAttention = this.attentionRetries.delete(current.id);
+    const attemptId = this.createId();
+    const request: CollectionTransportRequest = {
+      taskId: extensionTaskId(taskId, platform),
+      platform: platform as CollectPlatform,
+      action,
+      ...(inputMode === 'search' ? { query: task.input.goal } : {}),
+      url:
+        inputMode === 'search'
+          ? searchUrlFor(platform, task.input.goal)
+          : (task.input.url as string),
+      ...(inputMode === 'reviews'
+        ? { maxPages: REVIEW_MAX_PAGES, maxItems: REVIEW_MAX_ITEMS }
+        : {}),
+      mode: deliveryMode,
+      attemptId,
+      leaseMs: DEFAULT_LEASE_MS,
+      ...(deliveryMode === 'rerun' ? { rerun: true } : {}),
+      ...(clearAttention ? { clearAttention: true } : {}),
+    };
+
+    if (transport.dispatchTask !== undefined) {
+      try {
+        const accepted = await transport.dispatchTask(request);
+        const latestTask = this.taskStore.getTask(taskId);
+        if (latestTask === undefined || latestTask.status !== 'running') {
+          return;
+        }
+        this.reporter.accepted(
+          taskId,
+          accepted.attemptId || attemptId,
+          accepted.acceptedAt || this.timestamp(),
+        );
+      } catch (error) {
+        this.handleDispatchError(taskId, platform, request.taskId ?? extensionTaskId(taskId, platform), error);
+      }
+      return;
+    }
+
+    try {
+      await transport.sendTask(request);
+    } catch (error) {
+      this.handleDispatchError(taskId, platform, request.taskId ?? extensionTaskId(taskId, platform), error);
+      return;
+    }
+
+    // Cancellation/failure/pause can happen while the extension is working.
+    // Never complete a step based on a task that is no longer runnable.
+    const latestTask = this.taskStore.getTask(taskId);
+    if (latestTask === undefined || latestTask.status !== 'running') {
+      return;
+    }
+
+    const latestStep = this.taskStore
+      .listSteps(taskId)
+      .find((candidate) => candidate.id === current.id);
+    if (latestStep !== undefined && latestStep.status === 'running') {
+      this.transitionStep(latestStep.id, 'completed', { completedAt: this.timestamp() });
+    }
+    this.reconcileTaskOutcome(taskId);
+  }
+
+  private handleDispatchError(
+    taskId: string,
+    platform: string,
+    extensionTask: string,
+    error: unknown,
+  ): void {
+    const task = this.taskStore.getTask(taskId);
+    if (task === undefined || TERMINAL_STATUSES.has(task.status) || task.status === 'paused') {
+      return;
+    }
+    const attempt = (task.attemptCount ?? 0) + 1;
+    const failure = toCollectionFailure(error, {
+      platform,
+      stage: 'dispatch',
+      attempt,
+    });
+    this.handleFailure(extensionTask, failure);
+  }
+
+  private applyWholeTaskFailure(
+    taskId: string,
+    failure: CollectionFailure,
+    decision: TaskRetryDecision,
+  ): void {
+    const task = this.taskStore.getTask(taskId);
+    if (task === undefined || TERMINAL_STATUSES.has(task.status) || task.status === 'paused') {
+      return;
+    }
+    this.clearRetryTimer(taskId);
+    if (decision.action === 'retry') {
+      this.reporter.markRetryScheduled(taskId, failure, decision.nextAttemptAt);
+      this.scheduleRetryTimer(taskId, decision.nextAttemptAt);
+    } else if (decision.action === 'blocked') {
+      this.reporter.markBlocked(taskId, failure);
+    } else {
+      this.reporter.markFailed(taskId, failure);
     }
   }
 
@@ -1850,89 +2257,21 @@ export class CollectionService {
     this.inFlight.set(taskId, run);
   }
 
-  private failStep(taskId: string, stepId: string, error: unknown): void {
-    const message = error instanceof Error ? error.message : String(error);
-    const task = this.taskStore.getTask(taskId);
-    if (task === undefined) {
-      return;
-    }
-
-    const retryable = isRetryableError(error) && task.status === 'running';
-    const step = this.taskStore.listSteps(taskId).find((candidate) => candidate.id === stepId);
-
-    if (step !== undefined && !TERMINAL_STATUSES.has(step.status)) {
-      if (retryable) {
-        if (step.status !== 'waiting_for_browser') {
-          this.markStepRunning(step);
-          this.taskStore.updateStep(step.id, {
-            status: 'waiting_for_browser',
-            error: message,
-          });
-        }
-      } else {
-        this.markStepRunning(step);
-        this.taskStore.updateStep(step.id, {
-          status: 'failed',
-          error: message,
-          completedAt: this.timestamp(),
-        });
-      }
-    }
-
-    if (TERMINAL_STATUSES.has(task.status)) {
-      return;
-    }
-
-    if (retryable) {
-      this.markWaitingForBrowser(taskId, message);
-      return;
-    }
-
-    this.failTask(taskId, error);
-  }
-
-  private markWaitingForBrowser(taskId: string, message: string): void {
-    const task = this.taskStore.getTask(taskId);
-    if (task === undefined || task.status !== 'running') {
-      return;
-    }
-
-    const waiting = this.updateTask(taskId, { status: 'waiting_for_browser' });
-    this.emitTaskUpdated(waiting);
-    this.emitProgress(taskId, waiting.progress, `Waiting for the browser extension: ${message}`);
-  }
-
-  private failTask(taskId: string, error: unknown): void {
-    const task = this.taskStore.getTask(taskId);
-    if (task === undefined || TERMINAL_STATUSES.has(task.status)) {
-      return;
-    }
-
-    const message = error instanceof Error ? error.message : String(error);
-    const failed = this.updateTask(taskId, {
-      status: 'failed',
-      completedAt: this.timestamp(),
-    });
-    this.emitTaskUpdated(failed);
-    this.emitProgress(taskId, failed.progress, message);
-  }
-
   /**
-   * Settles a task once every collection step is terminal.
-   *
-   * - every platform completed -> `completed`
-   * - at least one completed, at least one failed/cancelled -> `partial`
-   * - no platform completed -> `failed` with the first platform error
-   *
-   * Waiting for every platform is what lets one marketplace fail without
-   * discarding the results another one already produced.
+   * Recomputes the task status from its collection steps using
+   * `deriveCollectionOutcome`. Pending/running siblings keep the task running;
+   * blocked and retry_scheduled take precedence over partial results.
    */
-  private finalizeIfCollected(taskId: string): void {
-    const task = this.ensureRunning(taskId);
-    if (task === undefined) {
-      return;
-    }
-    if (task.status === 'paused') {
+  private reconcileTaskOutcome(
+    taskId: string,
+    context: {
+      failure?: CollectionFailure;
+      decision?: TaskRetryDecision;
+      nextAttemptAt?: string;
+    } = {},
+  ): void {
+    const task = this.taskStore.getTask(taskId);
+    if (task === undefined || TERMINAL_STATUSES.has(task.status) || task.status === 'paused') {
       return;
     }
 
@@ -1942,25 +2281,130 @@ export class CollectionService {
       return;
     }
 
-    const settled = collectSteps.every((step) => TERMINAL_STATUSES.has(step.status));
-    if (!settled) {
+    const outcome = deriveCollectionOutcome(collectSteps);
+
+    if (outcome === 'running') {
+      if (context.failure !== undefined && context.decision !== undefined) {
+        const eventType =
+          context.decision.action === 'blocked'
+            ? 'blocked'
+            : context.decision.action === 'fail'
+              ? 'failed'
+              : 'retry_scheduled';
+        const nextAttemptAt =
+          context.decision.action === 'retry' && context.nextAttemptAt !== undefined
+            ? context.nextAttemptAt
+            : null;
+        this.reporter.noteFailure(taskId, context.failure, {
+          eventType,
+          nextAttemptAt,
+        });
+        if (nextAttemptAt !== null) {
+          this.scheduleRetryTimer(taskId, nextAttemptAt);
+        }
+      }
       return;
     }
 
-    const completedCount = collectSteps.filter((step) => step.status === 'completed').length;
-    if (completedCount === 0) {
-      const error =
-        collectSteps.find((step) => step.error !== undefined)?.error ?? 'Collection failed';
-      const failed = this.updateTask(taskId, {
-        status: 'failed',
-        completedAt: this.timestamp(),
-      });
-      this.emitTaskUpdated(failed);
-      this.emitProgress(taskId, failed.progress, error);
+    if (outcome === 'blocked') {
+      if (task.status === 'blocked' && context.decision?.action !== 'blocked') {
+        return;
+      }
+      const blockedStep = collectSteps.find((step) => step.status === 'blocked');
+      const failure =
+        context.decision?.action === 'blocked' && context.failure !== undefined
+          ? context.failure
+          : blockedStep?.failure ?? task.lastFailure ?? this.failureFromStep(blockedStep);
+      this.clearRetryTimer(taskId);
+      this.reporter.markBlocked(taskId, failure);
       return;
     }
 
-    const partial = completedCount < collectSteps.length;
+    if (outcome === 'retry_scheduled') {
+      const retryStep = collectSteps.find((step) => step.status === 'retry_scheduled');
+      const failure =
+        context.decision?.action === 'retry' && context.failure !== undefined
+          ? context.failure
+          : retryStep?.failure ?? task.lastFailure ?? this.failureFromStep(retryStep);
+      const nextAttemptAt =
+        context.decision?.action === 'retry' && context.nextAttemptAt !== undefined
+          ? context.nextAttemptAt
+          : task.nextAttemptAt ?? this.nextRetryTime(failure);
+      if (task.status !== 'retry_scheduled') {
+        this.reporter.markRetryScheduled(taskId, failure, nextAttemptAt);
+      } else if (context.failure !== undefined && context.decision?.action === 'retry') {
+        this.reporter.markRetryScheduled(taskId, failure, nextAttemptAt);
+      }
+      this.scheduleRetryTimer(taskId, nextAttemptAt);
+      return;
+    }
+
+    if (outcome === 'failed') {
+      const failedStep = collectSteps.find((step) => step.status === 'failed');
+      const failure =
+        context.decision?.action === 'fail' && context.failure !== undefined
+          ? context.failure
+          : failedStep?.failure ?? task.lastFailure ?? this.failureFromStep(failedStep);
+      this.clearRetryTimer(taskId);
+      this.reporter.markFailed(taskId, failure);
+      return;
+    }
+
+    if (outcome === 'completed' || outcome === 'partial') {
+      this.finalizeTerminal(taskId, outcome);
+      return;
+    }
+
+    // Cancelled outcome is normally handled by `cancel()`; only settle the
+    // normalize/persist markers here if every platform was cancelled.
+    if (outcome === 'cancelled') {
+      this.clearRetryTimer(taskId);
+      this.finalizeTerminal(taskId, 'partial');
+    }
+  }
+
+  private failureFromStep(step: ResearchTaskStep | undefined): CollectionFailure {
+    if (step?.failure !== undefined) {
+      return step.failure;
+    }
+    return sanitizeCollectionFailure({
+      code: step?.errorCode ?? 'COLLECTION_FAILED',
+      kind: 'permanent',
+      message: step?.error ?? 'Collection failed',
+      stage: step?.name ?? 'collection',
+      retryable: false,
+      attempt: Math.max(1, (step?.retryCount ?? 0) + 1),
+    });
+  }
+
+  private nextRetryTime(failure: CollectionFailure): string {
+    const decision = decideTaskRetry(failure, { now: this.now() });
+    if (decision.action === 'retry') {
+      return decision.nextAttemptAt;
+    }
+    return new Date(this.now().getTime() + 1_000).toISOString();
+  }
+
+  private finalizeTerminal(taskId: string, outcome: 'completed' | 'partial'): void {
+    const task = this.ensureRunning(taskId);
+    if (task === undefined) {
+      return;
+    }
+    if (task.status === 'paused') {
+      return;
+    }
+
+    const now = this.timestamp();
+    const steps = this.taskStore.listSteps(taskId);
+    const collectSteps = steps.filter((step) => step.name.startsWith(COLLECT_STEP_PREFIX));
+    if (collectSteps.length === 0) {
+      return;
+    }
+
+    const partial = outcome === 'partial';
+    const failedFailure = partial
+      ? collectSteps.find((step) => step.status === 'failed')?.failure
+      : undefined;
 
     // Raw persistence and normalization already happened per chunk in
     // `handleResult`; marking these steps here reflects that work honestly.
@@ -1970,25 +2414,107 @@ export class CollectionService {
         continue;
       }
       if (step.status === 'pending') {
-        this.taskStore.updateStep(step.id, { status: 'running', startedAt: this.timestamp() });
+        this.taskStore.updateStep(step.id, { status: 'running', startedAt: now });
       }
       this.taskStore.updateStep(step.id, {
         status: 'completed',
-        completedAt: this.timestamp(),
+        completedAt: now,
       });
     }
 
+    const message = partial ? 'Collection finished with partial results' : 'Collection completed';
+    this.clearRetryTimer(taskId);
     const finished = this.updateTask(taskId, {
       status: partial ? 'partial' : 'completed',
-      ...(partial ? {} : { progress: 1 }),
-      completedAt: this.timestamp(),
+      progress: partial ? task.progress : 1,
+      completedAt: now,
+      lastActivityAt: now,
+      lastProgressMessage: message,
+      nextAttemptAt: null,
+      ...(failedFailure === undefined
+        ? { lastFailure: null, lastStage: null }
+        : {
+            lastFailure: failedFailure,
+            lastStage: failedFailure.stage,
+            attemptCount: failedFailure.attempt,
+          }),
+    });
+    this.reporter.append(taskId, {
+      at: now,
+      level: partial ? 'warning' : 'info',
+      type: partial ? 'progress' : 'completed',
+      ...(failedFailure === undefined ? {} : { code: failedFailure.code }),
+      message,
+      stage: 'completion',
+      data: { status: partial ? 'partial' : 'completed' },
     });
     this.emitTaskUpdated(finished);
-    this.emitProgress(
-      taskId,
-      partial ? finished.progress : 1,
-      partial ? 'Collection finished with partial results' : 'Collection completed',
-    );
+    this.emitProgress(taskId, partial ? finished.progress : 1, message);
+  }
+
+  private transitionStep(stepId: string, target: TaskStatus, patch: UpdateStepInput): void {
+    const step = this.findStepById(stepId);
+    if (step === undefined) {
+      return;
+    }
+    if (step.status === target) {
+      this.taskStore.updateStep(stepId, patch);
+      return;
+    }
+    if (canTransition(step.status, target)) {
+      this.taskStore.updateStep(stepId, { ...patch, status: target });
+      return;
+    }
+    if (canTransition(step.status, 'running')) {
+      this.taskStore.updateStep(stepId, {
+        status: 'running',
+        startedAt: step.startedAt ?? this.timestamp(),
+      });
+      this.taskStore.updateStep(stepId, { ...patch, status: target });
+      return;
+    }
+    this.taskStore.updateStep(stepId, patch);
+  }
+
+  private findStepById(stepId: string): ResearchTaskStep | undefined {
+    const row = this.database.sqlite
+      .prepare('SELECT task_id FROM research_task_steps WHERE id = ? LIMIT 1')
+      .get(stepId) as { task_id: string } | undefined;
+    if (row === undefined) {
+      return undefined;
+    }
+    return this.taskStore.listSteps(row.task_id).find((step) => step.id === stepId);
+  }
+
+  private scheduleRetryTimer(taskId: string, nextAttemptAt: string): void {
+    this.clearRetryTimer(taskId);
+    const dueAt = Date.parse(nextAttemptAt);
+    const delay = Number.isFinite(dueAt)
+      ? Math.max(0, dueAt - this.now().getTime())
+      : 0;
+    const timer = setTimeout(() => {
+      this.retryTimers.delete(taskId);
+      void this.requeueRetryTasks().catch((error: unknown) => {
+        if (
+          error instanceof Error &&
+          /database connection is not open|database is closed/iu.test(error.message)
+        ) {
+          return;
+        }
+        console.error('[collection] failed to requeue retry scheduled task', error);
+      });
+    }, delay) as ReturnType<typeof setTimeout> & { unref?: () => void };
+    timer.unref?.();
+    this.retryTimers.set(taskId, timer);
+  }
+
+  private clearRetryTimer(taskId: string): void {
+    const timer = this.retryTimers.get(taskId);
+    if (timer === undefined) {
+      return;
+    }
+    clearTimeout(timer);
+    this.retryTimers.delete(taskId);
   }
 
   private progressFor(task: ResearchTask, result: CollectResultPayload): number {
@@ -2173,11 +2699,12 @@ export class CollectionService {
   }
 
   private markStepRunning(step: ResearchTaskStep): void {
-    if (step.status === 'pending' || step.status === 'waiting_for_browser') {
-      this.taskStore.updateStep(step.id, {
-        status: 'running',
-        startedAt: this.timestamp(),
-      });
+    if (
+      step.status === 'pending' ||
+      step.status === 'waiting_for_browser' ||
+      step.status === 'retry_scheduled'
+    ) {
+      this.transitionStep(step.id, 'running', { startedAt: this.timestamp() });
     }
   }
 
