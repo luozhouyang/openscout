@@ -210,6 +210,33 @@ describe('DiscoveryService', () => {
     expect([...withoutMarket.opportunities.values()][0]?.targetMarkets).toEqual([]);
   });
 
+  it('collects per-niche target markets from listing marketIds and explicit input only', () => {
+    const listingMarkets = [
+      listing('l1', 'Botanical wall art print A', { productId: 'p1', marketId: 'ca' }),
+      listing('l2', 'Botanical wall art print B', { productId: 'p2', marketId: 'CA' }),
+    ];
+    const canada = harness({
+      listings: {
+        list: () => listingMarkets,
+        findById: (id: string) => listingMarkets.find((item) => item.id === id),
+      },
+    });
+    const fromListings = canada.service.discover({});
+    expect(fromListings.niches.length).toBeGreaterThan(0);
+    expect([...canada.opportunities.values()][0]?.targetMarkets).toEqual(['CA']);
+    expect([...canada.niches.values()][0]?.marketId).toBe('CA');
+
+    const unmarked = harness();
+    const noMarket = unmarked.service.discover({});
+    expect(noMarket.niches.length).toBeGreaterThan(0);
+    expect([...unmarked.opportunities.values()][0]?.targetMarkets).toEqual([]);
+
+    const explicit = harness();
+    const sg = explicit.service.discover({ marketId: 'sg' });
+    expect(sg.niches.length).toBeGreaterThan(0);
+    expect([...explicit.opportunities.values()][0]?.targetMarkets).toEqual(['SG']);
+  });
+
   it('keeps stable niche/opportunity ids across query changes and warns when listings are truncated', () => {
     const listings = [listing('l1', 'Ceramic mug blue'), listing('l2', 'Ceramic mug red')];
     const h = harness({ listings: { list: () => listings, findById: () => undefined } });

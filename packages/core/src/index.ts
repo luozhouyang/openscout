@@ -17,3 +17,4 @@ export * from './services/social-capture-service.ts';
 export * from './services/social-ingest-service.ts';
 export * from './services/social-product-link-resolver.ts';
 export * from './services/social-subject-resolver.ts';
+export * from './market/market-matching.ts';

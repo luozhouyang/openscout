@@ -2,7 +2,7 @@
   "version": "6",
   "dialect": "sqlite",
   "id": "efaecb26-f19e-459d-ac6e-7a7606f179cb",
-  "prevId": "0a8800ad-24e4-48a7-888e-cb0083ac8aca",
+  "prevId": "eb20a82d-034a-417a-98d3-027b15797a50",
   "tables": {
     "agent_messages": {
       "name": "agent_messages",
@@ -60,12 +60,17 @@
       "indexes": {
         "idx_agent_messages_session": {
           "name": "idx_agent_messages_session",
-          "columns": ["session_id", "created_at"],
+          "columns": [
+            "session_id",
+            "created_at"
+          ],
           "isUnique": false
         },
         "idx_agent_messages_tool_call": {
           "name": "idx_agent_messages_tool_call",
-          "columns": ["tool_call_id"],
+          "columns": [
+            "tool_call_id"
+          ],
           "isUnique": false
         }
       },
@@ -131,12 +136,16 @@
       "indexes": {
         "idx_agent_sessions_status": {
           "name": "idx_agent_sessions_status",
-          "columns": ["status"],
+          "columns": [
+            "status"
+          ],
           "isUnique": false
         },
         "idx_agent_sessions_created_at": {
           "name": "idx_agent_sessions_created_at",
-          "columns": ["created_at"],
+          "columns": [
+            "created_at"
+          ],
           "isUnique": false
         }
       },
@@ -245,17 +254,24 @@
       "indexes": {
         "idx_agent_tool_calls_session": {
           "name": "idx_agent_tool_calls_session",
-          "columns": ["session_id", "created_at"],
+          "columns": [
+            "session_id",
+            "created_at"
+          ],
           "isUnique": false
         },
         "idx_agent_tool_calls_status": {
           "name": "idx_agent_tool_calls_status",
-          "columns": ["status"],
+          "columns": [
+            "status"
+          ],
           "isUnique": false
         },
         "idx_agent_tool_calls_tool": {
           "name": "idx_agent_tool_calls_tool",
-          "columns": ["tool"],
+          "columns": [
+            "tool"
+          ],
           "isUnique": false
         }
       },
@@ -342,17 +358,23 @@
       "indexes": {
         "idx_skill_executions_session": {
           "name": "idx_skill_executions_session",
-          "columns": ["session_id"],
+          "columns": [
+            "session_id"
+          ],
           "isUnique": false
         },
         "idx_skill_executions_skill": {
           "name": "idx_skill_executions_skill",
-          "columns": ["skill_id"],
+          "columns": [
+            "skill_id"
+          ],
           "isUnique": false
         },
         "idx_skill_executions_status": {
           "name": "idx_skill_executions_status",
-          "columns": ["status"],
+          "columns": [
+            "status"
+          ],
           "isUnique": false
         }
       },
@@ -426,17 +448,25 @@
       "indexes": {
         "ux_collection_result_chunks_task_page_chunk": {
           "name": "ux_collection_result_chunks_task_page_chunk",
-          "columns": ["task_id", "page_index", "chunk_index"],
+          "columns": [
+            "task_id",
+            "page_index",
+            "chunk_index"
+          ],
           "isUnique": true
         },
         "idx_collection_result_chunks_task": {
           "name": "idx_collection_result_chunks_task",
-          "columns": ["task_id"],
+          "columns": [
+            "task_id"
+          ],
           "isUnique": false
         },
         "idx_collection_result_chunks_created_at": {
           "name": "idx_collection_result_chunks_created_at",
-          "columns": ["created_at"],
+          "columns": [
+            "created_at"
+          ],
           "isUnique": false
         }
       },
@@ -537,17 +567,24 @@
       "indexes": {
         "idx_evidence_source": {
           "name": "idx_evidence_source",
-          "columns": ["source_type", "source_id"],
+          "columns": [
+            "source_type",
+            "source_id"
+          ],
           "isUnique": false
         },
         "idx_evidence_observed_at": {
           "name": "idx_evidence_observed_at",
-          "columns": ["observed_at"],
+          "columns": [
+            "observed_at"
+          ],
           "isUnique": false
         },
         "idx_evidence_collected_at": {
           "name": "idx_evidence_collected_at",
-          "columns": ["collected_at"],
+          "columns": [
+            "collected_at"
+          ],
           "isUnique": false
         }
       },
@@ -626,12 +663,16 @@
       "indexes": {
         "ux_stored_images_source_url": {
           "name": "ux_stored_images_source_url",
-          "columns": ["source_url"],
+          "columns": [
+            "source_url"
+          ],
           "isUnique": true
         },
         "idx_stored_images_content_hash": {
           "name": "idx_stored_images_content_hash",
-          "columns": ["content_hash"],
+          "columns": [
+            "content_hash"
+          ],
           "isUnique": false
         }
       },
@@ -703,12 +744,17 @@
       "indexes": {
         "idx_keyword_observations_keyword_time": {
           "name": "idx_keyword_observations_keyword_time",
-          "columns": ["keyword_id", "observed_at"],
+          "columns": [
+            "keyword_id",
+            "observed_at"
+          ],
           "isUnique": false
         },
         "idx_keyword_observations_source": {
           "name": "idx_keyword_observations_source",
-          "columns": ["source_id"],
+          "columns": [
+            "source_id"
+          ],
           "isUnique": false
         }
       },
@@ -759,12 +805,17 @@
       "indexes": {
         "ux_keywords_normalized_market": {
           "name": "ux_keywords_normalized_market",
-          "columns": ["normalized_term", "market_id"],
+          "columns": [
+            "normalized_term",
+            "market_id"
+          ],
           "isUnique": true
         },
         "idx_keywords_market": {
           "name": "idx_keywords_market",
-          "columns": ["market_id"],
+          "columns": [
+            "market_id"
+          ],
           "isUnique": false
         }
       },
@@ -822,7 +873,9 @@
       "indexes": {
         "ux_markets_country": {
           "name": "ux_markets_country",
-          "columns": ["country_code"],
+          "columns": [
+            "country_code"
+          ],
           "isUnique": true
         }
       },
@@ -860,14 +913,19 @@
       "indexes": {
         "idx_niche_keywords_keyword": {
           "name": "idx_niche_keywords_keyword",
-          "columns": ["keyword_id"],
+          "columns": [
+            "keyword_id"
+          ],
           "isUnique": false
         }
       },
       "foreignKeys": {},
       "compositePrimaryKeys": {
         "niche_keywords_niche_id_keyword_id_pk": {
-          "columns": ["niche_id", "keyword_id"],
+          "columns": [
+            "niche_id",
+            "keyword_id"
+          ],
           "name": "niche_keywords_niche_id_keyword_id_pk"
         }
       },
@@ -916,7 +974,9 @@
       "indexes": {
         "idx_niches_market": {
           "name": "idx_niches_market",
-          "columns": ["market_id"],
+          "columns": [
+            "market_id"
+          ],
           "isUnique": false
         }
       },
@@ -988,12 +1048,17 @@
       "indexes": {
         "idx_trend_observations_keyword_period": {
           "name": "idx_trend_observations_keyword_period",
-          "columns": ["keyword_id", "period_start"],
+          "columns": [
+            "keyword_id",
+            "period_start"
+          ],
           "isUnique": false
         },
         "idx_trend_observations_source": {
           "name": "idx_trend_observations_source",
-          "columns": ["source_id"],
+          "columns": [
+            "source_id"
+          ],
           "isUnique": false
         }
       },
@@ -1107,17 +1172,24 @@
       "indexes": {
         "idx_listing_observations_listing_time": {
           "name": "idx_listing_observations_listing_time",
-          "columns": ["listing_id", "observed_at"],
+          "columns": [
+            "listing_id",
+            "observed_at"
+          ],
           "isUnique": false
         },
         "idx_listing_observations_source": {
           "name": "idx_listing_observations_source",
-          "columns": ["source_id"],
+          "columns": [
+            "source_id"
+          ],
           "isUnique": false
         },
         "idx_listing_observations_observed_at": {
           "name": "idx_listing_observations_observed_at",
-          "columns": ["observed_at"],
+          "columns": [
+            "observed_at"
+          ],
           "isUnique": false
         }
       },
@@ -1196,12 +1268,17 @@
       "indexes": {
         "idx_seller_observations_seller_time": {
           "name": "idx_seller_observations_seller_time",
-          "columns": ["seller_id", "observed_at"],
+          "columns": [
+            "seller_id",
+            "observed_at"
+          ],
           "isUnique": false
         },
         "idx_seller_observations_source": {
           "name": "idx_seller_observations_source",
-          "columns": ["source_id"],
+          "columns": [
+            "source_id"
+          ],
           "isUnique": false
         }
       },
@@ -1289,22 +1366,30 @@
       "indexes": {
         "idx_opportunities_niche": {
           "name": "idx_opportunities_niche",
-          "columns": ["niche_id"],
+          "columns": [
+            "niche_id"
+          ],
           "isUnique": false
         },
         "idx_opportunities_status": {
           "name": "idx_opportunities_status",
-          "columns": ["status"],
+          "columns": [
+            "status"
+          ],
           "isUnique": false
         },
         "idx_opportunities_score": {
           "name": "idx_opportunities_score",
-          "columns": ["score"],
+          "columns": [
+            "score"
+          ],
           "isUnique": false
         },
         "idx_opportunities_created_at": {
           "name": "idx_opportunities_created_at",
-          "columns": ["created_at"],
+          "columns": [
+            "created_at"
+          ],
           "isUnique": false
         }
       },
@@ -1349,19 +1434,27 @@
       "indexes": {
         "idx_opportunity_evidence_evidence": {
           "name": "idx_opportunity_evidence_evidence",
-          "columns": ["evidence_id"],
+          "columns": [
+            "evidence_id"
+          ],
           "isUnique": false
         },
         "idx_opportunity_evidence_dimension": {
           "name": "idx_opportunity_evidence_dimension",
-          "columns": ["dimension"],
+          "columns": [
+            "dimension"
+          ],
           "isUnique": false
         }
       },
       "foreignKeys": {},
       "compositePrimaryKeys": {
         "opportunity_evidence_opportunity_id_evidence_id_dimension_pk": {
-          "columns": ["opportunity_id", "evidence_id", "dimension"],
+          "columns": [
+            "opportunity_id",
+            "evidence_id",
+            "dimension"
+          ],
           "name": "opportunity_evidence_opportunity_id_evidence_id_dimension_pk"
         }
       },
@@ -1440,17 +1533,25 @@
       "indexes": {
         "idx_opportunity_scores_opportunity_dimension_time": {
           "name": "idx_opportunity_scores_opportunity_dimension_time",
-          "columns": ["opportunity_id", "dimension", "created_at"],
+          "columns": [
+            "opportunity_id",
+            "dimension",
+            "created_at"
+          ],
           "isUnique": false
         },
         "idx_opportunity_scores_dimension": {
           "name": "idx_opportunity_scores_dimension",
-          "columns": ["dimension"],
+          "columns": [
+            "dimension"
+          ],
           "isUnique": false
         },
         "idx_opportunity_scores_score": {
           "name": "idx_opportunity_scores_score",
-          "columns": ["score"],
+          "columns": [
+            "score"
+          ],
           "isUnique": false
         }
       },
@@ -1617,7 +1718,9 @@
       "indexes": {
         "platforms_name_unique": {
           "name": "platforms_name_unique",
-          "columns": ["name"],
+          "columns": [
+            "name"
+          ],
           "isUnique": true
         }
       },
@@ -1654,19 +1757,26 @@
       "indexes": {
         "idx_niche_listings_niche": {
           "name": "idx_niche_listings_niche",
-          "columns": ["niche_id"],
+          "columns": [
+            "niche_id"
+          ],
           "isUnique": false
         },
         "idx_niche_listings_listing": {
           "name": "idx_niche_listings_listing",
-          "columns": ["listing_id"],
+          "columns": [
+            "listing_id"
+          ],
           "isUnique": false
         }
       },
       "foreignKeys": {},
       "compositePrimaryKeys": {
         "niche_listings_niche_id_listing_id_pk": {
-          "columns": ["niche_id", "listing_id"],
+          "columns": [
+            "niche_id",
+            "listing_id"
+          ],
           "name": "niche_listings_niche_id_listing_id_pk"
         }
       },
@@ -1787,22 +1897,31 @@
       "indexes": {
         "ux_platform_listings_platform_external": {
           "name": "ux_platform_listings_platform_external",
-          "columns": ["platform_id", "external_id"],
+          "columns": [
+            "platform_id",
+            "external_id"
+          ],
           "isUnique": true
         },
         "idx_platform_listings_product": {
           "name": "idx_platform_listings_product",
-          "columns": ["product_id"],
+          "columns": [
+            "product_id"
+          ],
           "isUnique": false
         },
         "idx_platform_listings_seller": {
           "name": "idx_platform_listings_seller",
-          "columns": ["seller_id"],
+          "columns": [
+            "seller_id"
+          ],
           "isUnique": false
         },
         "idx_platform_listings_last_seen": {
           "name": "idx_platform_listings_last_seen",
-          "columns": ["last_seen_at"],
+          "columns": [
+            "last_seen_at"
+          ],
           "isUnique": false
         }
       },
@@ -1906,19 +2025,26 @@
       "indexes": {
         "idx_product_competitors_product": {
           "name": "idx_product_competitors_product",
-          "columns": ["product_id"],
+          "columns": [
+            "product_id"
+          ],
           "isUnique": false
         },
         "idx_product_competitors_listing": {
           "name": "idx_product_competitors_listing",
-          "columns": ["listing_id"],
+          "columns": [
+            "listing_id"
+          ],
           "isUnique": false
         }
       },
       "foreignKeys": {},
       "compositePrimaryKeys": {
         "product_competitors_product_id_listing_id_pk": {
-          "columns": ["product_id", "listing_id"],
+          "columns": [
+            "product_id",
+            "listing_id"
+          ],
           "name": "product_competitors_product_id_listing_id_pk"
         }
       },
@@ -1982,19 +2108,26 @@
       "indexes": {
         "idx_product_keywords_product": {
           "name": "idx_product_keywords_product",
-          "columns": ["product_id"],
+          "columns": [
+            "product_id"
+          ],
           "isUnique": false
         },
         "idx_product_keywords_keyword": {
           "name": "idx_product_keywords_keyword",
-          "columns": ["keyword_id"],
+          "columns": [
+            "keyword_id"
+          ],
           "isUnique": false
         }
       },
       "foreignKeys": {},
       "compositePrimaryKeys": {
         "product_keywords_product_id_keyword_id_pk": {
-          "columns": ["product_id", "keyword_id"],
+          "columns": [
+            "product_id",
+            "keyword_id"
+          ],
           "name": "product_keywords_product_id_keyword_id_pk"
         }
       },
@@ -2064,17 +2197,25 @@
       "indexes": {
         "ux_product_matches_pair": {
           "name": "ux_product_matches_pair",
-          "columns": ["source_listing_id", "target_listing_id", "match_type"],
+          "columns": [
+            "source_listing_id",
+            "target_listing_id",
+            "match_type"
+          ],
           "isUnique": true
         },
         "idx_product_matches_source": {
           "name": "idx_product_matches_source",
-          "columns": ["source_listing_id"],
+          "columns": [
+            "source_listing_id"
+          ],
           "isUnique": false
         },
         "idx_product_matches_target": {
           "name": "idx_product_matches_target",
-          "columns": ["target_listing_id"],
+          "columns": [
+            "target_listing_id"
+          ],
           "isUnique": false
         }
       },
@@ -2118,19 +2259,26 @@
       "indexes": {
         "idx_product_opportunities_product": {
           "name": "idx_product_opportunities_product",
-          "columns": ["product_id"],
+          "columns": [
+            "product_id"
+          ],
           "isUnique": false
         },
         "idx_product_opportunities_opportunity": {
           "name": "idx_product_opportunities_opportunity",
-          "columns": ["opportunity_id"],
+          "columns": [
+            "opportunity_id"
+          ],
           "isUnique": false
         }
       },
       "foreignKeys": {},
       "compositePrimaryKeys": {
         "product_opportunities_product_id_opportunity_id_pk": {
-          "columns": ["product_id", "opportunity_id"],
+          "columns": [
+            "product_id",
+            "opportunity_id"
+          ],
           "name": "product_opportunities_product_id_opportunity_id_pk"
         }
       },
@@ -2232,17 +2380,24 @@
       "indexes": {
         "idx_products_category": {
           "name": "idx_products_category",
-          "columns": ["category_id"],
+          "columns": [
+            "category_id"
+          ],
           "isUnique": false
         },
         "idx_products_status_decision": {
           "name": "idx_products_status_decision",
-          "columns": ["status", "decision"],
+          "columns": [
+            "status",
+            "decision"
+          ],
           "isUnique": false
         },
         "idx_products_merged_into": {
           "name": "idx_products_merged_into",
-          "columns": ["merged_into_id"],
+          "columns": [
+            "merged_into_id"
+          ],
           "isUnique": false
         }
       },
@@ -2374,7 +2529,9 @@
       "indexes": {
         "idx_cost_profiles_product": {
           "name": "idx_cost_profiles_product",
-          "columns": ["product_id"],
+          "columns": [
+            "product_id"
+          ],
           "isUnique": false
         }
       },
@@ -2488,12 +2645,17 @@
       "indexes": {
         "idx_fee_profiles_platform_market": {
           "name": "idx_fee_profiles_platform_market",
-          "columns": ["platform", "market"],
+          "columns": [
+            "platform",
+            "market"
+          ],
           "isUnique": false
         },
         "idx_fee_profiles_effective_from": {
           "name": "idx_fee_profiles_effective_from",
-          "columns": ["effective_from"],
+          "columns": [
+            "effective_from"
+          ],
           "isUnique": false
         }
       },
@@ -2551,12 +2713,16 @@
       "indexes": {
         "idx_profit_scenarios_created_at": {
           "name": "idx_profit_scenarios_created_at",
-          "columns": ["created_at"],
+          "columns": [
+            "created_at"
+          ],
           "isUnique": false
         },
         "idx_profit_scenarios_product": {
           "name": "idx_profit_scenarios_product",
-          "columns": ["product_id"],
+          "columns": [
+            "product_id"
+          ],
           "isUnique": false
         }
       },
@@ -2649,17 +2815,23 @@
       "indexes": {
         "idx_supplier_quotes_supplier": {
           "name": "idx_supplier_quotes_supplier",
-          "columns": ["supplier_id"],
+          "columns": [
+            "supplier_id"
+          ],
           "isUnique": false
         },
         "idx_supplier_quotes_product": {
           "name": "idx_supplier_quotes_product",
-          "columns": ["product_id"],
+          "columns": [
+            "product_id"
+          ],
           "isUnique": false
         },
         "idx_supplier_quotes_unit_price": {
           "name": "idx_supplier_quotes_unit_price",
-          "columns": ["unit_price"],
+          "columns": [
+            "unit_price"
+          ],
           "isUnique": false
         }
       },
@@ -2761,17 +2933,23 @@
       "indexes": {
         "idx_suppliers_name": {
           "name": "idx_suppliers_name",
-          "columns": ["name"],
+          "columns": [
+            "name"
+          ],
           "isUnique": false
         },
         "idx_suppliers_platform": {
           "name": "idx_suppliers_platform",
-          "columns": ["platform"],
+          "columns": [
+            "platform"
+          ],
           "isUnique": false
         },
         "idx_suppliers_verification": {
           "name": "idx_suppliers_verification",
-          "columns": ["verification_status"],
+          "columns": [
+            "verification_status"
+          ],
           "isUnique": false
         }
       },
@@ -2867,12 +3045,16 @@
       "indexes": {
         "idx_research_reports_task": {
           "name": "idx_research_reports_task",
-          "columns": ["task_id"],
+          "columns": [
+            "task_id"
+          ],
           "isUnique": false
         },
         "idx_research_reports_generated_at": {
           "name": "idx_research_reports_generated_at",
-          "columns": ["generated_at"],
+          "columns": [
+            "generated_at"
+          ],
           "isUnique": false
         }
       },
@@ -2966,12 +3148,16 @@
       "indexes": {
         "idx_research_task_steps_task": {
           "name": "idx_research_task_steps_task",
-          "columns": ["task_id"],
+          "columns": [
+            "task_id"
+          ],
           "isUnique": false
         },
         "idx_research_task_steps_status": {
           "name": "idx_research_task_steps_status",
-          "columns": ["status"],
+          "columns": [
+            "status"
+          ],
           "isUnique": false
         }
       },
@@ -3060,12 +3246,16 @@
       "indexes": {
         "idx_research_tasks_status": {
           "name": "idx_research_tasks_status",
-          "columns": ["status"],
+          "columns": [
+            "status"
+          ],
           "isUnique": false
         },
         "idx_research_tasks_created_at": {
           "name": "idx_research_tasks_created_at",
-          "columns": ["created_at"],
+          "columns": [
+            "created_at"
+          ],
           "isUnique": false
         }
       },
@@ -3156,12 +3346,19 @@
       "indexes": {
         "idx_research_artifacts_run": {
           "name": "idx_research_artifacts_run",
-          "columns": ["research_id", "kind"],
+          "columns": [
+            "research_id",
+            "kind"
+          ],
           "isUnique": false
         },
         "idx_research_artifacts_run_hash": {
           "name": "idx_research_artifacts_run_hash",
-          "columns": ["research_id", "kind", "input_hash"],
+          "columns": [
+            "research_id",
+            "kind",
+            "input_hash"
+          ],
           "isUnique": true
         }
       },
@@ -3235,7 +3432,10 @@
       "indexes": {
         "idx_research_events_run": {
           "name": "idx_research_events_run",
-          "columns": ["research_id", "created_at"],
+          "columns": [
+            "research_id",
+            "created_at"
+          ],
           "isUnique": false
         }
       },
@@ -3294,7 +3494,10 @@
       "indexes": {
         "idx_research_run_notes_run": {
           "name": "idx_research_run_notes_run",
-          "columns": ["research_id", "created_at"],
+          "columns": [
+            "research_id",
+            "created_at"
+          ],
           "isUnique": false
         }
       },
@@ -3377,12 +3580,16 @@
       "indexes": {
         "research_runs_session_id_unique": {
           "name": "research_runs_session_id_unique",
-          "columns": ["session_id"],
+          "columns": [
+            "session_id"
+          ],
           "isUnique": true
         },
         "idx_research_runs_status": {
           "name": "idx_research_runs_status",
-          "columns": ["status"],
+          "columns": [
+            "status"
+          ],
           "isUnique": false
         }
       },
@@ -3468,17 +3675,24 @@
       "indexes": {
         "ux_reviews_listing_external": {
           "name": "ux_reviews_listing_external",
-          "columns": ["listing_id", "external_id"],
+          "columns": [
+            "listing_id",
+            "external_id"
+          ],
           "isUnique": true
         },
         "idx_reviews_listing": {
           "name": "idx_reviews_listing",
-          "columns": ["listing_id"],
+          "columns": [
+            "listing_id"
+          ],
           "isUnique": false
         },
         "idx_reviews_created_at": {
           "name": "idx_reviews_created_at",
-          "columns": ["created_at"],
+          "columns": [
+            "created_at"
+          ],
           "isUnique": false
         }
       },
@@ -3649,17 +3863,24 @@
       "indexes": {
         "ux_sellers_platform_external": {
           "name": "ux_sellers_platform_external",
-          "columns": ["platform", "external_id"],
+          "columns": [
+            "platform",
+            "external_id"
+          ],
           "isUnique": true
         },
         "idx_sellers_name": {
           "name": "idx_sellers_name",
-          "columns": ["name"],
+          "columns": [
+            "name"
+          ],
           "isUnique": false
         },
         "idx_sellers_profile_updated": {
           "name": "idx_sellers_profile_updated",
-          "columns": ["profile_updated_at"],
+          "columns": [
+            "profile_updated_at"
+          ],
           "isUnique": false
         }
       },
@@ -3788,17 +4009,25 @@
       "indexes": {
         "ux_social_authors_platform_external": {
           "name": "ux_social_authors_platform_external",
-          "columns": ["platform", "external_id"],
+          "columns": [
+            "platform",
+            "external_id"
+          ],
           "isUnique": true
         },
         "idx_social_authors_handle": {
           "name": "idx_social_authors_handle",
-          "columns": ["platform", "handle"],
+          "columns": [
+            "platform",
+            "handle"
+          ],
           "isUnique": false
         },
         "idx_social_authors_last_seen": {
           "name": "idx_social_authors_last_seen",
-          "columns": ["last_seen_at"],
+          "columns": [
+            "last_seen_at"
+          ],
           "isUnique": false
         }
       },
@@ -3933,22 +4162,33 @@
       "indexes": {
         "ux_social_comments_platform_external": {
           "name": "ux_social_comments_platform_external",
-          "columns": ["platform", "external_id"],
+          "columns": [
+            "platform",
+            "external_id"
+          ],
           "isUnique": true
         },
         "idx_social_comments_post": {
           "name": "idx_social_comments_post",
-          "columns": ["post_id", "published_at"],
+          "columns": [
+            "post_id",
+            "published_at"
+          ],
           "isUnique": false
         },
         "idx_social_comments_source_run": {
           "name": "idx_social_comments_source_run",
-          "columns": ["source_run_id", "published_at"],
+          "columns": [
+            "source_run_id",
+            "published_at"
+          ],
           "isUnique": false
         },
         "idx_social_comments_author": {
           "name": "idx_social_comments_author",
-          "columns": ["author_external_id"],
+          "columns": [
+            "author_external_id"
+          ],
           "isUnique": false
         }
       },
@@ -4209,22 +4449,30 @@
       "indexes": {
         "idx_social_ingest_runs_status": {
           "name": "idx_social_ingest_runs_status",
-          "columns": ["status"],
+          "columns": [
+            "status"
+          ],
           "isUnique": false
         },
         "idx_social_ingest_runs_created": {
           "name": "idx_social_ingest_runs_created",
-          "columns": ["created_at"],
+          "columns": [
+            "created_at"
+          ],
           "isUnique": false
         },
         "idx_social_ingest_runs_provider": {
           "name": "idx_social_ingest_runs_provider",
-          "columns": ["provider"],
+          "columns": [
+            "provider"
+          ],
           "isUnique": false
         },
         "idx_social_ingest_runs_source": {
           "name": "idx_social_ingest_runs_source",
-          "columns": ["source_id"],
+          "columns": [
+            "source_id"
+          ],
           "isUnique": false
         }
       },
@@ -4296,14 +4544,19 @@
       "indexes": {
         "idx_social_post_listings_listing": {
           "name": "idx_social_post_listings_listing",
-          "columns": ["listing_id"],
+          "columns": [
+            "listing_id"
+          ],
           "isUnique": false
         }
       },
       "foreignKeys": {},
       "compositePrimaryKeys": {
         "social_post_listings_post_id_listing_id_pk": {
-          "columns": ["post_id", "listing_id"],
+          "columns": [
+            "post_id",
+            "listing_id"
+          ],
           "name": "social_post_listings_post_id_listing_id_pk"
         }
       },
@@ -4422,12 +4675,17 @@
       "indexes": {
         "ux_social_post_metrics_post_observed": {
           "name": "ux_social_post_metrics_post_observed",
-          "columns": ["post_id", "observed_at"],
+          "columns": [
+            "post_id",
+            "observed_at"
+          ],
           "isUnique": true
         },
         "idx_social_post_metrics_observed": {
           "name": "idx_social_post_metrics_observed",
-          "columns": ["observed_at"],
+          "columns": [
+            "observed_at"
+          ],
           "isUnique": false
         }
       },
@@ -4599,27 +4857,39 @@
       "indexes": {
         "ux_social_posts_platform_external": {
           "name": "ux_social_posts_platform_external",
-          "columns": ["platform", "external_id"],
+          "columns": [
+            "platform",
+            "external_id"
+          ],
           "isUnique": true
         },
         "idx_social_posts_platform_published": {
           "name": "idx_social_posts_platform_published",
-          "columns": ["platform", "published_at"],
+          "columns": [
+            "platform",
+            "published_at"
+          ],
           "isUnique": false
         },
         "idx_social_posts_author": {
           "name": "idx_social_posts_author",
-          "columns": ["author_external_id"],
+          "columns": [
+            "author_external_id"
+          ],
           "isUnique": false
         },
         "idx_social_posts_last_seen": {
           "name": "idx_social_posts_last_seen",
-          "columns": ["last_seen_at"],
+          "columns": [
+            "last_seen_at"
+          ],
           "isUnique": false
         },
         "idx_social_posts_last_ingest_run": {
           "name": "idx_social_posts_last_ingest_run",
-          "columns": ["last_ingest_run_id"],
+          "columns": [
+            "last_ingest_run_id"
+          ],
           "isUnique": false
         }
       },
@@ -4742,17 +5012,27 @@
       "indexes": {
         "idx_social_signals_subject": {
           "name": "idx_social_signals_subject",
-          "columns": ["subject_type", "subject_id", "signal_type"],
+          "columns": [
+            "subject_type",
+            "subject_id",
+            "signal_type"
+          ],
           "isUnique": false
         },
         "idx_social_signals_platform_type": {
           "name": "idx_social_signals_platform_type",
-          "columns": ["platform", "signal_type", "computed_at"],
+          "columns": [
+            "platform",
+            "signal_type",
+            "computed_at"
+          ],
           "isUnique": false
         },
         "idx_social_signals_confidence": {
           "name": "idx_social_signals_confidence",
-          "columns": ["confidence"],
+          "columns": [
+            "confidence"
+          ],
           "isUnique": false
         }
       },
@@ -4881,7 +5161,76 @@
         },
         "idx_social_trend_points_observed": {
           "name": "idx_social_trend_points_observed",
-          "columns": ["observed_at"],
+          "columns": [
+            "observed_at"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "discovery_runs": {
+      "name": "discovery_runs",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "discovered_at": {
+          "name": "discovered_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "scope_json": {
+          "name": "scope_json",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "stats_json": {
+          "name": "stats_json",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "warnings_json": {
+          "name": "warnings_json",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "niche_ids_json": {
+          "name": "niche_ids_json",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "idx_discovery_runs_discovered_at": {
+          "name": "idx_discovery_runs_discovered_at",
+          "columns": [
+            "discovered_at"
+          ],
           "isUnique": false
         }
       },

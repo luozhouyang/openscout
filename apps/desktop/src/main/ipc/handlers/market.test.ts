@@ -16,10 +16,10 @@ import {
 } from './market';
 
 const LISTINGS: MarketListing[] = [
-  { id: 'l1', price: 10, currency: 'USD', sellerId: 's1' },
-  { id: 'l2', price: 20, currency: 'USD', sellerId: 's1' },
-  { id: 'l3', price: 30, currency: 'USD', sellerId: 's2' },
-  { id: 'l4', price: 40, currency: 'EUR', sellerId: 's3' },
+  { id: 'l1', price: 10, currency: 'USD', sellerId: 's1', marketId: 'US', platformId: 'etsy' },
+  { id: 'l2', price: 20, currency: 'USD', sellerId: 's1', marketId: 'US', platformId: 'etsy' },
+  { id: 'l3', price: 30, currency: 'USD', sellerId: 's2', marketId: 'US', platformId: 'etsy' },
+  { id: 'l4', price: 40, currency: 'EUR', sellerId: 's3', marketId: 'DE', platformId: 'etsy' },
 ];
 
 const NO_KEYWORDS: MarketKeywordSource = {
@@ -193,7 +193,7 @@ describe('market.getOverview', () => {
       language: 'en',
     });
     const overview = await handlersWith([
-      { id: 'sg-1', price: 12, currency: 'SGD', sellerId: 's1' },
+      { id: 'sg-1', price: 12, currency: 'SGD', sellerId: 's1', marketId: 'SG', platformId: 'etsy' },
     ])['market.getOverview']({ marketId: 'SG' });
     expect(overview.available).toBe(true);
     expect(overview.listingCount).toBe(1);
@@ -217,6 +217,33 @@ describe('market.getOverview', () => {
     expect(overview.warnings.map((warning) => warning.message).join(' ')).toMatch(
       /No keywords are persisted; keywordCount is 0/,
     );
+  });
+
+  it('supports SG/SGD explicitly and separates SGD rows from USD', async () => {
+    const listings: MarketListing[] = [
+      { id: 'sg-1', price: 12, currency: 'SGD', sellerId: 's1', marketId: 'SG', platformId: 'etsy' },
+      { id: 'sg-legacy', price: 15, currency: 'SGD', sellerId: 's2', platformId: 'etsy' },
+      { id: 'us-1', price: 30, currency: 'USD', sellerId: 's3', marketId: 'US', platformId: 'etsy' },
+    ];
+    const overview = await handlersWith(listings)['market.getOverview']({ marketId: 'SG' });
+    expect(overview.listingCount).toBe(2);
+    expect(overview.warnings.map((warning) => warning.code)).toContain('overview.legacyCurrencyFallback');
+    const us = await handlersWith(listings)['market.getOverview']({ marketId: 'US' });
+    expect(us.listingCount).toBe(1);
+  });
+
+  it('filters listings by marketId and keeps legacy untagged USD rows with a warning', async () => {
+    const listings: MarketListing[] = [
+      { id: 'us-1', price: 10, currency: 'USD', sellerId: 's1', marketId: 'US', platformId: 'etsy' },
+      { id: 'ca-1', price: 20, currency: 'USD', sellerId: 's2', marketId: 'CA', platformId: 'etsy' },
+      { id: 'legacy-1', price: 30, currency: 'USD', sellerId: 's3', platformId: 'etsy' },
+    ];
+    const overview = await handlersWith(listings)['market.getOverview']({ marketId: 'US' });
+    expect(overview.listingCount).toBe(2);
+    expect(overview.warnings.map((warning) => warning.code)).toContain('overview.legacyCurrencyFallback');
+    const competition = await handlersWith(listings)['market.getCompetition']({ marketId: 'US' });
+    expect(competition.competitorCount).toBe(2);
+    expect(competition.warnings.map((warning) => warning.code)).toContain('competition.legacyCurrencyFallback');
   });
 
   it('rejects a market outside the documented country map', async () => {

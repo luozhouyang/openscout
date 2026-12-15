@@ -47,6 +47,7 @@ export const NOW = '2026-12-08T00:00:00.000Z';
 export const testListing: ListingRecord = {
   id: 'l1',
   platformId: 'etsy',
+  marketId: 'US',
   externalId: 'e1',
   url: 'https://example.com/l1',
   title: 'Botanical Wall Art Print',

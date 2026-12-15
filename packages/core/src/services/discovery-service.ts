@@ -221,6 +221,13 @@ export class DiscoveryService {
         dimensions: {},
       });
       const listingIds = uniqueStrings(result.listingIds);
+      const resultMarkets = uniqueStrings([
+        ...markets,
+        ...listingIds
+          .map((listingId) => listingById.get(listingId)?.marketId)
+          .filter((marketId): marketId is string => marketId !== undefined && marketId.trim().length > 0)
+          .map((marketId) => marketId.trim().toUpperCase()),
+      ]);
       const productIds = uniqueStrings(
         listingIds
           .map((listingId) => listingById.get(listingId)?.productId)
@@ -235,6 +242,7 @@ export class DiscoveryService {
         scored,
         listingIds,
         productIds,
+        resultMarkets,
       };
     });
 
@@ -256,7 +264,7 @@ export class DiscoveryService {
             description: entry.result.opportunityHypothesis,
             status: 'candidate',
             confidence: entry.result.confidence,
-            targetMarkets: markets,
+            targetMarkets: entry.resultMarkets,
             platforms,
             ...(entry.scored.score === undefined ? {} : { score: entry.scored.score }),
             scores: entry.scored.scoreDrafts,
@@ -269,7 +277,7 @@ export class DiscoveryService {
             id: entry.id,
             name: entry.result.nicheName,
             description: entry.result.opportunityHypothesis,
-            marketIds: markets,
+            marketIds: entry.resultMarkets,
             keywords: entry.keywords,
             listingIds: entry.listingIds,
           })),

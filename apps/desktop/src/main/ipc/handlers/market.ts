@@ -10,7 +10,14 @@ import type {
   MarketWarning,
   TrendObservation,
 } from '@product-scout/contracts';
-import { analyzeCustomerSegmentsDetailed, extractReviewThemes } from '@product-scout/core';
+import {
+  MARKET_DEFINITIONS,
+  analyzeCustomerSegmentsDetailed,
+  extractReviewThemes,
+  marketMatchesListing,
+  resolveMarketDefinition,
+  type MarketDefinition,
+} from '@product-scout/core';
 import { AppError } from '@product-scout/shared';
 
 /**
@@ -38,29 +45,7 @@ export type MarketIpcHandlers = {
   [K in MarketIpcChannel]: (input: IpcInput<K>) => Promise<IpcOutput<K>>;
 };
 
-/**
- * Documented static country map. `marketId` may be an ISO-3166 alpha-2 code;
- * `UK` is accepted as an alias for `GB`. Currency is the market's reporting
- * currency and also the listing filter: prices in another currency are not
- * converted.
- */
-export interface MarketDefinition {
-  countryCode: string;
-  name: string;
-  currency: string;
-  language?: string;
-}
-
-export const MARKET_DEFINITIONS: Readonly<Record<string, MarketDefinition>> = Object.freeze({
-  US: { countryCode: 'US', name: 'United States', currency: 'USD', language: 'en' },
-  GB: { countryCode: 'GB', name: 'United Kingdom', currency: 'GBP', language: 'en' },
-  UK: { countryCode: 'GB', name: 'United Kingdom', currency: 'GBP', language: 'en' },
-  DE: { countryCode: 'DE', name: 'Germany', currency: 'EUR', language: 'de' },
-  FR: { countryCode: 'FR', name: 'France', currency: 'EUR', language: 'fr' },
-  CA: { countryCode: 'CA', name: 'Canada', currency: 'CAD', language: 'en' },
-  AU: { countryCode: 'AU', name: 'Australia', currency: 'AUD', language: 'en' },
-  SG: { countryCode: 'SG', name: 'Singapore', currency: 'SGD', language: 'en' },
-});
+export { MARKET_DEFINITIONS, type MarketDefinition };
 
 /** The listing fields these handlers consume; `ListingRecord` satisfies it. */
 export interface MarketListing {
@@ -68,6 +53,8 @@ export interface MarketListing {
   price?: number | undefined;
   currency?: string | undefined;
   sellerId?: string | undefined;
+  marketId?: string | undefined;
+  platformId?: string | undefined;
 }
 
 export interface MarketListingSource {
@@ -112,13 +99,12 @@ const LOCAL_CORPUS_WARNING =
 
 /** Resolves against the documented country/currency map; `undefined` when unknown. */
 function tryResolveMarket(marketId: string): Market | undefined {
-  const key = marketId.trim().toUpperCase();
-  const definition = MARKET_DEFINITIONS[key];
+  const definition = resolveMarketDefinition(marketId);
   if (definition === undefined) {
     return undefined;
   }
   return {
-    id: key,
+    id: definition.id,
     countryCode: definition.countryCode,
     name: definition.name,
     currency: definition.currency,
@@ -152,14 +138,18 @@ interface MarketCorpus {
   sellerIds: Set<string>;
   listingsWithoutSeller: number;
   listingsWithoutPrice: number;
+  legacyFallbackCount: number;
 }
 
 function collectCorpus(all: MarketListing[], market: Market): MarketCorpus {
-  const listings = all.filter(
-    (listing) =>
-      listing.currency !== undefined &&
-      listing.currency.trim().toUpperCase() === market.currency.toUpperCase(),
-  );
+  let legacyFallbackCount = 0;
+  const listings = all.filter((listing) => {
+    const match = marketMatchesListing(listing, market);
+    if (match === 'legacy') {
+      legacyFallbackCount += 1;
+    }
+    return match !== 'other';
+  });
   const prices: number[] = [];
   const sellerIds = new Set<string>();
   let listingsWithoutSeller = 0;
@@ -176,7 +166,14 @@ function collectCorpus(all: MarketListing[], market: Market): MarketCorpus {
     }
   }
   const listingsWithoutPrice = listings.length - prices.length;
-  return { listings, prices, sellerIds, listingsWithoutSeller, listingsWithoutPrice };
+  return {
+    listings,
+    prices,
+    sellerIds,
+    listingsWithoutSeller,
+    listingsWithoutPrice,
+    legacyFallbackCount,
+  };
 }
 
 function averagePrice(prices: number[]): number | undefined {
@@ -305,6 +302,13 @@ export function createMarketIpcHandlers(dependencies: MarketIpcDependencies): Ma
         });
       }
       warnings.push({ code: 'localCorpus', message: LOCAL_CORPUS_WARNING });
+      if (corpus.legacyFallbackCount > 0) {
+        warnings.push({
+          code: 'overview.legacyCurrencyFallback',
+          message: `${corpus.legacyFallbackCount} listing(s) have no market id and were matched by currency fallback.`,
+          params: { count: corpus.legacyFallbackCount },
+        });
+      }
       if (corpus.listingsWithoutPrice > 0) {
         warnings.push({
           code: 'overview.listingsWithoutPrice',
@@ -422,6 +426,13 @@ export function createMarketIpcHandlers(dependencies: MarketIpcDependencies): Ma
           code: 'competition.noListings',
           message: `No persisted ${market.currency} listings for ${market.name}; competition is unavailable.`,
           params: { currency: market.currency, market: market.name },
+        });
+      }
+      if (corpus.legacyFallbackCount > 0) {
+        warnings.push({
+          code: 'competition.legacyCurrencyFallback',
+          message: `${corpus.legacyFallbackCount} listing(s) have no market id and were matched by currency fallback.`,
+          params: { count: corpus.legacyFallbackCount },
         });
       }
       if (corpus.listingsWithoutSeller > 0) {

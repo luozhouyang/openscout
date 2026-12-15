@@ -126,6 +126,7 @@ export interface PipelineRawInput {
 export interface PipelineListingUpsert {
   id: string;
   platformId: string;
+  marketId?: string;
   externalId: string;
   url: string;
   title: string;
@@ -283,6 +284,8 @@ export interface PipelineDeps {
   matcherOptions?: ProductMatcherOptions;
   /** Candidate lookup cap per listing. Defaults to 50. */
   matchCandidateLimit?: number;
+  /** Market id from the task input; omitted for untagged legacy collection. */
+  marketId?: string;
   now?: string;
 }
 
@@ -628,6 +631,7 @@ function executePipeline(raw: PipelineRawInput, deps: PipelineDeps): PipelineRes
     const record = deps.listings.upsert({
       id: existing?.id ?? newId(),
       platformId: listing.platform,
+      ...(deps.marketId === undefined ? {} : { marketId: deps.marketId }),
       externalId: listing.externalId,
       url: listing.url,
       title: listing.title,
