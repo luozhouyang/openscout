@@ -20,8 +20,13 @@ function artifact(kind: ResearchArtifact['kind'], output: unknown): ResearchArti
 
 const context = {
   research: {
-    id: 'run-1', objective: 'mug opportunity', markets: ['US'], platforms: ['etsy'],
-    constraints: {}, status: 'open', createdAt: '2026-12-15T00:00:00.000Z',
+    id: 'run-1',
+    objective: 'mug opportunity',
+    markets: ['US'],
+    platforms: ['etsy'],
+    constraints: {},
+    status: 'open',
+    createdAt: '2026-12-15T00:00:00.000Z',
   },
   coverage: { listings: 10, priced: 0.8, sellers: 4, observationPoints: 2, reviews: 12 },
   unknowns: ['sales volume unknown'],
@@ -37,7 +42,16 @@ const context = {
       pricingStrategy: { currency: 'USD', targetPrice: 22 },
     }),
   ],
-  notes: [{ id: 'n1', researchId: 'run-1', kind: 'finding', content: 'note-finding', evidenceIds: ['ev-note'], createdAt: '2026-12-15T00:00:00.000Z' }],
+  notes: [
+    {
+      id: 'n1',
+      researchId: 'run-1',
+      kind: 'finding',
+      content: 'note-finding',
+      evidenceIds: ['ev-note'],
+      createdAt: '2026-12-15T00:00:00.000Z',
+    },
+  ],
   budget: { toolCalls: 3, collections: 1, elapsedMs: 100 },
 } as unknown as ResearchContext;
 
@@ -51,7 +65,12 @@ const outcome = {
 
 describe('buildReportDocument', () => {
   it('maps each artifact kind to its own section and never mixes profit into competition', () => {
-    const document = buildReportDocument(context, outcome, ['ev-market', 'ev-entry'], '2026-12-15T01:00:00.000Z');
+    const document = buildReportDocument(
+      context,
+      outcome,
+      ['ev-market', 'ev-entry'],
+      '2026-12-15T01:00:00.000Z',
+    );
 
     expect(document.opportunity).toContain('ceramic mug');
     expect(document.customers).toContain('handle gets hot');

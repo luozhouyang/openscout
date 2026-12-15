@@ -577,9 +577,10 @@ export function buildReportDocument(
     sectionEvidence.entryPlan = entryEvidence;
   }
 
-  const opportunityParts = [discovery, noteLines.length > 0 ? noteLines.join('\n') : undefined].filter(
-    (part): part is string => part !== undefined,
-  );
+  const opportunityParts = [
+    discovery,
+    noteLines.length > 0 ? noteLines.join('\n') : undefined,
+  ].filter((part): part is string => part !== undefined);
 
   return {
     title: research.objective,
