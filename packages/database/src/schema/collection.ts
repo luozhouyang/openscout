@@ -18,6 +18,8 @@ export const collectionResultChunks = sqliteTable(
     hash: text('hash').notNull(),
     createdAt: text('created_at').notNull(),
     processedAt: text('processed_at'),
+    attemptCount: integer('attempt_count').notNull().default(0),
+    lastError: text('last_error'),
   },
   (table) => [
     uniqueIndex('ux_collection_result_chunks_task_page_chunk').on(

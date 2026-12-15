@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import { and, asc, eq, like } from 'drizzle-orm';
+import { and, asc, eq, isNull, like, sql } from 'drizzle-orm';
 
 import type { DatabaseClient } from '../client.ts';
 import { collectionResultChunks } from '../schema/index.ts';
@@ -25,6 +25,8 @@ export interface CollectionChunkRecord {
   hash: string;
   createdAt: string;
   processedAt?: string | undefined;
+  attemptCount: number;
+  lastError?: string | undefined;
 }
 
 export interface SaveCollectionChunkResult {
@@ -52,6 +54,8 @@ function toRecord(row: CollectionChunkRow): CollectionChunkRecord {
     hash: row.hash,
     createdAt: row.createdAt,
     ...(row.processedAt === null ? {} : { processedAt: row.processedAt }),
+    attemptCount: row.attemptCount,
+    ...(row.lastError === null ? {} : { lastError: row.lastError }),
   };
 }
 
@@ -123,7 +127,7 @@ export class CollectionChunkRepository {
   ): boolean {
     const row = this.db
       .update(collectionResultChunks)
-      .set({ processedAt })
+      .set({ processedAt, attemptCount: 0, lastError: null })
       .where(
         and(
           eq(collectionResultChunks.taskId, taskId),
@@ -135,6 +139,42 @@ export class CollectionChunkRepository {
       .get();
 
     return row !== undefined;
+  }
+
+  /** Records an ingestion failure for one chunk without marking it processed. */
+  recordFailure(taskId: string, pageIndex: number, chunkIndex: number, message: string): boolean {
+    const row = this.db
+      .update(collectionResultChunks)
+      .set({
+        attemptCount: sql`${collectionResultChunks.attemptCount} + 1`,
+        lastError: message,
+      })
+      .where(
+        and(
+          eq(collectionResultChunks.taskId, taskId),
+          eq(collectionResultChunks.pageIndex, pageIndex),
+          eq(collectionResultChunks.chunkIndex, chunkIndex),
+        ),
+      )
+      .returning({ id: collectionResultChunks.id })
+      .get();
+
+    return row !== undefined;
+  }
+
+  listUnprocessed(limit = 100): CollectionChunkRecord[] {
+    return this.db
+      .select()
+      .from(collectionResultChunks)
+      .where(isNull(collectionResultChunks.processedAt))
+      .orderBy(
+        asc(collectionResultChunks.createdAt),
+        asc(collectionResultChunks.pageIndex),
+        asc(collectionResultChunks.chunkIndex),
+      )
+      .limit(limit)
+      .all()
+      .map(toRecord);
   }
 
   listByTask(taskId: string): CollectionChunkRecord[] {

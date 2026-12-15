@@ -837,6 +837,7 @@ describe('database', () => {
       'research_reports',
       'research_run_notes',
       'research_runs',
+      'research_task_events',
       'research_task_steps',
       'research_tasks',
       'review_analysis_jobs',

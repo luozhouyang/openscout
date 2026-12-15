@@ -21,6 +21,7 @@ export * from './repositories/product-link-repository.ts';
 export * from './repositories/product-repository.ts';
 export * from './repositories/profit-repository.ts';
 export * from './repositories/research-repository.ts';
+export * from './repositories/research-task-event-repository.ts';
 export * from './repositories/research-run-repository.ts';
 export * from './repositories/review-repository.ts';
 export * from './repositories/review-aspect-repository.ts';

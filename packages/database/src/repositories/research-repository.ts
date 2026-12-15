@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, sql } from 'drizzle-orm';
 
 import type {
+  CollectionFailure,
   ReportFormat,
   ResearchReport,
   ResearchTask,
@@ -10,7 +11,12 @@ import type {
 } from '@product-scout/contracts';
 
 import type { DatabaseClient } from '../client.ts';
-import { researchReports, researchTaskSteps, researchTasks } from '../schema/index.ts';
+import {
+  researchReports,
+  researchTaskEvents,
+  researchTaskSteps,
+  researchTasks,
+} from '../schema/index.ts';
 import { nowIso, parseJson, stringifyJson } from './json.ts';
 
 export interface CreateResearchTaskInput {
@@ -22,6 +28,15 @@ export interface CreateResearchTaskInput {
   progress?: number | undefined;
   startedAt?: string | undefined;
   completedAt?: string | undefined;
+  lastFailure?: CollectionFailure | null | undefined;
+  lastStage?: string | null | undefined;
+  lastProgressMessage?: string | null | undefined;
+  lastActivityAt?: string | null | undefined;
+  nextAttemptAt?: string | null | undefined;
+  attemptCount?: number | undefined;
+  leaseOwner?: string | null | undefined;
+  leaseExpiresAt?: string | null | undefined;
+  heartbeatAt?: string | null | undefined;
   createdAt?: string | undefined;
 }
 
@@ -33,6 +48,15 @@ export interface UpdateResearchTaskInput {
   progress?: number | undefined;
   startedAt?: string | undefined;
   completedAt?: string | undefined;
+  lastFailure?: CollectionFailure | null | undefined;
+  lastStage?: string | null | undefined;
+  lastProgressMessage?: string | null | undefined;
+  lastActivityAt?: string | null | undefined;
+  nextAttemptAt?: string | null | undefined;
+  attemptCount?: number | undefined;
+  leaseOwner?: string | null | undefined;
+  leaseExpiresAt?: string | null | undefined;
+  heartbeatAt?: string | null | undefined;
 }
 
 export interface CreateResearchTaskStepInput {
@@ -45,6 +69,8 @@ export interface CreateResearchTaskStepInput {
   startedAt?: string | undefined;
   completedAt?: string | undefined;
   error?: string | undefined;
+  errorCode?: string | null | undefined;
+  failure?: CollectionFailure | null | undefined;
   retryCount?: number | undefined;
   createdAt?: string | undefined;
 }
@@ -57,6 +83,8 @@ export interface UpdateResearchTaskStepInput {
   startedAt?: string | undefined;
   completedAt?: string | undefined;
   error?: string | undefined;
+  errorCode?: string | null | undefined;
+  failure?: CollectionFailure | null | undefined;
   retryCount?: number | undefined;
 }
 
@@ -126,6 +154,19 @@ export class ResearchRepository {
     if (patch.progress !== undefined) set['progress'] = patch.progress;
     if (patch.startedAt !== undefined) set['startedAt'] = patch.startedAt;
     if (patch.completedAt !== undefined) set['completedAt'] = patch.completedAt;
+    if (patch.lastFailure !== undefined) {
+      set['lastFailureJson'] =
+        patch.lastFailure === null ? null : JSON.stringify(patch.lastFailure);
+    }
+    if (patch.lastStage !== undefined) set['lastStage'] = patch.lastStage;
+    if (patch.lastProgressMessage !== undefined)
+      set['lastProgressMessage'] = patch.lastProgressMessage;
+    if (patch.lastActivityAt !== undefined) set['lastActivityAt'] = patch.lastActivityAt;
+    if (patch.nextAttemptAt !== undefined) set['nextAttemptAt'] = patch.nextAttemptAt;
+    if (patch.attemptCount !== undefined) set['attemptCount'] = patch.attemptCount;
+    if (patch.leaseOwner !== undefined) set['leaseOwner'] = patch.leaseOwner;
+    if (patch.leaseExpiresAt !== undefined) set['leaseExpiresAt'] = patch.leaseExpiresAt;
+    if (patch.heartbeatAt !== undefined) set['heartbeatAt'] = patch.heartbeatAt;
 
     if (Object.keys(set).length === 0) {
       return;
@@ -147,6 +188,7 @@ export class ResearchRepository {
   deleteTask(id: string): boolean {
     return this.db.transaction((tx) => {
       tx.delete(researchReports).where(eq(researchReports.taskId, id)).run();
+      tx.delete(researchTaskEvents).where(eq(researchTaskEvents.taskId, id)).run();
       tx.delete(researchTaskSteps).where(eq(researchTaskSteps.taskId, id)).run();
       return tx.delete(researchTasks).where(eq(researchTasks.id, id)).run().changes > 0;
     });
@@ -188,6 +230,10 @@ export class ResearchRepository {
     if (patch.startedAt !== undefined) set['startedAt'] = patch.startedAt;
     if (patch.completedAt !== undefined) set['completedAt'] = patch.completedAt;
     if (patch.error !== undefined) set['error'] = patch.error;
+    if (patch.errorCode !== undefined) set['errorCode'] = patch.errorCode;
+    if (patch.failure !== undefined) {
+      set['failureJson'] = patch.failure === null ? null : JSON.stringify(patch.failure);
+    }
     if (patch.retryCount !== undefined) set['retryCount'] = patch.retryCount;
 
     if (Object.keys(set).length === 0) {
@@ -311,6 +357,18 @@ function taskValues(input: CreateResearchTaskInput) {
     progress: input.progress ?? 0,
     startedAt: input.startedAt ?? null,
     completedAt: input.completedAt ?? null,
+    lastFailureJson:
+      input.lastFailure === undefined || input.lastFailure === null
+        ? null
+        : JSON.stringify(input.lastFailure),
+    lastStage: input.lastStage ?? null,
+    lastProgressMessage: input.lastProgressMessage ?? null,
+    lastActivityAt: input.lastActivityAt ?? null,
+    nextAttemptAt: input.nextAttemptAt ?? null,
+    attemptCount: input.attemptCount ?? 0,
+    leaseOwner: input.leaseOwner ?? null,
+    leaseExpiresAt: input.leaseExpiresAt ?? null,
+    heartbeatAt: input.heartbeatAt ?? null,
     createdAt: input.createdAt ?? nowIso(),
   };
 }
@@ -326,6 +384,9 @@ function stepValues(input: CreateResearchTaskStepInput) {
     startedAt: input.startedAt ?? null,
     completedAt: input.completedAt ?? null,
     error: input.error ?? null,
+    errorCode: input.errorCode ?? null,
+    failureJson:
+      input.failure === undefined || input.failure === null ? null : JSON.stringify(input.failure),
     retryCount: input.retryCount ?? 0,
     createdAt: input.createdAt ?? nowIso(),
   };
@@ -344,6 +405,12 @@ function toTask(row: ResearchTaskRow): ResearchTask {
     progress: row.progress,
     startedAt: row.startedAt ?? undefined,
     completedAt: row.completedAt ?? undefined,
+    lastFailure: parseJson<CollectionFailure | undefined>(row.lastFailureJson, undefined),
+    lastStage: row.lastStage ?? undefined,
+    lastProgressMessage: row.lastProgressMessage ?? undefined,
+    lastActivityAt: row.lastActivityAt ?? undefined,
+    nextAttemptAt: row.nextAttemptAt ?? undefined,
+    attemptCount: row.attemptCount,
     createdAt: row.createdAt,
   };
 }
@@ -359,6 +426,8 @@ function toStep(row: ResearchTaskStepRow): ResearchTaskStep {
     startedAt: row.startedAt ?? undefined,
     completedAt: row.completedAt ?? undefined,
     error: row.error ?? undefined,
+    errorCode: row.errorCode ?? undefined,
+    failure: parseJson<CollectionFailure | undefined>(row.failureJson, undefined),
     retryCount: row.retryCount,
   };
 }
