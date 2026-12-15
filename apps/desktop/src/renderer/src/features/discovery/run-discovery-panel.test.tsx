@@ -125,4 +125,33 @@ describe('RunDiscoveryPanel', () => {
     expect(screen.getByLabelText(/Similarity/i)).toBeInTheDocument();
     expect(screen.getByText(/higher means more similar/i)).toBeInTheDocument();
   });
+
+  it('clears a previous successful result when a later run fails', async () => {
+    const user = userEvent.setup();
+    invokeIpcMock.mockResolvedValueOnce({
+      runId: 'run-1',
+      discoveredAt: '2026-12-15T00:00:00.000Z',
+      scope: { listingCount: 2, evidenceCoverage: 1, localCorpusOnly: true },
+      niches: [],
+      warnings: ['local_corpus_only'],
+      stats: { listingsScanned: 2, listingsWithEvidence: 2, clusters: 0, productLinksAdded: 0 },
+    });
+    invokeIpcMock.mockRejectedValueOnce(new Error('database locked at /Users/secret/path'));
+
+    render(
+      <I18nProvider initialLocale="en">
+        <RunDiscoveryPanel />
+      </I18nProvider>,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Run discovery' }));
+    expect(await screen.findByText('Discovery run completed')).toBeInTheDocument();
+    expect(screen.getByText(/2 listings scanned/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Run discovery' }));
+    expect(await screen.findByText('Discovery run failed')).toBeInTheDocument();
+    expect(screen.queryByText('Discovery run completed')).not.toBeInTheDocument();
+    expect(screen.queryByText(/2 listings scanned/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/secret\/path/)).not.toBeInTheDocument();
+  });
 });

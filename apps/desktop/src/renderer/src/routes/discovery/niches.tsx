@@ -6,6 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@product-scout/ui/comp
 import { useEffect, useRef } from 'react';
 
 import { EmptyState } from '../../components/empty-state';
+import { redactFailureReason } from '../../components/task-diagnostics';
 import { LoadingState } from '../../components/loading-state';
 import { PageHeader } from '../../components/page-header';
 import { PageShell } from '../../components/page-shell';
@@ -15,6 +16,16 @@ import {
 } from '../../features/discovery/run-discovery-panel';
 import { useIpcQuery } from '../../hooks/use-ipc-query';
 import { useT } from '../../i18n';
+
+const ABSOLUTE_PATH_PATTERN = /\/(?:Users|home|private|var|tmp|opt|etc)\/[^\s'"]+/gi;
+
+function redactedLoadError(error: Error, fallback: string): string {
+  const redacted = redactFailureReason(error.message);
+  if (redacted === undefined) {
+    return fallback;
+  }
+  return redacted.replace(ABSOLUTE_PATH_PATTERN, '[REDACTED_PATH]');
+}
 
 function wantsRunFromHash(): boolean {
   if (typeof window === 'undefined') return false;
@@ -84,7 +95,10 @@ export function NichesTab() {
       {query.isLoading && query.data === undefined ? (
         <LoadingState label={t('discovery.niches.loading')} rows={2} />
       ) : query.error !== null && query.error !== undefined ? (
-        <EmptyState title={t('discovery.niches.loadError')} description={query.error.message} />
+        <EmptyState
+          title={t('discovery.niches.loadError')}
+          description={redactedLoadError(query.error, t('discovery.niches.loadError'))}
+        />
       ) : niches.length === 0 ? (
         <EmptyState
           title={t('discovery.niches.emptyTitle')}
@@ -135,7 +149,7 @@ export function NichesTab() {
                   </p>
                   <a
                     className="underline underline-offset-3"
-                    href={`#/discovery/opportunities?nicheId=${niche.id}`}
+                    href={`#/discovery/opportunities?nicheId=${encodeURIComponent(niche.id)}`}
                   >
                     {t('discovery.niches.viewOpportunities')}
                   </a>

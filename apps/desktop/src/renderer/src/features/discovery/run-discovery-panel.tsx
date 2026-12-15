@@ -67,6 +67,9 @@ export const RunDiscoveryPanel = forwardRef<HTMLDivElement, RunDiscoveryPanelPro
     const [error, setError] = useState<string | undefined>(undefined);
 
     const run = (): void => {
+      if (running) {
+        return;
+      }
       const trimmed = query.trim();
       const parsedMinCluster = Number.parseInt(minClusterSize, 10);
       const parsedSimilarity = Number.parseFloat(similarityThreshold);
@@ -82,12 +85,14 @@ export const RunDiscoveryPanel = forwardRef<HTMLDivElement, RunDiscoveryPanelPro
       };
       setRunning(true);
       setError(undefined);
+      setResult(undefined);
       void (async () => {
         try {
           const discovered = await invokeIpc('discovery.discoverNiches', input);
           setResult(discovered);
           onCompleted?.(discovered);
         } catch (caught) {
+          setResult(undefined);
           setError(redactError(caught, t('discovery.niches.error')));
         } finally {
           setRunning(false);
@@ -106,6 +111,9 @@ export const RunDiscoveryPanel = forwardRef<HTMLDivElement, RunDiscoveryPanelPro
           className="flex flex-wrap items-end gap-3"
           onSubmit={(event) => {
             event.preventDefault();
+            if (running) {
+              return;
+            }
             run();
           }}
         >

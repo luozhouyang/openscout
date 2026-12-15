@@ -102,4 +102,29 @@ it('shows an empty state with an action instead of the old placeholder', () => {
   );
   expect(screen.getByText(/No discovery results yet/i)).toBeInTheDocument();
   expect(screen.queryByText(/not connected/i)).not.toBeInTheDocument();
+  expect(screen.getAllByRole('button', { name: 'Run discovery' })).toHaveLength(2);
+});
+
+it('redacts a niche loading error before rendering it', () => {
+  useIpcQueryMock.mockImplementation((channel: unknown) => {
+    if (channel === 'platforms.list') {
+      return { data: [], isLoading: false, error: null, refetch: refetchMock };
+    }
+    if (channel === 'discovery.getLastRun') {
+      return { data: null, isLoading: false, error: null, refetch: refetchMock };
+    }
+    return {
+      data: undefined,
+      isLoading: false,
+      error: new Error('cannot open /Users/secret/store.sqlite'),
+      refetch: refetchMock,
+    };
+  });
+  render(
+    <I18nProvider initialLocale="en">
+      <NichesTab />
+    </I18nProvider>,
+  );
+  expect(screen.getByText('Could not load niches')).toBeInTheDocument();
+  expect(screen.queryByText(/secret/)).not.toBeInTheDocument();
 });
