@@ -313,36 +313,76 @@ export interface TrendSeries {
   observationCount: number;
 }
 
+interface TrendSeriesIdentity {
+  keywordId: string;
+  sourceId?: string | undefined;
+}
+
+function trendSeriesIdentity(observation: TrendObservation): TrendSeriesIdentity {
+  return observation.sourceId === undefined || observation.sourceId.length === 0
+    ? { keywordId: observation.keywordId }
+    : { keywordId: observation.keywordId, sourceId: observation.sourceId };
+}
+
+function trendSeriesKey(identity: TrendSeriesIdentity): string {
+  return identity.sourceId === undefined
+    ? identity.keywordId
+    : `${identity.keywordId}\u0000${identity.sourceId}`;
+}
+
 /**
- * Maps `TrendObservation[]` onto chart rows. The latest observation wins when
- * the same keyword and period appear twice; periods without an observation
- * are absent rather than filled with an inferred value.
+ * Maps `TrendObservation[]` onto chart rows. Each `keywordId + sourceId`
+ * pair is an independent series, so two sources for the same keyword and
+ * period never overwrite or merge. Within one series the latest duplicate
+ * wins; periods without an observation are absent rather than filled with an
+ * inferred value.
  */
 export function buildTrendSeries(
   observations: readonly TrendObservation[],
   labelKeyword: (id: string) => string = (id) => `Keyword ${id}`,
 ): TrendSeries {
-  const keywordIds = [...new Set(observations.map((observation) => observation.keywordId))].sort();
-  const keywords = keywordIds.map((id, index) => ({
-    id,
+  const identities = new Map<string, TrendSeriesIdentity>();
+  for (const observation of observations) {
+    const identity = trendSeriesIdentity(observation);
+    const key = trendSeriesKey(identity);
+    if (!identities.has(key)) {
+      identities.set(key, identity);
+    }
+  }
+  const sortedIdentities = [...identities.entries()].sort(([left], [right]) =>
+    left.localeCompare(right),
+  );
+  const keywords = sortedIdentities.map(([, identity], index) => ({
+    id:
+      identity.sourceId === undefined
+        ? identity.keywordId
+        : `${identity.keywordId}:${identity.sourceId}`,
     dataKey: `keyword_${index}`,
-    label: labelKeyword(id),
+    label:
+      identity.sourceId === undefined
+        ? labelKeyword(identity.keywordId)
+        : `${labelKeyword(identity.keywordId)} · ${identity.sourceId}`,
     color: `var(--chart-${(index % 5) + 1})`,
   }));
+  const keywordBySeriesKey = new Map(
+    sortedIdentities.map(([key], index) => [key, keywords[index]!] as const),
+  );
 
-  const latest = new Map<string, TrendObservation>();
+  const latest = new Map<string, { observation: TrendObservation; seriesKey: string }>();
   for (const observation of observations) {
-    latest.set(`${observation.keywordId}\u0000${observation.periodStart}`, observation);
+    const seriesKey = trendSeriesKey(trendSeriesIdentity(observation));
+    latest.set(`${seriesKey}\u0000${observation.periodStart}`, { observation, seriesKey });
   }
 
-  const periods = [...new Set([...latest.values()].map((observation) => observation.periodStart))]
+  const latestEntries = [...latest.values()];
+  const periods = [...new Set(latestEntries.map(({ observation }) => observation.periodStart))]
     .sort()
     .map((period) => ({ period }) as TrendSeriesPoint);
   const pointByPeriod = new Map(periods.map((point) => [String(point.period), point]));
 
-  for (const observation of latest.values()) {
+  for (const { observation, seriesKey } of latestEntries) {
     const point = pointByPeriod.get(observation.periodStart);
-    const keyword = keywords.find((candidate) => candidate.id === observation.keywordId);
+    const keyword = keywordBySeriesKey.get(seriesKey);
     if (point === undefined || keyword === undefined) {
       continue;
     }
@@ -431,6 +471,18 @@ export function TrendLineChart({ series }: TrendLineChartProps) {
       <figcaption className="text-xs leading-5 text-muted-foreground">
         {t('market.trend.figcaption', { observations, keywords })}
       </figcaption>
+      <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+        {series.keywords.map((keyword) => (
+          <li key={keyword.dataKey} className="flex items-center gap-1.5">
+            <span
+              aria-hidden="true"
+              className="size-2 rounded-full"
+              style={{ backgroundColor: keyword.color }}
+            />
+            <span>{keyword.label}</span>
+          </li>
+        ))}
+      </ul>
     </figure>
   );
 }

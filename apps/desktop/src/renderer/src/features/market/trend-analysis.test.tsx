@@ -169,6 +169,96 @@ describe('TrendAnalysis', () => {
     expect(screen.getAllByRole('img', { name: 'Keyword trend line chart' })).toHaveLength(2);
   });
 
+  it('renders warnings when present and source catalog badges in the empty state', () => {
+    renderEn(
+      <TrendAnalysis
+        view={{
+          ...VIEW,
+          status: 'insufficient_data',
+          series: [],
+          sources: [],
+          consensus: [],
+          warnings: ['coverage_mismatch:kw-mug'],
+        }}
+        sources={SOURCES}
+      />,
+    );
+
+    expect(screen.getByText('coverage_mismatch:kw-mug')).toBeInTheDocument();
+    expect(screen.getByText('Manual import · available')).toBeInTheDocument();
+    expect(screen.getByText('No trend observations yet')).toBeInTheDocument();
+  });
+
+  it('renders view warnings for a populated view', () => {
+    renderEn(<TrendAnalysis view={{ ...VIEW, warnings: ['coverage_mismatch:kw-mug'] }} />);
+
+    expect(screen.getByText('coverage_mismatch:kw-mug')).toBeInTheDocument();
+  });
+
+  it('keeps per-source series separate for the same keyword, unit and periods', () => {
+    renderEn(
+      <TrendAnalysis
+        view={{
+          ...VIEW,
+          series: [
+            {
+              keywordId: 'kw-mug',
+              keyword: 'ceramic mug',
+              sourceId: 'manual',
+              sourceType: 'user_provided',
+              unit: 'trendIndex',
+              points: [
+                { at: '2026-01-01T00:00:00.000Z', value: 40 },
+                { at: '2026-02-01T00:00:00.000Z', value: 80 },
+              ],
+            },
+            {
+              keywordId: 'kw-mug',
+              keyword: 'ceramic mug',
+              sourceId: 'third_party_csv',
+              sourceType: 'third_party',
+              unit: 'trendIndex',
+              points: [
+                { at: '2026-01-01T00:00:00.000Z', value: 30 },
+                { at: '2026-02-01T00:00:00.000Z', value: 70 },
+              ],
+            },
+          ],
+          sources: [
+            {
+              sourceId: 'manual',
+              sourceType: 'user_provided',
+              units: ['trendIndex'],
+              keywordCount: 1,
+              pointCount: 2,
+              earliestAt: '2026-01-01T00:00:00.000Z',
+              latestAt: '2026-02-01T00:00:00.000Z',
+            },
+            {
+              sourceId: 'third_party_csv',
+              sourceType: 'third_party',
+              units: ['trendIndex'],
+              keywordCount: 1,
+              pointCount: 2,
+              earliestAt: '2026-01-01T00:00:00.000Z',
+              latestAt: '2026-02-01T00:00:00.000Z',
+            },
+          ],
+          consensus: [],
+        }}
+      />,
+    );
+
+    expect(screen.getAllByRole('img', { name: 'Keyword trend line chart' })).toHaveLength(1);
+    expect(screen.getByText('ceramic mug · manual')).toBeInTheDocument();
+    expect(screen.getByText('ceramic mug · third_party_csv')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        '4 observations across 2 keywords. Periods without an observation are left blank; no values are interpolated.',
+      ),
+    ).toBeInTheDocument();
+  });
+
   it('renders loading and error states honestly', () => {
     const { rerender } = renderEn(<TrendAnalysis isLoading />);
     expect(screen.getByText('Loading trend observations…')).toBeInTheDocument();

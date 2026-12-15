@@ -3,6 +3,7 @@ import type {
   TrendObservation,
   TrendSourceDescriptor,
 } from '@product-scout/contracts';
+import { Alert, AlertDescription, AlertTitle } from '@product-scout/ui/components/alert';
 import { Badge } from '@product-scout/ui/components/badge';
 import {
   Card,
@@ -11,6 +12,7 @@ import {
   CardHeader,
   CardTitle,
 } from '@product-scout/ui/components/card';
+import { CircleAlert } from 'lucide-react';
 
 import { EmptyState } from '../../components/empty-state';
 import { LoadingState } from '../../components/loading-state';
@@ -31,6 +33,33 @@ export interface TrendAnalysisProps {
   onImported?: (() => void) | undefined;
 }
 
+function catalogBadges(sources?: readonly TrendSourceDescriptor[]) {
+  if (sources === undefined || sources.length === 0) return null;
+  return sources.map((source) => (
+    <Badge key={`catalog:${source.id}`} variant="outline">
+      {source.label} · {source.status}
+    </Badge>
+  ));
+}
+
+function TrendWarnings({ warnings }: { warnings: readonly string[] }) {
+  const t = useT();
+  if (warnings.length === 0) return null;
+  return (
+    <Alert>
+      <CircleAlert />
+      <AlertTitle>{t('market.warnings.dataQuality')}</AlertTitle>
+      <AlertDescription>
+        <ul className="flex list-disc flex-col gap-1 pl-4">
+          {warnings.map((warning, index) => (
+            <li key={`${index}:${warning}`}>{warning}</li>
+          ))}
+        </ul>
+      </AlertDescription>
+    </Alert>
+  );
+}
+
 export function TrendAnalysis({ view, sources, isLoading, error, onImported }: TrendAnalysisProps) {
   const t = useT();
   if (isLoading === true) return <LoadingState label={t('market.trend.loading')} rows={2} />;
@@ -45,6 +74,10 @@ export function TrendAnalysis({ view, sources, isLoading, error, onImported }: T
   if (view === undefined || view.series.length === 0) {
     return (
       <div className="flex flex-col gap-4">
+        {view === undefined ? null : <TrendWarnings warnings={view.warnings} />}
+        {sources === undefined || sources.length === 0 ? null : (
+          <div className="flex flex-wrap gap-2">{catalogBadges(sources)}</div>
+        )}
         <EmptyState
           title={t('market.trend.empty.title')}
           description={t('market.trend.empty.description')}
@@ -53,19 +86,17 @@ export function TrendAnalysis({ view, sources, isLoading, error, onImported }: T
       </div>
     );
   }
+  const keywordLabels = new Map(view.series.map((row) => [row.keywordId, row.keyword]));
   return (
     <div className="flex flex-col gap-4">
+      <TrendWarnings warnings={view.warnings} />
       <div className="flex flex-wrap gap-2">
         {view.sources.map((source) => (
           <Badge key={source.sourceId} variant="secondary">
             {source.sourceId} · {source.units.join('/')} · {source.pointCount}
           </Badge>
         ))}
-        {sources?.map((source) => (
-          <Badge key={`catalog:${source.id}`} variant="outline">
-            {source.label} · {source.status}
-          </Badge>
-        ))}
+        {catalogBadges(sources)}
       </div>
       {view.consensus.map((entry) => (
         <Card key={entry.keywordId} size="sm">
@@ -99,7 +130,7 @@ export function TrendAnalysis({ view, sources, isLoading, error, onImported }: T
             ...(point.evidenceId === undefined ? {} : { evidenceId: point.evidenceId }),
           })),
         );
-        const series = buildTrendSeries(observations, (id) => id);
+        const series = buildTrendSeries(observations, (id) => keywordLabels.get(id) ?? id);
         return (
           <Card key={unit} size="sm">
             <CardHeader>

@@ -29,16 +29,23 @@ export function TrendImportPanel({ onImported }: { onImported?: (() => void) | u
   const onFile = async (event: ChangeEvent<HTMLInputElement>): Promise<void> => {
     const file = event.target.files?.[0];
     if (file === undefined) return;
-    const text = await file.text();
-    setFileName(file.name);
-    setContent(text);
-    setFormat(file.name.toLowerCase().endsWith('.csv') ? 'csv' : 'json');
     setResult(undefined);
     setError(undefined);
+    try {
+      const text = await file.text();
+      setFileName(file.name);
+      setContent(text);
+      setFormat(file.name.toLowerCase().endsWith('.csv') ? 'csv' : 'json');
+    } catch (caught) {
+      setFileName(undefined);
+      setContent('');
+      setError(caught instanceof Error ? caught.message : t('market.trend.import.failed'));
+    }
   };
 
   const submit = async (): Promise<void> => {
     setSubmitting(true);
+    setResult(undefined);
     setError(undefined);
     try {
       const response = await invokeIpc('trends.import', {
@@ -106,14 +113,31 @@ export function TrendImportPanel({ onImported }: { onImported?: (() => void) | u
           </Alert>
         )}
         {result === undefined ? null : (
-          <p className="text-xs text-muted-foreground" role="status">
-            {t('market.trend.import.result', {
-              status: result.status,
-              inserted: result.keywordObservations.inserted + result.trendObservations.inserted,
-              unchanged: result.keywordObservations.unchanged + result.trendObservations.unchanged,
-              errors: result.errors.length,
-            })}
-          </p>
+          <div className="flex flex-col gap-1.5">
+            <p className="text-xs text-muted-foreground" role="status">
+              {t('market.trend.import.result', {
+                status: result.status,
+                inserted: result.keywordObservations.inserted + result.trendObservations.inserted,
+                unchanged:
+                  result.keywordObservations.unchanged + result.trendObservations.unchanged,
+                errors: result.errors.length,
+              })}
+            </p>
+            {result.warnings.length === 0 ? null : (
+              <ul className="flex list-disc flex-col gap-1 pl-4 text-xs text-muted-foreground">
+                {result.warnings.map((warning, index) => (
+                  <li key={`${index}:${warning}`}>{warning}</li>
+                ))}
+              </ul>
+            )}
+            {result.errors.length === 0 ? null : (
+              <ul className="flex list-disc flex-col gap-1 pl-4 text-xs text-destructive">
+                {result.errors.map((entry, index) => (
+                  <li key={`${index}:${entry.message}`}>{entry.message}</li>
+                ))}
+              </ul>
+            )}
+          </div>
         )}
       </CardContent>
     </Card>

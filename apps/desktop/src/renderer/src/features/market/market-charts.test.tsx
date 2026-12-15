@@ -157,15 +157,53 @@ describe('MarketWarnings', () => {
 });
 
 describe('buildTrendSeries', () => {
-  it('maps observations to sorted periods and keeps the latest duplicate', () => {
+  it('keeps separate per-source series for the same keyword and period', () => {
     const series = buildTrendSeries(OBSERVATIONS);
 
-    expect(series.observationCount).toBe(3);
-    expect(series.keywords.map((keyword) => keyword.id)).toEqual(['kw-a', 'kw-b']);
+    expect(series.observationCount).toBe(4);
+    expect(series.keywords).toEqual([
+      {
+        id: 'kw-a:source-1',
+        dataKey: 'keyword_0',
+        label: 'Keyword kw-a · source-1',
+        color: 'var(--chart-1)',
+      },
+      {
+        id: 'kw-a:source-2',
+        dataKey: 'keyword_1',
+        label: 'Keyword kw-a · source-2',
+        color: 'var(--chart-2)',
+      },
+      {
+        id: 'kw-b:source-1',
+        dataKey: 'keyword_2',
+        label: 'Keyword kw-b · source-1',
+        color: 'var(--chart-3)',
+      },
+    ]);
     expect(series.points).toEqual([
       { period: '2026-01-01T00:00:00.000Z', keyword_0: 5 },
-      { period: '2026-02-01T00:00:00.000Z', keyword_0: 14, keyword_1: 20 },
+      {
+        period: '2026-02-01T00:00:00.000Z',
+        keyword_0: 12,
+        keyword_1: 14,
+        keyword_2: 20,
+      },
     ]);
+  });
+
+  it('keeps the latest duplicate within the same keyword and source', () => {
+    const series = buildTrendSeries([
+      OBSERVATIONS[2]!,
+      {
+        ...OBSERVATIONS[2]!,
+        id: 'obs-5',
+        value: 13,
+      },
+    ]);
+
+    expect(series.observationCount).toBe(1);
+    expect(series.points).toEqual([{ period: '2026-02-01T00:00:00.000Z', keyword_0: 13 }]);
   });
 
   it('does not fill a missing period with zero or an inferred value', () => {
@@ -174,6 +212,7 @@ describe('buildTrendSeries', () => {
 
     expect(january).toBeDefined();
     expect(january).not.toHaveProperty('keyword_1');
+    expect(january).not.toHaveProperty('keyword_2');
   });
 
   it('returns an empty series for no observations', () => {

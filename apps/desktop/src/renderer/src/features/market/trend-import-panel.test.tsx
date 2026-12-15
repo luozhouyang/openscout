@@ -84,6 +84,82 @@ describe('TrendImportPanel', () => {
     expect(await screen.findByRole('status')).toHaveTextContent(
       'Status failed: inserted 1, unchanged 0, errors 1',
     );
+    expect(screen.getByText('Invalid JSON trend import file')).toBeInTheDocument();
     expect(onImported).not.toHaveBeenCalled();
+  });
+
+  it('shows import warnings and error messages beside the result counts', async () => {
+    invokeIpcMock.mockResolvedValue({
+      ...RESULT,
+      status: 'partial',
+      warnings: ['no valid trend points were imported'],
+      errors: [{ row: 2, message: 'Missing value at row 2' }],
+    });
+    const { container } = renderEn(<TrendImportPanel />);
+
+    const fileInput = container.querySelector('input[type="file"]') as HTMLInputElement;
+    await userEvent.upload(
+      fileInput,
+      new File([JSON_CONTENT], 'trend.json', { type: 'application/json' }),
+    );
+    const button = screen.getByRole('button', { name: 'Import' });
+    await waitFor(() => expect(button).toBeEnabled());
+    await userEvent.click(button);
+
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Status partial: inserted 1, unchanged 0, errors 1',
+    );
+    expect(screen.getByText('no valid trend points were imported')).toBeInTheDocument();
+    expect(screen.getByText('Missing value at row 2')).toBeInTheDocument();
+  });
+
+  it('clears the previous result when a new submit starts', async () => {
+    let resolveSecond: ((value: TrendImportResult) => void) | undefined;
+    invokeIpcMock.mockResolvedValueOnce(RESULT).mockImplementationOnce(
+      () =>
+        new Promise<TrendImportResult>((resolve) => {
+          resolveSecond = resolve;
+        }),
+    );
+    const { container } = renderEn(<TrendImportPanel />);
+
+    const fileInput = container.querySelector('input[type="file"]') as HTMLInputElement;
+    await userEvent.upload(
+      fileInput,
+      new File([JSON_CONTENT], 'trend.json', { type: 'application/json' }),
+    );
+    const button = screen.getByRole('button', { name: 'Import' });
+    await waitFor(() => expect(button).toBeEnabled());
+    await userEvent.click(button);
+    expect(await screen.findByRole('status')).toHaveTextContent('Status ok:');
+
+    await userEvent.click(button);
+    await waitFor(() => expect(screen.queryByRole('status')).not.toBeInTheDocument());
+
+    resolveSecond?.({
+      ...RESULT,
+      status: 'failed',
+      errors: [{ message: 'Second attempt failed' }],
+    });
+    expect(await screen.findByText('Second attempt failed')).toBeInTheDocument();
+  });
+
+  it('shows an error state when the selected file cannot be read', async () => {
+    const textMock = vi
+      .spyOn(File.prototype, 'text')
+      .mockRejectedValueOnce(new Error('Unable to read selected file'));
+    try {
+      const { container } = renderEn(<TrendImportPanel />);
+      const fileInput = container.querySelector('input[type="file"]') as HTMLInputElement;
+      await userEvent.upload(
+        fileInput,
+        new File([JSON_CONTENT], 'broken.json', { type: 'application/json' }),
+      );
+
+      expect(await screen.findByText('Unable to read selected file')).toBeInTheDocument();
+      expect(invokeIpcMock).not.toHaveBeenCalled();
+    } finally {
+      textMock.mockRestore();
+    }
   });
 });
