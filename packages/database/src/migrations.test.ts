@@ -52,7 +52,11 @@ describe('migration journal', () => {
     expect(journal.entries.length).toBeGreaterThan(0);
     journal.entries.forEach((entry, index) => {
       expect(entry.idx).toBe(index);
-      expect(entry.tag.startsWith(`${String(index).padStart(4, '0')}_`)).toBe(true);
+      // Parallel branches can reserve an earlier number (0016 listing market);
+      // the numeric prefix must never fall behind the journal position.
+      const prefix = Number(entry.tag.slice(0, 4));
+      expect(Number.isInteger(prefix)).toBe(true);
+      expect(prefix).toBeGreaterThanOrEqual(index);
     });
 
     for (const entry of journal.entries) {
