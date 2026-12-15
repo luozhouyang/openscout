@@ -13,6 +13,7 @@ export * from './services/entry-strategy-service.ts';
 export * from './services/keyword-backfill-service.ts';
 export * from './services/keyword-trend-service.ts';
 export * from './services/product-analysis-service.ts';
+export * from './services/review-analysis-service.ts';
 export * from './services/product-report-service.ts';
 export * from './services/product-service.ts';
 export * from './services/tracking-service.ts';

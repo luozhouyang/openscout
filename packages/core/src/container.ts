@@ -24,6 +24,7 @@ import {
   ProfitRepository,
   ResearchRepository,
   ResearchRunRepository,
+  ReviewAspectRepository,
   ReviewRepository,
   SellerRepository,
   SocialAuthorRepository,
@@ -88,6 +89,10 @@ import { ProductAnalysisService } from './services/product-analysis-service.ts';
 import { ProductReportService } from './services/product-report-service.ts';
 import { ProductService } from './services/product-service.ts';
 import { ResearchService } from './services/research-service.ts';
+import {
+  ReviewAnalysisService,
+  type ReviewAspectLlmClient,
+} from './services/review-analysis-service.ts';
 import { createOpportunityWriter } from './services/opportunity-writer.ts';
 import { OpportunityScoringService } from './services/opportunity-scoring-service.ts';
 import { ResearchRunService, type ReportWriterPort } from './services/research-run-service.ts';
@@ -135,6 +140,11 @@ export interface CoreContainerOptions {
   /** Optional social post → listing resolver; defaults to the exact-URL resolver. */
   socialProductLinkResolver?: SocialProductLinkResolver;
   /**
+   * Optional batched LLM client for low-coverage review aspects. Omitting it
+   * keeps rule extraction fully functional.
+   */
+  reviewAspectLlm?: ReviewAspectLlmClient | undefined;
+  /**
    * Extension capture channel. Without it `startTask` reports
    * BROWSER_DISCONNECTED while already-sent batches stay ingestable.
    */
@@ -147,6 +157,7 @@ export type {
   CollectionTransportResult,
 } from './services/collection-service.ts';
 export type { SocialCaptureTransport } from './services/social-capture-service.ts';
+export type { ReviewAspectLlmClient } from './services/review-analysis-service.ts';
 export type { CollectionGateway, CollectionGatewayRequest } from '@product-scout/connectors';
 export type {
   ListingRecord,
@@ -208,6 +219,7 @@ export interface CoreRepositories {
   profits: ProfitRepository;
   research: ResearchRepository;
   reviews: ReviewRepository;
+  reviewAspects: ReviewAspectRepository;
   sellers: SellerRepository;
   socialAuthors: SocialAuthorRepository;
   socialComments: SocialCommentRepository;
@@ -247,6 +259,8 @@ export interface CoreContainer {
   opportunityScoring: OpportunityScoringService;
   /** Demand, competition and customer analysis over the product scope. */
   productAnalysis: ProductAnalysisService;
+  /** Background review aspect extraction and optional LLM enrichment. */
+  reviewAnalysis: ReviewAnalysisService;
   /** Evidence-backed market entry strategy for a product. */
   entryStrategy: EntryStrategyService;
   /** Assembles evidence-backed six-question reports for one product. */
@@ -297,6 +311,7 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
     // search-ingest callback only runs after a task has been dispatched, so a
     // late-bound reference is safe and avoids reordering the container.
     let productServiceRef: ProductService | undefined;
+    let reviewAnalysisServiceRef: ReviewAnalysisService | undefined;
     const collectionService = new CollectionService({
       database,
       taskStore,
@@ -312,6 +327,9 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
           platform: batch.platform,
           listingExternalIds: batch.listingExternalIds,
         });
+      },
+      onReviewsIngested: (batch) => {
+        reviewAnalysisServiceRef?.handleReviewsIngested(batch);
       },
     });
 
@@ -331,6 +349,7 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
       profits: new ProfitRepository(database.db),
       research: new ResearchRepository(database.db),
       reviews: new ReviewRepository(database.db),
+      reviewAspects: new ReviewAspectRepository(database.db),
       sellers: new SellerRepository(database.db),
       socialAuthors: new SocialAuthorRepository(database.db),
       socialComments: new SocialCommentRepository(database.db),
@@ -484,6 +503,17 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
       ...(options.createId === undefined ? {} : { createId: options.createId }),
     });
 
+    const reviewAnalysis = new ReviewAnalysisService({
+      reviews: repositories.reviews,
+      aspects: repositories.reviewAspects,
+      ...(options.reviewAspectLlm === undefined ? {} : { llm: options.reviewAspectLlm }),
+      scheduler: taskScheduler,
+      events,
+      ...(containerNowIso === undefined ? {} : { now: containerNowIso }),
+      ...(options.createId === undefined ? {} : { createId: options.createId }),
+    });
+    reviewAnalysisServiceRef = reviewAnalysis;
+
     // Product analysis reuses the same deterministic engines as the market
     // pages; the scope keeps only confirmed links and persisted evidence.
     const productAnalysis = new ProductAnalysisService({
@@ -491,6 +521,8 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
       links: repositories.productLinks,
       listings: repositories.listings,
       reviews: repositories.reviews,
+      reviewAspects: repositories.reviewAspects,
+      reviewAnalysis,
       keywords: repositories.keywords,
       observations: repositories.observations,
       socialPostListings: repositories.socialPostListings,
@@ -575,6 +607,7 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
       keywordTrendService,
       opportunityScoring,
       productAnalysis,
+      reviewAnalysis,
       entryStrategy,
       productReports,
       discovery,
@@ -605,6 +638,7 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
         generateCsvReport,
       },
       close(): void {
+        reviewAnalysis.dispose();
         if (ownsDatabase) {
           database.close();
         }

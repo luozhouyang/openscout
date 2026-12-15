@@ -2,6 +2,7 @@ import { app, BrowserWindow, dialog, ipcMain, safeStorage, session, shell } from
 import { autoUpdater } from 'electron-updater';
 import path, { join } from 'node:path';
 import type { Logger } from 'pino';
+import { generateText } from 'ai';
 
 import {
   buildSkillCatalogPrompt,
@@ -63,6 +64,7 @@ import { installNavigationGuard } from './security/navigation';
 import { installPermissionHandlers } from './security/permissions';
 import { acquireSingleInstanceLock } from './single-instance';
 import { createDesktopContainer, type DesktopContainer } from './services/container';
+import type { ReviewAspectLlmClient } from '@product-scout/core/container';
 import { ReportService, createReportWriter } from './services/report-service';
 import { TrackingScheduler } from './services/tracking-scheduler';
 import { withResearchRunEvents } from './services/research-run-events';
@@ -258,6 +260,29 @@ async function bootstrap(): Promise<void> {
   // user-facing exports share one path convention.
   const reportService = new ReportService({ reportsDir: appPaths.reports });
 
+  // The AI provider service is created after the container. The port is
+  // resolved lazily so background review analysis can start immediately and
+  // pick up a provider configured later in the same session.
+  let aiProviderServiceRef: AiProviderService | undefined;
+  const reviewAspectLlm: ReviewAspectLlmClient = {
+    async complete(prompt) {
+      const service = aiProviderServiceRef;
+      if (service === undefined) return undefined;
+      let config;
+      try {
+        config = await service.resolveDefault();
+      } catch {
+        return undefined;
+      }
+      const result = await generateText({
+        model: createLanguageModel(config),
+        prompt,
+        maxOutputTokens: 1_500,
+      });
+      return { text: result.text, modelId: `${config.providerId}:${config.model}` };
+    },
+  };
+
   let container: DesktopContainer;
   try {
     container = createDesktopContainer({
@@ -268,6 +293,7 @@ async function bootstrap(): Promise<void> {
       onStatusChanged: forwardChannelStatus,
       onFocusRequested: () => focusExistingWindow?.(),
       reportWriter: createReportWriter(reportService),
+      reviewAspectLlm,
       ...(channelPortOverride === undefined ? {} : { channelPort: channelPortOverride }),
     });
   } catch (error) {
@@ -364,10 +390,17 @@ async function bootstrap(): Promise<void> {
     secretStore,
     userAgent: `open-product-scout/${app.getVersion()}`,
   });
+  aiProviderServiceRef = aiProviderService;
+  // A provider may have been saved after review analysis first ran; retry the
+  // optional LLM pass without touching already-persisted rule results.
+  container.core.reviewAnalysis.retryPendingLlm();
   const aiHandlers = createAiProvidersIpcHandlers({
     settings: providerSettings,
     secretStore,
     providerService: aiProviderService,
+    onProviderSaved: () => {
+      container.core.reviewAnalysis.retryPendingLlm();
+    },
   });
   const dataSourceHandlers = createDataSourcesIpcHandlers({
     dataSources: container.core.repositories.platforms,
@@ -662,8 +695,8 @@ async function bootstrap(): Promise<void> {
           getCompetitionAnalysis: (input) =>
             container.core.productAnalysis.getCompetitionAnalysis(input),
           getCustomerAnalysis: (input) => container.core.productAnalysis.getCustomerAnalysis(input),
-          getReviewSummary: (productId) =>
-            container.core.productAnalysis.getReviewSummary(productId),
+          getReviewSummary: (productId, options) =>
+            container.core.productAnalysis.getReviewSummary(productId, options),
           listReviews: (productId, options) =>
             container.core.productAnalysis.listReviews(productId, options),
           getEntryStrategy: (input) => container.core.entryStrategy.getEntryStrategy(input),

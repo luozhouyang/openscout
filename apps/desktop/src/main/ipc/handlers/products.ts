@@ -131,7 +131,10 @@ export interface ProductsAnalysisPort {
     market: Market;
   }): Promise<ProductCustomerAnalysis>;
   getEntryStrategy(input: { productId: string; market: Market }): Promise<ProductEntryStrategy>;
-  getReviewSummary(productId: string): Promise<ProductReviewSummary>;
+  getReviewSummary(
+    productId: string,
+    options?: { listingId?: string | undefined },
+  ): Promise<ProductReviewSummary>;
   listReviews(
     productId: string,
     options?: { limit?: number | undefined; offset?: number | undefined },
@@ -238,7 +241,9 @@ export function createProductsIpcHandlers(deps: {
         market: resolveMarket(input.marketId),
       }),
     'products.getReviewSummary': async (input) =>
-      requireAnalysis().getReviewSummary(input.productId),
+      input.listingId === undefined
+        ? requireAnalysis().getReviewSummary(input.productId)
+        : requireAnalysis().getReviewSummary(input.productId, { listingId: input.listingId }),
     'products.getReviews': async (input) =>
       requireAnalysis().listReviews(input.productId, {
         ...(input.limit === undefined ? {} : { limit: input.limit }),

@@ -5,6 +5,7 @@ import {
   ObservationRepository,
   ProductLinkRepository,
   ProductRepository,
+  ReviewAspectRepository,
   ReviewRepository,
 } from '@product-scout/database';
 import { extractCommentThemes, validateMarket } from '@product-scout/intelligence';
@@ -1036,7 +1037,15 @@ describe('ProductAnalysisService.getReviewSummary', () => {
     expect(summary.collectedReviewCount).toBe(0);
     expect(summary.averageRating).toBeUndefined();
     expect(summary.declaredAverageRating).toBeUndefined();
-    expect(summary.ratingDistribution).toEqual([]);
+    expect(summary.ratingDistribution).toEqual([
+      { rating: 5, count: 0, ratio: 0 },
+      { rating: 4, count: 0, ratio: 0 },
+      { rating: 3, count: 0, ratio: 0 },
+      { rating: 2, count: 0, ratio: 0 },
+      { rating: 1, count: 0, ratio: 0 },
+    ]);
+    expect(summary.aspects).toEqual([]);
+    expect(summary.analysis).toMatchObject({ status: 'idle', method: 'rule' });
     expect(summary.themes).toEqual([]);
     expect(summary.warnings).toContain('product.reviewsMissing');
   });
@@ -1097,8 +1106,11 @@ describe('ProductAnalysisService.getReviewSummary', () => {
     expect(summary.reviewCoverage).toBe(1);
     expect(summary.averageRating).toBe(4.5);
     expect(summary.ratingDistribution).toEqual([
-      { rating: 5, count: 1 },
-      { rating: 4, count: 1 },
+      { rating: 5, count: 1, ratio: 0.5 },
+      { rating: 4, count: 1, ratio: 0.5 },
+      { rating: 3, count: 0, ratio: 0 },
+      { rating: 2, count: 0, ratio: 0 },
+      { rating: 1, count: 0, ratio: 0 },
     ]);
     expect(summary.themes).toEqual([
       { name: 'soft linen', sentiment: 'positive', count: 2, evidenceIds: ['ev-r1', 'ev-r2'] },
@@ -1120,6 +1132,112 @@ describe('ProductAnalysisService.getReviewSummary', () => {
 
   it('fails with PRODUCT_NOT_FOUND for an unknown product', async () => {
     await expect(service.getReviewSummary('missing')).rejects.toThrow(/PRODUCT_NOT_FOUND/);
+  });
+
+  it('aggregates persisted aspects, exposes analysis state and scopes to one listing', async () => {
+    addListing('l2', { title: 'Canvas bag' });
+    addReview({ id: 'r1', listingId: 'l1', rating: 5, content: 'Fast shipping' });
+    addReview({ id: 'r2', listingId: 'l2', rating: 1, content: 'Slow shipping' });
+    const aspectRepo = new ReviewAspectRepository(handle.db);
+    const extraction = (reviewId: string) => ({
+      reviewId,
+      listingId: reviewId === 'r1' ? 'l1' : 'l2',
+      contentHash: 'hash',
+      extractorVersion: 'rule-v1',
+      method: 'rule' as const,
+      status: 'done' as const,
+      confidence: 0.7,
+      needsLlm: false,
+      llmEnhanced: false,
+      llmAttempts: 0,
+      analyzedAt: '2026-12-15T10:00:00.000Z',
+    });
+    aspectRepo.replaceReviewExtraction({
+      extraction: extraction('r1'),
+      mentions: [
+        {
+          id: 'm1',
+          reviewId: 'r1',
+          listingId: 'l1',
+          aspectId: 'shipping',
+          sentiment: 'positive',
+          sentimentScore: 0.8,
+          confidence: 0.7,
+          quote: 'Fast shipping',
+          method: 'rule',
+          extractorVersion: 'rule-v1',
+          createdAt: '2026-12-15T10:00:00.000Z',
+        },
+      ],
+    });
+    aspectRepo.replaceReviewExtraction({
+      extraction: extraction('r2'),
+      mentions: [
+        {
+          id: 'm2',
+          reviewId: 'r2',
+          listingId: 'l2',
+          aspectId: 'shipping',
+          sentiment: 'negative',
+          sentimentScore: -0.8,
+          confidence: 0.7,
+          quote: 'Slow shipping',
+          method: 'rule',
+          extractorVersion: 'rule-v1',
+          createdAt: '2026-12-15T10:00:00.000Z',
+        },
+      ],
+    });
+    const summarizeListings = vi.fn((listingIds: readonly string[]) => ({
+      status: 'done' as const,
+      analyzedReviews: 1,
+      totalReviews: 1,
+      pendingLlmReviews: 0,
+      method: 'rule' as const,
+      llmStatus: 'not_needed' as const,
+      updatedAt: '2026-12-15T10:00:00.000Z',
+      warnings: [],
+      listingIds,
+    }));
+    const scopedService = new ProductAnalysisService({
+      products,
+      links,
+      listings,
+      reviews,
+      keywords: keywordPort(),
+      observations,
+      intelligence,
+      reviewAspects: aspectRepo,
+      reviewAnalysis: { summarizeListings: (ids) => summarizeListings(ids) },
+    });
+
+    const productSummary = await scopedService.getReviewSummary('p1');
+    expect(productSummary.aspects).toEqual([
+      expect.objectContaining({
+        aspectId: 'shipping',
+        reviewCount: 2,
+        positiveScore: 50,
+        negativeScore: 50,
+        netScore: 0,
+        quotes: [
+          { reviewId: 'r1', text: 'Fast shipping', sentiment: 'positive' },
+          { reviewId: 'r2', text: 'Slow shipping', sentiment: 'negative' },
+        ],
+      }),
+    ]);
+    expect(productSummary.analysis?.status).toBe('done');
+
+    const listingSummary = await scopedService.getReviewSummary('p1', { listingId: 'l1' });
+    expect(listingSummary.collectedReviewCount).toBe(1);
+    expect(listingSummary.averageRating).toBe(5);
+    expect(listingSummary.aspects).toEqual([
+      expect.objectContaining({ aspectId: 'shipping', reviewCount: 1, positiveScore: 100 }),
+    ]);
+    expect(summarizeListings).toHaveBeenLastCalledWith(['l1']);
+
+    await expect(scopedService.getReviewSummary('p1', { listingId: 'missing' })).rejects.toThrow(
+      /LISTING_NOT_FOUND/,
+    );
   });
 
   it('caps analyzed reviews at 500 and warns that the sample was truncated', async () => {
@@ -1164,7 +1282,13 @@ describe('ProductAnalysisService.getReviewSummary', () => {
 
     expect(summary.collectedReviewCount).toBe(3);
     expect(summary.averageRating).toBe(5);
-    expect(summary.ratingDistribution).toEqual([{ rating: 5, count: 1 }]);
+    expect(summary.ratingDistribution).toEqual([
+      { rating: 5, count: 1, ratio: 1 },
+      { rating: 4, count: 0, ratio: 0 },
+      { rating: 3, count: 0, ratio: 0 },
+      { rating: 2, count: 0, ratio: 0 },
+      { rating: 1, count: 0, ratio: 0 },
+    ]);
 
     // Unrated rows are still persisted reviews, so they keep feeding themes.
     const themesCall = intelligence.extractReviewThemes.mock.calls.at(0)?.[0];

@@ -392,6 +392,69 @@ export const ProductCustomerAnalysisSchema = z.object({
 });
 export type ProductCustomerAnalysis = z.infer<typeof ProductCustomerAnalysisSchema>;
 
+export const ReviewAspectSummarySchema = z.object({
+  aspectId: z.string().min(1),
+  label: z.string().min(1),
+  mentionCount: NonNegativeIntSchema,
+  reviewCount: NonNegativeIntSchema,
+  positiveCount: NonNegativeIntSchema,
+  negativeCount: NonNegativeIntSchema,
+  neutralCount: NonNegativeIntSchema,
+  mixedCount: NonNegativeIntSchema,
+  positiveScore: z.number().min(0).max(100),
+  negativeScore: z.number().min(0).max(100),
+  netScore: z.number().min(-100).max(100),
+  confidence: ConfidenceSchema,
+  quotes: z.array(
+    z.object({
+      reviewId: IdSchema,
+      text: z.string().min(1),
+      sentiment: z.enum(['positive', 'negative', 'neutral', 'mixed']),
+    }),
+  ),
+});
+export type ReviewAspectSummary = z.infer<typeof ReviewAspectSummarySchema>;
+
+export const ReviewAnalysisStatusSchema = z.enum([
+  'idle',
+  'queued',
+  'running',
+  'done',
+  'partial',
+  'failed',
+]);
+export type ReviewAnalysisStatus = z.infer<typeof ReviewAnalysisStatusSchema>;
+
+export const ReviewAnalysisLlmStatusSchema = z.enum([
+  'not_needed',
+  'pending',
+  'done',
+  'unavailable',
+  'failed',
+]);
+export type ReviewAnalysisLlmStatus = z.infer<typeof ReviewAnalysisLlmStatusSchema>;
+
+export const ReviewAnalysisStateSchema = z.object({
+  status: ReviewAnalysisStatusSchema,
+  analyzedReviews: NonNegativeIntSchema,
+  totalReviews: NonNegativeIntSchema,
+  pendingLlmReviews: NonNegativeIntSchema,
+  method: z.enum(['rule', 'rule+llm']),
+  llmStatus: ReviewAnalysisLlmStatusSchema,
+  updatedAt: IsoDateSchema.optional(),
+  warnings: z.array(z.string()),
+});
+export type ReviewAnalysisState = z.infer<typeof ReviewAnalysisStateSchema>;
+
+export const ProductReviewAnalysisUpdatedEventSchema = z.object({
+  listingIds: z.array(IdSchema).min(1),
+  status: ReviewAnalysisStatusSchema,
+  updatedAt: IsoDateSchema,
+});
+export type ProductReviewAnalysisUpdatedEvent = z.infer<
+  typeof ProductReviewAnalysisUpdatedEventSchema
+>;
+
 export const ProductReviewSummarySchema = z.object({
   status: z.enum(['ok', 'partial', 'insufficient_data']),
   collectedReviewCount: NonNegativeIntSchema,
@@ -405,8 +468,14 @@ export const ProductReviewSummarySchema = z.object({
     z.object({
       rating: z.number().int().min(1).max(5),
       count: NonNegativeIntSchema,
+      /** Share of rated reviews in this bucket, 0–1. */
+      ratio: z.number().min(0).max(1).optional(),
     }),
   ),
+  /** Deterministic and LLM-enriched aspect mentions, most mentioned first. */
+  aspects: z.array(ReviewAspectSummarySchema).optional(),
+  /** Background analysis progress; absent only for legacy callers. */
+  analysis: ReviewAnalysisStateSchema.optional(),
   themes: z.array(
     z.object({
       name: z.string().min(1),

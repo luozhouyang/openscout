@@ -76,6 +76,10 @@ export const ANALYSIS_WARNING_KEYS: Readonly<Record<string, string>> = Object.fr
   'product.reviewsMissing': 'products.detail.analysis.warning.reviewsMissing',
   'product.reviewsWithoutEvidence': 'products.detail.analysis.warning.reviewsWithoutEvidence',
   'product.reviewSampleTruncated': 'products.detail.analysis.warning.reviewSampleTruncated',
+  'product.reviewAnalysisFailed': 'products.detail.analysis.warning.reviewAnalysisFailed',
+  'product.reviewAnalysisLlmFailed': 'products.detail.analysis.warning.reviewAnalysisLlmFailed',
+  'product.reviewAnalysisLlmUnavailable':
+    'products.detail.analysis.warning.reviewAnalysisLlmUnavailable',
   'product.priceSignalsMissing': 'products.detail.analysis.warning.priceSignalsMissing',
   'product.marketCurrencyMismatch': 'products.detail.analysis.warning.marketCurrencyMismatch',
   'product.mixedCurrencies': 'products.detail.analysis.warning.mixedCurrencies',

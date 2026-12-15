@@ -56,6 +56,8 @@ export interface AiProvidersIpcDependencies {
   providerService: AiProviderTestPort;
   /** Defaults to `crypto.randomUUID`; used when a new provider has no id. */
   createId?: (() => string) | undefined;
+  /** Best-effort notification after a provider is saved (e.g. retry LLM jobs). */
+  onProviderSaved?: ((provider: AiProvider) => void) | undefined;
 }
 
 function nonEmptySecret(value: string | undefined): string | undefined {
@@ -138,10 +140,16 @@ export function createAiProvidersIpcHandlers(
         throw error;
       }
 
-      return {
+      const result = {
         ...saved,
         hasApiKey: await secretStore.has(id),
       };
+      try {
+        dependencies.onProviderSaved?.(result);
+      } catch {
+        // Notification failures must not roll back a saved provider.
+      }
+      return result;
     },
 
     /**

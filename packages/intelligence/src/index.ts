@@ -3,6 +3,7 @@ export * from './discovery/engine.ts';
 export * from './discovery/trend.ts';
 export * from './customer/engine.ts';
 export * from './customer/themes.ts';
+export * from './customer/review-aspects.ts';
 export * from './customer/comment-themes.ts';
 export * from './customer/countries.ts';
 export {

@@ -14,6 +14,7 @@ export * from './profit.ts';
 export * from './research.ts';
 export * from './research-run.ts';
 export * from './review.ts';
+export * from './review-analysis.ts';
 export * from './seller.ts';
 export * from './social.ts';
 export * from './tracking.ts';

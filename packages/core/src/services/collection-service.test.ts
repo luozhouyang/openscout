@@ -798,6 +798,46 @@ describe('CollectionService', () => {
     );
   });
 
+  it('notifies background review analysis after a review chunk commits', async () => {
+    const onReviewsIngested = vi.fn();
+    const reviewService = new CollectionService({
+      database: handle,
+      events,
+      now: () => new Date(NOW),
+      createId: createIds('review-task'),
+      onReviewsIngested,
+    });
+    const task = await reviewService.createTask({ goal: 'wall art', platforms: ['etsy'] });
+    await reviewService.handleResult(payload({ taskId: `${task.id}::etsy` }));
+    const listing = new ListingRepository(handle.db).findByPlatformExternalId('etsy', '123');
+
+    await reviewService.handleResult(
+      payload({
+        taskId: `${task.id}::etsy`,
+        action: 'reviews',
+        pageIndex: 1,
+        chunkIndex: 0,
+        records: [
+          {
+            listingId: '123',
+            externalId: 'review-1',
+            rating: 5,
+            content: 'Lovely print',
+            createdAt: NOW,
+          },
+        ],
+      }),
+    );
+
+    expect(onReviewsIngested).toHaveBeenCalledTimes(1);
+    expect(onReviewsIngested).toHaveBeenCalledWith({
+      taskId: task.id,
+      platform: 'etsy',
+      reviewIds: [expect.any(String)],
+      listingIds: [listing?.id],
+    });
+  });
+
   it('rejects an incomplete review record instead of dropping it silently', async () => {
     const task = await service.createTask({ goal: 'wall art', platforms: ['etsy'] });
     const extensionTask = `${task.id}::etsy`;

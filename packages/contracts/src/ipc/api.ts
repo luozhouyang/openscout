@@ -876,7 +876,7 @@ export const IpcMap = {
     output: ProductEntryStrategySchema,
   },
   'products.getReviewSummary': {
-    input: z.object({ productId: IdSchema }),
+    input: z.object({ productId: IdSchema, listingId: IdSchema.optional() }),
     output: ProductReviewSummarySchema,
   },
   'products.getReviews': {

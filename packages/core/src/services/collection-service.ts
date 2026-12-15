@@ -41,6 +41,7 @@ import { AppError, newId } from '@product-scout/shared';
 import { SqliteTaskStore, type TaskStore } from '@product-scout/task-engine';
 
 import type { EventBus } from '../events/event-bus.ts';
+import type { CollectedReviewBatch } from './review-analysis-service.ts';
 
 /**
  * Collection task orchestration shared by the Electron main process and tests.
@@ -154,6 +155,11 @@ export interface CollectionServiceOptions {
    * to roll back an already-committed ingest.
    */
   onListingsIngested?: (batch: CollectedListingBatch) => void;
+  /**
+   * Called after a review chunk commits so review analysis can be scheduled in
+   * the background. Errors are logged and never roll back the ingest.
+   */
+  onReviewsIngested?: (batch: CollectedReviewBatch) => void;
   /** Required for `start`/`resume`; `NOT_IMPLEMENTED` is reported otherwise. */
   transport?: CollectionTransport;
   /** Override for tests or a future pipeline implementation. */
@@ -511,6 +517,7 @@ export class CollectionService {
   private readonly bus: EventBus | undefined;
   private readonly transport: CollectionTransport | undefined;
   private readonly onListingsIngested: ((batch: CollectedListingBatch) => void) | undefined;
+  private readonly onReviewsIngested: ((batch: CollectedReviewBatch) => void) | undefined;
   private readonly runPipeline: NonNullable<CollectionServiceOptions['pipeline']>;
   private readonly now: () => Date;
   private readonly createId: () => string;
@@ -535,6 +542,7 @@ export class CollectionService {
     this.bus = options.events;
     this.transport = options.transport;
     this.onListingsIngested = options.onListingsIngested;
+    this.onReviewsIngested = options.onReviewsIngested;
     this.runPipeline = options.pipeline ?? runDataPipeline;
     this.now = options.now ?? (() => new Date());
     this.createId = options.createId ?? newId;
@@ -1362,8 +1370,13 @@ export class CollectionService {
     if (lateSessionChunk) {
       // Persisted, but a completed/failed/cancelled session keeps its terminal
       // status and progress; only the data is appended.
+      this.notifyReviewsIngested(result, pipelineResult.reviews, researchTaskId);
       return;
     }
+
+    // Review analysis is a low-priority background task. Notify after the
+    // ingest transaction committed and never wait for extraction to finish.
+    this.notifyReviewsIngested(result, pipelineResult.reviews, researchTaskId);
 
     const task = this.ensureRunning(researchTaskId);
     if (task === undefined) {
@@ -1405,6 +1418,26 @@ export class CollectionService {
       progress,
       collectedMessage(result.action, collected, warnings),
     );
+  }
+
+  private notifyReviewsIngested(
+    result: CollectResultPayload,
+    reviews: readonly { id: string; listingId: string }[],
+    researchTaskId: string,
+  ): void {
+    if (reviews.length === 0 || this.onReviewsIngested === undefined) {
+      return;
+    }
+    try {
+      this.onReviewsIngested({
+        taskId: researchTaskId,
+        platform: result.platform,
+        reviewIds: reviews.map((review) => review.id),
+        listingIds: [...new Set(reviews.map((review) => review.listingId))],
+      });
+    } catch (error) {
+      console.error('[collection] failed to enqueue review analysis', error);
+    }
   }
 
   /**

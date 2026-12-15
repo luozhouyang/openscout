@@ -2,11 +2,13 @@ import { Alert, AlertDescription } from '@product-scout/ui/components/alert';
 import { Badge } from '@product-scout/ui/components/badge';
 
 import { EmptyState } from '../../../components/empty-state';
+import { useIpcEvent } from '../../../hooks/use-ipc-event';
 import { useIpcQuery } from '../../../hooks/use-ipc-query';
 import { useT } from '../../../i18n';
 import { EvidenceButton } from '../../evidence/evidence-button';
 import { ANALYSIS_WARNING_KEYS } from '../analysis/analysis-ui';
 import { MISSING_VALUE } from '../format';
+import { ReviewAspectsSection } from '../review-aspects-section';
 import { ReviewCollectCard } from '../review-collect-card';
 
 const SENTIMENT_KEY: Record<string, string> = {
@@ -22,6 +24,9 @@ export function ReviewSummaryDrawer({ productId }: { productId: string }) {
   // The drawer can start a collection without leaving the table, so it needs
   // the product's listings; this query is shared with the detail page cache.
   const detailQuery = useIpcQuery('products.get', { id: productId });
+  useIpcEvent('products.reviewAnalysis.updated', () => {
+    void query.refetch();
+  });
 
   const collector = (
     <ReviewCollectCard
@@ -141,6 +146,8 @@ export function ReviewSummaryDrawer({ productId }: { productId: string }) {
           </ul>
         )}
       </section>
+
+      <ReviewAspectsSection aspects={data.aspects} analysis={data.analysis} />
 
       <section className="flex flex-col gap-2">
         <h3 className="text-sm font-medium">{t('products.drawer.reviews.themes')}</h3>

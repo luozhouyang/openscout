@@ -12,6 +12,7 @@ export type AppEventMap = {
   'research.task.updated': IpcEventPayload<'research.task.updated'>;
   'research.task.progress': IpcEventPayload<'research.task.progress'>;
   'research.run.updated': IpcEventPayload<'research.run.updated'>;
+  'products.reviewAnalysis.updated': IpcEventPayload<'products.reviewAnalysis.updated'>;
 };
 
 export type AppEventChannel = keyof AppEventMap;
@@ -23,6 +24,7 @@ export const APP_EVENT_CHANNELS = [
   'research.task.updated',
   'research.task.progress',
   'research.run.updated',
+  'products.reviewAnalysis.updated',
 ] as const satisfies readonly AppEventChannel[];
 
 export function isAppEventChannel(value: string): value is AppEventChannel {

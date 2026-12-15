@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { ProductReviewAnalysisUpdatedEventSchema } from '../domain/product-workspace.ts';
 import { ResearchTaskSchema, TaskStatusSchema } from '../domain/research.ts';
 import { ResearchRunSchema } from '../domain/research-run.ts';
 import { SocialCaptureRunSummarySchema } from '../domain/social-capture.ts';
@@ -28,6 +29,7 @@ export type ExtensionPairingRequest = z.infer<typeof ExtensionPairingRequestSche
 
 export const IpcEventMap = {
   'research.task.updated': ResearchTaskSchema,
+  'products.reviewAnalysis.updated': ProductReviewAnalysisUpdatedEventSchema,
   'research.task.progress': ResearchTaskProgressEventSchema,
   'research.run.updated': ResearchRunSchema,
   'social.capture.updated': SocialCaptureRunSummarySchema,

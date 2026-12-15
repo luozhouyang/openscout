@@ -10,6 +10,7 @@ import {
   createCoreContainer,
   type CollectionTransport,
   type CoreContainer,
+  type ReviewAspectLlmClient,
   type SocialCaptureTransport,
 } from '@product-scout/core/container';
 import { createExtensionCollectionGateway } from '@product-scout/connectors';
@@ -76,6 +77,8 @@ export interface DesktopContainerOptions {
   appVersion?: string;
   /** Injected in tests; otherwise created from `<userData>/channel/state.json`. */
   pairing?: PairingManager;
+  /** Optional batched LLM client for low-coverage review aspects. */
+  reviewAspectLlm?: ReviewAspectLlmClient | undefined;
   /** Notifies the main process so it can forward `extension.statusChanged`. */
   onStatusChanged?: () => void;
   /** Reveals/focuses the desktop window when the extension requests it. */
@@ -663,11 +666,16 @@ export function createDesktopContainer(options: DesktopContainerOptions = {}): D
       : { migrationsFolder: options.migrationsFolder }),
     ...(options.now === undefined ? {} : { now: options.now }),
     ...(options.reportWriter === undefined ? {} : { reportWriter: options.reportWriter }),
+    ...(options.reviewAspectLlm === undefined ? {} : { reviewAspectLlm: options.reviewAspectLlm }),
     transport,
     marketplaceGateway,
     socialCaptureTransport,
     isBrowserConnected: () => holder.server?.getStatus().connected ?? false,
   });
+
+  // Startup recovery for existing/interrupted review aspect analysis. The
+  // service only enqueues and returns; rule extraction runs in the background.
+  core.reviewAnalysis.start();
 
   // Built after the core container because the gateway re-reads the run the
   // service persisted; the transport above only needs the server holder.

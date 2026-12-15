@@ -10,6 +10,7 @@ import type {
   ProductPriceDistribution,
   ProductReviewListResult,
   ProductReviewSummary,
+  ReviewAnalysisState,
   ProductSeasonality,
 } from '@product-scout/contracts';
 import {
@@ -23,6 +24,7 @@ import {
   type ProductLinkRepository,
   type ProductRecord,
   type ProductRepository,
+  type ReviewAspectRepository,
   type ReviewRecord,
   type ReviewRepository,
   type ListingRepository,
@@ -52,7 +54,7 @@ import type {
   SeasonalityResult,
   validateMarket,
 } from '@product-scout/intelligence';
-import { computeObservationTrend } from '@product-scout/intelligence';
+import { aggregateReviewAspects, computeObservationTrend } from '@product-scout/intelligence';
 import { AppError } from '@product-scout/shared';
 
 import { metricDefinitionsFor, productScope } from './analysis-scope.ts';
@@ -62,6 +64,7 @@ import {
   scoreGrowthRate,
 } from './opportunity-scoring.ts';
 import type { OpportunityScoringService } from './opportunity-scoring-service.ts';
+import type { ReviewAnalysisService } from './review-analysis-service.ts';
 
 /**
  * Keyword reads needed to align a product's keyword cohort with a market.
@@ -88,6 +91,10 @@ export interface ProductAnalysisDeps {
   links: ProductLinkRepository;
   listings: ListingRepository;
   reviews: ReviewRepository;
+  /** Persisted aspect mentions; absent in lightweight unit tests. */
+  reviewAspects?: ReviewAspectRepository | undefined;
+  /** Background job projection; absent in lightweight unit tests. */
+  reviewAnalysis?: Pick<ReviewAnalysisService, 'summarizeListings'> | undefined;
   keywords: ProductAnalysisKeywordPort;
   /** Newest listing observation per listing, for review counts and evidence. */
   observations?: ObservationRepository;
@@ -850,7 +857,10 @@ export class ProductAnalysisService {
    * with an evidence id; the rest still count toward the distribution but
    * produce a warning instead of unsourced themes.
    */
-  async getReviewSummary(productId: string): Promise<ProductReviewSummary> {
+  async getReviewSummary(
+    productId: string,
+    options: { listingId?: string | undefined } = {},
+  ): Promise<ProductReviewSummary> {
     if (this.deps.products.findById(productId) === undefined) {
       throw new AppError(
         'INVALID_INPUT',
@@ -859,7 +869,18 @@ export class ProductAnalysisService {
       );
     }
 
-    const listings = this.deps.listings.listByProduct(productId);
+    const productListings = this.deps.listings.listByProduct(productId);
+    const listings =
+      options.listingId === undefined
+        ? productListings
+        : productListings.filter((listing) => listing.id === options.listingId);
+    if (options.listingId !== undefined && listings.length === 0) {
+      throw new AppError(
+        'INVALID_INPUT',
+        `LISTING_NOT_FOUND: listing ${options.listingId} does not belong to product ${productId}`,
+        { context: { productId, listingId: options.listingId } },
+      );
+    }
     const allReviews = listings.flatMap((listing) => this.deps.reviews.listByListing(listing.id));
     const analyzed = allReviews.slice(0, REVIEW_SUMMARY_LIMIT);
     const warnings: string[] = [];
@@ -884,12 +905,16 @@ export class ProductAnalysisService {
       rated.length === 0
         ? undefined
         : rated.reduce((sum, review) => sum + review.rating, 0) / rated.length;
-    const ratingDistribution = [5, 4, 3, 2, 1]
-      .map((rating) => ({
+    // All five buckets are always returned; a missing bucket is an honest zero,
+    // not a deleted row. Ratios use only rated reviews.
+    const ratingDistribution = [5, 4, 3, 2, 1].map((rating) => {
+      const count = rated.filter((review) => review.rating === rating).length;
+      return {
         rating,
-        count: rated.filter((review) => review.rating === rating).length,
-      }))
-      .filter((bucket) => bucket.count > 0);
+        count,
+        ratio: rated.length === 0 ? 0 : Math.round((count / rated.length) * 1000) / 1000,
+      };
+    });
 
     const themes =
       grounded.length === 0
@@ -942,6 +967,30 @@ export class ProductAnalysisService {
             (sum, observation) => sum + (observation.rating ?? 0) * ratingWeight(observation),
             0,
           ) / ratingWeightTotal;
+    const listingIds = listings.map((listing) => listing.id);
+    const aspectMentions = this.deps.reviewAspects?.listMentionsByListingIds(listingIds) ?? [];
+    const aspects = aggregateReviewAspects(
+      aspectMentions.map((mention) => ({
+        reviewId: mention.reviewId,
+        aspectId: mention.aspectId,
+        sentiment: mention.sentiment,
+        sentimentScore: mention.sentimentScore,
+        confidence: mention.confidence,
+        quote: mention.quote,
+        method: mention.method,
+      })),
+    );
+    const analysis: ReviewAnalysisState = this.deps.reviewAnalysis?.summarizeListings(
+      listingIds,
+    ) ?? {
+      status: 'idle',
+      analyzedReviews: 0,
+      totalReviews: 0,
+      pendingLlmReviews: 0,
+      method: 'rule',
+      llmStatus: 'not_needed',
+      warnings: [],
+    };
     const hasAnySignal =
       allReviews.length > 0 ||
       declaredAverageRating !== undefined ||
@@ -955,6 +1004,8 @@ export class ProductAnalysisService {
       reviewCoverage,
       ...(averageRating === undefined ? {} : { averageRating }),
       ratingDistribution,
+      aspects,
+      analysis,
       themes,
       warnings: uniqueStrings(warnings),
       evidenceIds: uniqueEvidenceIds([

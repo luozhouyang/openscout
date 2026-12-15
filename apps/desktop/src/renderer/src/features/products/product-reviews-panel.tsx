@@ -6,10 +6,12 @@ import { Star } from 'lucide-react';
 import { EmptyState } from '../../components/empty-state';
 import { LoadingState } from '../../components/loading-state';
 import { redactFailureReason } from '../../components/task-diagnostics';
+import { useIpcEvent } from '../../hooks/use-ipc-event';
 import { useIpcQuery } from '../../hooks/use-ipc-query';
 import { useT } from '../../i18n';
 import { ANALYSIS_WARNING_KEYS } from './analysis/analysis-ui';
 import { MISSING_VALUE, formatDate } from './format';
+import { ReviewAspectsSection } from './review-aspects-section';
 import { ReviewCollectCard } from './review-collect-card';
 
 export interface ProductReviewsPanelProps {
@@ -30,6 +32,11 @@ export function ProductReviewsPanel({ productId, listings }: ProductReviewsPanel
   const reviewsQuery = useIpcQuery('products.getReviews', { productId, limit: 50, offset: 0 });
   const summary: ProductReviewSummary | undefined = summaryQuery.data;
   const reviews = reviewsQuery.data?.items ?? [];
+  // A background aspect pass finishes after the page loaded. Refetch only this
+  // tab's query; the rest of the product page stays untouched.
+  useIpcEvent('products.reviewAnalysis.updated', () => {
+    void summaryQuery.refetch();
+  });
   const totalRated =
     summary?.ratingDistribution.reduce((sum, bucket) => sum + bucket.count, 0) ?? 0;
 
@@ -152,6 +159,8 @@ export function ProductReviewsPanel({ productId, listings }: ProductReviewsPanel
                   })}
             </p>
           </section>
+
+          <ReviewAspectsSection aspects={summary.aspects} analysis={summary.analysis} />
 
           {summary.warnings.length === 0 ? null : (
             <Alert>
