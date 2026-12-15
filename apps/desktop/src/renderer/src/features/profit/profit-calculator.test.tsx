@@ -3,6 +3,7 @@ import type {
   ProfitCalculationResult,
   ProfitScenario,
   ProfitSimulationResult,
+  SupplierQuote,
 } from '@product-scout/contracts';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -98,6 +99,28 @@ async function fillRequiredBase(user: User): Promise<void> {
   await chooseOption(user, screen.getByLabelText('Platform'), 'Etsy');
   await chooseOption(user, screen.getByLabelText('Market'), 'United States');
 }
+
+/**
+ * Fills everything except the purchase cost, so an applied quote keeps its
+ * provenance instead of being cleared by a manual cost edit.
+ */
+async function fillFormAroundQuote(user: User): Promise<void> {
+  await user.type(screen.getByLabelText('Selling price'), '24.99');
+  await chooseOption(user, screen.getByLabelText('Platform'), 'Etsy');
+  await chooseOption(user, screen.getByLabelText('Market'), 'United States');
+  await user.type(screen.getByLabelText('Scenario name'), 'Base');
+}
+
+const USD_QUOTE: SupplierQuote = {
+  id: 'q1',
+  supplierId: 's1',
+  productId: 'p1',
+  unitPrice: 8.5,
+  currency: 'USD',
+  minimumOrderQuantity: 100,
+  verifiedAt: '2026-12-01T00:00:00.000Z',
+  evidenceId: 'ev-q',
+};
 
 function mockScenarioList(data: unknown[]): void {
   useIpcQueryMock.mockReturnValue({
@@ -319,6 +342,24 @@ describe('ProfitCalculator', () => {
     expect(screen.getByText('Saved "Q4 plan".')).toBeInTheDocument();
   });
 
+  it('saves a standalone scenario without a productId', async () => {
+    const user = userEvent.setup();
+    invokeIpcMock.mockResolvedValueOnce(SCENARIO);
+    renderCalculator();
+
+    await fillRequiredBase(user);
+    await user.type(screen.getByLabelText('Scenario name'), 'Global');
+    await user.click(screen.getByRole('button', { name: 'Save scenario' }));
+
+    await waitFor(() => {
+      const payload = invokeIpcMock.mock.calls.find(
+        ([channel]) => channel === 'profit.saveScenario',
+      )?.[1];
+      expect(payload).toBeDefined();
+      expect(payload).not.toHaveProperty('productId');
+    });
+  });
+
   it('loads a saved scenario into the form from its persisted input', async () => {
     const user = userEvent.setup();
     mockScenarioList([SCENARIO]);
@@ -381,6 +422,137 @@ describe('ProfitCalculator', () => {
     expect(await screen.findByText('Profit calculator is not available yet')).toBeInTheDocument();
     expect(screen.getByText('Profit engine is not available yet.')).toBeInTheDocument();
     expect(screen.queryByText('USD 0.00')).not.toBeInTheDocument();
+  });
+
+  it('prefills purchase cost from a matching-currency quote and shows provenance + MOQ', () => {
+    render(
+      <I18nProvider initialLocale="en">
+        <ProfitCalculator productId="p1" initialQuote={USD_QUOTE} />
+      </I18nProvider>,
+    );
+
+    expect(screen.getByLabelText('Purchase cost')).toHaveValue(8.5);
+    expect(screen.getByText(/q1/)).toBeInTheDocument();
+    expect(screen.getByText(/MOQ 100/)).toBeInTheDocument();
+  });
+
+  it('warns without converting when quote currency differs from the calculation currency', () => {
+    render(
+      <I18nProvider initialLocale="en">
+        <ProfitCalculator productId="p1" initialQuote={{ ...USD_QUOTE, currency: 'EUR' }} />
+      </I18nProvider>,
+    );
+
+    expect(screen.queryByDisplayValue('8.5')).not.toBeInTheDocument();
+    const warning = screen.getByRole('alert');
+    expect(warning).toHaveTextContent('EUR');
+    expect(warning).toHaveTextContent('USD');
+    expect(warning).toHaveTextContent('No exchange rate was applied');
+  });
+
+  it('applies the quote once the calculation currency matches it', async () => {
+    const user = userEvent.setup();
+    render(
+      <I18nProvider initialLocale="en">
+        <ProfitCalculator productId="p1" initialQuote={{ ...USD_QUOTE, currency: 'EUR' }} />
+      </I18nProvider>,
+    );
+
+    await user.clear(screen.getByLabelText('Currency'));
+    await user.type(screen.getByLabelText('Currency'), 'EUR');
+
+    expect(screen.getByLabelText('Purchase cost')).toHaveValue(8.5);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByText(/MOQ 100/)).toBeInTheDocument();
+  });
+
+  it('applies product defaults only to currency/platform/sellingPrice and leaves costs blank', () => {
+    render(
+      <I18nProvider initialLocale="en">
+        <ProfitCalculator
+          productId="p1"
+          defaults={{ currency: 'SGD', platform: 'etsy', sellingPrice: 24 }}
+        />
+      </I18nProvider>,
+    );
+
+    expect(screen.getByLabelText('Currency')).toHaveValue('SGD');
+    expect(screen.getByLabelText('Selling price')).toHaveValue(24);
+    expect(screen.getByLabelText('Purchase cost')).toHaveValue(null);
+    expect(screen.getByLabelText('Platform')).toHaveTextContent('Etsy');
+  });
+
+  it('shows a manual-rate hint when the market has no built-in fee rule (SG)', () => {
+    render(
+      <I18nProvider initialLocale="en">
+        <ProfitCalculator
+          productId="p1"
+          defaults={{ currency: 'SGD', platform: 'etsy', market: 'SG' }}
+        />
+      </I18nProvider>,
+    );
+
+    expect(screen.getByText(/SG has no built-in fee rule/i)).toBeInTheDocument();
+  });
+
+  it('passes productId on save and invokes onSaved after a successful save', async () => {
+    const user = userEvent.setup();
+    const onSaved = vi.fn();
+    invokeIpcMock.mockResolvedValueOnce(SCENARIO);
+    render(
+      <I18nProvider initialLocale="en">
+        <ProfitCalculator productId="p1" onSaved={onSaved} />
+      </I18nProvider>,
+    );
+
+    await fillRequiredBase(user);
+    await user.type(screen.getByLabelText('Scenario name'), 'Q4 plan');
+    await user.click(screen.getByRole('button', { name: 'Save scenario' }));
+
+    await waitFor(() => {
+      expect(invokeIpcMock).toHaveBeenCalledWith(
+        'profit.saveScenario',
+        expect.objectContaining({ productId: 'p1' }),
+      );
+    });
+    expect(onSaved).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText('Scenario saved')).toBeInTheDocument();
+  });
+
+  it('saves quote provenance and clears it after the user edits purchase cost', async () => {
+    const user = userEvent.setup();
+    invokeIpcMock.mockResolvedValue(SCENARIO);
+    render(
+      <I18nProvider initialLocale="en">
+        <ProfitCalculator productId="p1" initialQuote={USD_QUOTE} />
+      </I18nProvider>,
+    );
+
+    await fillFormAroundQuote(user);
+    await user.click(screen.getByRole('button', { name: 'Save scenario' }));
+
+    await waitFor(() => {
+      expect(invokeIpcMock).toHaveBeenCalledWith(
+        'profit.saveScenario',
+        expect.objectContaining({
+          input: expect.objectContaining({ quoteId: 'q1', quoteEvidenceId: 'ev-q' }),
+        }),
+      );
+    });
+
+    await user.clear(screen.getByLabelText('Purchase cost'));
+    await user.type(screen.getByLabelText('Purchase cost'), '9');
+    await user.click(screen.getByRole('button', { name: 'Save scenario' }));
+
+    await waitFor(() => {
+      expect(invokeIpcMock).toHaveBeenLastCalledWith(
+        'profit.saveScenario',
+        expect.objectContaining({
+          input: expect.not.objectContaining({ quoteId: 'q1' }),
+        }),
+      );
+    });
+    expect(screen.getByLabelText('Purchase cost')).toHaveValue(9);
   });
 
   it('validates the form locally and shows a disabled pending calculate button', async () => {

@@ -49,6 +49,13 @@ export const ProfitCalculationInputSchema = z.object({
   quantity: PositiveIntSchema,
   costs: ProductCostProfileSchema,
   feeRule: PlatformFeeRuleSchema,
+  /**
+   * Provenance for a purchase cost taken from a supplier quote. Only set while
+   * the cost still comes from that quote, so the margin stays attributable.
+   * Persisted inside the scenario input JSON; old scenarios stay valid.
+   */
+  quoteId: IdSchema.optional(),
+  quoteEvidenceId: IdSchema.optional(),
 });
 
 export type ProfitCalculationInput = z.infer<typeof ProfitCalculationInputSchema>;

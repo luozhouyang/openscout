@@ -5,13 +5,16 @@ import { SupplierQuoteTable } from '../sourcing/supplier-quote-table';
 
 export interface ProductQuotesPanelProps {
   productId: string;
+  /** Called when the user applies a quote to the product profit calculator. */
+  onUseQuote?: ((quote: SupplierQuote) => void) | undefined;
 }
 
 /**
  * Supplier quotes linked to one product. The table is read-only here; quotes
- * are created and edited on the sourcing page.
+ * are created and edited on the sourcing page. When a callback is supplied the
+ * row also offers "use quote" so the calculator can take over its price.
  */
-export function ProductQuotesPanel({ productId }: ProductQuotesPanelProps) {
+export function ProductQuotesPanel({ productId, onUseQuote }: ProductQuotesPanelProps) {
   const t = useT();
   const query = useIpcQuery('sourcing.getQuotes', { productId });
   const quotes: readonly SupplierQuote[] = Array.isArray(query.data) ? query.data : [];
@@ -34,6 +37,7 @@ export function ProductQuotesPanel({ productId }: ProductQuotesPanelProps) {
         quotes={quotes}
         isLoading={query.isLoading}
         error={query.error?.message ?? null}
+        {...(onUseQuote === undefined ? {} : { onUseQuote })}
       />
     </section>
   );

@@ -457,6 +457,10 @@ export const zh: Record<string, string> = {
   'detail.listings.splitAria': '将 {title} 拆为独立产品',
   'detail.listings.splitError': '无法拆出该 Listing。',
 
+  'detail.profit.unmeasuredTitle': '尚未保存利润场景',
+  'detail.profit.unmeasuredDescription':
+    '在下方计算器填写售价和成本并保存场景后，利润率会回写到这里和产品列表。',
+
   'detail.quotes.title': '供应商报价',
   'detail.quotes.description': '与此产品关联的供应商报价。',
   'detail.quotes.link': '管理供应商',
@@ -998,6 +1002,10 @@ export const en: Record<string, string> = {
   'detail.listings.splitting': 'Detaching…',
   'detail.listings.splitAria': 'Detach {title} into its own product',
   'detail.listings.splitError': 'Could not detach the listing.',
+
+  'detail.profit.unmeasuredTitle': 'No saved profit scenario yet',
+  'detail.profit.unmeasuredDescription':
+    'Fill in the price and costs in the calculator below and save a scenario; the margin then appears here and in the product list.',
 
   'detail.quotes.title': 'Supplier quotes',
   'detail.quotes.description': 'Supplier quotes linked to this product.',

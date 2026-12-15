@@ -47,7 +47,14 @@ export const zh: Record<string, string> = {
   'market.FR': '法国',
   'market.CA': '加拿大',
   'market.AU': '澳大利亚',
+  'market.SG': '新加坡',
   'placeholder.sourceUrl': 'https://example.com/fee-schedule',
+
+  'quote.currencyMismatch':
+    '报价币种为 {quoteCurrency}，当前测算币种为 {calculationCurrency}。未做隐式汇率换算，请切换币种或自行换算后再填写采购成本。',
+  'quote.provenance': '来自报价 {quoteId} · 供应商 {supplier} · MOQ {moq} · {currency}',
+  'quote.noBuiltInFeeRule':
+    '{market} 暂无内置平台费用规则，请手动填写并核实费率/来源；系统不会自行填入费用。',
 
   'form.feeSource.title': '费用规则来源',
   'form.feeSource.description': '随每次计算发送的费用规则的只读来源信息。',
@@ -216,7 +223,14 @@ export const en: Record<string, string> = {
   'market.FR': 'France',
   'market.CA': 'Canada',
   'market.AU': 'Australia',
+  'market.SG': 'Singapore',
   'placeholder.sourceUrl': 'https://example.com/fee-schedule',
+
+  'quote.currencyMismatch':
+    'The quote is in {quoteCurrency} but the calculation is in {calculationCurrency}. No exchange rate was applied — switch the currency or convert the cost yourself.',
+  'quote.provenance': 'From quote {quoteId} · supplier {supplier} · MOQ {moq} · {currency}',
+  'quote.noBuiltInFeeRule':
+    '{market} has no built-in fee rule for this platform. Enter the fee rates manually and verify their source; no fees are filled in automatically.',
 
   'form.feeSource.title': 'Fee rule source',
   'form.feeSource.description': 'Read-only provenance for the fee rule sent with each calculation.',

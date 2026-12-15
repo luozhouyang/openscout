@@ -1,11 +1,12 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { I18nProvider } from '../i18n';
+import { chooseOption } from '../test-support/select';
 import { OpportunityDrawer } from '../features/products/drawers/opportunity-drawer';
 import { ProfitDrawer } from '../features/products/drawers/profit-drawer';
-import { ProductDetailPage } from './product-detail';
+import { ProductDetailPage, readProductDetailTab } from './product-detail';
 
 const { useIpcQueryMock, invokeIpcMock } = vi.hoisted(() => ({
   useIpcQueryMock: vi.fn(),
@@ -50,6 +51,7 @@ const detail = {
 };
 
 beforeEach(() => {
+  window.location.hash = '';
   useIpcQueryMock.mockReset();
   invokeIpcMock.mockReset();
   useIpcQueryMock.mockImplementation((channel: string) =>
@@ -279,6 +281,250 @@ describe('ProductDetailPage', () => {
       </I18nProvider>,
     );
     expect(screen.getByText('Product not found')).toBeInTheDocument();
+  });
+});
+
+function listing(overrides: Record<string, unknown> = {}) {
+  return {
+    id: 'l1',
+    productId: 'p1',
+    platform: 'etsy',
+    marketId: 'US',
+    externalId: 'etsy-1',
+    url: 'https://www.etsy.com/listing/1',
+    title: 'Linen tote',
+    price: 24,
+    currency: 'USD',
+    imageUrls: [],
+    attributes: {},
+    firstSeenAt: '2026-12-01T00:00:00.000Z',
+    lastSeenAt: '2026-12-09T00:00:00.000Z',
+    ...overrides,
+  };
+}
+
+const QUOTE = {
+  id: 'q1',
+  supplierId: 's1',
+  productId: 'p1',
+  unitPrice: 8.5,
+  currency: 'USD',
+  minimumOrderQuantity: 100,
+  verifiedAt: '2026-12-01T00:00:00.000Z',
+  evidenceId: 'ev-q',
+};
+
+function renderDetail(): void {
+  render(
+    <I18nProvider initialLocale="en">
+      <ProductDetailPage productId="p1" />
+    </I18nProvider>,
+  );
+}
+
+describe('product detail profit tab', () => {
+  it('reads the tab from the hash and falls back to overview', () => {
+    expect(readProductDetailTab('#/products/p1?tab=profit')).toBe('profit');
+    expect(readProductDetailTab('#/products/p1?tab=entry')).toBe('entry');
+    expect(readProductDetailTab('#/products/p1?tab=unknown')).toBe('overview');
+    expect(readProductDetailTab('#/products/p1')).toBe('overview');
+    expect(readProductDetailTab('')).toBe('overview');
+  });
+
+  it('opens the profit tab from the ?tab=profit deep link', () => {
+    window.location.hash = '#/products/p1?tab=profit';
+    renderDetail();
+
+    expect(screen.getByRole('tab', { name: 'Profit & sourcing' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    expect(screen.getByLabelText('Purchase cost')).toBeInTheDocument();
+  });
+
+  it('falls back to the overview tab for an unknown tab parameter', () => {
+    window.location.hash = '#/products/p1?tab=unknown';
+    renderDetail();
+
+    expect(screen.getByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('shows an unmeasured profit state instead of a zero margin', async () => {
+    const user = userEvent.setup();
+    renderDetail();
+
+    await user.click(screen.getByRole('tab', { name: 'Profit & sourcing' }));
+
+    expect(screen.getByText('No saved profit scenario yet')).toBeInTheDocument();
+    expect(
+      screen.getByText(/Fill in the price and costs in the calculator below/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('0.0%')).not.toBeInTheDocument();
+  });
+
+  it('hides the unmeasured state once a saved margin exists', async () => {
+    const user = userEvent.setup();
+    useIpcQueryMock.mockImplementation((channel: string) =>
+      channel === 'products.get'
+        ? {
+            data: { ...detail, summary: { ...detail.summary, profitMargin: 0.32 } },
+            isLoading: false,
+            error: null,
+            refetch: vi.fn(),
+          }
+        : { data: undefined, isLoading: false, error: null, refetch: vi.fn() },
+    );
+    renderDetail();
+
+    await user.click(screen.getByRole('tab', { name: 'Profit & sourcing' }));
+
+    expect(screen.queryByText('No saved profit scenario yet')).not.toBeInTheDocument();
+  });
+
+  it('derives profit defaults from the same primary listing', async () => {
+    const user = userEvent.setup();
+    const newer = listing({
+      id: 'l2',
+      platform: 'temu',
+      marketId: 'DE',
+      currency: 'EUR',
+      price: 40,
+      firstSeenAt: '2026-12-05T00:00:00.000Z',
+    });
+    useIpcQueryMock.mockImplementation((channel: string) =>
+      channel === 'products.get'
+        ? {
+            data: { ...detail, listings: [newer, listing()] },
+            isLoading: false,
+            error: null,
+            refetch: vi.fn(),
+          }
+        : { data: undefined, isLoading: false, error: null, refetch: vi.fn() },
+    );
+    renderDetail();
+
+    await user.click(screen.getByRole('tab', { name: 'Profit & sourcing' }));
+
+    expect(screen.getByLabelText('Selling price')).toHaveValue(24);
+    expect(screen.getByLabelText('Currency')).toHaveValue('USD');
+    expect(screen.getByLabelText('Platform')).toHaveTextContent('Etsy');
+    expect(screen.getByLabelText('Market')).toHaveTextContent('United States');
+    expect(screen.getByLabelText('Purchase cost')).toHaveValue(null);
+  });
+
+  it('falls back to the price-range currency when no listing exists', async () => {
+    const user = userEvent.setup();
+    useIpcQueryMock.mockImplementation((channel: string) =>
+      channel === 'products.get'
+        ? {
+            data: {
+              ...detail,
+              summary: {
+                ...detail.summary,
+                priceRanges: [{ currency: 'CAD', min: 20, max: 30, count: 2 }],
+              },
+            },
+            isLoading: false,
+            error: null,
+            refetch: vi.fn(),
+          }
+        : { data: undefined, isLoading: false, error: null, refetch: vi.fn() },
+    );
+    renderDetail();
+
+    await user.click(screen.getByRole('tab', { name: 'Profit & sourcing' }));
+
+    expect(screen.getByLabelText('Currency')).toHaveValue('CAD');
+    expect(screen.getByLabelText('Selling price')).toHaveValue(null);
+    expect(screen.getByText('Select platform')).toBeInTheDocument();
+  });
+
+  it('fills the calculator from a product quote action', async () => {
+    const user = userEvent.setup();
+    useIpcQueryMock.mockImplementation((channel: string) => {
+      if (channel === 'products.get') {
+        return {
+          data: { ...detail, listings: [listing()] },
+          isLoading: false,
+          error: null,
+          refetch: vi.fn(),
+        };
+      }
+      if (channel === 'sourcing.getQuotes') {
+        return { data: [QUOTE], isLoading: false, error: null, refetch: vi.fn() };
+      }
+      return { data: undefined, isLoading: false, error: null, refetch: vi.fn() };
+    });
+    renderDetail();
+
+    await user.click(screen.getByRole('tab', { name: 'Profit & sourcing' }));
+    await user.click(screen.getByRole('button', { name: 'Use quote from s1' }));
+
+    expect(screen.getByLabelText('Purchase cost')).toHaveValue(8.5);
+    expect(screen.getByText(/MOQ 100/)).toBeInTheDocument();
+  });
+
+  it('saves product scenarios with the productId and refreshes the detail', async () => {
+    const user = userEvent.setup();
+    const refetch = vi.fn();
+    invokeIpcMock.mockResolvedValue({
+      id: 'scenario-1',
+      productId: 'p1',
+      name: 'Base',
+      input: {
+        sellingPrice: 24,
+        quantity: 1,
+        costs: {
+          purchaseCost: 4,
+          productionCost: 0,
+          packagingCost: 0,
+          inboundShipping: 0,
+          outboundShipping: 0,
+          platformFees: 0,
+          paymentFees: 0,
+          advertisingCost: 0,
+          refundAllowance: 0,
+          taxCost: 0,
+          otherCosts: 0,
+          currency: 'USD',
+        },
+        feeRule: { platform: 'etsy', market: 'US', effectiveFrom: '2026-12-01T00:00:00.000Z' },
+      },
+      result: {
+        revenue: 24,
+        totalVariableCost: 4,
+        grossProfit: 20,
+        netProfit: 20,
+        grossMargin: 0.83,
+        netMargin: 0.83,
+        breakEvenPrice: 4,
+      },
+      createdAt: '2026-12-08T00:00:00.000Z',
+    });
+    useIpcQueryMock.mockImplementation((channel: string) =>
+      channel === 'products.get'
+        ? { data: detail, isLoading: false, error: null, refetch }
+        : { data: undefined, isLoading: false, error: null, refetch: vi.fn() },
+    );
+    window.location.hash = '#/products/p1?tab=profit';
+    renderDetail();
+
+    await user.type(screen.getByLabelText('Selling price'), '24');
+    await user.type(screen.getByLabelText('Purchase cost'), '4');
+    await chooseOption(user, screen.getByLabelText('Platform'), 'Etsy');
+    await chooseOption(user, screen.getByLabelText('Market'), 'United States');
+    await user.type(screen.getByLabelText('Scenario name'), 'Base');
+    await user.click(screen.getByRole('button', { name: 'Save scenario' }));
+
+    await waitFor(() => {
+      expect(invokeIpcMock).toHaveBeenCalledWith(
+        'profit.saveScenario',
+        expect.objectContaining({ productId: 'p1' }),
+      );
+    });
+    await waitFor(() => {
+      expect(refetch).toHaveBeenCalled();
+    });
   });
 });
 
