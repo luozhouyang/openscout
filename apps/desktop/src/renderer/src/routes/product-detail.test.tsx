@@ -3,6 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { I18nProvider } from '../i18n';
+import { OpportunityDrawer } from '../features/products/drawers/opportunity-drawer';
+import { ProfitDrawer } from '../features/products/drawers/profit-drawer';
 import { ProductDetailPage } from './product-detail';
 
 const { useIpcQueryMock, invokeIpcMock } = vi.hoisted(() => ({
@@ -277,5 +279,37 @@ describe('ProductDetailPage', () => {
       </I18nProvider>,
     );
     expect(screen.getByText('Product not found')).toBeInTheDocument();
+  });
+});
+
+describe('product drawer empty-state CTAs', () => {
+  it('links the opportunity drawer empty state to discovery opportunities', () => {
+    render(
+      <I18nProvider initialLocale="en">
+        <OpportunityDrawer productId="p1" />
+      </I18nProvider>,
+    );
+
+    expect(screen.getByText('Unrated')).toBeInTheDocument();
+    expect(screen.getByText('No linked opportunities')).toBeInTheDocument();
+    const link = screen.getByRole('link', { name: 'View opportunities' });
+    expect(link).toHaveAttribute('href', '#/discovery/opportunities');
+  });
+
+  it('links the profit drawer empty state to the product profit tab', () => {
+    useIpcQueryMock.mockImplementation((channel: string) =>
+      channel === 'profit.listScenarios'
+        ? { data: [], isLoading: false, error: null, refetch: vi.fn() }
+        : { data: undefined, isLoading: false, error: null, refetch: vi.fn() },
+    );
+    render(
+      <I18nProvider initialLocale="en">
+        <ProfitDrawer productId="p1" />
+      </I18nProvider>,
+    );
+
+    expect(screen.getByText('No profit scenarios')).toBeInTheDocument();
+    const link = screen.getByRole('link', { name: 'Measure profit' });
+    expect(link).toHaveAttribute('href', '#/products/p1?tab=profit');
   });
 });

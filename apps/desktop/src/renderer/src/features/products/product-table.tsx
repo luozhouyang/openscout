@@ -74,7 +74,8 @@ interface ProductTableProps {
 
 /**
  * Product list table. Every optional metric that the read model left absent
- * renders as an em dash; nothing is defaulted to zero.
+ * renders an honest missing label (never zero); opportunity score and margin
+ * explain their missing state in a title and still open their drawers.
  */
 export function ProductTable({
   rows,
@@ -333,7 +334,16 @@ export function ProductTable({
                       });
                     }}
                   >
-                    {row.opportunityScore ?? MISSING_VALUE}
+                    {row.opportunityScore === undefined ? (
+                      <span
+                        title={t('products.score.unratedTitle')}
+                        className="text-muted-foreground"
+                      >
+                        {t('products.score.unrated')}
+                      </span>
+                    ) : (
+                      row.opportunityScore
+                    )}
                   </Button>
                 </TableCell>
                 <TableCell className="text-right tabular-nums">
@@ -351,7 +361,16 @@ export function ProductTable({
                       });
                     }}
                   >
-                    {formatMargin(row.profitMargin)}
+                    {row.profitMargin === undefined ? (
+                      <span
+                        title={t('products.margin.unmeasuredTitle')}
+                        className="text-muted-foreground"
+                      >
+                        {t('products.margin.unmeasured')}
+                      </span>
+                    ) : (
+                      formatMargin(row.profitMargin)
+                    )}
                   </Button>
                 </TableCell>
                 <TableCell className="whitespace-nowrap text-xs text-muted-foreground">

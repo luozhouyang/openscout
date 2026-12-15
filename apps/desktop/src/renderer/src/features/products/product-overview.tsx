@@ -21,6 +21,7 @@ import { useT } from '../../i18n';
 import { invokeIpc } from '../../lib/ipc';
 import { MISSING_VALUE, confidenceLabel, formatDate } from './format';
 import { KeywordLinksCard } from './keyword-links-card';
+import { OpportunityLinksCard } from './opportunity-links-card';
 import { ProductListingsTable } from './product-listings-table';
 
 export interface ProductOverviewProps {
@@ -30,14 +31,10 @@ export interface ProductOverviewProps {
   onOpenSeller?: ((seller: ListingSellerSummary) => void) | undefined;
 }
 
-function summaryLine(parts: readonly (string | undefined)[]): string {
-  return parts.filter((part): part is string => part !== undefined && part !== '').join(' · ');
-}
-
 /**
  * Overview tab: editable product details, the product's own listings, and the
- * linked keywords, competitors and opportunities. Keyword links are editable
- * here; competitors and opportunities stay read-only until their confirmation
+ * linked keywords, competitors and opportunities. Keyword and opportunity
+ * links are editable here; competitors stay read-only until their confirmation
  * flow lands.
  */
 export function ProductOverview({ detail, onChanged, onOpenSeller }: ProductOverviewProps) {
@@ -205,47 +202,12 @@ export function ProductOverview({ detail, onChanged, onOpenSeller }: ProductOver
           </CardContent>
         </Card>
 
-        <Card size="sm">
-          <CardHeader>
-            <CardTitle>{t('products.detail.overview.opportunities.title')}</CardTitle>
-            <CardDescription>
-              {detail.opportunities.length === 0
-                ? t('products.detail.overview.opportunities.empty')
-                : t('products.detail.overview.opportunities.count', {
-                    count: detail.opportunities.length,
-                  })}
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            {detail.opportunities.length === 0 ? (
-              <p className="text-sm text-muted-foreground">{MISSING_VALUE}</p>
-            ) : (
-              <ul className="flex flex-col gap-2">
-                {detail.opportunities.map((opportunity) => (
-                  <li key={opportunity.opportunityId} className="flex flex-col gap-1">
-                    <a
-                      className="text-sm underline underline-offset-3"
-                      href="#/discovery/opportunities"
-                    >
-                      {opportunity.name}
-                    </a>
-                    <span className="text-xs text-muted-foreground">
-                      {summaryLine([
-                        `${t('products.detail.overview.score')}: ${
-                          opportunity.score === undefined
-                            ? MISSING_VALUE
-                            : Math.round(opportunity.score)
-                        }`,
-                        opportunity.status,
-                        opportunity.origin,
-                      ])}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </CardContent>
-        </Card>
+        <OpportunityLinksCard
+          productId={product.id}
+          opportunities={detail.opportunities}
+          readOnly={readOnly}
+          onChanged={onChanged}
+        />
       </div>
 
       <Card size="sm">

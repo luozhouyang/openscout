@@ -1,3 +1,5 @@
+import { buttonVariants } from '@product-scout/ui/components/button';
+
 import { EmptyState } from '../../../components/empty-state';
 import { useIpcQuery } from '../../../hooks/use-ipc-query';
 import { useT } from '../../../i18n';
@@ -22,6 +24,14 @@ export function ProfitDrawer({ productId }: { productId: string }) {
       <EmptyState
         title={t('products.drawer.profit.empty.title')}
         description={t('products.drawer.profit.empty.description')}
+        action={
+          <a
+            className={buttonVariants({ variant: 'outline', size: 'sm' })}
+            href={`#/products/${productId}?tab=profit`}
+          >
+            {t('products.drawer.profit.goMeasure')}
+          </a>
+        }
       />
     );
   }
