@@ -1,12 +1,15 @@
 import { z } from 'zod';
 
-import { IdSchema, IsoDateSchema, UrlSchema } from '../schemas/primitives.ts';
+import { IdSchema, IsoDateSchema, NonNegativeIntSchema, UrlSchema } from '../schemas/primitives.ts';
+import { CollectionFailureSchema } from './collection-failure.ts';
 
 export const TaskStatusSchema = z.enum([
   'pending',
   'running',
   'waiting_for_browser',
   'paused',
+  'retry_scheduled',
+  'blocked',
   'completed',
   'partial',
   'failed',
@@ -74,6 +77,13 @@ export const ResearchTaskSchema = z.object({
   startedAt: IsoDateSchema.optional(),
   completedAt: IsoDateSchema.optional(),
   createdAt: IsoDateSchema,
+  /** Latest structured task-level failure; additive for older callers. */
+  lastFailure: CollectionFailureSchema.optional(),
+  lastStage: z.string().min(1).optional(),
+  lastProgressMessage: z.string().min(1).optional(),
+  lastActivityAt: IsoDateSchema.optional(),
+  nextAttemptAt: IsoDateSchema.optional(),
+  attemptCount: NonNegativeIntSchema.optional(),
 });
 
 export type ResearchTask = z.infer<typeof ResearchTaskSchema>;
@@ -88,6 +98,8 @@ export const ResearchTaskStepSchema = z.object({
   startedAt: IsoDateSchema.optional(),
   completedAt: IsoDateSchema.optional(),
   error: z.string().optional(),
+  errorCode: z.string().min(1).optional(),
+  failure: CollectionFailureSchema.optional(),
   retryCount: z.number().int().nonnegative(),
 });
 

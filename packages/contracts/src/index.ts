@@ -2,6 +2,7 @@ export * from './schemas/primitives.ts';
 
 export * from './domain/agent.ts';
 export * from './domain/analysis.ts';
+export * from './domain/collection-failure.ts';
 export * from './domain/ai.ts';
 export * from './domain/auth.ts';
 export * from './domain/customer.ts';

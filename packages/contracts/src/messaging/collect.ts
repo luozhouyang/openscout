@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { AuthStateSchema } from '../domain/auth.ts';
 import { COLLECT_PLATFORMS, type CollectPlatform } from '../domain/platforms.ts';
-import { IdSchema, IsoDateSchema, UrlSchema } from '../schemas/primitives.ts';
+import { IdSchema, IsoDateSchema, NonNegativeIntSchema, UrlSchema } from '../schemas/primitives.ts';
 
 export const CollectPlatformSchema = z.enum([...COLLECT_PLATFORMS]);
 
@@ -11,6 +11,10 @@ export type { CollectPlatform };
 export const CollectActionSchema = z.enum(['search', 'listing_detail', 'seller_detail', 'reviews']);
 
 export type CollectAction = z.infer<typeof CollectActionSchema>;
+
+export const CollectTaskModeSchema = z.enum(['start', 'resume', 'rerun']);
+
+export type CollectTaskMode = z.infer<typeof CollectTaskModeSchema>;
 
 export const CollectTaskPayloadSchema = z.object({
   taskId: IdSchema,
@@ -30,6 +34,12 @@ export const CollectTaskPayloadSchema = z.object({
    * platform before opening the first page.
    */
   clearAttention: z.boolean().optional(),
+  /** Delivery semantic; defaults to the extension's legacy resume behavior. */
+  mode: CollectTaskModeSchema.optional(),
+  /** Stable per-delivery attempt id echoed on accepted/failed events. */
+  attemptId: IdSchema.optional(),
+  /** Desktop-side lease duration for heartbeat expiry. */
+  leaseMs: z.number().int().positive().optional(),
 });
 
 export type CollectTaskPayload = z.infer<typeof CollectTaskPayloadSchema>;
@@ -55,9 +65,19 @@ export const CollectResultPayloadSchema = z.object({
 
 export type CollectResultPayload = z.infer<typeof CollectResultPayloadSchema>;
 
+export const CollectResultAckPayloadSchema = z.object({
+  taskId: IdSchema,
+  pageIndex: NonNegativeIntSchema,
+  chunkIndex: NonNegativeIntSchema,
+  processedAt: IsoDateSchema,
+});
+
+export type CollectResultAckPayload = z.infer<typeof CollectResultAckPayloadSchema>;
+
 export const CollectMessageTypeSchema = z.enum([
   'collect.task',
   'collect.result',
+  'collect.result.ack',
   'collect.pause',
   'collect.resume',
   'collect.cancel',

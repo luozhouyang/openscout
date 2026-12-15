@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { AgentMessageSchema, AgentPlanSchema, AgentSessionSchema } from '../domain/agent.ts';
 import { AnalysisScopeSchema, MetricDefinitionsSchema } from '../domain/analysis.ts';
+import { CollectionTaskEventSchema } from '../domain/collection-failure.ts';
 import { ReasoningEffortSchema } from '../domain/ai.ts';
 import { EvidenceSchema } from '../domain/evidence.ts';
 import {
@@ -369,6 +370,13 @@ export const ResearchIdInputSchema = z.object({
 
 export type ResearchIdInput = z.infer<typeof ResearchIdInputSchema>;
 
+export const ResearchRetryInputSchema = ResearchIdInputSchema.extend({
+  /** Defaults to resume from checkpoint; rerun is the only mode that purges data. */
+  mode: z.enum(['resume', 'rerun']).optional(),
+});
+
+export type ResearchRetryInput = z.infer<typeof ResearchRetryInputSchema>;
+
 /**
  * Detail view of a legacy research task. `steps` is optional so older callers
  * that only know the task row keep validating; the desktop handler fills it so
@@ -376,6 +384,7 @@ export type ResearchIdInput = z.infer<typeof ResearchIdInputSchema>;
  */
 export const ResearchTaskDetailSchema = ResearchTaskSchema.extend({
   steps: ResearchTaskStepSchema.array().optional(),
+  events: CollectionTaskEventSchema.array().optional(),
 });
 
 export type ResearchTaskDetail = z.infer<typeof ResearchTaskDetailSchema>;
@@ -972,7 +981,7 @@ export const IpcMap = {
   'research.pause': { input: ResearchIdInputSchema, output: ResearchTaskSchema },
   'research.resume': { input: ResearchIdInputSchema, output: ResearchTaskSchema },
   'research.cancel': { input: ResearchIdInputSchema, output: ResearchTaskSchema },
-  'research.retry': { input: ResearchIdInputSchema, output: ResearchTaskSchema },
+  'research.retry': { input: ResearchRetryInputSchema, output: ResearchTaskSchema },
   'research.rerunStep': {
     input: ResearchRerunStepInputSchema,
     output: ResearchTaskStepSchema,
