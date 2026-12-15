@@ -1,4 +1,8 @@
-import type { ListingRecord, PersistOpportunityDraft } from '@product-scout/core';
+import {
+  computeObservationTrend,
+  type ListingRecord,
+  type PersistOpportunityDraft,
+} from '@product-scout/core';
 import { newId } from '@product-scout/shared';
 import { z } from 'zod';
 
@@ -11,7 +15,6 @@ import {
   notFound,
   recordArtifact,
   resultSchema,
-  unsupported,
   uniqueStrings,
 } from './helpers.ts';
 
@@ -176,7 +179,7 @@ export function marketIntelligenceTools(services: McpServices): McpToolDefinitio
     defineTool({
       name: 'analyze_market_growth',
       description:
-        'Measure market growth from a keyword panel observed at both period endpoints. No keyword observation service is wired.',
+        'Measure observed growth from persisted listing observations over the period. Uses a listing-observation proxy based on review counts, not platform sales.',
       mutates: false,
       input: z.object({
         query: z.string().min(1),
@@ -184,17 +187,52 @@ export function marketIntelligenceTools(services: McpServices): McpToolDefinitio
         period: z.object({ start: z.string().min(1), end: z.string().min(1) }).optional(),
         researchId: z.string().min(1).optional(),
       }),
-      output: resultSchema({}),
+      output: resultSchema({
+        analysis: analysisSchema.optional(),
+        method: z.literal('listing_observation_proxy').optional(),
+      }),
       handler: async (input) => {
-        const output = unsupported([
-          'growth requires keyword observations at both period endpoints',
-          'no keyword observation service is wired; no growth rate was derived',
+        const listings = searchCorpus(services, input);
+        if (listings.length === 0) {
+          return notFound(
+            `no listings tagged with market ${input.market} matched "${input.query}"`,
+          );
+        }
+        const period = input.period ?? defaultPeriod(services);
+        const observations = listings.flatMap((listing) =>
+          services.observations
+            .listByListing(listing.id, { from: period.start, to: period.end })
+            .map((observation) => ({
+              listingId: listing.id,
+              observedAt: observation.observedAt,
+              ...(observation.reviewCount === undefined
+                ? {}
+                : { reviewCount: observation.reviewCount }),
+              ...(observation.evidenceId === undefined
+                ? {}
+                : { evidenceId: observation.evidenceId }),
+            })),
+        );
+        const observedTrend = computeObservationTrend({ period, observations });
+        const warnings = uniqueStrings([
+          'observed growth is a listing-observation proxy, not platform sales',
+          ...observedTrend.warnings,
         ]);
+        const output = {
+          status:
+            observedTrend.status === 'insufficient_data'
+              ? ('insufficient_data' as const)
+              : ('ok' as const),
+          warnings,
+          evidenceIds: observedTrend.evidenceIds,
+          analysis: observedTrend as unknown as Record<string, unknown>,
+          method: 'listing_observation_proxy' as const,
+        };
         await recordArtifact(
           services,
           input.researchId,
           'analyze_market_growth',
-          'competition',
+          'market',
           {
             query: input.query,
             market: input.market,

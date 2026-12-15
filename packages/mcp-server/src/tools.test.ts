@@ -50,7 +50,8 @@ describe('research tool definitions', () => {
 
     expect(reviews).toMatchObject({ status: 'unsupported', evidenceIds: [] });
     expect(reviews.warnings.length).toBeGreaterThan(0);
-    expect(growth.status).toBe('unsupported');
+    expect(growth.status).toBe('insufficient_data');
+    expect(growth.warnings.join(' ')).toContain('listing-observation proxy');
   });
 
   it('runs competition analysis over persisted listings and evidence', async () => {

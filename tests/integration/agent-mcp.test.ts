@@ -76,17 +76,23 @@ async function callTool(
 }
 
 describe('in-process MCP tool set', () => {
-  it('exposes exactly the 37 research tools through the AI SDK adapter', async () => {
+  it('exposes exactly the 42 research tools through the AI SDK adapter', async () => {
     const { definitions, toolSet } = await createClient();
 
     expect(definitions.map((definition) => definition.name)).toEqual([...EXPECTED_TOOL_NAMES]);
     expect(Object.keys(toolSet)).toEqual([...EXPECTED_TOOL_NAMES]);
-    expect(new Set(definitions.map((definition) => definition.name)).size).toBe(37);
+    expect(new Set(definitions.map((definition) => definition.name)).size).toBe(42);
     expect(definitions.every((definition) => definition.input !== undefined)).toBe(true);
     expect(definitions.every((definition) => definition.output !== undefined)).toBe(true);
     expect(
       definitions.filter((definition) => definition.mutates).map((definition) => definition.name),
-    ).toEqual(['create_research_task', 'start_research', 'cancel_research']);
+    ).toEqual([
+      'create_research_task',
+      'start_research',
+      'cancel_research',
+      'merge_products',
+      'promote_opportunity_to_product',
+    ]);
   });
 
   it('rejects invalid input through the same Zod schemas the model sees', async () => {
@@ -159,8 +165,8 @@ describe('in-process MCP tool set', () => {
       query: 'wall art',
       market: 'US',
     })) as ResultWithEvidence;
-    expect(growth.status).toBe('unsupported');
-    expect(growth.warnings.length).toBeGreaterThan(0);
+    expect(growth.status).toBe('insufficient_data');
+    expect(growth.warnings.join(' ')).toContain('listing-observation proxy');
     expect(growth.evidenceIds).toEqual([]);
   });
 

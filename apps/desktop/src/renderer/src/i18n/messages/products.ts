@@ -297,6 +297,12 @@ export const zh: Record<string, string> = {
   'detail.analysis.demand.reviewCount': '评论数',
   'detail.analysis.demand.growthRate': '增长率',
   'detail.analysis.demand.medianPrice': '中位价格',
+  'detail.analysis.observedTrend.title': '观测增长（评论代理）',
+  'detail.analysis.observedTrend.description':
+    '基于本地 Listing 观测评论数计算的代理指标（方法：listing_observation_proxy），不是平台销量。',
+  'detail.analysis.observedTrend.points': '观测时间点：{count}',
+  'detail.analysis.observedTrend.velocity': '评论增长速度：{value} / 天',
+  'detail.analysis.observedTrend.growth': '评论增长率：{value}',
   'detail.analysis.price.title': '价格分布',
   'detail.analysis.price.description': '基于 {currency} 自有 Listing 的价格分布。',
   'detail.analysis.price.competitionDescription': '基于 {currency} 竞品 Listing 的价格分布。',
@@ -809,6 +815,12 @@ export const en: Record<string, string> = {
   'detail.analysis.demand.reviewCount': 'Reviews',
   'detail.analysis.demand.growthRate': 'Growth rate',
   'detail.analysis.demand.medianPrice': 'Median price',
+  'detail.analysis.observedTrend.title': 'Observed growth (review proxy)',
+  'detail.analysis.observedTrend.description':
+    'A proxy computed from persisted listing observation review counts (method: listing_observation_proxy), not platform sales.',
+  'detail.analysis.observedTrend.points': 'Observation points: {count}',
+  'detail.analysis.observedTrend.velocity': 'Review velocity: {value} / day',
+  'detail.analysis.observedTrend.growth': 'Review growth rate: {value}',
   'detail.analysis.price.title': 'Price distribution',
   'detail.analysis.price.description': 'Price distribution across own {currency} listings.',
   'detail.analysis.price.competitionDescription':

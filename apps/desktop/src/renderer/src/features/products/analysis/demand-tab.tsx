@@ -117,6 +117,47 @@ export function DemandTab({ productId, marketId, period }: DemandTabProps) {
               </div>
             )}
 
+            {data.observedTrend === undefined ? null : (
+              <Card size="sm">
+                <CardHeader>
+                  <CardTitle role="heading" aria-level={2}>
+                    {t('products.detail.analysis.observedTrend.title')}
+                  </CardTitle>
+                  <CardDescription>
+                    {t('products.detail.analysis.observedTrend.description')}
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="flex flex-col gap-2 text-sm">
+                  <p>
+                    {t('products.detail.analysis.observedTrend.points', {
+                      count: data.observedTrend.observationPoints,
+                    })}
+                  </p>
+                  {data.observedTrend.reviewVelocity === undefined ? null : (
+                    <p>
+                      {t('products.detail.analysis.observedTrend.velocity', {
+                        value: formatMetricValue(data.observedTrend.reviewVelocity),
+                      })}
+                    </p>
+                  )}
+                  {data.observedTrend.reviewGrowthRate === undefined ? null : (
+                    <p>
+                      {t('products.detail.analysis.observedTrend.growth', {
+                        value: formatMetricValue(data.observedTrend.reviewGrowthRate),
+                      })}
+                    </p>
+                  )}
+                  {data.observedTrend.warnings.length === 0 ? null : (
+                    <ul className="list-disc pl-4 text-muted-foreground">
+                      {data.observedTrend.warnings.map((warning, index) => (
+                        <li key={`${index}:${warning}`}>{warning}</li>
+                      ))}
+                    </ul>
+                  )}
+                </CardContent>
+              </Card>
+            )}
+
             {data.priceDistribution === undefined ? null : (
               <Card size="sm">
                 <CardHeader>

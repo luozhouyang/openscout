@@ -312,6 +312,16 @@ export const ProductPriceDistributionSchema = z.object({
 });
 export type ProductPriceDistribution = z.infer<typeof ProductPriceDistributionSchema>;
 
+export const ObservationTrendSchema = z.object({
+  status: z.enum(['ok', 'partial', 'insufficient_data']),
+  observationPoints: NonNegativeIntSchema,
+  reviewVelocity: ProductMetricSchema.optional(),
+  reviewGrowthRate: ProductMetricSchema.optional(),
+  warnings: z.array(z.string()),
+  evidenceIds: z.array(IdSchema),
+});
+export type ObservationTrend = z.infer<typeof ObservationTrendSchema>;
+
 export const ProductDemandAnalysisSchema = z.object({
   status: z.enum(['ok', 'partial', 'insufficient_data']),
   marketId: IdSchema,
@@ -323,6 +333,7 @@ export const ProductDemandAnalysisSchema = z.object({
   medianPrice: ProductMetricSchema.optional(),
   priceDistribution: ProductPriceDistributionSchema.optional(),
   seasonality: ProductSeasonalitySchema.optional(),
+  observedTrend: ObservationTrendSchema.optional(),
   trendPoints: z.array(
     z.object({
       keywordId: IdSchema,

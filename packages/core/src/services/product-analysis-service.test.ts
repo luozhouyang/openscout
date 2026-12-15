@@ -324,7 +324,95 @@ describe('ProductAnalysisService demand analysis', () => {
     expect(result.status).toBe('insufficient_data');
     expect(result.warnings).toContain('product.keywordsMissing');
     expect(result.searchDemand).toBeUndefined();
+    expect(result.observedTrend?.status).toBe('insufficient_data');
     expect(result.trendPoints).toEqual([]);
+    expect(intelligence.validateMarket).not.toHaveBeenCalled();
+  });
+
+  it('returns observation-backed trend metrics with merged evidence', async () => {
+    observations.insert({
+      id: 'obs-o1',
+      listingId: 'l1',
+      observedAt: '2026-10-01T00:00:00.000Z',
+      reviewCount: 100,
+      sourceId: 'fixture-source',
+      evidenceId: 'ev-o1',
+    });
+    observations.insert({
+      id: 'obs-o2',
+      listingId: 'l1',
+      observedAt: '2026-10-11T00:00:00.000Z',
+      reviewCount: 150,
+      sourceId: 'fixture-source',
+      evidenceId: 'ev-o2',
+    });
+
+    const result = await service.getDemandAnalysis({
+      productId: 'p1',
+      market: MARKET,
+      period: PERIOD,
+    });
+
+    expect(result.observedTrend?.status).toBe('ok');
+    expect(result.observedTrend?.observationPoints).toBe(2);
+    expect(result.observedTrend?.reviewVelocity?.value).toBeCloseTo(5);
+    expect(result.observedTrend?.reviewVelocity?.method).toBe('listing_observation_proxy');
+    expect(result.observedTrend?.evidenceIds).toEqual(expect.arrayContaining(['ev-o1', 'ev-o2']));
+    expect(result.evidenceIds).toEqual(expect.arrayContaining(['ev-o1', 'ev-o2']));
+  });
+
+  it('reports insufficient observed trend from a single observation timestamp', async () => {
+    observations.insert({
+      id: 'obs-only',
+      listingId: 'l1',
+      observedAt: '2026-10-01T00:00:00.000Z',
+      reviewCount: 100,
+      sourceId: 'fixture-source',
+      evidenceId: 'ev-only',
+    });
+
+    const result = await service.getDemandAnalysis({
+      productId: 'p1',
+      market: MARKET,
+      period: PERIOD,
+    });
+
+    expect(result.observedTrend?.status).toBe('insufficient_data');
+    expect(result.observedTrend?.reviewVelocity).toBeUndefined();
+    expect(result.observedTrend?.warnings.join(' ')).toContain(
+      'two distinct observation timestamps',
+    );
+  });
+
+  it('keeps keywordsMissing but returns partial when observed trend is available', async () => {
+    links.removeKeyword('p1', 'k1');
+    observations.insert({
+      id: 'obs-k1',
+      listingId: 'l1',
+      observedAt: '2026-10-01T00:00:00.000Z',
+      reviewCount: 100,
+      sourceId: 'fixture-source',
+      evidenceId: 'ev-k1',
+    });
+    observations.insert({
+      id: 'obs-k2',
+      listingId: 'l1',
+      observedAt: '2026-10-11T00:00:00.000Z',
+      reviewCount: 130,
+      sourceId: 'fixture-source',
+      evidenceId: 'ev-k2',
+    });
+
+    const result = await service.getDemandAnalysis({
+      productId: 'p1',
+      market: MARKET,
+      period: PERIOD,
+    });
+
+    expect(result.status).toBe('partial');
+    expect(result.warnings).toContain('product.keywordsMissing');
+    expect(result.observedTrend?.reviewVelocity?.value).toBeCloseTo(3);
+    expect(result.evidenceIds).toEqual(expect.arrayContaining(['ev-k1', 'ev-k2']));
     expect(intelligence.validateMarket).not.toHaveBeenCalled();
   });
 
