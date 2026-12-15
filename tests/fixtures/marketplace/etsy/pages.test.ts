@@ -11,6 +11,7 @@ import {
   NormalizedListingSchema,
   NormalizedReviewSchema,
   SellerDetailSchema,
+  type NormalizedListing,
 } from '@product-scout/contracts';
 
 import { EtsyAdapter } from '../../../../apps/extension/adapters/etsy/index.ts';
@@ -261,6 +262,42 @@ describe('EtsyAdapter search extraction', () => {
       sourceUrl: SEARCH_URL,
       extractionMethod: 'dom-selector',
     });
+    expect(result.data.map((listing: NormalizedListing) => listing.searchPosition)).toEqual([
+      1, 2, 3, 4, 5, 6,
+    ]);
+    expect(
+      result.data.every((listing: NormalizedListing) => listing.searchResultType === 'unknown'),
+    ).toBe(true);
+  });
+
+  it('captures sponsored cards with their page slot and keeps the first duplicate slot', async () => {
+    const document = fixture('search-v2.html', V2_SEARCH_URL);
+    const cards = Array.from(document.querySelectorAll('[data-listing-card-v2]'));
+    const second = cards[1];
+    if (second === null || second === undefined) {
+      throw new Error('Expected a second search card');
+    }
+    second.setAttribute('data-ad-click', 'true');
+    const duplicate = cards[0]?.cloneNode(true);
+    if (duplicate !== null && duplicate !== undefined) {
+      second.parentNode?.appendChild(duplicate);
+    }
+
+    const result = await adapter.extractSearchResults(document);
+    expect(result.data.map((listing: NormalizedListing) => listing.externalId)).toEqual([
+      '9100000001',
+      '9100000002',
+      '9100000003',
+    ]);
+    expect(result.data.map((listing: NormalizedListing) => listing.searchPosition)).toEqual([
+      1, 2, 3,
+    ]);
+    expect(result.data.map((listing: NormalizedListing) => listing.searchResultType)).toEqual([
+      'unknown',
+      'sponsored',
+      'unknown',
+    ]);
+    expect(result.warnings).toEqual([]);
   });
 
   it('ignores promo copy and uses the current price node', async () => {
@@ -398,7 +435,7 @@ describe('EtsyAdapter live search markup', () => {
     expect(result.data[0]?.images).toEqual([
       'https://i.etsystatic.com/000/r/il/aa01/9100000001/il_794xN.9100000001_aa01.jpg',
     ]);
-    expect(result.data.map((listing: { externalId: string }) => listing.externalId)).toEqual([
+    expect(result.data.map((listing: NormalizedListing) => listing.externalId)).toEqual([
       '9100000001',
       '9100000002',
       '9100000003',

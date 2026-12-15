@@ -118,6 +118,49 @@ describe('OutboundMessenger', () => {
     expect(MessageEnvelopeSchema.safeParse(sent[0]).success).toBe(true);
   });
 
+  it('preserves SERP position and result type fields on collect.result listing records', () => {
+    const sent: MessageEnvelope[] = [];
+    const client = {
+      send: (envelope: MessageEnvelope) => {
+        sent.push(envelope);
+      },
+    } as unknown as ChannelClient;
+    const messenger = new OutboundMessenger(client, () => TIMESTAMP);
+    const records = [
+      {
+        platform: 'amazon',
+        externalId: 'B0TESTSPON',
+        title: 'Sponsored ceramic mug',
+        url: 'https://www.amazon.com/dp/B0TESTSPON',
+        searchPosition: 2,
+        searchResultType: 'sponsored',
+        images: [],
+        attributes: { asin: 'B0TESTSPON' },
+      },
+    ];
+
+    messenger.collectResult({
+      resultId: 'task-1:0:0',
+      taskId: 'task-1',
+      platform: 'amazon',
+      pageUrl: 'https://www.amazon.com/s?k=ceramic+mug',
+      records,
+      extractedAt: TIMESTAMP,
+      warnings: [],
+      receivedAt: TIMESTAMP,
+      pageIndex: 0,
+      chunkIndex: 0,
+    });
+
+    expect(sent).toHaveLength(1);
+    const envelope = sent[0];
+    expect(MessageEnvelopeSchema.safeParse(envelope).success).toBe(true);
+    if (envelope === undefined) {
+      throw new Error('expected a collect.result envelope');
+    }
+    expect((envelope.payload as { records: unknown[] }).records).toEqual(records);
+  });
+
   it('emits a collect.session envelope correlated by session id', () => {
     const sent: MessageEnvelope[] = [];
     const client = {

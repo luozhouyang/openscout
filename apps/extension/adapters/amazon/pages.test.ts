@@ -383,7 +383,7 @@ describe('Amazon page detection', () => {
 });
 
 describe('Amazon search extraction', () => {
-  it('extracts organic cards, skips sponsored cards and canonicalizes to /dp/', async () => {
+  it('extracts organic/unknown and sponsored cards with page slot positions and canonical /dp/ URLs', async () => {
     const document = searchPage(
       [
         searchCard(ASIN, PRODUCT_TITLE),
@@ -395,8 +395,14 @@ describe('Amazon search extraction', () => {
 
     const result = await amazonAdapter.extractSearchResults(document);
     expect(result.sourceUrl).toBe(SEARCH_URL);
-    expect(result.data).toHaveLength(2);
-    expect(result.data.map((item) => item.externalId)).toEqual([ASIN, 'B0D8LJBR3G']);
+    expect(result.data).toHaveLength(3);
+    expect(result.data.map((item) => item.externalId)).toEqual([ASIN, 'B0TESTSPON', 'B0D8LJBR3G']);
+    expect(result.data.map((item) => item.searchPosition)).toEqual([1, 2, 3]);
+    expect(result.data.map((item) => item.searchResultType)).toEqual([
+      'unknown',
+      'sponsored',
+      'unknown',
+    ]);
     expect(result.nextUrl).toBe(
       'https://www.amazon.com/s?k=ceramic+mug&page=2&xpid=oiYs3NNbTtL7E&qid=1797090586&ref=sr_pg_1',
     );
@@ -409,16 +415,43 @@ describe('Amazon search extraction', () => {
       price: { amount: 34.99, currency: 'USD' },
       rating: 4.3,
       reviewCount: 3457,
+      searchPosition: 1,
+      searchResultType: 'unknown',
     });
     expect(mug?.images).toEqual(['https://m.media-amazon.com/images/I/71wbHduX9UL._AC_UL320_.jpg']);
     expect(mug?.attributes).toEqual({ asin: ASIN });
     expect(mug?.source.sourceUrl).toBe(SEARCH_URL);
     expect(NormalizedListingSchema.safeParse(mug).success).toBe(true);
-    expect(result.completeness).toBeGreaterThan(0.9);
+
+    const sponsored = result.data[1];
+    expect(sponsored).toMatchObject({
+      platform: 'amazon',
+      externalId: 'B0TESTSPON',
+      title: 'Sponsored ceramic mug',
+      url: 'https://www.amazon.com/dp/B0TESTSPON',
+      searchPosition: 2,
+      searchResultType: 'sponsored',
+    });
+    expect(NormalizedListingSchema.safeParse(sponsored).success).toBe(true);
+    expect(result.data[2]?.url).toBe('https://www.amazon.com/dp/B0D8LJBR3G');
+    expect(result.completeness).toBeGreaterThan(0.8);
     expect(amazonAdapter.searchPagination?.(document)).toMatchObject({
       mode: 'next',
       nextUrl: expect.stringContaining('page=2'),
     });
+  });
+
+  it('keeps the first observed slot when a duplicate card is skipped', async () => {
+    const document = searchPage([
+      searchCard(ASIN, PRODUCT_TITLE),
+      searchCard(ASIN, PRODUCT_TITLE),
+      SPONSORED_CARD,
+    ]);
+
+    const result = await amazonAdapter.extractSearchResults(document);
+    expect(result.data.map((item) => item.externalId)).toEqual([ASIN, 'B0TESTSPON']);
+    expect(result.data.map((item) => item.searchPosition)).toEqual([1, 3]);
+    expect(result.data.map((item) => item.searchResultType)).toEqual(['unknown', 'sponsored']);
   });
 
   it('omits a price range instead of picking one end', async () => {

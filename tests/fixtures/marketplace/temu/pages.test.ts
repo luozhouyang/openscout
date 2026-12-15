@@ -208,6 +208,47 @@ describe('TemuAdapter search extraction', () => {
     expect(mug?.source.sourceUrl).toBe(SEARCH_URL);
     expect(mug?.source.extractionMethod).toBe('dom');
     expect(NormalizedListingSchema.safeParse(mug).success).toBe(true);
+    expect(result.data.map((listing: NormalizedListing) => listing.searchPosition)).toEqual([
+      1, 2, 3, 4, 5, 6,
+    ]);
+    expect(
+      result.data.every((listing: NormalizedListing) => listing.searchResultType === 'unknown'),
+    ).toBe(true);
+  });
+
+  it('captures a positively marked sponsored card at its slot and keeps the first duplicate slot', async () => {
+    const document = searchFixture();
+    const cards = document.querySelectorAll('[data-testid="search-result"]');
+    const second = cards[1];
+    if (second === null || second === undefined) {
+      throw new Error('Expected a second search card');
+    }
+    second.setAttribute('data-is-ad', 'true');
+    const duplicate = cards[0]?.cloneNode(true);
+    if (duplicate !== null && duplicate !== undefined) {
+      second.parentNode?.appendChild(duplicate);
+    }
+
+    const result: SearchResult = await temuAdapter.extractSearchResults(document);
+    expect(result.data.map((listing: NormalizedListing) => listing.externalId)).toEqual([
+      '601099500001',
+      '601099500011',
+      '601099500021',
+      '601099500031',
+      '601099500041',
+      '601099500051',
+    ]);
+    expect(result.data.map((listing: NormalizedListing) => listing.searchPosition)).toEqual([
+      1, 2, 3, 4, 5, 6,
+    ]);
+    expect(result.data.map((listing: NormalizedListing) => listing.searchResultType)).toEqual([
+      'unknown',
+      'sponsored',
+      'unknown',
+      'unknown',
+      'unknown',
+      'unknown',
+    ]);
   });
 
   it('parses locale prices and never inflates a three-decimal price', async () => {
