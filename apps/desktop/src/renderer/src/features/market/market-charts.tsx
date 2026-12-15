@@ -38,6 +38,7 @@ export const MARKET_OPTIONS = [
   { id: 'FR', name: 'France', currency: 'EUR' },
   { id: 'CA', name: 'Canada', currency: 'CAD' },
   { id: 'AU', name: 'Australia', currency: 'AUD' },
+  { id: 'SG', name: 'Singapore', currency: 'SGD' },
 ] as const;
 
 export type MarketOption = (typeof MARKET_OPTIONS)[number];

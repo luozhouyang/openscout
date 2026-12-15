@@ -59,6 +59,7 @@ export const MARKET_DEFINITIONS: Readonly<Record<string, MarketDefinition>> = Ob
   FR: { countryCode: 'FR', name: 'France', currency: 'EUR', language: 'fr' },
   CA: { countryCode: 'CA', name: 'Canada', currency: 'CAD', language: 'en' },
   AU: { countryCode: 'AU', name: 'Australia', currency: 'AUD', language: 'en' },
+  SG: { countryCode: 'SG', name: 'Singapore', currency: 'SGD', language: 'en' },
 });
 
 /** The listing fields these handlers consume; `ListingRecord` satisfies it. */

@@ -43,6 +43,14 @@ describe('MarketTab', () => {
     expect(useIpcQueryMock).not.toHaveBeenCalledWith('market.getCompetition', expect.anything());
   });
 
+  it('offers Singapore in the market selector', async () => {
+    renderMarketTab('#/discovery/market?tab=trend');
+
+    await userEvent.click(screen.getByRole('combobox', { name: /^Select market/ }));
+
+    expect(await screen.findByRole('option', { name: 'SG — Singapore' })).toBeInTheDocument();
+  });
+
   it('uses the market selected in the MarketSelector for the active sub-tab query', async () => {
     renderMarketTab('#/discovery/market?tab=trend');
 

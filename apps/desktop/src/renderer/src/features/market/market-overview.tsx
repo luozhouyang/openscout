@@ -94,6 +94,10 @@ export function MarketOverview({ overview, isLoading, error }: MarketOverviewPro
         </Alert>
       ) : null}
 
+      {!available ? (
+        <p className="text-sm text-muted-foreground">{t('market.overview.noListingsHint')}</p>
+      ) : null}
+
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         <MarketMetricCard
           label={t('market.overview.metrics.listings.label')}
