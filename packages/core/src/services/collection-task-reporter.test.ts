@@ -223,4 +223,23 @@ describe('CollectionTaskReporter', () => {
     expect(redactedUrl).not.toContain('url-token-secret');
     expect(redactedUrl).toContain('q=ok');
   });
+
+  it('falls back to a non-empty progress message when redaction strips the input', () => {
+    const taskId = createTask('task-progress-fallback');
+    const progress: unknown[] = [];
+    events.on('research.task.progress', (event) => progress.push(event));
+
+    reporter.progress(taskId, '<div></div>', 'etsy');
+
+    const stored = tasks.getTask(taskId);
+    expect(stored?.lastProgressMessage).toBeTruthy();
+    expect(stored?.lastProgressMessage).not.toBe('');
+    const timeline = taskEvents.listByTask(taskId);
+    expect(timeline.at(-1)?.type).toBe('progress');
+    expect(timeline.at(-1)?.message).toBeTruthy();
+    expect(progress.at(-1)).toMatchObject({
+      taskId,
+      message: stored?.lastProgressMessage,
+    });
+  });
 });

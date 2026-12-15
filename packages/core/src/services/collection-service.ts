@@ -615,6 +615,13 @@ export class CollectionService {
   private readonly retryTimers = new Map<string, ReturnType<typeof setTimeout>>();
   /** Wake-up timers for replaying unprocessed chunks after an ingestion failure. */
   private readonly ingestionTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  /**
+   * Completion signals received while a chunk for the same extension task is
+   * still unprocessed or an ingestion replay is pending. They are replayed once
+   * ingestion recovers instead of completing over an unprocessed chunk.
+   */
+  private readonly deferredCompletions = new Set<string>();
+  private replayInFlight: Promise<void> | undefined;
   private readonly inFlight = new Map<string, Promise<void>>();
   private readonly inFlightChunks = new Map<string, Promise<void>>();
   private ingestionQueue: Promise<unknown> = Promise.resolve();
@@ -756,12 +763,50 @@ export class CollectionService {
 
     const resetSteps =
       task.status === 'blocked' || task.status === 'retry_scheduled' || task.status === 'paused';
+    const ingestionExtensions = this.ingestionRetryExtensionTasks(taskId);
     if (resetSteps) {
       this.resetRetryableStepsForResume(taskId);
     }
 
     const startedAt = task.startedAt ?? this.timestamp();
     this.clearRetryTimer(taskId);
+    if (ingestionExtensions.length > 0) {
+      // An ingestion retry is a local chunk replay (extension stays paused),
+      // never a fresh collect.task dispatch. Keep the failure diagnostics until
+      // the replay actually succeeds.
+      if (task.status === 'paused') {
+        const promoted = this.updateTask(taskId, {
+          status: 'running',
+          startedAt,
+          ...(task.nextAttemptAt === undefined ? {} : { nextAttemptAt: null }),
+        });
+        this.emitTaskUpdated(promoted);
+      }
+      await this.triggerIngestionReplay(ingestionExtensions);
+      const dispatchable = this.taskStore
+        .listSteps(taskId)
+        .some(
+          (step) =>
+            step.name.startsWith(COLLECT_STEP_PREFIX) &&
+            (step.status === 'pending' || step.status === 'waiting_for_browser'),
+        );
+      const currentTask = this.taskStore.getTask(taskId) ?? task;
+      if (!dispatchable) {
+        return currentTask;
+      }
+      if (currentTask.status !== 'running') {
+        const promoted = this.updateTask(taskId, {
+          status: 'running',
+          startedAt: currentTask.startedAt ?? startedAt,
+          ...(currentTask.nextAttemptAt === undefined ? {} : { nextAttemptAt: null }),
+        });
+        this.emitTaskUpdated(promoted);
+      }
+      this.emitProgress(taskId, currentTask.progress, 'Collecting marketplace pages');
+      this.ensureDispatch(taskId);
+      return this.taskStore.getTask(taskId) ?? currentTask;
+    }
+
     const patch: Parameters<ResearchTaskStore['updateTask']>[1] = {
       status: 'running',
       startedAt,
@@ -833,6 +878,7 @@ export class CollectionService {
 
     const nowMs = this.now().getTime();
     const requeued: string[] = [];
+    const dueIngestionReplays: string[] = [];
     for (const task of this.taskStore.listRunnableTasks(1_000)) {
       if (isSessionTaskId(task.id)) {
         continue;
@@ -842,32 +888,52 @@ export class CollectionService {
       }
 
       const steps = this.taskStore.listSteps(task.id);
-      const retrySteps = steps.filter(
-        (step) => step.name.startsWith(COLLECT_STEP_PREFIX) && step.status === 'retry_scheduled',
-      );
+      const collectSteps = steps.filter((step) => step.name.startsWith(COLLECT_STEP_PREFIX));
+      const retrySteps = collectSteps.filter((step) => step.status === 'retry_scheduled');
       if (task.status === 'running' && retrySteps.length === 0) {
         continue;
       }
+
+      // Ingestion retries are local chunk replays, never collect.task
+      // dispatches: never reset their step/failure diagnostics or send the
+      // extension a fresh task. Re-arm or trigger the replay instead.
+      const ingestionRetrySteps = retrySteps.filter((step) => this.isIngestionStep(step));
+      const dispatchRetrySteps = retrySteps.filter((step) => !this.isIngestionStep(step));
+      const candidates =
+        retrySteps.length > 0
+          ? dispatchRetrySteps
+          : collectSteps.filter(
+              (step) => step.status === 'pending' || step.status === 'waiting_for_browser',
+            );
 
       if (task.nextAttemptAt !== undefined) {
         const dueAt = Date.parse(task.nextAttemptAt);
         if (Number.isFinite(dueAt) && dueAt > nowMs) {
           // Make sure a persisted retry_scheduled task that survived a restart
           // (or whose timer already fired early) still has a wake-up timer.
-          this.scheduleRetryTimer(task.id, task.nextAttemptAt);
+          for (const step of ingestionRetrySteps) {
+            this.scheduleIngestionRetry(
+              this.extensionTaskForStep(task.id, step),
+              task.nextAttemptAt,
+            );
+          }
+          if (candidates.length > 0) {
+            this.scheduleRetryTimer(task.id, task.nextAttemptAt);
+          } else {
+            this.clearRetryTimer(task.id);
+          }
           continue;
         }
       }
 
-      const candidates =
-        retrySteps.length > 0
-          ? retrySteps
-          : steps.filter(
-              (step) =>
-                step.name.startsWith(COLLECT_STEP_PREFIX) &&
-                (step.status === 'pending' || step.status === 'waiting_for_browser'),
-            );
+      for (const step of ingestionRetrySteps) {
+        dueIngestionReplays.push(this.extensionTaskForStep(task.id, step));
+      }
+
       if (candidates.length === 0) {
+        if (ingestionRetrySteps.length > 0) {
+          this.clearRetryTimer(task.id);
+        }
         continue;
       }
 
@@ -893,9 +959,25 @@ export class CollectionService {
         this.resumeSteps.add(step.id);
       }
 
-      this.reporter.clearFailure(task.id, 'running');
+      if (ingestionRetrySteps.length === 0) {
+        this.reporter.clearFailure(task.id, 'running');
+      } else {
+        const current = this.taskStore.getTask(task.id);
+        if (current !== undefined && current.status !== 'running') {
+          const updated = this.updateTask(task.id, {
+            status: 'running',
+            startedAt: current.startedAt ?? this.timestamp(),
+            ...(current.nextAttemptAt === undefined ? {} : { nextAttemptAt: null }),
+          });
+          this.emitTaskUpdated(updated);
+        }
+      }
       this.ensureDispatch(task.id);
       requeued.push(task.id);
+    }
+
+    if (dueIngestionReplays.length > 0) {
+      await this.triggerIngestionReplay([...new Set(dueIngestionReplays)]);
     }
 
     return requeued;
@@ -920,8 +1002,21 @@ export class CollectionService {
       }
       if (task.status === 'retry_scheduled') {
         // Re-arm wake-ups for scheduled retries left over from a previous run.
-        if (task.nextAttemptAt !== undefined) {
-          this.scheduleRetryTimer(task.id, task.nextAttemptAt);
+        // Ingestion retries re-arm the chunk replay timer, not a dispatch.
+        const steps = this.taskStore.listSteps(task.id);
+        const collectSteps = steps.filter((step) => step.name.startsWith(COLLECT_STEP_PREFIX));
+        const ingestionSteps = collectSteps.filter(
+          (step) => step.status === 'retry_scheduled' && this.isIngestionStep(step),
+        );
+        const dispatchRetrySteps = collectSteps.filter(
+          (step) => step.status === 'retry_scheduled' && !this.isIngestionStep(step),
+        );
+        const wakeAt = task.nextAttemptAt ?? this.timestamp();
+        for (const step of ingestionSteps) {
+          this.scheduleIngestionRetry(this.extensionTaskForStep(task.id, step), wakeAt);
+        }
+        if (dispatchRetrySteps.length > 0 || ingestionSteps.length === 0) {
+          this.scheduleRetryTimer(task.id, wakeAt);
         }
         continue;
       }
@@ -1019,6 +1114,7 @@ export class CollectionService {
     // Persist intent first so a crash before the envelope is delivered still
     // leaves the task paused and resumable.
     this.clearRetryTimer(taskId);
+    this.clearIngestionTimersForTask(taskId);
     const paused = this.updateTask(taskId, { status: 'paused' });
     this.reporter.append(taskId, {
       level: 'info',
@@ -1054,6 +1150,41 @@ export class CollectionService {
     }
 
     this.clearRetryTimer(taskId);
+    const ingestionExtensions = this.ingestionRetryExtensionTasks(taskId);
+    if (ingestionExtensions.length > 0) {
+      // Reset only dispatchable retry/blocked steps; an ingestion failure step
+      // waits for a local chunk replay and must keep its diagnostics and the
+      // extension paused until that replay succeeds.
+      this.resetRetryableStepsForResume(taskId);
+      const runningTask = this.updateTask(taskId, {
+        status: 'running',
+        startedAt: task.startedAt ?? this.timestamp(),
+        ...(task.nextAttemptAt === undefined ? {} : { nextAttemptAt: null }),
+      });
+      this.reporter.append(taskId, {
+        level: 'info',
+        type: 'resumed',
+        message: 'Collection resumed',
+        stage: 'resume',
+      });
+      this.emitTaskUpdated(runningTask);
+      this.emitProgress(taskId, runningTask.progress, 'Collection resumed');
+      const ingestionPlatforms = new Set(
+        ingestionExtensions
+          .map((extensionTask) => platformOfExtensionTask(extensionTask))
+          .filter((platform): platform is string => platform !== undefined),
+      );
+      const resumablePlatforms = this.activeCollectPlatforms(taskId).filter(
+        (platform) => !ingestionPlatforms.has(platform),
+      );
+      if (resumablePlatforms.length > 0) {
+        await this.sendControls(taskId, 'resume', resumablePlatforms);
+      }
+      await this.triggerIngestionReplay(ingestionExtensions);
+      this.ensureDispatch(taskId);
+      return this.taskStore.getTask(taskId) ?? runningTask;
+    }
+
     // A task paused while a platform was blocked or waiting for retry keeps
     // that step status. Reset those steps administratively so the dispatch
     // loop picks them up again; blocked platforms need clearAttention.
@@ -1082,6 +1213,8 @@ export class CollectionService {
     // must receive collect.cancel even though the local rows are cancelled.
     const platforms = this.activeCollectPlatforms(taskId);
     this.clearRetryTimer(taskId);
+    this.clearIngestionTimersForTask(taskId);
+    this.clearDeferredCompletionsForTask(taskId);
     const cancelled =
       this.reporter.clearFailure(taskId, 'cancelled') ??
       this.updateTask(taskId, {
@@ -1179,7 +1312,10 @@ export class CollectionService {
 
     if (isCollectStep) {
       const platform = step.name.slice(COLLECT_STEP_PREFIX.length);
-      this.chunks.purgeByTask(extensionTaskId(taskId, platform));
+      const extensionTask = extensionTaskId(taskId, platform);
+      this.chunks.purgeByTask(extensionTask);
+      this.clearIngestionTimer(extensionTask);
+      this.deferredCompletions.delete(extensionTask);
       this.rerunSteps.add(stepId);
       this.resumeSteps.delete(stepId);
     }
@@ -1216,6 +1352,7 @@ export class CollectionService {
       'blocked',
       'retry_scheduled',
       'waiting_for_browser',
+      'partial',
     ]);
     if (!retryableTaskStatuses.has(task.status)) {
       throw new AppError('INVALID_INPUT', `cannot retry a ${task.status} research task`);
@@ -1256,10 +1393,27 @@ export class CollectionService {
     const now = this.timestamp();
     this.clearRetryTimer(taskId);
 
-    // Terminal failed tasks have no state-machine edge back to running; use
-    // the same administrative SQL path as `rerunStep`. Non-terminal statuses
-    // go through the reporter's legal state-machine transition.
-    if (task.status === 'failed') {
+    const ingestionSteps = retryableSteps.filter((step) => this.isIngestionStep(step));
+    const dispatchSteps = retryableSteps.filter((step) => !this.isIngestionStep(step));
+    const ingestionExtensions = [
+      ...new Set(ingestionSteps.map((step) => this.extensionTaskForStep(taskId, step))),
+    ];
+
+    if (dispatchSteps.length === 0 && ingestionExtensions.length > 0) {
+      // Retrying an ingestion failure is a local chunk replay; never reset the
+      // failed step or clear its diagnostics until the replay succeeds.
+      await this.triggerIngestionReplay(ingestionExtensions);
+      const refreshed = this.taskStore.getTask(taskId);
+      if (refreshed === undefined) {
+        throw new AppError('INTERNAL_ERROR', `research task disappeared after retry: ${taskId}`);
+      }
+      return refreshed;
+    }
+
+    // Terminal failed/partial tasks have no state-machine edge back to
+    // running; use the same administrative SQL path as `rerunStep`.
+    // Non-terminal statuses go through the reporter's legal transition.
+    if (task.status === 'failed' || task.status === 'partial') {
       this.database.sqlite
         .prepare(
           `UPDATE research_tasks
@@ -1270,10 +1424,21 @@ export class CollectionService {
         )
         .run(now, taskId);
     }
-    this.reporter.clearFailure(taskId, 'running');
-    this.updateTask(taskId, { attemptCount: 0 });
+    if (ingestionExtensions.length === 0) {
+      this.reporter.clearFailure(taskId, 'running');
+      this.updateTask(taskId, { attemptCount: 0 });
+    } else {
+      const current = this.taskStore.getTask(taskId);
+      if (current !== undefined && current.status !== 'running') {
+        const promoted = this.updateTask(taskId, {
+          status: 'running',
+          startedAt: current.startedAt ?? now,
+        });
+        this.emitTaskUpdated(promoted);
+      }
+    }
 
-    for (const step of retryableSteps) {
+    for (const step of dispatchSteps) {
       this.database.sqlite
         .prepare(
           `UPDATE research_task_steps
@@ -1301,6 +1466,10 @@ export class CollectionService {
         this.resumeSteps.add(step.id);
         this.rerunSteps.delete(step.id);
       }
+    }
+
+    if (ingestionExtensions.length > 0) {
+      await this.triggerIngestionReplay(ingestionExtensions);
     }
 
     const message =
@@ -1938,8 +2107,8 @@ export class CollectionService {
   handleCompleted(extensionTask: string): void {
     const researchTaskId = researchTaskIdOf(extensionTask);
     const platform = platformOfExtensionTask(extensionTask) ?? 'unknown';
-    const task = this.ensureRunning(researchTaskId);
-    if (task === undefined || task.status === 'paused') {
+    const existingTask = this.taskStore.getTask(researchTaskId);
+    if (existingTask === undefined || TERMINAL_STATUSES.has(existingTask.status)) {
       return;
     }
 
@@ -1947,6 +2116,28 @@ export class CollectionService {
       .listSteps(researchTaskId)
       .find((candidate) => candidate.name === `${COLLECT_STEP_PREFIX}${platform}`);
     if (step === undefined) {
+      return;
+    }
+    if (!TERMINAL_STATUSES.has(step.status)) {
+      // Never complete an extension-driven task over an unprocessed chunk or
+      // while an ingestion replay is pending: remember the completion signal
+      // and settle it after replay. User-assisted sessions intentionally keep
+      // accepting late retried batches after their done marker.
+      const pendingIngestion =
+        !isSessionTaskId(researchTaskId) &&
+        (this.hasUnprocessedChunks(extensionTask) ||
+          this.isIngestionStep(step) ||
+          (existingTask.status === 'retry_scheduled' &&
+            this.isIngestionFailure(existingTask.lastFailure) &&
+            step.status === 'retry_scheduled'));
+      if (pendingIngestion) {
+        this.deferredCompletions.add(extensionTask);
+        return;
+      }
+    }
+
+    const task = this.ensureRunning(researchTaskId);
+    if (task === undefined || task.status === 'paused') {
       return;
     }
     if (!TERMINAL_STATUSES.has(step.status)) {
@@ -1982,16 +2173,34 @@ export class CollectionService {
       Number.isFinite(failure.attempt) && failure.attempt > 0 ? Math.floor(failure.attempt) : 1;
 
     // Extension retries can replay the same task.failed event. A platform step
-    // already parked in retry_scheduled/blocked with the same failure code and
-    // attempt must be ignored so a duplicate cannot inflate the attempt count
-    // or exhaust retries.
+    // already parked in retry_scheduled/blocked/waiting with the same failure
+    // code and attempt must be ignored so a duplicate cannot inflate the
+    // attempt count or exhaust retries.
     if (
       step !== undefined &&
-      (step.status === 'retry_scheduled' || step.status === 'blocked') &&
+      (step.status === 'retry_scheduled' ||
+        step.status === 'blocked' ||
+        step.status === 'waiting_for_browser') &&
       step.failure !== undefined &&
       step.failure.code === failure.code &&
       incomingAttempt <= Math.max(1, Math.floor(step.failure.attempt))
     ) {
+      return;
+    }
+
+    if (
+      failure.code === 'BROWSER_DISCONNECTED' &&
+      step !== undefined &&
+      this.isIngestionStep(step) &&
+      !TERMINAL_STATUSES.has(step.status)
+    ) {
+      // An ingestion replay owns the step while chunks are still unprocessed;
+      // a gateway disconnect must not replace its diagnostics or timers.
+      return;
+    }
+
+    if (failure.code === 'BROWSER_DISCONNECTED') {
+      this.handleBrowserDisconnected(researchTaskId, platform, step, existing, failure);
       return;
     }
 
@@ -2035,6 +2244,79 @@ export class CollectionService {
       decision,
       ...(decision.action === 'retry' ? { nextAttemptAt: decision.nextAttemptAt } : {}),
     });
+  }
+
+  /**
+   * A browser/extension disconnect parks the platform step in
+   * `waiting_for_browser` without consuming attempt budget. The reconnect hook
+   * (`retryWaitingTasks`) re-dispatches the same extension task idempotently.
+   */
+  private handleBrowserDisconnected(
+    researchTaskId: string,
+    platform: string,
+    step: ResearchTaskStep | undefined,
+    existing: ResearchTask,
+    failure: CollectionFailure,
+  ): void {
+    let task = existing;
+    if (
+      task.status === 'pending' ||
+      task.status === 'blocked' ||
+      task.status === 'retry_scheduled'
+    ) {
+      task = this.ensureRunning(researchTaskId) ?? task;
+    }
+    if (TERMINAL_STATUSES.has(task.status) || task.status === 'paused') {
+      return;
+    }
+    if (step !== undefined && TERMINAL_STATUSES.has(step.status)) {
+      return;
+    }
+
+    // Disconnects are expected when the extension is closed or has not
+    // connected yet; never let repeated disconnects exhaust retry attempts.
+    const preservedAttempt = Math.max(1, task.attemptCount ?? 0, step?.failure?.attempt ?? 0);
+    const effective = sanitizeCollectionFailure({
+      ...failure,
+      code: 'BROWSER_DISCONNECTED',
+      kind: 'transient',
+      retryable: true,
+      stage: failure.stage.length > 0 ? failure.stage : 'dispatch',
+      attempt: preservedAttempt,
+      ...(failure.platform === undefined && platform !== 'unknown' ? { platform } : {}),
+    });
+
+    if (step !== undefined) {
+      this.transitionStep(step.id, 'waiting_for_browser', {
+        error: effective.message,
+        errorCode: effective.code,
+        failure: effective,
+      });
+    }
+
+    this.clearRetryTimer(researchTaskId);
+    const at = this.timestamp();
+    const updated = this.updateTask(researchTaskId, {
+      ...(task.status === 'waiting_for_browser'
+        ? {}
+        : { status: 'waiting_for_browser' as TaskStatus }),
+      lastFailure: effective,
+      lastStage: effective.stage,
+      lastProgressMessage: effective.message,
+      lastActivityAt: at,
+      nextAttemptAt: null,
+    });
+    this.reporter.append(researchTaskId, {
+      at,
+      level: 'warning',
+      type: 'progress',
+      code: effective.code,
+      message: effective.message,
+      stage: effective.stage,
+      data: { failure: effective as unknown as JsonObject, waitingForBrowser: true },
+    });
+    this.emitTaskUpdated(updated);
+    this.emitProgress(researchTaskId, updated.progress, effective.message);
   }
 
   /**
@@ -2082,6 +2364,9 @@ export class CollectionService {
         stage: 'ingestion',
         data: { platform, extensionTask },
       });
+      // The timeline gained an event even though the task status is unchanged;
+      // notify listeners so an open task drawer refreshes.
+      this.emitTaskUpdated(task);
       return;
     }
 
@@ -2191,6 +2476,7 @@ export class CollectionService {
     });
     this.clearIngestionTimer(extensionTask);
     this.clearRetryTimer(researchTaskId);
+    this.deferredCompletions.delete(extensionTask);
     this.reconcileTaskOutcome(researchTaskId, { failure, decision, scheduleTimer: false });
   }
 
@@ -2201,6 +2487,24 @@ export class CollectionService {
    * shared retry policy until attempts are exhausted.
    */
   async replayUnprocessedChunks(limit = 100): Promise<void> {
+    // Coalesce concurrent triggers (timers, startup scan, manual replay) so one
+    // unprocessed chunk is attempted once per replay pass: two callers must not
+    // both record a failure or append duplicate ingestion_failed events.
+    if (this.replayInFlight !== undefined) {
+      return this.replayInFlight;
+    }
+    const run = this.replayUnprocessedChunksSerialized(limit);
+    this.replayInFlight = run;
+    const clear = (): void => {
+      if (this.replayInFlight === run) {
+        this.replayInFlight = undefined;
+      }
+    };
+    void run.then(clear, clear);
+    return run;
+  }
+
+  private async replayUnprocessedChunksSerialized(limit: number): Promise<void> {
     const rows = this.chunks.listUnprocessed(limit);
     for (const row of rows) {
       const researchTaskId = researchTaskIdOf(row.taskId);
@@ -2852,15 +3156,25 @@ export class CollectionService {
     const delay = Number.isFinite(dueAt) ? Math.max(0, dueAt - this.now().getTime()) : 0;
     const timer = setTimeout(() => {
       this.ingestionTimers.delete(extensionTask);
-      void this.replayUnprocessedChunks().catch((error: unknown) => {
-        if (
-          error instanceof Error &&
-          /database connection is not open|database is closed/iu.test(error.message)
-        ) {
-          return;
-        }
-        console.error('[collection] failed to replay unprocessed chunks', error);
-      });
+      void this.replayUnprocessedChunks()
+        .then(async () => {
+          // When the chunk was already processed (for example a resume
+          // control failed after the replay), still reconcile the extension
+          // task from the failure state instead of waiting forever.
+          if (this.ingestionTimers.has(extensionTask)) {
+            return;
+          }
+          await this.maybeResumeAfterIngestionRecovery(extensionTask);
+        })
+        .catch((error: unknown) => {
+          if (
+            error instanceof Error &&
+            /database connection is not open|database is closed/iu.test(error.message)
+          ) {
+            return;
+          }
+          console.error('[collection] failed to replay unprocessed chunks', error);
+        });
     }, delay) as ReturnType<typeof setTimeout> & { unref?: () => void };
     timer.unref?.();
     this.ingestionTimers.set(extensionTask, timer);
@@ -2875,9 +3189,113 @@ export class CollectionService {
     this.ingestionTimers.delete(extensionTask);
   }
 
+  private isIngestionFailure(failure: CollectionFailure | null | undefined): boolean {
+    return (
+      failure !== undefined &&
+      failure !== null &&
+      (failure.code === INGESTION_FAILURE_CODE || failure.kind === 'ingestion')
+    );
+  }
+
+  private isIngestionStep(step: ResearchTaskStep | undefined): boolean {
+    return (
+      step !== undefined &&
+      (this.isIngestionFailure(step.failure) || step.errorCode === INGESTION_FAILURE_CODE)
+    );
+  }
+
+  private hasUnprocessedChunks(extensionTask: string): boolean {
+    return this.chunks.listByTask(extensionTask).some((chunk) => chunk.processedAt === undefined);
+  }
+
+  private extensionTaskForStep(taskId: string, step: ResearchTaskStep): string {
+    const platform = step.name.slice(COLLECT_STEP_PREFIX.length);
+    return extensionTaskId(taskId, platform);
+  }
+
+  private ingestionRetryExtensionTasks(taskId: string): string[] {
+    return this.taskStore
+      .listSteps(taskId)
+      .filter(
+        (step) =>
+          step.name.startsWith(COLLECT_STEP_PREFIX) &&
+          step.status !== 'completed' &&
+          step.status !== 'cancelled' &&
+          step.status !== 'failed' &&
+          this.isIngestionStep(step),
+      )
+      .map((step) => this.extensionTaskForStep(taskId, step));
+  }
+
+  private clearIngestionTimersForTask(taskId: string): void {
+    for (const extensionTask of Array.from(this.ingestionTimers.keys())) {
+      if (researchTaskIdOf(extensionTask) === taskId) {
+        this.clearIngestionTimer(extensionTask);
+      }
+    }
+  }
+
+  private clearDeferredCompletionsForTask(taskId: string): void {
+    for (const extensionTask of Array.from(this.deferredCompletions)) {
+      if (researchTaskIdOf(extensionTask) === taskId) {
+        this.deferredCompletions.delete(extensionTask);
+      }
+    }
+  }
+
+  /**
+   * Re-arms or runs the chunk replay for extension tasks that failed at
+   * ingestion. Never dispatches a fresh collect.task or clears diagnostics;
+   * only a successful replay settles the failure through maybeResume.
+   */
+  private async triggerIngestionReplay(extensionTasks: readonly string[]): Promise<void> {
+    const unique = [...new Set(extensionTasks)];
+    if (unique.length === 0) {
+      return;
+    }
+    for (const extensionTask of unique) {
+      this.clearIngestionTimer(extensionTask);
+    }
+    try {
+      await this.replayUnprocessedChunks();
+    } catch (error) {
+      this.warnSuppressed('failed to replay unprocessed collection chunks', error);
+    }
+    for (const extensionTask of unique) {
+      if (this.ingestionTimers.has(extensionTask)) {
+        continue;
+      }
+      try {
+        await this.maybeResumeAfterIngestionRecovery(extensionTask);
+      } catch (error) {
+        this.warnSuppressed('failed to reconcile collection task after chunk replay', error);
+      }
+    }
+  }
+
+  private settleDeferredCompletion(
+    extensionTask: string,
+    researchTaskId: string,
+    step: ResearchTaskStep | undefined,
+  ): void {
+    this.deferredCompletions.delete(extensionTask);
+    const task = this.ensureRunning(researchTaskId);
+    if (task === undefined || task.status === 'paused') {
+      return;
+    }
+    if (step !== undefined && !TERMINAL_STATUSES.has(step.status)) {
+      this.markStepRunning(step);
+      this.transitionStep(step.id, 'completed', { completedAt: this.timestamp() });
+      this.clearStepFailureFields(step.id);
+    }
+    this.reconcileTaskOutcome(researchTaskId);
+  }
+
   /**
    * After a successful replay, resume a task that was paused by an ingestion
    * failure at the extension's checkpoint instead of dispatching a fresh run.
+   * If the extension already reported completion while ingestion was pending,
+   * settle from that deferred completion instead of clearing to running.
    */
   private async maybeResumeAfterIngestionRecovery(extensionTask: string): Promise<void> {
     const researchTaskId = researchTaskIdOf(extensionTask);
@@ -2893,8 +3311,7 @@ export class CollectionService {
         ? undefined
         : steps.find((candidate) => candidate.name === `${COLLECT_STEP_PREFIX}${platform}`);
     const ingestionFailure =
-      task.lastFailure?.code === INGESTION_FAILURE_CODE ||
-      step?.failure?.code === INGESTION_FAILURE_CODE;
+      this.isIngestionFailure(task.lastFailure) || this.isIngestionStep(step);
     if (!ingestionFailure) {
       return;
     }
@@ -2906,20 +3323,31 @@ export class CollectionService {
       return;
     }
 
+    this.clearIngestionTimer(extensionTask);
+    this.clearRetryTimer(researchTaskId);
+
+    if (this.deferredCompletions.has(extensionTask)) {
+      this.settleDeferredCompletion(extensionTask, researchTaskId, step);
+      return;
+    }
+
     const sendControl = this.transport?.sendControl?.bind(this.transport);
     if (sendControl !== undefined) {
       try {
         await sendControl({ taskId: extensionTask, action: 'resume' });
       } catch (error) {
         // Leave the task retry_scheduled so the normal requeue timer can
-        // recover it once the extension reconnects.
+        // recover it once the extension reconnects. Re-arm the ingestion timer
+        // as well because the replay itself has completed.
+        const latestTask = this.taskStore.getTask(researchTaskId) ?? task;
+        if (latestTask.nextAttemptAt !== undefined) {
+          this.scheduleIngestionRetry(extensionTask, latestTask.nextAttemptAt);
+        }
         this.warnSuppressed('failed to resume collection task after chunk replay', error);
         return;
       }
     }
 
-    this.clearIngestionTimer(extensionTask);
-    this.clearRetryTimer(researchTaskId);
     if (step !== undefined && step.status === 'retry_scheduled') {
       this.transitionStep(step.id, 'running', {
         startedAt: step.startedAt ?? this.timestamp(),
@@ -2928,9 +3356,13 @@ export class CollectionService {
       });
       this.clearStepFailureFields(step.id);
     }
-    if (task.status === 'retry_scheduled') {
+    const currentTask = this.taskStore.getTask(researchTaskId) ?? task;
+    if (currentTask.status === 'retry_scheduled') {
       this.reporter.clearFailure(researchTaskId, 'running');
-    } else if (task.status === 'running' && task.lastFailure?.code === INGESTION_FAILURE_CODE) {
+    } else if (
+      currentTask.status === 'running' &&
+      this.isIngestionFailure(currentTask.lastFailure)
+    ) {
       this.reporter.clearFailure(researchTaskId);
     }
   }
@@ -3197,6 +3629,11 @@ export class CollectionService {
         continue;
       }
       if (step.status !== 'blocked' && step.status !== 'retry_scheduled') {
+        continue;
+      }
+      // Ingestion failures are replayed locally; keep the failed step and its
+      // diagnostics intact instead of turning it into a fresh dispatch.
+      if (this.isIngestionStep(step)) {
         continue;
       }
       update.run(step.id);

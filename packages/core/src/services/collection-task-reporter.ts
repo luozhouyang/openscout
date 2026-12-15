@@ -194,7 +194,7 @@ export class CollectionTaskReporter {
     if (task === undefined) {
       return undefined;
     }
-    const safeMessage = redactTaskMessage(message);
+    const safeMessage = redactTaskMessage(message) || 'Collection progress updated';
     const at = this.timestamp();
     this.tasks.updateTask(taskId, {
       lastProgressMessage: safeMessage,

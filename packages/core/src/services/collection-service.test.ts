@@ -613,7 +613,10 @@ describe('CollectionService', () => {
         request.platform === 'temu' &&
         sends.filter((entry) => entry.platform === 'temu').length === 1
       ) {
-        throw new AppError('BROWSER_DISCONNECTED', 'extension disconnected', { retryable: true });
+        throw new AppError('RATE_LIMITED', 'Slow down', {
+          retryable: true,
+          context: { retryAfterMs: 60_000 },
+        });
       }
       return { taskId: request.taskId ?? 'ext', chunkCount: 0 };
     });
@@ -632,7 +635,7 @@ describe('CollectionService', () => {
     await retrying.whenIdle(task.id);
     expect(retrying.status(task.id)).toMatchObject({
       status: 'retry_scheduled',
-      lastFailure: { code: 'BROWSER_DISCONNECTED', kind: 'transient' },
+      lastFailure: { code: 'RATE_LIMITED', kind: 'rate_limited' },
     });
     expect(retrying.status(task.id)?.nextAttemptAt).toBeDefined();
     expect(
@@ -759,9 +762,9 @@ describe('CollectionService', () => {
   it('schedules retry with nextAttemptAt for transient and rate-limited failures', async () => {
     const transient = await service.createTask({ goal: 'wall art', platforms: ['etsy'] });
     service.handleFailure(`${transient.id}::etsy`, {
-      code: 'BROWSER_DISCONNECTED',
+      code: 'NAVIGATION_TIMEOUT',
       kind: 'transient',
-      message: 'extension disconnected',
+      message: 'page navigation timed out',
       stage: 'collect',
       retryable: true,
       attempt: 1,
@@ -770,12 +773,12 @@ describe('CollectionService', () => {
     const transientTask = service.status(transient.id);
     expect(transientTask).toMatchObject({
       status: 'retry_scheduled',
-      lastFailure: { code: 'BROWSER_DISCONNECTED', kind: 'transient' },
+      lastFailure: { code: 'NAVIGATION_TIMEOUT', kind: 'transient' },
     });
     expect(transientTask?.nextAttemptAt).toBeDefined();
     expect(
       service.steps(transient.id).find((step) => step.name === 'collect_marketplace:etsy'),
-    ).toMatchObject({ status: 'retry_scheduled', errorCode: 'BROWSER_DISCONNECTED' });
+    ).toMatchObject({ status: 'retry_scheduled', errorCode: 'NAVIGATION_TIMEOUT' });
 
     const limited = await service.createTask({ goal: 'wall art', platforms: ['etsy'] });
     service.handleFailure(`${limited.id}::etsy`, {
@@ -1138,7 +1141,7 @@ describe('CollectionService', () => {
     });
   });
 
-  it('schedules transient disconnects for automatic retry and requeues when due', async () => {
+  it('schedules transient failures for automatic retry and requeues when due', async () => {
     let attempts = 0;
     let current = new Date(NOW);
     const sends: CollectionTransportRequest[] = [];
@@ -1147,7 +1150,7 @@ describe('CollectionService', () => {
         attempts += 1;
         sends.push(request);
         if (attempts === 1) {
-          throw new AppError('BROWSER_DISCONNECTED', 'extension client disconnected', {
+          throw new AppError('EXTRACTION_FAILED', 'navigation timed out', {
             retryable: true,
           });
         }
@@ -1168,7 +1171,7 @@ describe('CollectionService', () => {
     const scheduled = resilient.status(task.id);
     expect(scheduled).toMatchObject({
       status: 'retry_scheduled',
-      lastFailure: { code: 'BROWSER_DISCONNECTED', kind: 'transient' },
+      lastFailure: { code: 'EXTRACTION_FAILED', kind: 'transient' },
     });
     expect(scheduled?.nextAttemptAt).toBeDefined();
     expect(
@@ -2164,11 +2167,12 @@ describe('CollectionService', () => {
   it('ignores duplicate task.failed events without incrementing attempts or exhausting retries', async () => {
     const task = await service.createTask({ goal: 'wall art', platforms: ['etsy'] });
     const failure = {
-      code: 'BROWSER_DISCONNECTED',
-      kind: 'transient' as const,
-      message: 'extension disconnected',
+      code: 'RATE_LIMITED',
+      kind: 'rate_limited' as const,
+      message: 'Slow down',
       stage: 'collect',
       retryable: true,
+      retryAfterMs: 60_000,
       attempt: 1,
       platform: 'etsy',
     };
@@ -2193,7 +2197,7 @@ describe('CollectionService', () => {
       .find((candidate) => candidate.name === 'collect_marketplace:etsy');
     expect(step).toMatchObject({
       status: 'retry_scheduled',
-      errorCode: 'BROWSER_DISCONNECTED',
+      errorCode: 'RATE_LIMITED',
       retryCount: 0,
     });
     expect(step?.failure?.attempt).toBe(1);
@@ -2266,5 +2270,442 @@ describe('CollectionService', () => {
     release();
     await retrying.whenIdle(task.id);
     expect(retrying.status(task.id)?.status).toBe('completed');
+  });
+
+  it('defers late completion while a final chunk ingestion failure is pending and settles after replay', async () => {
+    let failOnce = true;
+    const sendControl = vi.fn(async () => undefined);
+    const sendTask = vi.fn(async () => ({ taskId: 'legacy', chunkCount: 0 }));
+    const flaky = new CollectionService({
+      database: handle,
+      events,
+      transport: { sendTask, sendControl },
+      now: () => new Date(NOW),
+      createId: createIds('late-complete'),
+      pipeline: async (raw, deps) => {
+        if (failOnce) {
+          failOnce = false;
+          throw new Error('pipeline exploded');
+        }
+        return runDataPipeline(raw, deps);
+      },
+    });
+    const task = await flaky.createTask({ goal: 'wall art', platforms: ['etsy'] });
+    const store = new SqliteResearchTaskStore(handle.db);
+    store.updateTask(task.id, { status: 'running', startedAt: NOW });
+    const step = flaky.steps(task.id)[0]!;
+    store.updateStep(step.id, { status: 'running', startedAt: NOW });
+
+    const extTask = `${task.id}::etsy`;
+    const chunk = payload({ taskId: extTask });
+    const chunks = new CollectionChunkRepository(handle.db);
+
+    await expect(flaky.handleResult(chunk)).rejects.toThrow('pipeline exploded');
+    await flaky.handleIngestionFailure(extTask, new Error('pipeline exploded'));
+    expect(flaky.status(task.id)?.status).toBe('retry_scheduled');
+
+    // The final task.completed arrives before the chunk was replayed. It must
+    // not promote a retry_scheduled ingestion failure into completed.
+    flaky.handleCompleted(extTask);
+    expect(flaky.status(task.id)?.status).toBe('retry_scheduled');
+    expect(chunks.isProcessed(extTask, 0, 0)).toBe(false);
+
+    await flaky.replayUnprocessedChunks();
+
+    expect(chunks.isProcessed(extTask, 0, 0)).toBe(true);
+    expect(new ListingRepository(handle.db).findByPlatformExternalId('etsy', '123')).toBeDefined();
+    expect(flaky.status(task.id)?.status).toBe('completed');
+    const settledStep = flaky
+      .steps(task.id)
+      .find((candidate) => candidate.name === 'collect_marketplace:etsy');
+    expect(settledStep).toMatchObject({ status: 'completed' });
+    expect(settledStep?.error).toBeUndefined();
+    expect(settledStep?.errorCode).toBeUndefined();
+    expect(settledStep?.failure).toBeUndefined();
+    expect(sendControl).toHaveBeenCalledWith({ taskId: extTask, action: 'pause' });
+    // The extension task already completed; resuming it would be a no-op.
+    expect(sendControl).not.toHaveBeenCalledWith({ taskId: extTask, action: 'resume' });
+    expect(sendTask).not.toHaveBeenCalled();
+  });
+
+  it('fails rather than completes when deferred completion arrives and replay exhausts attempts', async () => {
+    const sendControl = vi.fn(async () => undefined);
+    const alwaysFailing = new CollectionService({
+      database: handle,
+      transport: {
+        sendTask: async () => ({ taskId: 'legacy', chunkCount: 0 }),
+        sendControl,
+      },
+      now: () => new Date(NOW),
+      createId: createIds('deferred-exhaust'),
+      pipeline: async () => {
+        throw new Error('pipeline always fails');
+      },
+    });
+    const task = await alwaysFailing.createTask({ goal: 'wall art', platforms: ['etsy'] });
+    const store = new SqliteResearchTaskStore(handle.db);
+    store.updateTask(task.id, { status: 'running', startedAt: NOW });
+    const step = alwaysFailing.steps(task.id)[0]!;
+    store.updateStep(step.id, { status: 'running', startedAt: NOW });
+    const extTask = `${task.id}::etsy`;
+    const chunk = payload({ taskId: extTask });
+
+    for (let attempt = 1; attempt <= 5; attempt += 1) {
+      await expect(alwaysFailing.handleResult(chunk)).rejects.toThrow('pipeline always fails');
+      await alwaysFailing.handleIngestionFailure(extTask, new Error('pipeline always fails'));
+      if (attempt === 1) {
+        alwaysFailing.handleCompleted(extTask);
+        expect(alwaysFailing.status(task.id)?.status).toBe('retry_scheduled');
+      }
+    }
+
+    expect(alwaysFailing.status(task.id)).toMatchObject({
+      status: 'failed',
+      lastFailure: { code: 'INGESTION_FAILED', kind: 'ingestion', attempt: 5 },
+    });
+    expect(
+      alwaysFailing
+        .steps(task.id)
+        .find((candidate) => candidate.name === 'collect_marketplace:etsy'),
+    ).toMatchObject({ status: 'failed', errorCode: 'INGESTION_FAILED' });
+    // A late completion after exhaustion must not revive the failed task.
+    alwaysFailing.handleCompleted(extTask);
+    expect(alwaysFailing.status(task.id)?.status).toBe('failed');
+  });
+
+  it('parks a disconnected dispatch in waiting_for_browser without burning attempts and resumes on reconnect', async () => {
+    let attempts = 0;
+    const sends: CollectionTransportRequest[] = [];
+    const sendTask = vi.fn(async (request: CollectionTransportRequest) => {
+      attempts += 1;
+      sends.push(request);
+      if (attempts <= 2) {
+        throw new AppError('BROWSER_DISCONNECTED', 'extension is not connected', {
+          retryable: true,
+        });
+      }
+      return { taskId: request.taskId ?? 'ext', chunkCount: 0 };
+    });
+    const disconnected = new CollectionService({
+      database: handle,
+      transport: { sendTask },
+      now: () => new Date(NOW),
+      createId: createIds('waiting-dispatch'),
+    });
+    const task = await disconnected.createTask({ goal: 'wall art', platforms: ['etsy'] });
+
+    await disconnected.start(task.id);
+    await disconnected.whenIdle(task.id);
+
+    expect(disconnected.status(task.id)).toMatchObject({
+      status: 'waiting_for_browser',
+      lastFailure: { code: 'BROWSER_DISCONNECTED', kind: 'transient', attempt: 1 },
+    });
+    expect(
+      disconnected.steps(task.id).find((step) => step.name === 'collect_marketplace:etsy'),
+    ).toMatchObject({
+      status: 'waiting_for_browser',
+      errorCode: 'BROWSER_DISCONNECTED',
+    });
+
+    // Repeated dispatches before the extension connects keep the task parked
+    // and never increment attempts toward a permanent failure.
+    await disconnected.start(task.id);
+    await disconnected.whenIdle(task.id);
+    expect(disconnected.status(task.id)?.status).toBe('waiting_for_browser');
+    expect(disconnected.status(task.id)?.attemptCount ?? 0).toBe(0);
+    expect(
+      disconnected.steps(task.id).find((step) => step.name === 'collect_marketplace:etsy')?.failure
+        ?.attempt,
+    ).toBe(1);
+
+    const resumed = await disconnected.retryWaitingTasks();
+    expect(resumed).toContain(task.id);
+    await disconnected.whenIdle(task.id);
+
+    expect(attempts).toBe(3);
+    expect(sends.at(-1)).toMatchObject({ platform: 'etsy', mode: 'resume' });
+    expect(disconnected.status(task.id)?.status).toBe('completed');
+  });
+
+  it('requeueRetryTasks replays ingestion failures instead of redispatching collect.task', async () => {
+    let current = new Date(NOW);
+    let pipelineCalls = 0;
+    const sendTask = vi.fn(async (request: CollectionTransportRequest) => ({
+      taskId: request.taskId ?? 'ext',
+      chunkCount: 0,
+    }));
+    const sendControl = vi.fn(async () => undefined);
+    const failing = new CollectionService({
+      database: handle,
+      transport: { sendTask, sendControl },
+      now: () => current,
+      createId: createIds('requeue-ingestion'),
+      pipeline: async () => {
+        pipelineCalls += 1;
+        throw new Error('pipeline still broken');
+      },
+    });
+    const task = await failing.createTask({ goal: 'wall art', platforms: ['etsy'] });
+    const store = new SqliteResearchTaskStore(handle.db);
+    store.updateTask(task.id, { status: 'running', startedAt: NOW });
+    const step = failing.steps(task.id)[0]!;
+    store.updateStep(step.id, { status: 'running', startedAt: NOW });
+    const extTask = `${task.id}::etsy`;
+    const chunk = payload({ taskId: extTask });
+
+    await expect(failing.handleResult(chunk)).rejects.toThrow('pipeline still broken');
+    await failing.handleIngestionFailure(extTask, new Error('pipeline still broken'));
+    const due = failing.status(task.id)?.nextAttemptAt;
+    expect(due).toBeDefined();
+
+    expect(await failing.requeueRetryTasks()).toEqual([]);
+    expect(failing.status(task.id)).toMatchObject({
+      status: 'retry_scheduled',
+      lastFailure: { code: 'INGESTION_FAILED', attempt: 1 },
+    });
+
+    current = new Date(Date.parse(due ?? NOW) + 1);
+    expect(await failing.requeueRetryTasks()).toEqual([]);
+    expect(sendTask).not.toHaveBeenCalled();
+    expect(pipelineCalls).toBe(2);
+    const chunkAfter = new CollectionChunkRepository(handle.db).find(extTask, 0, 0);
+    expect(chunkAfter?.processedAt).toBeUndefined();
+    expect(chunkAfter?.attemptCount).toBe(2);
+    expect(failing.status(task.id)).toMatchObject({
+      status: 'retry_scheduled',
+      lastFailure: { code: 'INGESTION_FAILED', kind: 'ingestion', attempt: 2 },
+    });
+    const stepAfter = failing
+      .steps(task.id)
+      .find((candidate) => candidate.name === 'collect_marketplace:etsy');
+    expect(stepAfter).toMatchObject({
+      status: 'retry_scheduled',
+      errorCode: 'INGESTION_FAILED',
+    });
+    expect(stepAfter?.failure?.code).toBe('INGESTION_FAILED');
+    expect(sendControl).not.toHaveBeenCalledWith({ taskId: extTask, action: 'resume' });
+    await failing.cancel(task.id);
+  });
+
+  it('clears ingestion timers on pause and replays without dispatching collect.task on resume', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(NOW));
+    try {
+      let pipelineCalls = 0;
+      const sendTask = vi.fn(async (request: CollectionTransportRequest) => ({
+        taskId: request.taskId ?? 'ext',
+        chunkCount: 0,
+      }));
+      const sendControl = vi.fn(async () => undefined);
+      const flaky = new CollectionService({
+        database: handle,
+        transport: { sendTask, sendControl },
+        now: () => new Date(NOW),
+        createId: createIds('pause-ingestion'),
+        pipeline: async (raw, deps) => {
+          pipelineCalls += 1;
+          if (pipelineCalls === 1) {
+            throw new Error('pipeline exploded');
+          }
+          return runDataPipeline(raw, deps);
+        },
+      });
+      const task = await flaky.createTask({ goal: 'wall art', platforms: ['etsy'] });
+      const store = new SqliteResearchTaskStore(handle.db);
+      store.updateTask(task.id, { status: 'running', startedAt: NOW });
+      const step = flaky.steps(task.id)[0]!;
+      store.updateStep(step.id, { status: 'running', startedAt: NOW });
+      const extTask = `${task.id}::etsy`;
+      const chunk = payload({ taskId: extTask });
+      const chunks = new CollectionChunkRepository(handle.db);
+
+      await expect(flaky.handleResult(chunk)).rejects.toThrow('pipeline exploded');
+      await flaky.handleIngestionFailure(extTask, new Error('pipeline exploded'));
+      expect(pipelineCalls).toBe(1);
+
+      await flaky.pause(task.id);
+      expect(flaky.status(task.id)?.status).toBe('paused');
+      expect(
+        flaky.steps(task.id).find((candidate) => candidate.name === 'collect_marketplace:etsy'),
+      ).toMatchObject({ status: 'retry_scheduled', errorCode: 'INGESTION_FAILED' });
+
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(pipelineCalls).toBe(1);
+      expect(chunks.isProcessed(extTask, 0, 0)).toBe(false);
+
+      const resumed = await flaky.resume(task.id);
+      expect(resumed.status).toBe('running');
+      expect(chunks.isProcessed(extTask, 0, 0)).toBe(true);
+      expect(pipelineCalls).toBe(2);
+      expect(sendTask).not.toHaveBeenCalled();
+      expect(sendControl).toHaveBeenCalledWith({ taskId: extTask, action: 'resume' });
+      const recoveredStep = flaky
+        .steps(task.id)
+        .find((candidate) => candidate.name === 'collect_marketplace:etsy');
+      expect(recoveredStep).toMatchObject({ status: 'running' });
+      expect(recoveredStep?.error).toBeUndefined();
+      expect(recoveredStep?.failure).toBeUndefined();
+      expect(flaky.status(task.id)?.lastFailure).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('start keeps an ingestion failure pending instead of redispatching or clearing diagnostics', async () => {
+    let pipelineCalls = 0;
+    const sendTask = vi.fn(async (request: CollectionTransportRequest) => ({
+      taskId: request.taskId ?? 'ext',
+      chunkCount: 0,
+    }));
+    const sendControl = vi.fn(async () => undefined);
+    const failing = new CollectionService({
+      database: handle,
+      transport: { sendTask, sendControl },
+      now: () => new Date(NOW),
+      createId: createIds('start-ingestion'),
+      pipeline: async () => {
+        pipelineCalls += 1;
+        throw new Error('pipeline still broken');
+      },
+    });
+    const task = await failing.createTask({ goal: 'wall art', platforms: ['etsy'] });
+    const store = new SqliteResearchTaskStore(handle.db);
+    store.updateTask(task.id, { status: 'running', startedAt: NOW });
+    const step = failing.steps(task.id)[0]!;
+    store.updateStep(step.id, { status: 'running', startedAt: NOW });
+    const extTask = `${task.id}::etsy`;
+    const chunk = payload({ taskId: extTask });
+
+    await expect(failing.handleResult(chunk)).rejects.toThrow('pipeline still broken');
+    await failing.handleIngestionFailure(extTask, new Error('pipeline still broken'));
+
+    const started = await failing.start(task.id);
+    expect(started.status).toBe('retry_scheduled');
+    expect(sendTask).not.toHaveBeenCalled();
+    expect(pipelineCalls).toBe(2);
+    expect(failing.status(task.id)).toMatchObject({
+      status: 'retry_scheduled',
+      lastFailure: { code: 'INGESTION_FAILED', kind: 'ingestion', attempt: 2 },
+    });
+    expect(
+      failing.steps(task.id).find((candidate) => candidate.name === 'collect_marketplace:etsy'),
+    ).toMatchObject({ status: 'retry_scheduled', errorCode: 'INGESTION_FAILED' });
+    expect(sendControl).not.toHaveBeenCalledWith({ taskId: extTask, action: 'resume' });
+    await failing.cancel(task.id);
+  });
+
+  it('serializes concurrent chunk replays so one failure produces one attempt and one event', async () => {
+    let pipelineCalls = 0;
+    const sendTask = vi.fn(async (request: CollectionTransportRequest) => ({
+      taskId: request.taskId ?? 'ext',
+      chunkCount: 0,
+    }));
+    const failing = new CollectionService({
+      database: handle,
+      transport: {
+        sendTask,
+        sendControl: async () => undefined,
+      },
+      now: () => new Date(NOW),
+      createId: createIds('concurrent-replay'),
+      pipeline: async () => {
+        pipelineCalls += 1;
+        throw new Error('pipeline always fails');
+      },
+    });
+    const task = await failing.createTask({ goal: 'wall art', platforms: ['etsy'] });
+    const store = new SqliteResearchTaskStore(handle.db);
+    store.updateTask(task.id, { status: 'running', startedAt: NOW });
+    const step = failing.steps(task.id)[0]!;
+    store.updateStep(step.id, { status: 'running', startedAt: NOW });
+    const extTask = `${task.id}::etsy`;
+    const chunk = payload({ taskId: extTask });
+
+    await expect(failing.handleResult(chunk)).rejects.toThrow('pipeline always fails');
+    await failing.handleIngestionFailure(extTask, new Error('pipeline always fails'));
+    expect(pipelineCalls).toBe(1);
+
+    await Promise.all([
+      failing.replayUnprocessedChunks(),
+      failing.replayUnprocessedChunks(),
+      failing.replayUnprocessedChunks(),
+    ]);
+
+    expect(pipelineCalls).toBe(2);
+    const chunkAfter = new CollectionChunkRepository(handle.db).find(extTask, 0, 0);
+    expect(chunkAfter?.attemptCount).toBe(2);
+    expect(failing.status(task.id)).toMatchObject({
+      status: 'retry_scheduled',
+      lastFailure: { code: 'INGESTION_FAILED', kind: 'ingestion', attempt: 2 },
+    });
+    const events = new ResearchTaskEventRepository(handle.db).listByTask(task.id);
+    expect(events.filter((event) => event.type === 'ingestion_failed')).toHaveLength(2);
+    expect(events.filter((event) => event.type === 'retry_scheduled')).toHaveLength(2);
+    await failing.cancel(task.id);
+  });
+
+  it('allows retrying a partial task when a failed sibling collection step exists', async () => {
+    let temuAttempts = 0;
+    const sends: CollectionTransportRequest[] = [];
+    const sendTask = vi.fn(async (request: CollectionTransportRequest) => {
+      sends.push(request);
+      if (request.platform === 'temu') {
+        temuAttempts += 1;
+        if (temuAttempts === 1) {
+          throw new AppError('INVALID_INPUT', 'Unsupported listing page', { retryable: false });
+        }
+      }
+      return { taskId: request.taskId ?? 'ext', chunkCount: 0 };
+    });
+    const retrying = new CollectionService({
+      database: handle,
+      transport: { sendTask },
+      now: () => new Date(NOW),
+      createId: createIds('partial-retry'),
+    });
+    const task = await retrying.createTask({ goal: 'wall art', platforms: ['etsy', 'temu'] });
+
+    await retrying.start(task.id);
+    await retrying.whenIdle(task.id);
+    expect(retrying.status(task.id)?.status).toBe('partial');
+    expect(
+      retrying.steps(task.id).find((step) => step.name === 'collect_marketplace:etsy'),
+    ).toMatchObject({ status: 'completed' });
+    expect(
+      retrying.steps(task.id).find((step) => step.name === 'collect_marketplace:temu'),
+    ).toMatchObject({ status: 'failed' });
+
+    const retried = await retrying.retry(task.id);
+    expect(retried.status).toBe('running');
+    await retrying.whenIdle(task.id);
+
+    expect(retrying.status(task.id)?.status).toBe('completed');
+    expect(
+      retrying.steps(task.id).find((step) => step.name === 'collect_marketplace:etsy'),
+    ).toMatchObject({ status: 'completed', retryCount: 0 });
+    expect(
+      retrying.steps(task.id).find((step) => step.name === 'collect_marketplace:temu'),
+    ).toMatchObject({ status: 'completed', retryCount: 1 });
+    expect(sends.at(-1)).toMatchObject({ platform: 'temu', mode: 'resume' });
+    expect(sends.filter((request) => request.platform === 'etsy')).toHaveLength(1);
+  });
+
+  it('emits task updated when an ingestion failure is recorded for a paused task', async () => {
+    const task = await service.createTask({ goal: 'wall art', platforms: ['etsy'] });
+    const store = new SqliteResearchTaskStore(handle.db);
+    store.updateTask(task.id, { status: 'running', startedAt: NOW });
+    await service.pause(task.id);
+    const updates: unknown[] = [];
+    events.on('research.task.updated', (event) => updates.push(event));
+
+    await service.handleIngestionFailure(`${task.id}::etsy`, new Error('pipeline exploded'));
+
+    expect(updates.at(-1)).toMatchObject({ id: task.id, status: 'paused' });
+    const timeline = new ResearchTaskEventRepository(handle.db).listByTask(task.id);
+    expect(timeline.at(-1)).toMatchObject({
+      type: 'ingestion_failed',
+      code: 'INGESTION_FAILED',
+    });
   });
 });
