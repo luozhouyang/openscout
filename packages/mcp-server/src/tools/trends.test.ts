@@ -1,6 +1,6 @@
 import type { Keyword, KeywordObservation, TrendObservation } from '@product-scout/contracts';
 import type { SeasonalityResult } from '@product-scout/intelligence';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { TrendServicePort } from '../services.ts';
 import { createFakeServices } from '../testing.ts';
@@ -242,6 +242,34 @@ describe('trend tools', () => {
     expect(ok.evidenceIds).toEqual(['ev-1']);
     expect(ok.result).toEqual(seasonalityResult);
     expect(okServices.runs.artifacts[0]?.kind).toBe('trend');
+  });
+
+  it('forwards from/to range to the seasonality reader', async () => {
+    const getSeasonality = vi.fn(() => ({
+      status: 'insufficient_data' as const,
+      warnings: ['seasonality unavailable: insufficient_months'],
+      evidenceIds: [],
+    }));
+    const services = createFakeServices({
+      trends: createFakeTrends({ getSeasonality }),
+    });
+    const registry = createToolRegistry(services);
+    await registry.call(
+      'analyze_seasonality',
+      {
+        keyword: 'mug',
+        market: 'US',
+        from: '2026-01-01T00:00:00.000Z',
+        to: '2026-12-31T00:00:00.000Z',
+      },
+      {},
+    );
+    expect(getSeasonality).toHaveBeenCalledWith({
+      keyword: 'mug',
+      marketId: 'US',
+      from: '2026-01-01T00:00:00.000Z',
+      to: '2026-12-31T00:00:00.000Z',
+    });
   });
 
   it('uses the default fake trends service without throwing', async () => {

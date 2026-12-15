@@ -486,6 +486,7 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
       keywords: repositories.keywords,
       recordKeywordObservation: (input) => repositories.keywords.recordKeywordObservation(input),
       recordTrendObservation: (input) => repositories.keywords.recordTrendObservation(input),
+      createId: options.createId ?? newId,
     });
 
     const discovery = new DiscoveryService({

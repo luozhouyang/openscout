@@ -364,4 +364,78 @@ describe('KeywordRepository', () => {
       'trend-full',
     ]);
   });
+
+  it('treats repeated keyword observation writes as idempotent', () => {
+    const keyword = new KeywordRepository(handle.db).ensureKeyword('ceramic mug', 'US');
+    const repository = new KeywordRepository(handle.db);
+    const first = repository.recordKeywordObservation({
+      id: 'obs-1',
+      keywordId: keyword.id,
+      observedAt: '2026-11-01T00:00:00.000Z',
+      searchVolume: 120,
+      sourceId: 'google_trends',
+      evidenceId: 'ev-1',
+      createdAt: '2026-12-01T00:00:00.000Z',
+    });
+
+    const repeated = repository.recordKeywordObservation({
+      id: 'obs-2',
+      keywordId: keyword.id,
+      observedAt: '2026-11-01T00:00:00.000Z',
+      searchVolume: 120,
+      sourceId: 'google_trends',
+      evidenceId: 'ev-1',
+      createdAt: '2026-12-02T00:00:00.000Z',
+    });
+    expect(repeated).toEqual(first);
+
+    const sameIdRetry = repository.recordKeywordObservation({
+      id: 'obs-1',
+      keywordId: keyword.id,
+      observedAt: '2026-11-01T00:00:00.000Z',
+      searchVolume: 999,
+      sourceId: 'google_trends',
+      evidenceId: 'ev-1',
+    });
+    expect(sameIdRetry).toEqual(first);
+    expect(repository.listObservations([keyword.id])).toHaveLength(1);
+  });
+
+  it('treats repeated trend observation writes as idempotent', () => {
+    const keyword = new KeywordRepository(handle.db).ensureKeyword('ceramic mug', 'US');
+    const repository = new KeywordRepository(handle.db);
+    const first = repository.recordTrendObservation({
+      id: 'trend-1',
+      keywordId: keyword.id,
+      periodStart: '2026-10-01T00:00:00.000Z',
+      periodEnd: '2026-10-31T00:00:00.000Z',
+      value: 55,
+      sourceId: 'google_trends',
+      evidenceId: 'ev-2',
+      createdAt: '2026-12-01T00:00:00.000Z',
+    });
+
+    const repeated = repository.recordTrendObservation({
+      id: 'trend-2',
+      keywordId: keyword.id,
+      periodStart: '2026-10-01T00:00:00.000Z',
+      periodEnd: '2026-10-31T00:00:00.000Z',
+      value: 55,
+      sourceId: 'google_trends',
+      evidenceId: 'ev-2',
+    });
+    expect(repeated).toEqual(first);
+
+    const sameIdRetry = repository.recordTrendObservation({
+      id: 'trend-1',
+      keywordId: keyword.id,
+      periodStart: '2026-10-01T00:00:00.000Z',
+      periodEnd: '2026-10-31T00:00:00.000Z',
+      value: 99,
+      sourceId: 'google_trends',
+      evidenceId: 'ev-2',
+    });
+    expect(sameIdRetry).toEqual(first);
+    expect(repository.listTrends({ keywordIds: [keyword.id] })).toHaveLength(1);
+  });
 });

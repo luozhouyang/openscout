@@ -259,7 +259,12 @@ export interface TrendServicePort {
     observations: KeywordObservation[];
     trendPoints: TrendObservation[];
   };
-  getSeasonality(input: { keyword: string; marketId?: string }): SeasonalityReport;
+  getSeasonality(input: {
+    keyword: string;
+    marketId?: string;
+    from?: string;
+    to?: string;
+  }): SeasonalityReport;
 }
 
 export interface McpServices {

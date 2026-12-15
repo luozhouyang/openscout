@@ -231,6 +231,8 @@ export function trendTools(services: McpServices): McpToolDefinition[] {
         const report = trends.getSeasonality({
           keyword: input.keyword,
           ...(input.market === undefined ? {} : { marketId: input.market }),
+          ...(input.from === undefined ? {} : { from: input.from }),
+          ...(input.to === undefined ? {} : { to: input.to }),
         });
         const output =
           report.status === 'ok' && report.result !== undefined

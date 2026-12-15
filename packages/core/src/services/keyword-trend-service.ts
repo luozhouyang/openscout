@@ -4,6 +4,7 @@ import {
   seasonalityFailureReason,
   type SeasonalityResult,
 } from '@product-scout/intelligence';
+import { newId } from '@product-scout/shared';
 
 import type {
   RecordKeywordObservationInput,
@@ -56,26 +57,36 @@ export interface SeasonalityReport {
   evidenceIds: string[];
 }
 
-/**
- * Persisted keyword series for one term.
- *
- * Exposes the named fields (`keyword`, `observations`, `trendPoints`) and is
- * also an array of the observations, so callers that iterate the series
- * directly and callers that read the named fields both work.
- */
-export type KeywordTrendsResult = KeywordObservation[] & {
+/** Persisted keyword series for one term, safe for JSON serialization. */
+export interface KeywordTrendsResult {
   keyword?: Keyword;
   observations: KeywordObservation[];
   trendPoints: TrendObservation[];
-};
+}
+
+/** Predicate matching timestamps inside the optional inclusive `from`/`to` range. */
+function createRangeFilter(
+  from: string | undefined,
+  to: string | undefined,
+): (value: string) => boolean {
+  const fromMs = from === undefined ? undefined : Date.parse(from);
+  const toMs = to === undefined ? undefined : Date.parse(to);
+  return (value: string): boolean => {
+    const timestamp = Date.parse(value);
+    return (
+      Number.isFinite(timestamp) &&
+      (fromMs === undefined || timestamp >= fromMs) &&
+      (toMs === undefined || timestamp <= toMs)
+    );
+  };
+}
 
 export class KeywordTrendService {
-  private counter = 0;
   private readonly createId: () => string;
   private readonly now: () => string;
 
   constructor(private readonly deps: KeywordTrendServiceDeps) {
-    this.createId = deps.createId ?? (() => `kw-obs-${++this.counter}`);
+    this.createId = deps.createId ?? newId;
     this.now = deps.now ?? (() => new Date().toISOString());
   }
 
@@ -154,40 +165,27 @@ export class KeywordTrendService {
     to?: string | undefined;
   }): KeywordTrendsResult {
     const keyword = this.resolveKeyword(input.keyword, input.marketId);
-    const observations: KeywordObservation[] = [];
-    const trendPoints: TrendObservation[] = [];
-    if (keyword !== undefined) {
-      const from = input.from === undefined ? undefined : Date.parse(input.from);
-      const to = input.to === undefined ? undefined : Date.parse(input.to);
-      const inRange = (value: string): boolean => {
-        const timestamp = Date.parse(value);
-        return (
-          Number.isFinite(timestamp) &&
-          (from === undefined || timestamp >= from) &&
-          (to === undefined || timestamp <= to)
-        );
-      };
-      observations.push(
-        ...this.deps.keywords
-          .listObservations([keyword.id])
-          .filter((row) => inRange(row.observedAt)),
-      );
-      trendPoints.push(
-        ...this.deps.keywords
-          .listTrends({ keywordIds: [keyword.id] })
-          .filter((row) => inRange(row.periodStart)),
-      );
+    if (keyword === undefined) {
+      return { observations: [], trendPoints: [] };
     }
-    const result = [...observations] as KeywordTrendsResult;
-    result.observations = observations;
-    result.trendPoints = trendPoints;
-    if (keyword !== undefined) {
-      result.keyword = keyword;
-    }
-    return result;
+    const inRange = createRangeFilter(input.from, input.to);
+    return {
+      keyword,
+      observations: this.deps.keywords
+        .listObservations([keyword.id])
+        .filter((row) => inRange(row.observedAt)),
+      trendPoints: this.deps.keywords
+        .listTrends({ keywordIds: [keyword.id] })
+        .filter((row) => inRange(row.periodStart)),
+    };
   }
 
-  getSeasonality(input: { keyword: string; marketId?: string | undefined }): SeasonalityReport {
+  getSeasonality(input: {
+    keyword: string;
+    marketId?: string | undefined;
+    from?: string | undefined;
+    to?: string | undefined;
+  }): SeasonalityReport {
     const keyword = this.resolveKeyword(input.keyword, input.marketId);
     if (keyword === undefined) {
       return {
@@ -196,8 +194,13 @@ export class KeywordTrendService {
         evidenceIds: [],
       };
     }
-    const observations = this.deps.keywords.listObservations([keyword.id]);
-    const trendPoints = this.deps.keywords.listTrends({ keywordIds: [keyword.id] });
+    const inRange = createRangeFilter(input.from, input.to);
+    const observations = this.deps.keywords
+      .listObservations([keyword.id])
+      .filter((row) => inRange(row.observedAt));
+    const trendPoints = this.deps.keywords
+      .listTrends({ keywordIds: [keyword.id] })
+      .filter((row) => inRange(row.periodStart));
     const useVolume = observations.some((row) => row.searchVolume !== undefined);
     const volumeObservations = observations.filter((row) => row.searchVolume !== undefined);
     const trendIndexObservations = observations.filter(

@@ -168,7 +168,42 @@ export class KeywordRepository {
     return statement.all().map(toTrendObservation);
   }
 
+  /**
+   * Idempotently record a keyword observation.
+   *
+   * A retry with an existing id returns that row. A repeated observation with
+   * a new id (same keyword, timestamp, source and evidence) returns the
+   * already-persisted row instead of inserting a duplicate.
+   */
   recordKeywordObservation(input: RecordKeywordObservationInput): KeywordObservation {
+    const existingById = this.db
+      .select()
+      .from(keywordObservations)
+      .where(eq(keywordObservations.id, input.id))
+      .get();
+    if (existingById !== undefined) {
+      return toKeywordObservation(existingById);
+    }
+    const evidenceCondition =
+      input.evidenceId === undefined
+        ? isNull(keywordObservations.evidenceId)
+        : eq(keywordObservations.evidenceId, input.evidenceId);
+    const existingNatural = this.db
+      .select()
+      .from(keywordObservations)
+      .where(
+        and(
+          eq(keywordObservations.keywordId, input.keywordId),
+          eq(keywordObservations.observedAt, input.observedAt),
+          eq(keywordObservations.sourceId, input.sourceId),
+          evidenceCondition,
+        ),
+      )
+      .orderBy(asc(keywordObservations.id))
+      .get();
+    if (existingNatural !== undefined) {
+      return toKeywordObservation(existingNatural);
+    }
     const row = this.db
       .insert(keywordObservations)
       .values({
@@ -186,7 +221,40 @@ export class KeywordRepository {
     return toKeywordObservation(row);
   }
 
+  /**
+   * Idempotently record a trend observation (same-id retry or duplicate
+   * natural key returns the persisted row).
+   */
   recordTrendObservation(input: RecordTrendObservationInput): TrendObservation {
+    const existingById = this.db
+      .select()
+      .from(trendObservations)
+      .where(eq(trendObservations.id, input.id))
+      .get();
+    if (existingById !== undefined) {
+      return toTrendObservation(existingById);
+    }
+    const evidenceCondition =
+      input.evidenceId === undefined
+        ? isNull(trendObservations.evidenceId)
+        : eq(trendObservations.evidenceId, input.evidenceId);
+    const existingNatural = this.db
+      .select()
+      .from(trendObservations)
+      .where(
+        and(
+          eq(trendObservations.keywordId, input.keywordId),
+          eq(trendObservations.periodStart, input.periodStart),
+          eq(trendObservations.periodEnd, input.periodEnd),
+          eq(trendObservations.sourceId, input.sourceId),
+          evidenceCondition,
+        ),
+      )
+      .orderBy(asc(trendObservations.id))
+      .get();
+    if (existingNatural !== undefined) {
+      return toTrendObservation(existingNatural);
+    }
     const row = this.db
       .insert(trendObservations)
       .values({
