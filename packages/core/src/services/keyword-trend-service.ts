@@ -1,27 +1,50 @@
-import type { Keyword, KeywordObservation, TrendObservation } from '@product-scout/contracts';
+import { createHash } from 'node:crypto';
+
+import type {
+  EvidenceSourceType,
+  JsonObject,
+  Keyword,
+  KeywordObservation,
+  TrendConsensus,
+  TrendConsensusSignal,
+  TrendImportRequest,
+  TrendImportResult,
+  TrendMarketView,
+  TrendObservation,
+  TrendSourceDescriptor,
+  TrendSourceType,
+  TrendWriteCounts,
+} from '@product-scout/contracts';
 import {
   computeSeasonality,
   seasonalityFailureReason,
   type SeasonalityResult,
 } from '@product-scout/intelligence';
-import { newId } from '@product-scout/shared';
-
 import type {
-  RecordKeywordObservationInput,
-  RecordTrendObservationInput,
+  KeywordObservationWrite,
+  TrendEvidenceWrite,
+  TrendObservationWrite,
+  TrendSourceSummaryRow,
+  TrendWriteResult,
 } from '@product-scout/database';
+
+import { computeTrendConsensus, directionFromPoints, resolveCommonTimeWindow } from './trend-consensus.ts';
+import { parseTrendImport, sanitizeSourceUrl } from './trend-import.ts';
 
 export interface KeywordTrendServiceDeps {
   keywords: {
     ensureKeyword(term: string, marketId?: string): Keyword;
+    findByTerm(term: string, marketId?: string): Keyword | undefined;
     findById(id: string): Keyword | undefined;
     listKeywords(marketId?: string): Keyword[];
+    countKeywords(marketId?: string): number;
     listObservations(keywordIds?: readonly string[], limit?: number): KeywordObservation[];
     listTrends(query?: { keywordIds?: readonly string[]; limit?: number }): TrendObservation[];
+    findEvidenceSourceTypes(ids: readonly string[]): Record<string, EvidenceSourceType>;
+    upsertKeywordObservations(entries: readonly KeywordObservationWrite[]): TrendWriteResult;
+    upsertTrendObservations(entries: readonly TrendObservationWrite[]): TrendWriteResult;
+    summarizeTrendSources(): TrendSourceSummaryRow[];
   };
-  recordKeywordObservation(input: RecordKeywordObservationInput): KeywordObservation;
-  recordTrendObservation(input: RecordTrendObservationInput): TrendObservation;
-  createId?: () => string;
   now?: () => string;
 }
 
@@ -31,40 +54,78 @@ export interface KeywordSeriesPoint {
   trendIndex?: number | undefined;
   evidenceId?: string | undefined;
 }
-
 export interface TrendSeriesPoint {
   periodStart: string;
   periodEnd: string;
   value: number;
   evidenceId?: string | undefined;
 }
-
 export interface KeywordSeriesInput {
   keyword: string;
   marketId?: string | undefined;
   sourceId: string;
+  sourceType?: TrendSourceType | undefined;
+  sourceUrl?: string | undefined;
+  methodology?: string | undefined;
   points: readonly KeywordSeriesPoint[];
 }
-
 export interface TrendSeriesInput extends Omit<KeywordSeriesInput, 'points'> {
   points: readonly TrendSeriesPoint[];
 }
-
-export interface SeasonalityReport {
+export interface SeriesWriteResult extends TrendWriteCounts {
+  observations: KeywordObservation[];
+  trendPoints: TrendObservation[];
+  errors: string[];
+}
+export interface SeasonalReport {
   status: 'ok' | 'insufficient_data';
   result?: SeasonalityResult;
   warnings: string[];
   evidenceIds: string[];
 }
-
-/** Persisted keyword series for one term, safe for JSON serialization. */
-export interface KeywordTrendsResult {
+export interface TrendAnalysisPoint {
+  keywordId: string;
+  observedAt: string;
+  searchVolume?: number;
+  trendIndex?: number;
+  sourceId: string;
+  sourceType: TrendSourceType;
+  evidenceIds: string[];
+}
+export interface KeywordTrendReadResult {
   keyword?: Keyword;
   observations: KeywordObservation[];
   trendPoints: TrendObservation[];
+  sources: Array<{
+    sourceId: string;
+    sourceType?: TrendSourceType;
+    unit: 'searchVolume' | 'trendIndex';
+    pointCount: number;
+    earliest: string;
+    latest: string;
+  }>;
+  directions: TrendConsensusSignal[];
+  consensus: TrendConsensus;
 }
 
-/** Predicate matching timestamps inside the optional inclusive `from`/`to` range. */
+const sha = (value: string, length = 32): string =>
+  createHash('sha256').update(value).digest('hex').slice(0, length);
+const keywordIdFor = (keywordId: string, sourceId: string, observedAt: string): string =>
+  `kwo-${sha(`${keywordId}\u0000${sourceId}\u0000${observedAt}`)}`;
+const trendIdFor = (keywordId: string, sourceId: string, start: string, end: string): string =>
+  `tro-${sha(`${keywordId}\u0000${sourceId}\u0000${start}\u0000${end}`)}`;
+const evidenceIdFor = (observationId: string, fieldPath: string, normalizedValue: string): string =>
+  `ev-${observationId.slice(4)}-${sha(`${observationId}\u0000${fieldPath}\u0000${normalizedValue}`, 12)}`;
+const iso = (value: string): string | undefined => {
+  const ms = Date.parse(value);
+  return Number.isFinite(ms) ? new Date(ms).toISOString() : undefined;
+};
+const upperMarket = (value: string | undefined): string | undefined => {
+  const trimmed = value?.trim();
+  return trimmed === undefined || trimmed.length === 0 ? undefined : trimmed.toUpperCase();
+};
+
+/** Predicate matching timestamps inside an optional inclusive range. */
 function createRangeFilter(
   from: string | undefined,
   to: string | undefined,
@@ -82,80 +143,290 @@ function createRangeFilter(
 }
 
 export class KeywordTrendService {
-  private readonly createId: () => string;
   private readonly now: () => string;
 
   constructor(private readonly deps: KeywordTrendServiceDeps) {
-    this.createId = deps.createId ?? newId;
     this.now = deps.now ?? (() => new Date().toISOString());
   }
 
-  recordKeywordSeries(input: KeywordSeriesInput): KeywordObservation[] {
-    const keyword = this.deps.keywords.ensureKeyword(input.keyword, input.marketId);
-    const recorded: KeywordObservation[] = [];
+  private resolveKeyword(keyword: string, marketId?: string): Keyword | undefined {
+    return this.deps.keywords.findByTerm(keyword, upperMarket(marketId));
+  }
+
+  private evidenceFor(
+    observationId: string,
+    fieldPath: string,
+    sourceId: string,
+    sourceType: TrendSourceType,
+    observedAt: string | undefined,
+    normalizedValue: string,
+    rawValue: string | undefined,
+    metadata: Record<string, unknown>,
+    input: { sourceUrl?: string | undefined; methodology?: string | undefined },
+  ): { evidenceId: string; evidence: TrendEvidenceWrite } {
+    const evidenceId = evidenceIdFor(observationId, fieldPath, normalizedValue);
+    const sourceUrl = sanitizeSourceUrl(input.sourceUrl);
+    return {
+      evidenceId,
+      evidence: {
+        id: evidenceId,
+        sourceType,
+        sourceId,
+        ...(sourceUrl === undefined ? {} : { sourceUrl }),
+        ...(observedAt === undefined ? {} : { observedAt }),
+        collectedAt: this.now(),
+        fieldPath,
+        ...(rawValue === undefined ? {} : { rawValue }),
+        normalizedValue,
+        ...(input.methodology === undefined ? {} : { methodology: input.methodology }),
+        metadata: JSON.parse(JSON.stringify(metadata)) as JsonObject,
+      },
+    };
+  }
+
+  recordKeywordSeries(input: KeywordSeriesInput): SeriesWriteResult {
+    const marketId = upperMarket(input.marketId);
+    const keyword = this.deps.keywords.ensureKeyword(input.keyword, marketId);
+    const sourceType = input.sourceType ?? 'third_party';
+    const entries: KeywordObservationWrite[] = [];
+    const errors: string[] = [];
     for (const point of input.points) {
-      const hasValidTimestamp = Number.isFinite(Date.parse(point.observedAt));
-      const hasEvidence =
-        typeof point.evidenceId === 'string' && point.evidenceId.trim().length > 0;
-      const validVolume =
+      const observedAt = iso(point.observedAt);
+      const searchVolume =
         point.searchVolume !== undefined &&
         Number.isInteger(point.searchVolume) &&
-        point.searchVolume >= 0;
-      const validIndex =
+        point.searchVolume >= 0
+          ? point.searchVolume
+          : undefined;
+      const trendIndex =
         point.trendIndex !== undefined &&
         Number.isFinite(point.trendIndex) &&
-        point.trendIndex >= 0;
-      if (!hasValidTimestamp || !hasEvidence || (!validVolume && !validIndex)) continue;
-      recorded.push(
-        this.deps.recordKeywordObservation({
-          id: this.createId(),
-          keywordId: keyword.id,
-          observedAt: point.observedAt,
-          ...(validVolume ? { searchVolume: point.searchVolume } : {}),
-          ...(validIndex ? { trendIndex: point.trendIndex } : {}),
-          sourceId: input.sourceId,
-          evidenceId: point.evidenceId!.trim(),
-          createdAt: this.now(),
-        }),
+        point.trendIndex >= 0
+          ? point.trendIndex
+          : undefined;
+      if (observedAt === undefined || (searchVolume === undefined && trendIndex === undefined)) {
+        errors.push(`invalid keyword observation point: ${JSON.stringify(point)}`);
+        continue;
+      }
+      const id = keywordIdFor(keyword.id, input.sourceId, observedAt);
+      const normalized = JSON.stringify({
+        ...(searchVolume === undefined ? {} : { searchVolume }),
+        ...(trendIndex === undefined ? {} : { trendIndex }),
+      });
+      const generated = this.evidenceFor(
+        id,
+        'keyword_observation',
+        input.sourceId,
+        sourceType,
+        observedAt,
+        normalized,
+        JSON.stringify(point),
+        { keyword: keyword.term, marketId, point },
+        {
+          ...(input.sourceUrl === undefined ? {} : { sourceUrl: input.sourceUrl }),
+          ...(input.methodology === undefined ? {} : { methodology: input.methodology }),
+        },
       );
+      entries.push({
+        id,
+        keywordId: keyword.id,
+        observedAt,
+        ...(searchVolume === undefined ? {} : { searchVolume }),
+        ...(trendIndex === undefined ? {} : { trendIndex }),
+        sourceId: input.sourceId,
+        evidenceId: generated.evidenceId,
+        evidence: generated.evidence,
+        createdAt: this.now(),
+      });
     }
-    return recorded;
+    const result = this.deps.keywords.upsertKeywordObservations(entries);
+    return {
+      ...result,
+      skipped: errors.length,
+      observations: this.deps.keywords.listObservations([keyword.id]),
+      trendPoints: [],
+      errors,
+    };
   }
 
-  recordTrendSeries(input: TrendSeriesInput): TrendObservation[] {
-    const keyword = this.deps.keywords.ensureKeyword(input.keyword, input.marketId);
-    const recorded: TrendObservation[] = [];
+  recordTrendSeries(input: TrendSeriesInput): SeriesWriteResult {
+    const marketId = upperMarket(input.marketId);
+    const keyword = this.deps.keywords.ensureKeyword(input.keyword, marketId);
+    const sourceType = input.sourceType ?? 'third_party';
+    const entries: TrendObservationWrite[] = [];
+    const errors: string[] = [];
     for (const point of input.points) {
-      const hasValidPeriod =
-        Number.isFinite(Date.parse(point.periodStart)) &&
-        Number.isFinite(Date.parse(point.periodEnd)) &&
-        Date.parse(point.periodStart) <= Date.parse(point.periodEnd);
-      const hasEvidence =
-        typeof point.evidenceId === 'string' && point.evidenceId.trim().length > 0;
-      const validValue = Number.isFinite(point.value) && point.value >= 0;
-      if (!hasValidPeriod || !hasEvidence || !validValue) continue;
-      recorded.push(
-        this.deps.recordTrendObservation({
-          id: this.createId(),
-          keywordId: keyword.id,
-          periodStart: point.periodStart,
-          periodEnd: point.periodEnd,
-          value: point.value,
-          sourceId: input.sourceId,
-          evidenceId: point.evidenceId!.trim(),
-          createdAt: this.now(),
-        }),
+      const periodStart = iso(point.periodStart);
+      const periodEnd = iso(point.periodEnd);
+      if (
+        periodStart === undefined ||
+        periodEnd === undefined ||
+        periodStart > periodEnd ||
+        !Number.isFinite(point.value) ||
+        point.value < 0
+      ) {
+        errors.push(`invalid trend observation point: ${JSON.stringify(point)}`);
+        continue;
+      }
+      const id = trendIdFor(keyword.id, input.sourceId, periodStart, periodEnd);
+      const normalized = JSON.stringify({ value: point.value });
+      const generated = this.evidenceFor(
+        id,
+        'trend.value',
+        input.sourceId,
+        sourceType,
+        periodStart,
+        normalized,
+        JSON.stringify(point),
+        { keyword: keyword.term, marketId, point },
+        {
+          ...(input.sourceUrl === undefined ? {} : { sourceUrl: input.sourceUrl }),
+          ...(input.methodology === undefined ? {} : { methodology: input.methodology }),
+        },
       );
+      entries.push({
+        id,
+        keywordId: keyword.id,
+        periodStart,
+        periodEnd,
+        value: point.value,
+        sourceId: input.sourceId,
+        evidenceId: generated.evidenceId,
+        evidence: generated.evidence,
+        createdAt: this.now(),
+      });
     }
-    return recorded;
+    const result = this.deps.keywords.upsertTrendObservations(entries);
+    return {
+      ...result,
+      skipped: errors.length,
+      observations: [],
+      trendPoints: this.deps.keywords.listTrends({ keywordIds: [keyword.id] }),
+      errors,
+    };
   }
 
-  private resolveKeyword(keyword: string, marketId?: string): Keyword | undefined {
-    const normalized = keyword.trim().toLowerCase();
-    const keywords = this.deps.keywords.listKeywords(marketId);
-    return keywords
-      .filter((entry) => entry.normalizedTerm === normalized)
-      .sort((left, right) => left.id.localeCompare(right.id))[0];
+  importDocument(request: TrendImportRequest): TrendImportResult {
+    const parsed = parseTrendImport(request);
+    const counts = (): TrendWriteCounts => ({ inserted: 0, updated: 0, unchanged: 0, skipped: 0 });
+    const keywordObservations = counts();
+    const trendObservations = counts();
+    const errors: TrendImportResult['errors'] = [...parsed.errors];
+    const warnings = [...parsed.warnings];
+    let keywordsCreated = 0;
+    for (const series of parsed.series) {
+      const marketId = upperMarket(series.marketId);
+      if (this.deps.keywords.findByTerm(series.keyword, marketId) === undefined) {
+        keywordsCreated += 1;
+      }
+      const common = {
+        keyword: series.keyword,
+        ...(marketId === undefined ? {} : { marketId }),
+        sourceId: parsed.source.id,
+        sourceType: parsed.source.type,
+        ...(parsed.source.url === undefined ? {} : { sourceUrl: parsed.source.url }),
+        ...(parsed.source.methodology === undefined
+          ? {}
+          : { methodology: parsed.source.methodology }),
+      };
+      if (series.kind === 'keyword') {
+        const result = this.recordKeywordSeries({
+          ...common,
+          points: series.points.map((point) => ({
+            observedAt: point.observedAt,
+            ...(point.searchVolume === undefined ? {} : { searchVolume: point.searchVolume }),
+            ...(point.trendIndex === undefined ? {} : { trendIndex: point.trendIndex }),
+          })),
+        });
+        mergeCounts(keywordObservations, result);
+        errors.push(...result.errors.map((message) => ({ message })));
+      } else {
+        const result = this.recordTrendSeries({ ...common, points: series.points });
+        mergeCounts(trendObservations, result);
+        errors.push(...result.errors.map((message) => ({ message })));
+      }
+    }
+    const accepted =
+      keywordObservations.inserted +
+      keywordObservations.updated +
+      keywordObservations.unchanged +
+      trendObservations.inserted +
+      trendObservations.updated +
+      trendObservations.unchanged;
+    if (accepted === 0 && errors.length > 0 && warnings.length === 0) {
+      warnings.push('no valid trend points were imported');
+    }
+    const status: TrendImportResult['status'] =
+      accepted === 0 ? 'failed' : errors.length > 0 ? 'partial' : 'ok';
+    return {
+      status,
+      sourceId: parsed.source.id,
+      seriesProcessed: parsed.series.length,
+      keywordsCreated,
+      keywordObservations,
+      trendObservations,
+      errors,
+      warnings,
+    };
+  }
+
+  getAnalysisSeries(input: {
+    keywordIds: readonly string[];
+    from?: string | undefined;
+    to?: string | undefined;
+  }): TrendAnalysisPoint[] {
+    const ids = [...new Set(input.keywordIds.filter((id) => id.trim().length > 0))];
+    if (ids.length === 0) return [];
+    const fromMs = input.from === undefined ? undefined : Date.parse(input.from);
+    const toMs = input.to === undefined ? undefined : Date.parse(input.to);
+    const inRange = (value: string): boolean => {
+      const ms = Date.parse(value);
+      return (
+        Number.isFinite(ms) &&
+        (fromMs === undefined || ms >= fromMs) &&
+        (toMs === undefined || ms <= toMs)
+      );
+    };
+    const observations = this.deps.keywords.listObservations(ids).filter((row) => inRange(row.observedAt));
+    const trends = this.deps.keywords.listTrends({ keywordIds: ids }).filter((row) => inRange(row.periodStart));
+    const evidenceIds = [
+      ...new Set(
+        [
+          ...observations.map((row) => row.evidenceId),
+          ...trends.map((row) => row.evidenceId),
+        ].filter((id): id is string => id !== undefined && id.length > 0),
+      ),
+    ];
+    const sourceTypes = this.deps.keywords.findEvidenceSourceTypes(evidenceIds);
+    const sourceTypeOf = (evidenceId: string | undefined): TrendSourceType =>
+      evidenceId !== undefined && sourceTypes[evidenceId] === 'user_provided'
+        ? 'user_provided'
+        : 'third_party';
+    const points = new Map<string, TrendAnalysisPoint>();
+    for (const row of observations) {
+      points.set(`${row.keywordId}\u0000${row.sourceId}\u0000${row.observedAt}`, {
+        keywordId: row.keywordId,
+        observedAt: row.observedAt,
+        ...(row.searchVolume === undefined ? {} : { searchVolume: row.searchVolume }),
+        ...(row.trendIndex === undefined ? {} : { trendIndex: row.trendIndex }),
+        sourceId: row.sourceId,
+        sourceType: sourceTypeOf(row.evidenceId),
+        evidenceIds: row.evidenceId === undefined ? [] : [row.evidenceId],
+      });
+    }
+    for (const row of trends) {
+      const key = `${row.keywordId}\u0000${row.sourceId}\u0000${row.periodStart}`;
+      if (points.has(key)) continue;
+      points.set(key, {
+        keywordId: row.keywordId,
+        observedAt: row.periodStart,
+        trendIndex: row.value,
+        sourceId: row.sourceId,
+        sourceType: sourceTypeOf(row.evidenceId),
+        evidenceIds: row.evidenceId === undefined ? [] : [row.evidenceId],
+      });
+    }
+    return [...points.values()].sort((a, b) => a.observedAt.localeCompare(b.observedAt));
   }
 
   getKeywordTrends(input: {
@@ -163,35 +434,15 @@ export class KeywordTrendService {
     marketId?: string | undefined;
     from?: string | undefined;
     to?: string | undefined;
-  }): KeywordTrendsResult {
-    const keyword = this.resolveKeyword(input.keyword, input.marketId);
-    if (keyword === undefined) {
-      return { observations: [], trendPoints: [] };
-    }
-    const inRange = createRangeFilter(input.from, input.to);
-    return {
-      keyword,
-      observations: this.deps.keywords
-        .listObservations([keyword.id])
-        .filter((row) => inRange(row.observedAt)),
-      trendPoints: this.deps.keywords
-        .listTrends({ keywordIds: [keyword.id] })
-        .filter((row) => inRange(row.periodStart)),
-    };
-  }
-
-  getSeasonality(input: {
-    keyword: string;
-    marketId?: string | undefined;
-    from?: string | undefined;
-    to?: string | undefined;
-  }): SeasonalityReport {
+  }): KeywordTrendReadResult {
     const keyword = this.resolveKeyword(input.keyword, input.marketId);
     if (keyword === undefined) {
       return {
-        status: 'insufficient_data',
-        warnings: ['keyword has no persisted observations'],
-        evidenceIds: [],
+        observations: [],
+        trendPoints: [],
+        sources: [],
+        directions: [],
+        consensus: computeTrendConsensus({ keywordId: 'unknown', keyword: input.keyword, signals: [] }),
       };
     }
     const inRange = createRangeFilter(input.from, input.to);
@@ -201,34 +452,144 @@ export class KeywordTrendService {
     const trendPoints = this.deps.keywords
       .listTrends({ keywordIds: [keyword.id] })
       .filter((row) => inRange(row.periodStart));
-    const useVolume = observations.some((row) => row.searchVolume !== undefined);
-    const volumeObservations = observations.filter((row) => row.searchVolume !== undefined);
-    const trendIndexObservations = observations.filter(
-      (row) => row.searchVolume === undefined && row.trendIndex !== undefined,
-    );
-    const seasonalInput = useVolume
-      ? volumeObservations.map((row) => ({
-          observedAt: row.observedAt,
-          value: row.searchVolume!,
-          kind: 'searchVolume',
-          sourceType: 'third_party',
-          ...(row.evidenceId === undefined ? {} : { evidenceIds: [row.evidenceId] }),
-        }))
-      : trendIndexObservations.length > 0
-        ? trendIndexObservations.map((row) => ({
+    const series = this.getAnalysisSeries({
+      keywordIds: [keyword.id],
+      ...(input.from === undefined ? {} : { from: input.from }),
+      ...(input.to === undefined ? {} : { to: input.to }),
+    });
+    const signals: TrendConsensusSignal[] = [];
+    const groups = new Map<string, TrendAnalysisPoint[]>();
+    for (const point of series) {
+      const units: Array<'searchVolume' | 'trendIndex'> = [
+        ...(point.searchVolume === undefined ? [] : (['searchVolume'] as const)),
+        ...(point.trendIndex === undefined ? [] : (['trendIndex'] as const)),
+      ];
+      for (const unit of units) {
+        const key = `${point.sourceId}\u0000${unit}`;
+        groups.set(key, [...(groups.get(key) ?? []), point]);
+      }
+    }
+    for (const [key, rows] of groups) {
+      const [sourceId, unit] = key.split('\u0000') as [string, 'searchVolume' | 'trendIndex'];
+      const values = rows.flatMap((row) => {
+        const value = unit === 'searchVolume' ? row.searchVolume : row.trendIndex;
+        return value === undefined ? [] : [{ at: row.observedAt, value }];
+      });
+      if (values.length === 0) continue;
+      const latest = values[values.length - 1]!;
+      signals.push({
+        sourceId,
+        sourceType: rows[0]!.sourceType,
+        unit,
+        direction: directionFromPoints(values),
+        pointCount: values.length,
+        latestAt: latest.at,
+        evidenceIds: [...new Set(rows.flatMap((row) => row.evidenceIds))],
+      });
+    }
+    const consensus = computeTrendConsensus({ keywordId: keyword.id, keyword: keyword.term, signals });
+    const sources = signals.map((signal) => {
+      const rows = series.filter(
+        (row) =>
+          row.sourceId === signal.sourceId &&
+          (signal.unit === 'searchVolume'
+            ? row.searchVolume !== undefined
+            : row.trendIndex !== undefined),
+      );
+      const dates = rows.map((row) => row.observedAt).sort();
+      return {
+        sourceId: signal.sourceId,
+        ...(signal.sourceType === undefined ? {} : { sourceType: signal.sourceType }),
+        unit: signal.unit,
+        pointCount: signal.pointCount,
+        earliest: dates[0] ?? signal.latestAt,
+        latest: dates.at(-1) ?? signal.latestAt,
+      };
+    });
+    return { keyword, observations, trendPoints, sources, directions: signals, consensus };
+  }
+
+  getSeasonality(input: {
+    keyword: string;
+    marketId?: string | undefined;
+    from?: string | undefined;
+    to?: string | undefined;
+    sourceId?: string | undefined;
+  }): SeasonalReport {
+    const keyword = this.resolveKeyword(input.keyword, input.marketId);
+    if (keyword === undefined) {
+      return {
+        status: 'insufficient_data',
+        warnings: ['keyword has no persisted observations'],
+        evidenceIds: [],
+      };
+    }
+    let series = this.getAnalysisSeries({
+      keywordIds: [keyword.id],
+      ...(input.from === undefined ? {} : { from: input.from }),
+      ...(input.to === undefined ? {} : { to: input.to }),
+    });
+    const sourceIds = [...new Set(series.map((row) => row.sourceId))];
+    if (sourceIds.length > 1 && input.sourceId === undefined) {
+      return {
+        status: 'insufficient_data',
+        warnings: ['seasonality unavailable: mixed_sources'],
+        evidenceIds: [],
+      };
+    }
+    if (input.sourceId !== undefined) {
+      series = series.filter((row) => row.sourceId === input.sourceId);
+    }
+    if (series.length === 0) {
+      return {
+        status: 'insufficient_data',
+        warnings: ['keyword has no persisted observations'],
+        evidenceIds: [],
+      };
+    }
+    const kinds = new Set(series.map((row) => (row.searchVolume !== undefined ? 'searchVolume' : 'trendIndex')));
+    if (kinds.size > 1) {
+      return {
+        status: 'insufficient_data',
+        warnings: ['seasonality unavailable: mixed_value_kinds'],
+        evidenceIds: [],
+      };
+    }
+    const seasonalInput: Array<{
+      observedAt: string;
+      value: number;
+      kind: 'searchVolume' | 'trendIndex';
+      sourceType: TrendSourceType;
+      evidenceIds: string[];
+    }> = series.flatMap((row): Array<{
+      observedAt: string;
+      value: number;
+      kind: 'searchVolume' | 'trendIndex';
+      sourceType: TrendSourceType;
+      evidenceIds: string[];
+    }> => {
+      if (row.searchVolume !== undefined) {
+        return [
+          {
             observedAt: row.observedAt,
-            value: row.trendIndex!,
-            kind: 'trendIndex',
-            sourceType: 'third_party',
-            ...(row.evidenceId === undefined ? {} : { evidenceIds: [row.evidenceId] }),
-          }))
-        : trendPoints.map((row) => ({
-            observedAt: row.periodStart,
-            value: row.value,
-            kind: 'trendIndex',
-            sourceType: 'third_party',
-            ...(row.evidenceId === undefined ? {} : { evidenceIds: [row.evidenceId] }),
-          }));
+            value: row.searchVolume,
+            kind: 'searchVolume' as const,
+            sourceType: row.sourceType,
+            evidenceIds: row.evidenceIds,
+          },
+        ];
+      }
+      if (row.trendIndex === undefined) return [];
+      return [
+        {
+          observedAt: row.observedAt,
+          value: row.trendIndex,
+          kind: 'trendIndex' as const,
+          sourceType: row.sourceType,
+          evidenceIds: row.evidenceIds,
+        },
+      ];
+    });
     const result = computeSeasonality(seasonalInput);
     if (result === undefined) {
       const reason = seasonalityFailureReason(seasonalInput) ?? 'insufficient_months';
@@ -240,4 +601,271 @@ export class KeywordTrendService {
     }
     return { status: 'ok', result, warnings: [], evidenceIds: result.evidenceIds };
   }
+
+  getMarketView(input: {
+    marketId: string;
+    keywordIds?: readonly string[] | undefined;
+    from?: string | undefined;
+    to?: string | undefined;
+    limit?: number | undefined;
+  }): TrendMarketView {
+    const marketId = upperMarket(input.marketId) ?? input.marketId;
+    const keywords = this.deps.keywords.listKeywords(marketId);
+    const allowed = new Set(keywords.map((keyword) => keyword.id));
+    const keywordIds =
+      input.keywordIds === undefined
+        ? [...allowed]
+        : input.keywordIds.filter((id) => allowed.has(id));
+    const warnings: string[] = [];
+    if (keywords.length === 0) warnings.push('no keywords tagged with this market');
+    const seriesRows = this.getAnalysisSeries({
+      keywordIds,
+      ...(input.from === undefined ? {} : { from: input.from }),
+      ...(input.to === undefined ? {} : { to: input.to }),
+    });
+    const keywordById = new Map(keywords.map((keyword) => [keyword.id, keyword]));
+    const grouped = new Map<
+      string,
+      {
+        keywordId: string;
+        keyword: string;
+        sourceId: string;
+        sourceType: TrendSourceType;
+        unit: 'searchVolume' | 'trendIndex';
+        points: Array<{ at: string; endAt?: string; value: number; evidenceId?: string }>;
+      }
+    >();
+    for (const row of seriesRows) {
+      const units: Array<{ unit: 'searchVolume' | 'trendIndex'; value: number }> = [
+        ...(row.searchVolume === undefined
+          ? []
+          : [{ unit: 'searchVolume' as const, value: row.searchVolume }]),
+        ...(row.trendIndex === undefined
+          ? []
+          : [{ unit: 'trendIndex' as const, value: row.trendIndex }]),
+      ];
+      for (const entry of units) {
+        const key = `${row.keywordId}\u0000${row.sourceId}\u0000${entry.unit}`;
+        const existing = grouped.get(key) ?? {
+          keywordId: row.keywordId,
+          keyword: keywordById.get(row.keywordId)?.term ?? row.keywordId,
+          sourceId: row.sourceId,
+          sourceType: row.sourceType,
+          unit: entry.unit,
+          points: [],
+        };
+        existing.points.push({
+          at: row.observedAt,
+          value: entry.value,
+          ...(row.evidenceIds[0] === undefined ? {} : { evidenceId: row.evidenceIds[0] }),
+        });
+        grouped.set(key, existing);
+      }
+    }
+    const series = [...grouped.values()].sort(
+      (a, b) =>
+        a.keyword.localeCompare(b.keyword) ||
+        a.sourceId.localeCompare(b.sourceId) ||
+        a.unit.localeCompare(b.unit),
+    );
+    const limited = input.limit === undefined ? series : series.slice(0, input.limit);
+    const summary = new Map<
+      string,
+      {
+        sourceId: string;
+        sourceType?: TrendSourceType;
+        units: Array<'searchVolume' | 'trendIndex'>;
+        keywordCount: number;
+        pointCount: number;
+        earliestAt?: string;
+        latestAt?: string;
+      }
+    >();
+    for (const row of limited) {
+      const existing = summary.get(row.sourceId) ?? {
+        sourceId: row.sourceId,
+        sourceType: row.sourceType,
+        units: [],
+        keywordCount: 0,
+        pointCount: 0,
+      };
+      if (!existing.units.includes(row.unit)) existing.units.push(row.unit);
+      existing.pointCount += row.points.length;
+      existing.keywordCount = new Set(
+        limited.filter((entry) => entry.sourceId === row.sourceId).map((entry) => entry.keywordId),
+      ).size;
+      for (const point of row.points) {
+        if (existing.earliestAt === undefined || point.at < existing.earliestAt) {
+          existing.earliestAt = point.at;
+        }
+        if (existing.latestAt === undefined || point.at > existing.latestAt) {
+          existing.latestAt = point.at;
+        }
+      }
+      summary.set(row.sourceId, existing);
+    }
+    const consensus: TrendConsensus[] = [];
+    for (const keyword of keywords) {
+      const rows = limited.filter((row) => row.keywordId === keyword.id);
+      if (rows.length === 0) continue;
+      const spans = rows.map((row) => ({
+        earliest: row.points.map((point) => point.at).sort()[0]!,
+        latest: row.points.map((point) => point.at).sort().at(-1)!,
+      }));
+      const common =
+        input.from !== undefined && input.to !== undefined
+          ? { from: input.from, to: input.to }
+          : resolveCommonTimeWindow(spans);
+      const signals: TrendConsensusSignal[] = rows.map((row) => {
+        const points =
+          common === undefined
+            ? row.points
+            : row.points.filter((point) => point.at >= common.from && point.at <= common.to);
+        return {
+          sourceId: row.sourceId,
+          sourceType: row.sourceType,
+          unit: row.unit,
+          direction: directionFromPoints(points.map((point) => ({ at: point.at, value: point.value }))),
+          pointCount: points.length,
+          latestAt:
+            points.map((point) => point.at).sort().at(-1) ??
+            row.points.at(-1)?.at ??
+            new Date(0).toISOString(),
+          evidenceIds: [
+            ...new Set(
+              points.flatMap((point) => (point.evidenceId === undefined ? [] : [point.evidenceId])),
+            ),
+          ],
+        };
+      });
+      if (common === undefined && rows.length > 1) warnings.push(`coverage_mismatch:${keyword.id}`);
+      consensus.push(computeTrendConsensus({ keywordId: keyword.id, keyword: keyword.term, signals }));
+    }
+    const allPoints = limited.flatMap((row) => row.points);
+    return {
+      status: limited.length === 0 ? 'insufficient_data' : 'ok',
+      marketId,
+      series: limited,
+      sources: [...summary.values()].sort((a, b) => a.sourceId.localeCompare(b.sourceId)),
+      consensus,
+      coverage: {
+        keywordCount: new Set(limited.map((row) => row.keywordId)).size,
+        seriesCount: limited.length,
+        pointCount: allPoints.length,
+        ...(allPoints.length === 0
+          ? {}
+          : {
+              earliestAt: allPoints.map((point) => point.at).sort()[0]!,
+              latestAt: allPoints.map((point) => point.at).sort().at(-1)!,
+            }),
+      },
+      warnings: [
+        ...new Set([
+          ...warnings,
+          ...(limited.length === 0
+            ? ['no persisted keyword trend data; import JSON/CSV first']
+            : []),
+        ]),
+      ],
+    };
+  }
+
+  getDiscoveryInput(input: {
+    marketId: string;
+    from?: string | undefined;
+    to?: string | undefined;
+  }): {
+    keywordObservations: Array<{
+      keyword: string;
+      observedAt: string;
+      value: number;
+      evidenceId?: string;
+    }>;
+    trendObservations: Array<{
+      keyword: string;
+      observedAt: string;
+      value: number;
+      evidenceId?: string;
+    }>;
+    warnings: string[];
+  } {
+    const marketId = upperMarket(input.marketId) ?? input.marketId;
+    const inRange = createRangeFilter(input.from, input.to);
+    const keywords = this.deps.keywords.listKeywords(marketId);
+    const keywordObservations = keywords.flatMap((keyword) =>
+      this.deps.keywords
+        .listObservations([keyword.id])
+        .filter((row) => inRange(row.observedAt))
+        .flatMap((row) => {
+          const value = row.searchVolume ?? row.trendIndex;
+          return value === undefined || row.evidenceId === undefined
+            ? []
+            : [
+                {
+                  keyword: keyword.term,
+                  observedAt: row.observedAt,
+                  value,
+                  evidenceId: row.evidenceId,
+                },
+              ];
+        }),
+    );
+    const trendObservations = keywords.flatMap((keyword) =>
+      this.deps.keywords
+        .listTrends({ keywordIds: [keyword.id] })
+        .filter((row) => inRange(row.periodStart))
+        .flatMap((row) =>
+          row.evidenceId === undefined
+            ? []
+            : [
+                {
+                  keyword: keyword.term,
+                  observedAt: row.periodStart,
+                  value: row.value,
+                  evidenceId: row.evidenceId,
+                },
+              ],
+        ),
+    );
+    return {
+      keywordObservations,
+      trendObservations,
+      warnings: keywords.length === 0 ? ['no keywords tagged with this market'] : [],
+    };
+  }
+
+  listSources(): TrendSourceDescriptor[] {
+    const descriptors: TrendSourceDescriptor[] = this.deps.keywords
+      .summarizeTrendSources()
+      .map((row) => ({
+        id: row.sourceId,
+        label: row.sourceId,
+        kind: 'import',
+        subjectKinds: ['keyword'],
+        capabilities: { search: false, history: true, refresh: false },
+        authRequired: false,
+        units: row.units,
+        status: 'available',
+      }));
+    if (!descriptors.some((descriptor) => descriptor.id === 'manual')) {
+      descriptors.unshift({
+        id: 'manual',
+        label: 'Manual import',
+        kind: 'import',
+        subjectKinds: ['keyword'],
+        capabilities: { search: false, history: true, refresh: false },
+        authRequired: false,
+        units: ['searchVolume', 'trendIndex'],
+        status: 'available',
+      });
+    }
+    return descriptors;
+  }
+}
+
+function mergeCounts(target: TrendWriteCounts, source: TrendWriteCounts): void {
+  target.inserted += source.inserted;
+  target.updated += source.updated;
+  target.unchanged += source.unchanged;
+  target.skipped += source.skipped;
 }

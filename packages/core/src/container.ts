@@ -567,9 +567,7 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
 
     const keywordTrendService = new KeywordTrendService({
       keywords: repositories.keywords,
-      recordKeywordObservation: (input) => repositories.keywords.recordKeywordObservation(input),
-      recordTrendObservation: (input) => repositories.keywords.recordTrendObservation(input),
-      createId: options.createId ?? newId,
+      ...(options.now === undefined ? {} : { now: () => options.now!().toISOString() }),
     });
 
     const discovery = new DiscoveryService({
