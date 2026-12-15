@@ -141,6 +141,16 @@ export interface ObservationRepositoryPort {
   latestForListing(listingId: string): ListingObservation | undefined;
 }
 
+export interface ReviewServicePort {
+  listByListing(listingId: string): Array<{
+    id: string;
+    listingId: string;
+    rating: number;
+    content: string;
+    evidenceId?: string | undefined;
+  }>;
+}
+
 export interface OpportunityRepositoryPort {
   findById(id: string): Opportunity | undefined;
   listByStatus(status: string, limit?: number): Opportunity[];
@@ -232,6 +242,8 @@ export interface EntryServicePort {
 export interface McpServices {
   listings: ListingRepositoryPort;
   observations: ObservationRepositoryPort;
+  /** Persisted review rows; optional so trimmed deployments degrade with a warning. */
+  reviews?: ReviewServicePort | undefined;
   opportunities: OpportunityRepositoryPort;
   profits: ProfitRepositoryPort;
   evidence: EvidenceRepositoryPort;

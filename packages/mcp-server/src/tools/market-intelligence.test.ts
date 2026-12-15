@@ -88,3 +88,64 @@ describe('market-intelligence observation growth proxy', () => {
     expect(result.evidenceIds).toEqual([]);
   });
 });
+
+describe('competition review rows', () => {
+  it('passes persisted review rows into competition analysis and drops the unavailable warning', async () => {
+    const services = createFakeServices({
+      reviews: {
+        listByListing: (id) =>
+          id === testListing.id
+            ? [
+                { id: 'rv1', listingId: id, rating: 5, content: 'thin strap', evidenceId: 'ev-r1' },
+                {
+                  id: 'rv2',
+                  listingId: id,
+                  rating: 2,
+                  content: 'thin strap broke',
+                  evidenceId: 'ev-r2',
+                },
+              ]
+            : [],
+      },
+    });
+    const registry = createToolRegistry(services);
+    const result = (await registry.call(
+      'analyze_competition',
+      { query: 'Botanical Wall Art Print', market: 'US' },
+      {},
+    )) as { warnings: string[]; evidenceIds: string[] };
+    expect(result.warnings).not.toContain(
+      'review rows are not available; review volume uses declared observation counts when present',
+    );
+    expect(result.evidenceIds).toEqual(expect.arrayContaining(['ev-r1', 'ev-r2']));
+  });
+
+  it('passes persisted review rows into gap discovery and only warns when rows are unavailable', async () => {
+    const withReviews = createFakeServices({
+      reviews: {
+        listByListing: (id) =>
+          id === testListing.id
+            ? [{ id: 'rv1', listingId: id, rating: 5, content: 'thin strap', evidenceId: 'ev-r1' }]
+            : [],
+      },
+    });
+    const withResult = (await createToolRegistry(withReviews).call(
+      'discover_product_gaps',
+      { query: 'Botanical Wall Art Print', market: 'US' },
+      {},
+    )) as { warnings: string[]; evidenceIds: string[] };
+    expect(withResult.warnings).not.toContain(
+      'review rows are not available; review volume uses declared observation counts when present',
+    );
+    expect(withResult.evidenceIds).toEqual(expect.arrayContaining(['ev-r1']));
+
+    const withoutResult = (await createToolRegistry(createFakeServices()).call(
+      'analyze_competition',
+      { query: 'Botanical Wall Art Print', market: 'US' },
+      {},
+    )) as { warnings: string[] };
+    expect(withoutResult.warnings.join(' ')).toContain(
+      'review rows are not available; review volume uses declared observation counts when present',
+    );
+  });
+});

@@ -1,4 +1,5 @@
 import { PlatformFeeRuleSchema } from '@product-scout/contracts';
+import { feeRuleConfidence, feeRuleRequiresConfiguration } from '@product-scout/core';
 import { z } from 'zod';
 
 import type { McpServices } from '../services.ts';
@@ -77,12 +78,27 @@ function nowIso(services: McpServices): string {
   return (services.now ?? (() => new Date()))().toISOString();
 }
 
-function resolveFeeRule(services: McpServices, input: EconomicsInput): FeeRule | { error: string } {
+function isFeeRuleNotFound(error: unknown): boolean {
+  return error instanceof Error && error.name === 'FeeRuleNotFoundError';
+}
+
+function missingFeeRuleMessage(platform: string, market: string): string {
+  return `fee_rule_requires_configuration: no built-in fee rule for ${platform}/${market}; supply feeRule explicitly or configure rates`;
+}
+
+function resolveFeeRule(
+  services: McpServices,
+  input: EconomicsInput,
+): FeeRule | { error: string; requiresConfiguration: boolean } {
   if (input.feeRule !== undefined) {
     return input.feeRule;
   }
   if (input.platform === undefined || input.market === undefined) {
-    return { error: 'platform and market are required when feeRule is omitted' };
+    return {
+      error:
+        'fee_rule_requires_configuration: platform and market are required when feeRule is omitted',
+      requiresConfiguration: true,
+    };
   }
   try {
     return services.profitEngine.resolveFeeRule(
@@ -91,9 +107,43 @@ function resolveFeeRule(services: McpServices, input: EconomicsInput): FeeRule |
       input.at ?? nowIso(services),
     );
   } catch (error) {
-    return { error: error instanceof Error ? error.message : 'fee rule not found' };
+    if (isFeeRuleNotFound(error)) {
+      return {
+        error: missingFeeRuleMessage(input.platform, input.market),
+        requiresConfiguration: true,
+      };
+    }
+    return {
+      error: 'fee rule could not be resolved; configure fee rates explicitly',
+      requiresConfiguration: true,
+    };
   }
 }
+
+function feeRuleWarnings(feeRule: FeeRule, requiresConfiguration: boolean): string[] {
+  if (
+    feeRuleConfidence(feeRule) === 'default-estimate' ||
+    requiresConfiguration ||
+    feeRuleRequiresConfiguration(feeRule)
+  ) {
+    return [
+      `fee rule for ${feeRule.platform}/${feeRule.market} is a default estimate or requires configuration; verify official rates before decisions`,
+    ];
+  }
+  return [];
+}
+
+function unsupportedFeeRule(error: string) {
+  return {
+    status: 'unsupported' as const,
+    warnings: [error],
+    evidenceIds: [] as string[],
+    requiresConfiguration: true,
+  };
+}
+
+const CALLER_COST_WARNING =
+  'cost inputs were supplied by the caller and are not bound to supplier quote evidence';
 
 function toCalculationInput(input: CalculationInputLike, feeRule: FeeRule) {
   const profile = input.costs;
@@ -149,21 +199,26 @@ export function profitTools(services: McpServices): McpToolDefinition[] {
       mutates: false,
       input: economicsInputSchema,
       output: resultSchema({
-        result: profitResultSchema,
-        feeRule: feeRuleSummarySchema,
-        requiresConfiguration: z.boolean(),
+        result: profitResultSchema.optional(),
+        feeRule: feeRuleSummarySchema.optional(),
+        requiresConfiguration: z.boolean().optional(),
       }),
       handler: async (input) => {
         const feeRule = resolveFeeRule(services, input);
         if ('error' in feeRule) {
-          return notFound(`fee rule could not be resolved: ${feeRule.error}`);
+          return unsupportedFeeRule(feeRule.error);
         }
         const calculation = services.profitEngine.calculateProfit(
           toCalculationInput(input, feeRule),
+          { allowPlaceholderFeeRules: true },
         );
         const output = {
           status: 'ok' as const,
-          warnings: uniqueStrings(calculation.warnings.map((warning) => warning.message)),
+          warnings: uniqueStrings([
+            ...calculation.warnings.map((warning) => warning.message),
+            ...feeRuleWarnings(feeRule, calculation.requiresConfiguration),
+            CALLER_COST_WARNING,
+          ]),
           evidenceIds: [],
           result: {
             revenue: calculation.revenue,
@@ -206,7 +261,8 @@ export function profitTools(services: McpServices): McpToolDefinition[] {
         researchId: z.string().min(1).optional(),
       }),
       output: resultSchema({
-        feeRule: feeRuleSummarySchema,
+        feeRule: feeRuleSummarySchema.optional(),
+        requiresConfiguration: z.boolean().optional(),
       }),
       handler: async (input) => {
         try {
@@ -215,11 +271,13 @@ export function profitTools(services: McpServices): McpToolDefinition[] {
             input.market,
             input.at ?? nowIso(services),
           );
+          const requiresConfiguration = feeRuleRequiresConfiguration(rule);
           const output = {
             status: 'ok' as const,
-            warnings: [],
+            warnings: feeRuleWarnings(rule, requiresConfiguration),
             evidenceIds: [],
             feeRule: toFeeRuleSummary(rule),
+            requiresConfiguration,
           };
           await recordArtifact(
             services,
@@ -235,6 +293,9 @@ export function profitTools(services: McpServices): McpToolDefinition[] {
           );
           return output;
         } catch (error) {
+          if (isFeeRuleNotFound(error)) {
+            return unsupportedFeeRule(missingFeeRuleMessage(input.platform, input.market));
+          }
           return notFound(
             `fee rule could not be resolved: ${error instanceof Error ? error.message : 'unknown error'}`,
           );
@@ -264,13 +325,13 @@ export function profitTools(services: McpServices): McpToolDefinition[] {
           { message: 'provide feeRule or both platform and market' },
         ),
       output: resultSchema({
-        simulation: analysisSchema,
-        requiresConfiguration: z.boolean(),
+        simulation: analysisSchema.optional(),
+        requiresConfiguration: z.boolean().optional(),
       }),
       handler: async (input) => {
         const feeRule = resolveFeeRule(services, input);
         if ('error' in feeRule) {
-          return notFound(`fee rule could not be resolved: ${feeRule.error}`);
+          return unsupportedFeeRule(feeRule.error);
         }
         try {
           const simulation = services.profitEngine.simulateProfit({
@@ -288,11 +349,13 @@ export function profitTools(services: McpServices): McpToolDefinition[] {
           });
           const output = {
             status: 'ok' as const,
-            warnings: uniqueStrings(
-              simulation.scenarios.flatMap((scenario) =>
+            warnings: uniqueStrings([
+              ...simulation.scenarios.flatMap((scenario) =>
                 scenario.result.warnings.map((warning) => warning.message),
               ),
-            ),
+              ...feeRuleWarnings(feeRule, simulation.requiresConfiguration),
+              CALLER_COST_WARNING,
+            ]),
             evidenceIds: [],
             simulation: simulation as unknown as Record<string, unknown>,
             requiresConfiguration: simulation.requiresConfiguration,
@@ -373,13 +436,23 @@ export function profitTools(services: McpServices): McpToolDefinition[] {
             );
           } catch (error) {
             warnings.push(
-              `${market}: fee rule unresolved (${error instanceof Error ? error.message : 'unknown error'})`,
+              `${market}: ${
+                isFeeRuleNotFound(error)
+                  ? missingFeeRuleMessage(input.platform, market)
+                  : 'fee rule could not be resolved'
+              }`,
             );
             continue;
           }
           const calculation = services.profitEngine.calculateProfit(
             toCalculationInput({ ...input.base, quantity: input.base.quantity }, feeRule),
+            { allowPlaceholderFeeRules: true },
           );
+          const marketWarnings = uniqueStrings([
+            ...calculation.warnings.map((warning) => warning.message),
+            ...feeRuleWarnings(feeRule, calculation.requiresConfiguration),
+          ]);
+          warnings.push(...marketWarnings);
           comparisons.push({
             market,
             feeRule: toFeeRuleSummary(feeRule),
@@ -388,7 +461,7 @@ export function profitTools(services: McpServices): McpToolDefinition[] {
             netMargin: calculation.netMargin,
             breakEvenPrice: calculation.breakEvenPrice,
             requiresConfiguration: calculation.requiresConfiguration,
-            warnings: calculation.warnings.map((warning) => warning.message),
+            warnings: marketWarnings,
           });
         }
         comparisons.sort((left, right) => right.netProfit - left.netProfit);

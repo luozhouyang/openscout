@@ -38,6 +38,30 @@ const sellerConcentrationSchema = z.object({
   topShare: z.number(),
 });
 
+const REVIEW_ROWS_UNAVAILABLE_WARNING =
+  'review rows are not available; review volume uses declared observation counts when present';
+
+function collectListingReviews(
+  services: McpServices,
+  listings: readonly ListingRecord[],
+): {
+  reviews: Array<{ id: string; listingId: string; content: string }>;
+  evidenceIds: string[];
+} {
+  const rows = listings.flatMap((listing) =>
+    (services.reviews?.listByListing(listing.id) ?? []).map((review) => ({
+      id: review.id,
+      listingId: listing.id,
+      content: review.content,
+      ...(review.evidenceId === undefined ? {} : { evidenceId: review.evidenceId }),
+    })),
+  );
+  return {
+    reviews: rows.map((row) => ({ id: row.id, listingId: row.listingId, content: row.content })),
+    evidenceIds: uniqueStrings(rows.map((row) => row.evidenceId)),
+  };
+}
+
 interface SellerBucket {
   sellerId: string;
   listingCount: number;
@@ -247,7 +271,7 @@ export function marketIntelligenceTools(services: McpServices): McpToolDefinitio
     defineTool({
       name: 'analyze_competition',
       description:
-        'Analyze competition for persisted listings: price distribution, concentration, top products/sellers and differentiation gaps. Review rows are unavailable, so declared observation review counts are used when present.',
+        'Analyze competition for persisted listings: price distribution, concentration, top products/sellers and differentiation gaps. Uses persisted review rows when available; otherwise declared observation review counts are used when present.',
       mutates: false,
       input: z.object({
         query: z.string().min(1),
@@ -266,14 +290,16 @@ export function marketIntelligenceTools(services: McpServices): McpToolDefinitio
         if (listings.length === 0) {
           return notFound(`no persisted listings matched "${input.query}"`);
         }
+        const { reviews, evidenceIds: reviewEvidence } = collectListingReviews(services, listings);
         const result = services.intelligence.analyzeCompetition({
           nicheId: input.nicheId ?? `query:${input.query}`,
           listings: listings.map((listing) => toCompetitionListing(services, listing)),
+          ...(reviews.length === 0 ? {} : { reviews }),
           evidenceIds: listings.flatMap((listing) => listingEvidenceIds(services, listing.id)),
         });
         const warnings = [
           ...(result.warnings ?? []).map((warning) => warning.message),
-          'review rows are not available; review volume uses declared observation counts when present',
+          ...(reviews.length === 0 ? [REVIEW_ROWS_UNAVAILABLE_WARNING] : []),
         ];
         const output = {
           status: 'ok' as const,
@@ -281,6 +307,7 @@ export function marketIntelligenceTools(services: McpServices): McpToolDefinitio
           evidenceIds: uniqueStrings([
             ...result.evidenceIds,
             ...collectEvidenceIds(result),
+            ...reviewEvidence,
             ...listings.flatMap((listing) => listingEvidenceIds(services, listing.id)),
           ]),
           analysis: result as unknown as Record<string, unknown>,
@@ -423,22 +450,26 @@ export function marketIntelligenceTools(services: McpServices): McpToolDefinitio
         if (listings.length === 0) {
           return notFound(`no persisted listings matched "${input.query}"`);
         }
+        const { reviews, evidenceIds: reviewEvidence } = collectListingReviews(services, listings);
         const result = services.intelligence.analyzeCompetition({
           nicheId: input.nicheId ?? `query:${input.query}`,
           listings: listings.map((listing) => toCompetitionListing(services, listing)),
+          ...(reviews.length === 0 ? {} : { reviews }),
           evidenceIds: listings.flatMap((listing) => listingEvidenceIds(services, listing.id)),
         });
         const evidenceIds = uniqueStrings([
           ...result.evidenceIds,
           ...collectEvidenceIds(result),
+          ...reviewEvidence,
           ...listings.flatMap((listing) => listingEvidenceIds(services, listing.id)),
         ]);
         const output = {
           status: 'ok' as const,
-          warnings: [
+          warnings: uniqueStrings([
             ...(result.warnings ?? []).map((warning) => warning.message),
+            ...(reviews.length === 0 ? [REVIEW_ROWS_UNAVAILABLE_WARNING] : []),
             'gaps are deterministic observations from current listing data, not generated recommendations',
-          ],
+          ]),
           evidenceIds,
           gaps: result.differentiationOpportunities,
           priceDistribution: result.priceDistribution as unknown as Record<string, unknown>,
