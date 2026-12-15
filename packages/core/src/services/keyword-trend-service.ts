@@ -28,7 +28,11 @@ import type {
   TrendWriteResult,
 } from '@product-scout/database';
 
-import { computeTrendConsensus, directionFromPoints, resolveCommonTimeWindow } from './trend-consensus.ts';
+import {
+  computeTrendConsensus,
+  directionFromPoints,
+  resolveCommonTimeWindow,
+} from './trend-consensus.ts';
 import { parseTrendImport, sanitizeSourceUrl } from './trend-import.ts';
 
 export interface KeywordTrendServiceDeps {
@@ -77,15 +81,17 @@ export interface SeriesWriteResult extends TrendWriteCounts {
   trendPoints: TrendObservation[];
   errors: string[];
 }
-export interface SeasonalReport {
+export interface SeasonalityReport {
   status: 'ok' | 'insufficient_data';
   result?: SeasonalityResult;
   warnings: string[];
   evidenceIds: string[];
 }
+export type SeasonalReport = SeasonalityReport;
 export interface TrendAnalysisPoint {
   keywordId: string;
   observedAt: string;
+  endAt?: string;
   searchVolume?: number;
   trendIndex?: number;
   sourceId: string;
@@ -125,21 +131,73 @@ const upperMarket = (value: string | undefined): string | undefined => {
   return trimmed === undefined || trimmed.length === 0 ? undefined : trimmed.toUpperCase();
 };
 
-/** Predicate matching timestamps inside an optional inclusive range. */
-function createRangeFilter(
-  from: string | undefined,
-  to: string | undefined,
-): (value: string) => boolean {
-  const fromMs = from === undefined ? undefined : Date.parse(from);
-  const toMs = to === undefined ? undefined : Date.parse(to);
-  return (value: string): boolean => {
-    const timestamp = Date.parse(value);
-    return (
-      Number.isFinite(timestamp) &&
-      (fromMs === undefined || timestamp >= fromMs) &&
-      (toMs === undefined || timestamp <= toMs)
-    );
+interface NormalizedRange {
+  fromMs?: number;
+  toMs?: number;
+  includes(value: string): boolean;
+}
+
+interface TimeWindow {
+  fromMs: number;
+  toMs: number;
+}
+
+const DATE_ONLY_PATTERN = /^\d{4}-\d{2}-\d{2}$/u;
+
+/**
+ * Parse an optional inclusive range once.
+ *
+ * Date-only upper bounds are inclusive of the whole UTC day so that
+ * `to: '2026-12-31'` matches points observed during that day consistently.
+ */
+function normalizeRange(from: string | undefined, to: string | undefined): NormalizedRange {
+  const fromRaw = from?.trim();
+  const parsedFrom = fromRaw === undefined || fromRaw === '' ? undefined : Date.parse(fromRaw);
+  const fromMs = parsedFrom !== undefined && Number.isFinite(parsedFrom) ? parsedFrom : undefined;
+  const toRaw = to?.trim();
+  let parsedTo: number | undefined;
+  if (toRaw !== undefined && toRaw !== '') {
+    if (DATE_ONLY_PATTERN.test(toRaw)) {
+      const dayStart = Date.parse(`${toRaw}T00:00:00.000Z`);
+      parsedTo = Number.isFinite(dayStart) ? dayStart + 86_400_000 - 1 : undefined;
+    } else {
+      parsedTo = Date.parse(toRaw);
+    }
+  }
+  const toMs = parsedTo !== undefined && Number.isFinite(parsedTo) ? parsedTo : undefined;
+  return {
+    ...(fromMs === undefined ? {} : { fromMs }),
+    ...(toMs === undefined ? {} : { toMs }),
+    includes(value: string): boolean {
+      const timestamp = Date.parse(value);
+      return (
+        Number.isFinite(timestamp) &&
+        (fromMs === undefined || timestamp >= fromMs) &&
+        (toMs === undefined || timestamp <= toMs)
+      );
+    },
   };
+}
+
+function intersectWindow(
+  window: TimeWindow | undefined,
+  range: NormalizedRange,
+): TimeWindow | undefined {
+  if (window === undefined) return undefined;
+  const fromMs = range.fromMs === undefined ? window.fromMs : Math.max(window.fromMs, range.fromMs);
+  const toMs = range.toMs === undefined ? window.toMs : Math.min(window.toMs, range.toMs);
+  return fromMs <= toMs ? { fromMs, toMs } : undefined;
+}
+
+function resolveSpanWindow(
+  spans: readonly { earliest: string; latest: string }[],
+): TimeWindow | undefined {
+  const common = resolveCommonTimeWindow(spans);
+  if (common === undefined) return undefined;
+  const fromMs = Date.parse(common.from);
+  const toMs = Date.parse(common.to);
+  if (!Number.isFinite(fromMs) || !Number.isFinite(toMs) || fromMs > toMs) return undefined;
+  return { fromMs, toMs };
 }
 
 export class KeywordTrendService {
@@ -199,9 +257,7 @@ export class KeywordTrendService {
           ? point.searchVolume
           : undefined;
       const trendIndex =
-        point.trendIndex !== undefined &&
-        Number.isFinite(point.trendIndex) &&
-        point.trendIndex >= 0
+        point.trendIndex !== undefined && Number.isFinite(point.trendIndex) && point.trendIndex >= 0
           ? point.trendIndex
           : undefined;
       if (observedAt === undefined || (searchVolume === undefined && trendIndex === undefined)) {
@@ -377,18 +433,13 @@ export class KeywordTrendService {
   }): TrendAnalysisPoint[] {
     const ids = [...new Set(input.keywordIds.filter((id) => id.trim().length > 0))];
     if (ids.length === 0) return [];
-    const fromMs = input.from === undefined ? undefined : Date.parse(input.from);
-    const toMs = input.to === undefined ? undefined : Date.parse(input.to);
-    const inRange = (value: string): boolean => {
-      const ms = Date.parse(value);
-      return (
-        Number.isFinite(ms) &&
-        (fromMs === undefined || ms >= fromMs) &&
-        (toMs === undefined || ms <= toMs)
-      );
-    };
-    const observations = this.deps.keywords.listObservations(ids).filter((row) => inRange(row.observedAt));
-    const trends = this.deps.keywords.listTrends({ keywordIds: ids }).filter((row) => inRange(row.periodStart));
+    const range = normalizeRange(input.from, input.to);
+    const observations = this.deps.keywords
+      .listObservations(ids)
+      .filter((row) => range.includes(row.observedAt));
+    const trends = this.deps.keywords
+      .listTrends({ keywordIds: ids })
+      .filter((row) => range.includes(row.periodStart));
     const evidenceIds = [
       ...new Set(
         [
@@ -420,6 +471,7 @@ export class KeywordTrendService {
       points.set(key, {
         keywordId: row.keywordId,
         observedAt: row.periodStart,
+        endAt: row.periodEnd,
         trendIndex: row.value,
         sourceId: row.sourceId,
         sourceType: sourceTypeOf(row.evidenceId),
@@ -442,16 +494,20 @@ export class KeywordTrendService {
         trendPoints: [],
         sources: [],
         directions: [],
-        consensus: computeTrendConsensus({ keywordId: 'unknown', keyword: input.keyword, signals: [] }),
+        consensus: computeTrendConsensus({
+          keywordId: 'unknown',
+          keyword: input.keyword,
+          signals: [],
+        }),
       };
     }
-    const inRange = createRangeFilter(input.from, input.to);
+    const range = normalizeRange(input.from, input.to);
     const observations = this.deps.keywords
       .listObservations([keyword.id])
-      .filter((row) => inRange(row.observedAt));
+      .filter((row) => range.includes(row.observedAt));
     const trendPoints = this.deps.keywords
       .listTrends({ keywordIds: [keyword.id] })
-      .filter((row) => inRange(row.periodStart));
+      .filter((row) => range.includes(row.periodStart));
     const series = this.getAnalysisSeries({
       keywordIds: [keyword.id],
       ...(input.from === undefined ? {} : { from: input.from }),
@@ -487,7 +543,11 @@ export class KeywordTrendService {
         evidenceIds: [...new Set(rows.flatMap((row) => row.evidenceIds))],
       });
     }
-    const consensus = computeTrendConsensus({ keywordId: keyword.id, keyword: keyword.term, signals });
+    const consensus = computeTrendConsensus({
+      keywordId: keyword.id,
+      keyword: keyword.term,
+      signals,
+    });
     const sources = signals.map((signal) => {
       const rows = series.filter(
         (row) =>
@@ -515,7 +575,7 @@ export class KeywordTrendService {
     from?: string | undefined;
     to?: string | undefined;
     sourceId?: string | undefined;
-  }): SeasonalReport {
+  }): SeasonalityReport {
     const keyword = this.resolveKeyword(input.keyword, input.marketId);
     if (keyword === undefined) {
       return {
@@ -547,7 +607,9 @@ export class KeywordTrendService {
         evidenceIds: [],
       };
     }
-    const kinds = new Set(series.map((row) => (row.searchVolume !== undefined ? 'searchVolume' : 'trendIndex')));
+    const kinds = new Set(
+      series.map((row) => (row.searchVolume !== undefined ? 'searchVolume' : 'trendIndex')),
+    );
     if (kinds.size > 1) {
       return {
         status: 'insufficient_data',
@@ -561,35 +623,39 @@ export class KeywordTrendService {
       kind: 'searchVolume' | 'trendIndex';
       sourceType: TrendSourceType;
       evidenceIds: string[];
-    }> = series.flatMap((row): Array<{
-      observedAt: string;
-      value: number;
-      kind: 'searchVolume' | 'trendIndex';
-      sourceType: TrendSourceType;
-      evidenceIds: string[];
-    }> => {
-      if (row.searchVolume !== undefined) {
+    }> = series.flatMap(
+      (
+        row,
+      ): Array<{
+        observedAt: string;
+        value: number;
+        kind: 'searchVolume' | 'trendIndex';
+        sourceType: TrendSourceType;
+        evidenceIds: string[];
+      }> => {
+        if (row.searchVolume !== undefined) {
+          return [
+            {
+              observedAt: row.observedAt,
+              value: row.searchVolume,
+              kind: 'searchVolume' as const,
+              sourceType: row.sourceType,
+              evidenceIds: row.evidenceIds,
+            },
+          ];
+        }
+        if (row.trendIndex === undefined) return [];
         return [
           {
             observedAt: row.observedAt,
-            value: row.searchVolume,
-            kind: 'searchVolume' as const,
+            value: row.trendIndex,
+            kind: 'trendIndex' as const,
             sourceType: row.sourceType,
             evidenceIds: row.evidenceIds,
           },
         ];
-      }
-      if (row.trendIndex === undefined) return [];
-      return [
-        {
-          observedAt: row.observedAt,
-          value: row.trendIndex,
-          kind: 'trendIndex' as const,
-          sourceType: row.sourceType,
-          evidenceIds: row.evidenceIds,
-        },
-      ];
-    });
+      },
+    );
     const result = computeSeasonality(seasonalInput);
     if (result === undefined) {
       const reason = seasonalityFailureReason(seasonalInput) ?? 'insufficient_months';
@@ -618,6 +684,7 @@ export class KeywordTrendService {
         : input.keywordIds.filter((id) => allowed.has(id));
     const warnings: string[] = [];
     if (keywords.length === 0) warnings.push('no keywords tagged with this market');
+    const range = normalizeRange(input.from, input.to);
     const seriesRows = this.getAnalysisSeries({
       keywordIds,
       ...(input.from === undefined ? {} : { from: input.from }),
@@ -656,6 +723,7 @@ export class KeywordTrendService {
         };
         existing.points.push({
           at: row.observedAt,
+          ...(row.endAt === undefined ? {} : { endAt: row.endAt }),
           value: entry.value,
           ...(row.evidenceIds[0] === undefined ? {} : { evidenceId: row.evidenceIds[0] }),
         });
@@ -710,36 +778,71 @@ export class KeywordTrendService {
       if (rows.length === 0) continue;
       const spans = rows.map((row) => ({
         earliest: row.points.map((point) => point.at).sort()[0]!,
-        latest: row.points.map((point) => point.at).sort().at(-1)!,
+        latest: row.points
+          .map((point) => point.at)
+          .sort()
+          .at(-1)!,
       }));
-      const common =
-        input.from !== undefined && input.to !== undefined
-          ? { from: input.from, to: input.to }
-          : resolveCommonTimeWindow(spans);
-      const signals: TrendConsensusSignal[] = rows.map((row) => {
+      const common = intersectWindow(resolveSpanWindow(spans), range);
+      const coveredRows: Array<{
+        row: (typeof rows)[number];
+        points: Array<(typeof rows)[number]['points'][number]>;
+        sourceLatest: string;
+      }> = [];
+      for (const row of rows) {
+        const sourceLatest = row.points
+          .map((point) => point.at)
+          .sort()
+          .at(-1);
+        if (sourceLatest === undefined) continue;
         const points =
           common === undefined
-            ? row.points
-            : row.points.filter((point) => point.at >= common.from && point.at <= common.to);
-        return {
-          sourceId: row.sourceId,
-          sourceType: row.sourceType,
-          unit: row.unit,
-          direction: directionFromPoints(points.map((point) => ({ at: point.at, value: point.value }))),
-          pointCount: points.length,
-          latestAt:
-            points.map((point) => point.at).sort().at(-1) ??
-            row.points.at(-1)?.at ??
-            new Date(0).toISOString(),
-          evidenceIds: [
-            ...new Set(
-              points.flatMap((point) => (point.evidenceId === undefined ? [] : [point.evidenceId])),
-            ),
-          ],
-        };
+            ? []
+            : row.points.filter((point) => {
+                const timestamp = Date.parse(point.at);
+                return timestamp >= common.fromMs && timestamp <= common.toMs;
+              });
+        coveredRows.push({ row, points, sourceLatest });
+      }
+      const coverageMismatch =
+        coveredRows.length > 1 &&
+        (common === undefined ||
+          common.fromMs === common.toMs ||
+          coveredRows.some((entry) => entry.points.length < 2));
+      const signals: TrendConsensusSignal[] = coveredRows.map(({ row, points, sourceLatest }) => ({
+        sourceId: row.sourceId,
+        sourceType: row.sourceType,
+        unit: row.unit,
+        direction: directionFromPoints(
+          points.map((point) => ({ at: point.at, value: point.value })),
+        ),
+        pointCount: points.length,
+        latestAt:
+          points
+            .map((point) => point.at)
+            .sort((left, right) => left.localeCompare(right))
+            .at(-1) ?? sourceLatest,
+        evidenceIds: [
+          ...new Set(
+            points.flatMap((point) => (point.evidenceId === undefined ? [] : [point.evidenceId])),
+          ),
+        ],
+      }));
+      const computed = computeTrendConsensus({
+        keywordId: keyword.id,
+        keyword: keyword.term,
+        signals,
       });
-      if (common === undefined && rows.length > 1) warnings.push(`coverage_mismatch:${keyword.id}`);
-      consensus.push(computeTrendConsensus({ keywordId: keyword.id, keyword: keyword.term, signals }));
+      if (coverageMismatch) {
+        const warning = `coverage_mismatch:${keyword.id}`;
+        warnings.push(warning);
+        consensus.push({
+          ...computed,
+          warnings: [...new Set([...computed.warnings, warning])],
+        });
+      } else {
+        consensus.push(computed);
+      }
     }
     const allPoints = limited.flatMap((row) => row.points);
     return {
@@ -756,7 +859,10 @@ export class KeywordTrendService {
           ? {}
           : {
               earliestAt: allPoints.map((point) => point.at).sort()[0]!,
-              latestAt: allPoints.map((point) => point.at).sort().at(-1)!,
+              latestAt: allPoints
+                .map((point) => point.at)
+                .sort()
+                .at(-1)!,
             }),
       },
       warnings: [
@@ -790,12 +896,12 @@ export class KeywordTrendService {
     warnings: string[];
   } {
     const marketId = upperMarket(input.marketId) ?? input.marketId;
-    const inRange = createRangeFilter(input.from, input.to);
+    const range = normalizeRange(input.from, input.to);
     const keywords = this.deps.keywords.listKeywords(marketId);
     const keywordObservations = keywords.flatMap((keyword) =>
       this.deps.keywords
         .listObservations([keyword.id])
-        .filter((row) => inRange(row.observedAt))
+        .filter((row) => range.includes(row.observedAt))
         .flatMap((row) => {
           const value = row.searchVolume ?? row.trendIndex;
           return value === undefined || row.evidenceId === undefined
@@ -813,7 +919,7 @@ export class KeywordTrendService {
     const trendObservations = keywords.flatMap((keyword) =>
       this.deps.keywords
         .listTrends({ keywordIds: [keyword.id] })
-        .filter((row) => inRange(row.periodStart))
+        .filter((row) => range.includes(row.periodStart))
         .flatMap((row) =>
           row.evidenceId === undefined
             ? []
