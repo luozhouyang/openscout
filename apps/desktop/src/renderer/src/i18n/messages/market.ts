@@ -14,6 +14,7 @@ export const zh: Record<string, string> = {
   // `message` supplied by the backend.
   'warning.localCorpus': '刊登与卖家计数来自本地数据库中的已采集刊登，而非平台全量数据。',
   'warning.overview.noListings': '{market}尚无已采集的{currency}刊登，市场概览不可用。',
+  'warning.overview.legacyCurrencyFallback': '{count} 条刊登没有市场 ID，已按币种回退匹配。',
   'warning.overview.listingsWithoutPrice': '{count} 条刊登没有可用价格，已从平均价格中排除。',
   'warning.overview.listingsWithoutSeller': '{count} 条刊登没有卖家 ID，已从卖家计数中排除。',
   'warning.keywordsNotWired': '关键词存储尚未接入，关键词数为 0。',
@@ -24,6 +25,7 @@ export const zh: Record<string, string> = {
   'warning.overview.confidenceIsPriceCoverage':
     '置信度是拥有可用价格的已采集刊登占比，而非市场层面的确定性估计。',
   'warning.competition.noListings': '{market}尚无已采集的{currency}刊登，竞争分析不可用。',
+  'warning.competition.legacyCurrencyFallback': '{count} 条刊登没有市场 ID，已按币种回退匹配。',
   'warning.competition.listingsWithoutSeller':
     '{count} 条刊登没有卖家 ID，已从竞争对手数和卖家集中度中排除。',
   'warning.competition.nicheNotStored': '刊登未存储细分市场 ID；该分析覆盖此市场的全部已采集刊登。',
@@ -153,6 +155,8 @@ export const en: Record<string, string> = {
     'Listing and seller counts come from listings persisted in the local database, not platform-wide totals.',
   'warning.overview.noListings':
     'No persisted {currency} listings for {market}; the overview is unavailable.',
+  'warning.overview.legacyCurrencyFallback':
+    '{count} listing(s) have no market id and were matched by currency fallback.',
   'warning.overview.listingsWithoutPrice':
     '{count} listing(s) have no usable price and are excluded from averagePrice.',
   'warning.overview.listingsWithoutSeller':
@@ -167,6 +171,8 @@ export const en: Record<string, string> = {
     'confidence is the share of persisted listings with a usable price, not a market-level certainty estimate.',
   'warning.competition.noListings':
     'No persisted {currency} listings for {market}; competition is unavailable.',
+  'warning.competition.legacyCurrencyFallback':
+    '{count} listing(s) have no market id and were matched by currency fallback.',
   'warning.competition.listingsWithoutSeller':
     '{count} listing(s) have no seller id and are excluded from competitorCount and sellerConcentration.',
   'warning.competition.nicheNotStored':

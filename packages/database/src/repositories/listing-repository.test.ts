@@ -201,3 +201,27 @@ describe('ListingRepository.listSellerSummariesByProductIds', () => {
     expect(repository.listSellerSummariesByProductIds([])).toEqual([]);
   });
 });
+
+describe('ListingRepository.upsert marketId', () => {
+  it('keeps a tagged market when an untagged re-upsert arrives and lets a tag update it', () => {
+    const base = {
+      platformId: 'etsy',
+      externalId: 'ext-market',
+      url: 'https://www.etsy.com/listing/ext-market',
+      title: 'Market tagged listing',
+      imageUrls: [],
+      attributes: {},
+      firstSeenAt: '2026-12-01T00:00:00.000Z',
+      lastSeenAt: '2026-12-01T00:00:00.000Z',
+    };
+    const tagged = repository.upsert({ id: 'l-market', ...base, marketId: 'SG' });
+    expect(tagged).toMatchObject({ id: 'l-market', marketId: 'SG' });
+
+    const untagged = repository.upsert({ id: 'l-replacement', ...base });
+    expect(untagged).toMatchObject({ id: 'l-market', marketId: 'SG' });
+
+    const retagged = repository.upsert({ id: 'l-replacement', ...base, marketId: 'US' });
+    expect(retagged).toMatchObject({ id: 'l-market', marketId: 'US' });
+    expect(repository.findByPlatformExternalId('etsy', 'ext-market')?.marketId).toBe('US');
+  });
+});

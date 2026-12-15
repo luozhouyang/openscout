@@ -21,7 +21,11 @@ describe('market-scoped competition', () => {
       },
     });
     const registry = createToolRegistry(services);
-    const canada = (await registry.call('analyze_competition', { query: 'wall art', market: 'CA' }, {})) as {
+    const canada = (await registry.call(
+      'analyze_competition',
+      { query: 'wall art', market: 'CA' },
+      {},
+    )) as {
       status: string;
       listingCount: number;
       warnings?: string[];
@@ -30,9 +34,12 @@ describe('market-scoped competition', () => {
     // CA-tagged listings plus unmarked legacy CAD rows fall back by currency,
     // matching the desktop market handler; USD listings are not mixed in.
     expect(canada.listingCount).toBe(2);
-    expect(canada.warnings ?? []).toBeDefined();
     expect(canada.warnings?.join(' ')).toContain('currency fallback');
-    const germany = (await registry.call('analyze_competition', { query: 'wall art', market: 'DE' }, {})) as {
+    const germany = (await registry.call(
+      'analyze_competition',
+      { query: 'wall art', market: 'DE' },
+      {},
+    )) as {
       status: string;
       warnings: string[];
     };

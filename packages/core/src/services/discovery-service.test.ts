@@ -237,6 +237,43 @@ describe('DiscoveryService', () => {
     expect([...explicit.opportunities.values()][0]?.targetMarkets).toEqual(['SG']);
   });
 
+  it('canonicalizes listing and explicit market ids, collapsing aliases and ignoring unknown ids', () => {
+    const aliases = [
+      listing('l1', 'Botanical wall art print A', { productId: 'p1', marketId: 'uk' }),
+      listing('l2', 'Botanical wall art print B', { productId: 'p2', marketId: 'GB' }),
+    ];
+    const aliasHarness = harness({
+      listings: {
+        list: () => aliases,
+        findById: (id: string) => aliases.find((item) => item.id === id),
+      },
+    });
+    const aliasResult = aliasHarness.service.discover({});
+    expect(aliasResult.niches.length).toBeGreaterThan(0);
+    expect([...aliasHarness.opportunities.values()][0]?.targetMarkets).toEqual(['UK']);
+    expect([...aliasHarness.niches.values()][0]?.marketId).toBe('UK');
+
+    const mixed = [
+      listing('l1', 'Botanical wall art print A', { productId: 'p1', marketId: 'CA' }),
+      listing('l2', 'Botanical wall art print B', { productId: 'p2', marketId: 'XX' }),
+    ];
+    const mixedHarness = harness({
+      listings: {
+        list: () => mixed,
+        findById: (id: string) => mixed.find((item) => item.id === id),
+      },
+    });
+    const mixedResult = mixedHarness.service.discover({ marketId: 'sg' });
+    expect(mixedResult.niches.length).toBeGreaterThan(0);
+    expect([...mixedHarness.opportunities.values()][0]?.targetMarkets).toEqual(['SG', 'CA']);
+
+    const unknownExplicit = harness();
+    const unknownResult = unknownExplicit.service.discover({ query: 'wall art', marketId: 'ZZ' });
+    expect(unknownResult.niches.length).toBeGreaterThan(0);
+    expect([...unknownExplicit.opportunities.values()][0]?.targetMarkets).toEqual([]);
+    expect(unknownResult.scope.marketId).toBe('ZZ');
+  });
+
   it('keeps stable niche/opportunity ids across query changes and warns when listings are truncated', () => {
     const listings = [listing('l1', 'Ceramic mug blue'), listing('l2', 'Ceramic mug red')];
     const h = harness({ listings: { list: () => listings, findById: () => undefined } });
