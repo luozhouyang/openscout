@@ -294,8 +294,9 @@ describe('ResearchRunService', () => {
     const { service, repository, writes, artifacts } = createService();
     artifacts.push(staleArtifact());
     await service.finalize('r1', { allowInconclusive: true });
+    expect(writes[0]).toBeDefined();
     expect(repository.saveReport).toHaveBeenCalledWith(
-      expect.objectContaining({ document: writes[0]?.document }),
+      expect.objectContaining({ document: writes[0]!.document }),
     );
   });
 
