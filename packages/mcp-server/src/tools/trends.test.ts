@@ -52,7 +52,7 @@ function createFakeTrends(overrides: Partial<TrendServicePort> = {}): TrendServi
       sources: [],
       directions: [],
       consensus: {
-        keywordId: '',
+        keywordId: 'unknown',
         keyword: '',
         direction: 'unknown',
         agreement: 'insufficient_data',
@@ -199,12 +199,30 @@ describe('trend tools', () => {
   });
 
   it('returns persisted sources, directions and consensus without synthesizing values', async () => {
+    const observations: KeywordObservation[] = [
+      {
+        id: 'kwo-1',
+        keywordId: 'k1',
+        observedAt: '2026-01-01T00:00:00.000Z',
+        trendIndex: 40,
+        sourceId: 'manual',
+        evidenceId: 'ev-1',
+      },
+      {
+        id: 'kwo-2',
+        keywordId: 'k1',
+        observedAt: '2026-02-01T00:00:00.000Z',
+        trendIndex: 55,
+        sourceId: 'manual',
+        evidenceId: 'ev-2',
+      },
+    ];
     const services = createFakeServices({
       trends: {
         ...createFakeTrends(),
         getKeywordTrends: () => ({
           keyword: { id: 'k1', term: 'mug', normalizedTerm: 'mug', marketId: 'US' },
-          observations: [],
+          observations,
           trendPoints: [],
           sources: [
             {
@@ -243,14 +261,65 @@ describe('trend tools', () => {
     const registry = createToolRegistry(services);
     const result = (await registry.call('get_keyword_trends', { keyword: 'mug', market: 'US' }, {})) as {
       status: string;
+      evidenceIds: string[];
+      observations: KeywordObservation[];
       sources?: Array<{ sourceId: string }>;
       consensus?: { agreement: string };
     };
     expect(result.status).toBe('ok');
+    expect(result.evidenceIds).toEqual(['ev-1', 'ev-2']);
+    expect(result.observations).toEqual(observations);
     expect(result).toMatchObject({
       sources: [expect.objectContaining({ sourceId: 'manual' })],
       consensus: { agreement: 'insufficient_data' },
     });
+  });
+
+  it('returns insufficient_data for sources-only metadata without point evidence', async () => {
+    const sources = [
+      {
+        sourceId: 'manual',
+        sourceType: 'user_provided' as const,
+        unit: 'trendIndex' as const,
+        pointCount: 2,
+        earliest: '2026-01-01T00:00:00.000Z',
+        latest: '2026-02-01T00:00:00.000Z',
+      },
+    ];
+    const services = createFakeServices({
+      trends: createFakeTrends({
+        getKeywordTrends: () => ({
+          keyword: { id: 'k1', term: 'mug', normalizedTerm: 'mug', marketId: 'US' },
+          observations: [],
+          trendPoints: [],
+          sources,
+          directions: [],
+          consensus: {
+            keywordId: 'k1',
+            keyword: 'mug',
+            direction: 'unknown',
+            agreement: 'insufficient_data',
+            sourceCount: 0,
+            signals: [],
+            warnings: ['no persisted trend observations'],
+            evidenceIds: [],
+          },
+        }),
+      }),
+    });
+    const registry = createToolRegistry(services);
+
+    const result = (await registry.call('get_keyword_trends', { keyword: 'mug', market: 'US' }, {})) as {
+      status: string;
+      warnings: string[];
+      evidenceIds: string[];
+      sources: typeof sources;
+    };
+
+    expect(result.status).toBe('insufficient_data');
+    expect(result.warnings).toEqual(['no persisted trend observations for keyword']);
+    expect(result.evidenceIds).toEqual([]);
+    expect(result.sources).toEqual(sources);
   });
 
   it('returns insufficient_data when no persisted trend observations exist', async () => {
@@ -262,7 +331,7 @@ describe('trend tools', () => {
           sources: [],
           directions: [],
           consensus: {
-            keywordId: '',
+            keywordId: 'unknown',
             keyword: 'missing',
             direction: 'unknown',
             agreement: 'insufficient_data',

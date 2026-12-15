@@ -566,7 +566,7 @@ export function createFakeServices(overrides: Partial<FakeMcpServices> = {}): Fa
         sources: [],
         directions: [],
         consensus: {
-          keywordId: '',
+          keywordId: 'unknown',
           keyword: '',
           direction: 'unknown',
           agreement: 'insufficient_data',

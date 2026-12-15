@@ -155,7 +155,7 @@ export function trendTools(services: McpServices): McpToolDefinition[] {
             sources: [],
             directions: [],
             consensus: {
-              keywordId: '',
+              keywordId: 'unknown',
               keyword: input.keyword,
               direction: 'unknown' as const,
               agreement: 'insufficient_data' as const,
@@ -183,8 +183,7 @@ export function trendTools(services: McpServices): McpToolDefinition[] {
         });
         const observations = result.observations;
         const trendPoints = result.trendPoints;
-        const hasData =
-          observations.length > 0 || trendPoints.length > 0 || result.sources.length > 0;
+        const hasData = observations.length > 0 || trendPoints.length > 0;
         const output = {
           status: hasData ? ('ok' as const) : ('insufficient_data' as const),
           warnings: hasData ? [] : ['no persisted trend observations for keyword'],
