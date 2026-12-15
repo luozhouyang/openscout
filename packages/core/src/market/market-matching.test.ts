@@ -13,7 +13,11 @@ describe('market-matching', () => {
       currency: 'SGD',
     });
     expect(resolveMarketDefinition(' sg ')).toMatchObject({ id: 'SG', currency: 'SGD' });
-    expect(resolveMarketDefinition('UK')).toMatchObject({ id: 'UK', countryCode: 'GB', currency: 'GBP' });
+    expect(resolveMarketDefinition('UK')).toMatchObject({
+      id: 'UK',
+      countryCode: 'GB',
+      currency: 'GBP',
+    });
     expect(resolveMarketDefinition('')).toBeUndefined();
     expect(resolveMarketDefinition(undefined)).toBeUndefined();
     expect(resolveMarketDefinition('JP')).toBeUndefined();

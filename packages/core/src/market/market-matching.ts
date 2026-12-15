@@ -39,8 +39,9 @@ export function marketMatchesListing(
       : 'other';
   }
   const marketKey = market.id.trim().toUpperCase();
-  const aliases = marketKey === 'GB' || marketKey === 'UK'
-    ? ['GB', 'UK']
-    : [market.countryCode ?? market.id].map((value) => value.trim().toUpperCase());
+  const aliases =
+    marketKey === 'GB' || marketKey === 'UK'
+      ? ['GB', 'UK']
+      : [market.countryCode ?? market.id].map((value) => value.trim().toUpperCase());
   return aliases.includes(code) ? 'matched' : 'other';
 }
