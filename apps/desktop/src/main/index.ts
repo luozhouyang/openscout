@@ -452,6 +452,7 @@ async function bootstrap(): Promise<void> {
     trends: {
       getKeywordTrends: (input) => container.core.keywordTrendService.getKeywordTrends(input),
       getSeasonality: (input) => container.core.keywordTrendService.getSeasonality(input),
+      listSources: () => container.core.keywordTrendService.listSources(),
     },
     social: {
       posts: container.core.repositories.socialPosts,

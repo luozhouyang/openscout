@@ -45,13 +45,30 @@ const seasonalityResult: SeasonalityResult = {
 
 function createFakeTrends(overrides: Partial<TrendServicePort> = {}): TrendServicePort {
   return {
-    getKeywordTrends: () => ({ keyword, observations: [observation], trendPoints: [trendPoint] }),
+    getKeywordTrends: () => ({
+      keyword,
+      observations: [observation],
+      trendPoints: [trendPoint],
+      sources: [],
+      directions: [],
+      consensus: {
+        keywordId: '',
+        keyword: '',
+        direction: 'unknown',
+        agreement: 'insufficient_data',
+        sourceCount: 0,
+        signals: [],
+        warnings: ['no persisted trend observations'],
+        evidenceIds: [],
+      },
+    }),
     getSeasonality: () => ({
       status: 'ok',
       result: seasonalityResult,
       warnings: [],
       evidenceIds: ['ev-1'],
     }),
+    listSources: () => [],
     ...overrides,
   };
 }
@@ -181,10 +198,80 @@ describe('trend tools', () => {
     expect(services.runs.artifacts[0]?.kind).toBe('trend');
   });
 
+  it('returns persisted sources, directions and consensus without synthesizing values', async () => {
+    const services = createFakeServices({
+      trends: {
+        ...createFakeTrends(),
+        getKeywordTrends: () => ({
+          keyword: { id: 'k1', term: 'mug', normalizedTerm: 'mug', marketId: 'US' },
+          observations: [],
+          trendPoints: [],
+          sources: [
+            {
+              sourceId: 'manual',
+              sourceType: 'user_provided',
+              unit: 'trendIndex',
+              pointCount: 2,
+              earliest: '2026-01-01T00:00:00.000Z',
+              latest: '2026-02-01T00:00:00.000Z',
+            },
+          ],
+          directions: [
+            {
+              sourceId: 'manual',
+              sourceType: 'user_provided',
+              unit: 'trendIndex',
+              direction: 'rising',
+              pointCount: 2,
+              latestAt: '2026-02-01T00:00:00.000Z',
+              evidenceIds: ['ev-1', 'ev-2'],
+            },
+          ],
+          consensus: {
+            keywordId: 'k1',
+            keyword: 'mug',
+            direction: 'unknown',
+            agreement: 'insufficient_data',
+            sourceCount: 1,
+            signals: [],
+            warnings: ['insufficient_directional_sources'],
+            evidenceIds: ['ev-1', 'ev-2'],
+          },
+        }),
+      },
+    });
+    const registry = createToolRegistry(services);
+    const result = (await registry.call('get_keyword_trends', { keyword: 'mug', market: 'US' }, {})) as {
+      status: string;
+      sources?: Array<{ sourceId: string }>;
+      consensus?: { agreement: string };
+    };
+    expect(result.status).toBe('ok');
+    expect(result).toMatchObject({
+      sources: [expect.objectContaining({ sourceId: 'manual' })],
+      consensus: { agreement: 'insufficient_data' },
+    });
+  });
+
   it('returns insufficient_data when no persisted trend observations exist', async () => {
     const services = createFakeServices({
       trends: createFakeTrends({
-        getKeywordTrends: () => ({ observations: [], trendPoints: [] }),
+        getKeywordTrends: () => ({
+          observations: [],
+          trendPoints: [],
+          sources: [],
+          directions: [],
+          consensus: {
+            keywordId: '',
+            keyword: 'missing',
+            direction: 'unknown',
+            agreement: 'insufficient_data',
+            sourceCount: 0,
+            signals: [],
+            warnings: ['no persisted trend observations'],
+            evidenceIds: [],
+          },
+        }),
       }),
     });
     const registry = createToolRegistry(services);

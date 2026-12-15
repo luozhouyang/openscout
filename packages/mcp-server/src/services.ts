@@ -24,7 +24,9 @@ import type {
   SocialSignalSubjectType,
   Supplier,
   SupplierQuote,
+  TrendConsensus,
   TrendObservation,
+  TrendSourceDescriptor,
 } from '@product-scout/contracts';
 import type {
   AddOpportunityEvidenceInput,
@@ -305,13 +307,33 @@ export interface TrendServicePort {
     keyword?: Keyword;
     observations: KeywordObservation[];
     trendPoints: TrendObservation[];
+    sources: Array<{
+      sourceId: string;
+      sourceType?: 'third_party' | 'user_provided' | undefined;
+      unit: 'searchVolume' | 'trendIndex';
+      pointCount: number;
+      earliest: string;
+      latest: string;
+    }>;
+    directions: Array<{
+      sourceId: string;
+      sourceType?: 'third_party' | 'user_provided' | undefined;
+      unit: 'searchVolume' | 'trendIndex';
+      direction: 'rising' | 'stable' | 'declining' | 'unknown';
+      pointCount: number;
+      latestAt: string;
+      evidenceIds: string[];
+    }>;
+    consensus: TrendConsensus;
   };
   getSeasonality(input: {
     keyword: string;
     marketId?: string;
     from?: string;
     to?: string;
+    sourceId?: string;
   }): SeasonalityReport;
+  listSources(): TrendSourceDescriptor[];
 }
 
 export interface McpServices {

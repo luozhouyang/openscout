@@ -132,6 +132,9 @@ export function trendTools(services: McpServices): McpToolDefinition[] {
         keyword: analysisSchema.optional(),
         observations: z.array(analysisSchema),
         trendPoints: z.array(analysisSchema),
+        sources: z.array(analysisSchema),
+        directions: z.array(analysisSchema),
+        consensus: analysisSchema,
       }),
       handler: async (input) => {
         const scope = {
@@ -149,6 +152,18 @@ export function trendTools(services: McpServices): McpToolDefinition[] {
             ]),
             observations: [],
             trendPoints: [],
+            sources: [],
+            directions: [],
+            consensus: {
+              keywordId: '',
+              keyword: input.keyword,
+              direction: 'unknown' as const,
+              agreement: 'insufficient_data' as const,
+              sourceCount: 0,
+              signals: [],
+              warnings: ['keyword trend observation store is not exposed as an MCP application service'],
+              evidenceIds: [],
+            },
           };
           await recordArtifact(
             services,
@@ -168,7 +183,8 @@ export function trendTools(services: McpServices): McpToolDefinition[] {
         });
         const observations = result.observations;
         const trendPoints = result.trendPoints;
-        const hasData = observations.length > 0 || trendPoints.length > 0;
+        const hasData =
+          observations.length > 0 || trendPoints.length > 0 || result.sources.length > 0;
         const output = {
           status: hasData ? ('ok' as const) : ('insufficient_data' as const),
           warnings: hasData ? [] : ['no persisted trend observations for keyword'],
@@ -179,6 +195,9 @@ export function trendTools(services: McpServices): McpToolDefinition[] {
           ...(result.keyword === undefined ? {} : { keyword: result.keyword }),
           observations,
           trendPoints,
+          sources: result.sources,
+          directions: result.directions,
+          consensus: result.consensus,
         };
         await recordArtifact(
           services,

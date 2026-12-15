@@ -560,12 +560,28 @@ export function createFakeServices(overrides: Partial<FakeMcpServices> = {}): Fa
       findProductIdByOpportunity: () => 'p1',
     },
     trends: {
-      getKeywordTrends: () => ({ observations: [], trendPoints: [] }),
+      getKeywordTrends: () => ({
+        observations: [],
+        trendPoints: [],
+        sources: [],
+        directions: [],
+        consensus: {
+          keywordId: '',
+          keyword: '',
+          direction: 'unknown',
+          agreement: 'insufficient_data',
+          sourceCount: 0,
+          signals: [],
+          warnings: ['no persisted trend observations'],
+          evidenceIds: [],
+        },
+      }),
       getSeasonality: () => ({
         status: 'insufficient_data',
         warnings: ['no persisted observations'],
         evidenceIds: [],
       }),
+      listSources: () => [],
     },
     entry: {
       getEntryStrategy: async () => ({
