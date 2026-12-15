@@ -39,7 +39,9 @@ describe('research review', () => {
       ...base,
       artifacts: [artifact({ status: 'stale' }), artifact({ id: 'a2', evidenceIds: [] })],
     });
-    expect(report.findings.map((f) => f.code)).toEqual(['stale_artifact', 'unsupported_claim']);
+    expect(
+      report.findings.filter((f) => f.code !== 'missing_question_artifact').map((f) => f.code),
+    ).toEqual(['stale_artifact', 'unsupported_claim']);
   });
 
   it('flags a contradiction between a note and the data', () => {
@@ -179,6 +181,34 @@ describe('research review', () => {
       objective: 'wall art profit',
     });
     expect(findings.map((f) => f.code)).toEqual(['stale_artifact', 'contradiction']);
+  });
+
+  it('blocks conclusive publish when a six-question artifact has empty output', () => {
+    const artifacts = [artifact(), artifact({ id: 'a2', kind: 'profit', output: undefined })];
+    const refused = checkPublishable({ ...base, artifacts, allowInconclusive: false });
+    expect(refused.ok).toBe(false);
+    if (!refused.ok) {
+      expect(refused.findings).toContainEqual(
+        expect.objectContaining({ code: 'empty_artifact', severity: 'error', artifactId: 'a2' }),
+      );
+    }
+    const allowed = checkPublishable({ ...base, artifacts, allowInconclusive: true });
+    expect(allowed.ok).toBe(true);
+    if (allowed.ok) {
+      expect(allowed.findings).toContainEqual(expect.objectContaining({ code: 'empty_artifact' }));
+    }
+  });
+
+  it('warns about missing six-question artifacts without blocking conclusive publish', () => {
+    const report = reviewRun(base);
+    const missing = report.findings.filter((f) => f.code === 'missing_question_artifact');
+    expect(missing.map((f) => f.message).join(' ')).toContain('customer');
+    expect(missing.every((f) => f.severity === 'warning')).toBe(true);
+    const check = checkPublishable({ ...base, allowInconclusive: false });
+    expect(check.ok).toBe(true);
+    if (check.ok) {
+      expect(check.findings.some((f) => f.code === 'missing_question_artifact')).toBe(false);
+    }
   });
 
   it('uses the injected clock for checkedAt', () => {
