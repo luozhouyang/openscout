@@ -200,6 +200,95 @@ function resolveSpanWindow(
   return { fromMs, toMs };
 }
 
+interface ConsensusSeriesInput {
+  sourceId: string;
+  sourceType?: TrendSourceType | undefined;
+  unit: 'searchVolume' | 'trendIndex';
+  points: readonly {
+    at: string;
+    value: number;
+    evidenceIds?: readonly string[] | undefined;
+  }[];
+}
+
+interface KeywordConsensusResult {
+  signals: TrendConsensusSignal[];
+  consensus: TrendConsensus;
+  coverageMismatch: boolean;
+}
+
+function buildKeywordConsensus(input: {
+  keywordId: string;
+  keyword: string;
+  rows: readonly ConsensusSeriesInput[];
+  range: NormalizedRange;
+}): KeywordConsensusResult {
+  const spans = input.rows.map((row) => {
+    const dates = row.points.map((point) => point.at).sort();
+    return { earliest: dates[0]!, latest: dates.at(-1)! };
+  });
+  const common = intersectWindow(resolveSpanWindow(spans), input.range);
+  const coveredRows: Array<{
+    row: ConsensusSeriesInput;
+    points: Array<ConsensusSeriesInput['points'][number]>;
+    sourceLatest: string;
+  }> = [];
+  for (const row of input.rows) {
+    const sourceLatest = row.points
+      .map((point) => point.at)
+      .sort()
+      .at(-1);
+    if (sourceLatest === undefined) continue;
+    const points =
+      common === undefined
+        ? []
+        : row.points.filter((point) => {
+            const timestamp = Date.parse(point.at);
+            return timestamp >= common.fromMs && timestamp <= common.toMs;
+          });
+    coveredRows.push({ row, points, sourceLatest });
+  }
+  const coverageMismatch =
+    coveredRows.length > 1 &&
+    (common === undefined ||
+      common.fromMs === common.toMs ||
+      coveredRows.some((entry) => entry.points.length < 2));
+  const signals: TrendConsensusSignal[] = coveredRows.map(({ row, points, sourceLatest }) => ({
+    sourceId: row.sourceId,
+    ...(row.sourceType === undefined ? {} : { sourceType: row.sourceType }),
+    unit: row.unit,
+    direction: directionFromPoints(points.map((point) => ({ at: point.at, value: point.value }))),
+    pointCount: points.length,
+    latestAt:
+      points
+        .map((point) => point.at)
+        .sort((left, right) => left.localeCompare(right))
+        .at(-1) ?? sourceLatest,
+    evidenceIds: [
+      ...new Set(
+        points.flatMap((point) => (point.evidenceIds === undefined ? [] : [...point.evidenceIds])),
+      ),
+    ],
+  }));
+  const computed = computeTrendConsensus({
+    keywordId: input.keywordId,
+    keyword: input.keyword,
+    signals,
+  });
+  if (!coverageMismatch) {
+    return { signals, consensus: computed, coverageMismatch };
+  }
+  const warning = `coverage_mismatch:${input.keywordId}`;
+  return {
+    signals,
+    consensus: {
+      ...computed,
+      warnings: [...new Set([...computed.warnings, warning])],
+    },
+    coverageMismatch,
+  };
+}
+
 export class KeywordTrendService {
   private readonly now: () => string;
 
@@ -513,7 +602,6 @@ export class KeywordTrendService {
       ...(input.from === undefined ? {} : { from: input.from }),
       ...(input.to === undefined ? {} : { to: input.to }),
     });
-    const signals: TrendConsensusSignal[] = [];
     const groups = new Map<string, TrendAnalysisPoint[]>();
     for (const point of series) {
       const units: Array<'searchVolume' | 'trendIndex'> = [
@@ -525,46 +613,34 @@ export class KeywordTrendService {
         groups.set(key, [...(groups.get(key) ?? []), point]);
       }
     }
+    const consensusRows: ConsensusSeriesInput[] = [];
+    const sources: KeywordTrendReadResult['sources'] = [];
     for (const [key, rows] of groups) {
       const [sourceId, unit] = key.split('\u0000') as [string, 'searchVolume' | 'trendIndex'];
-      const values = rows.flatMap((row) => {
+      const points = rows.flatMap((row) => {
         const value = unit === 'searchVolume' ? row.searchVolume : row.trendIndex;
-        return value === undefined ? [] : [{ at: row.observedAt, value }];
+        return value === undefined
+          ? []
+          : [{ at: row.observedAt, value, evidenceIds: row.evidenceIds }];
       });
-      if (values.length === 0) continue;
-      const latest = values[values.length - 1]!;
-      signals.push({
+      if (points.length === 0) continue;
+      const sourceType = rows[0]!.sourceType;
+      consensusRows.push({ sourceId, sourceType, unit, points });
+      const dates = points.map((point) => point.at).sort();
+      sources.push({
         sourceId,
-        sourceType: rows[0]!.sourceType,
+        sourceType,
         unit,
-        direction: directionFromPoints(values),
-        pointCount: values.length,
-        latestAt: latest.at,
-        evidenceIds: [...new Set(rows.flatMap((row) => row.evidenceIds))],
+        pointCount: points.length,
+        earliest: dates[0]!,
+        latest: dates.at(-1)!,
       });
     }
-    const consensus = computeTrendConsensus({
+    const { signals, consensus } = buildKeywordConsensus({
       keywordId: keyword.id,
       keyword: keyword.term,
-      signals,
-    });
-    const sources = signals.map((signal) => {
-      const rows = series.filter(
-        (row) =>
-          row.sourceId === signal.sourceId &&
-          (signal.unit === 'searchVolume'
-            ? row.searchVolume !== undefined
-            : row.trendIndex !== undefined),
-      );
-      const dates = rows.map((row) => row.observedAt).sort();
-      return {
-        sourceId: signal.sourceId,
-        ...(signal.sourceType === undefined ? {} : { sourceType: signal.sourceType }),
-        unit: signal.unit,
-        pointCount: signal.pointCount,
-        earliest: dates[0] ?? signal.latestAt,
-        latest: dates.at(-1) ?? signal.latestAt,
-      };
+      rows: consensusRows,
+      range,
     });
     return { keyword, observations, trendPoints, sources, directions: signals, consensus };
   }
@@ -776,73 +852,23 @@ export class KeywordTrendService {
     for (const keyword of keywords) {
       const rows = limited.filter((row) => row.keywordId === keyword.id);
       if (rows.length === 0) continue;
-      const spans = rows.map((row) => ({
-        earliest: row.points.map((point) => point.at).sort()[0]!,
-        latest: row.points
-          .map((point) => point.at)
-          .sort()
-          .at(-1)!,
-      }));
-      const common = intersectWindow(resolveSpanWindow(spans), range);
-      const coveredRows: Array<{
-        row: (typeof rows)[number];
-        points: Array<(typeof rows)[number]['points'][number]>;
-        sourceLatest: string;
-      }> = [];
-      for (const row of rows) {
-        const sourceLatest = row.points
-          .map((point) => point.at)
-          .sort()
-          .at(-1);
-        if (sourceLatest === undefined) continue;
-        const points =
-          common === undefined
-            ? []
-            : row.points.filter((point) => {
-                const timestamp = Date.parse(point.at);
-                return timestamp >= common.fromMs && timestamp <= common.toMs;
-              });
-        coveredRows.push({ row, points, sourceLatest });
-      }
-      const coverageMismatch =
-        coveredRows.length > 1 &&
-        (common === undefined ||
-          common.fromMs === common.toMs ||
-          coveredRows.some((entry) => entry.points.length < 2));
-      const signals: TrendConsensusSignal[] = coveredRows.map(({ row, points, sourceLatest }) => ({
-        sourceId: row.sourceId,
-        sourceType: row.sourceType,
-        unit: row.unit,
-        direction: directionFromPoints(
-          points.map((point) => ({ at: point.at, value: point.value })),
-        ),
-        pointCount: points.length,
-        latestAt:
-          points
-            .map((point) => point.at)
-            .sort((left, right) => left.localeCompare(right))
-            .at(-1) ?? sourceLatest,
-        evidenceIds: [
-          ...new Set(
-            points.flatMap((point) => (point.evidenceId === undefined ? [] : [point.evidenceId])),
-          ),
-        ],
-      }));
-      const computed = computeTrendConsensus({
+      const result = buildKeywordConsensus({
         keywordId: keyword.id,
         keyword: keyword.term,
-        signals,
+        rows: rows.map((row) => ({
+          sourceId: row.sourceId,
+          sourceType: row.sourceType,
+          unit: row.unit,
+          points: row.points.map((point) => ({
+            at: point.at,
+            value: point.value,
+            evidenceIds: point.evidenceId === undefined ? [] : [point.evidenceId],
+          })),
+        })),
+        range,
       });
-      if (coverageMismatch) {
-        const warning = `coverage_mismatch:${keyword.id}`;
-        warnings.push(warning);
-        consensus.push({
-          ...computed,
-          warnings: [...new Set([...computed.warnings, warning])],
-        });
-      } else {
-        consensus.push(computed);
-      }
+      if (result.coverageMismatch) warnings.push(`coverage_mismatch:${keyword.id}`);
+      consensus.push(result.consensus);
     }
     const allPoints = limited.flatMap((row) => row.points);
     return {

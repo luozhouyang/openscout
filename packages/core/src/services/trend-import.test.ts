@@ -110,6 +110,34 @@ describe('parseTrendImport', () => {
     ]);
   });
 
+  it('keeps valid JSON points when another point in the same series is invalid', () => {
+    const parsed = parseTrendImport({
+      format: 'json',
+      source: SOURCE,
+      content: JSON.stringify({
+        version: 1,
+        series: [
+          {
+            kind: 'keyword',
+            keyword: 'Mug',
+            marketId: 'us',
+            points: [
+              { observedAt: '2026-01-01T00:00:00.000Z', searchVolume: 120 },
+              { observedAt: '2026-01-02T00:00:00.000Z' },
+            ],
+          },
+        ],
+      }),
+    });
+    expect(parsed.series).toHaveLength(1);
+    expect(parsed.series[0]?.points).toHaveLength(1);
+    expect(parsed.series[0]?.points[0]).toMatchObject({
+      observedAt: '2026-01-01T00:00:00.000Z',
+      searchVolume: 120,
+    });
+    expect(parsed.errors).toEqual([expect.objectContaining({ seriesIndex: 0, field: 'points.1' })]);
+  });
+
   it('throws INVALID_INPUT for an empty JSON series', () => {
     expect(() =>
       parseTrendImport({

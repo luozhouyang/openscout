@@ -2,7 +2,6 @@ import {
   TrendImportKeywordPointSchema,
   TrendImportPeriodPointSchema,
   TrendImportRequestSchema,
-  TrendImportSeriesSchema,
   type TrendImportError,
   type TrendImportRequest,
   type TrendImportSeries,
@@ -30,6 +29,55 @@ type PeriodPoint = {
 };
 
 const MAX_POINTS = 20_000;
+
+type SeriesEnvelope = {
+  kind: 'keyword' | 'period';
+  keyword: string;
+  marketId?: string;
+  points: unknown[];
+};
+
+type SeriesEnvelopeResult =
+  | { ok: true; value: SeriesEnvelope }
+  | { ok: false; field: string; message: string };
+
+function parseSeriesEnvelope(raw: unknown): SeriesEnvelopeResult {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    return { ok: false, field: 'series', message: 'invalid series' };
+  }
+  const record = raw as Record<string, unknown>;
+  const kind = record['kind'];
+  if (kind !== 'keyword' && kind !== 'period') {
+    return { ok: false, field: 'kind', message: 'kind must be keyword or period' };
+  }
+  const keywordRaw = record['keyword'];
+  const keyword = typeof keywordRaw === 'string' ? keywordRaw.trim() : '';
+  if (keyword.length === 0 || keyword.length > 200) {
+    return { ok: false, field: 'keyword', message: 'keyword must be 1-200 characters' };
+  }
+  const marketRaw = record['marketId'];
+  let marketId: string | undefined;
+  if (marketRaw !== undefined) {
+    const trimmed = typeof marketRaw === 'string' ? marketRaw.trim() : '';
+    if (trimmed.length === 0 || trimmed.length > 16) {
+      return { ok: false, field: 'marketId', message: 'marketId must be 1-16 characters' };
+    }
+    marketId = trimmed;
+  }
+  const points = record['points'];
+  if (!Array.isArray(points) || points.length === 0) {
+    return { ok: false, field: 'points', message: 'points must be a non-empty array' };
+  }
+  return {
+    ok: true,
+    value: {
+      kind,
+      keyword,
+      ...(marketId === undefined ? {} : { marketId }),
+      points,
+    },
+  };
+}
 
 function invalid(message: string): AppError {
   return new AppError('INVALID_INPUT', message);
@@ -200,20 +248,21 @@ export function parseTrendImport(raw: unknown): ParsedTrendImport {
     let totalPoints = 0;
     for (let seriesIndex = 0; seriesIndex < root['series'].length; seriesIndex += 1) {
       const rawSeries = root['series'][seriesIndex];
-      const result = TrendImportSeriesSchema.safeParse(rawSeries);
-      if (!result.success) {
+      const envelope = parseSeriesEnvelope(rawSeries);
+      if (!envelope.ok) {
         errors.push({
           seriesIndex,
-          field: String(result.error.issues[0]?.path.join('.') ?? 'series'),
-          message: result.error.issues[0]?.message ?? 'invalid series',
+          field: envelope.field,
+          message: envelope.message,
         });
         continue;
       }
-      const marketId = normalizeMarketId(result.data.marketId);
+      const seriesInput = envelope.value;
+      const marketId = normalizeMarketId(seriesInput.marketId);
       const validPoints: Array<KeywordPoint | PeriodPoint> = [];
-      for (let pointIndex = 0; pointIndex < result.data.points.length; pointIndex += 1) {
-        const point = result.data.points[pointIndex]!;
-        if (result.data.kind === 'keyword') {
+      for (let pointIndex = 0; pointIndex < seriesInput.points.length; pointIndex += 1) {
+        const point = seriesInput.points[pointIndex];
+        if (seriesInput.kind === 'keyword') {
           const checked = TrendImportKeywordPointSchema.safeParse(point);
           if (checked.success) {
             const observedAt = normalizeDate(checked.data.observedAt);
@@ -264,7 +313,8 @@ export function parseTrendImport(raw: unknown): ParsedTrendImport {
       }
       if (validPoints.length === 0) continue;
       series.push({
-        ...result.data,
+        kind: seriesInput.kind,
+        keyword: seriesInput.keyword,
         ...(marketId === undefined ? {} : { marketId }),
         points: validPoints,
       } as TrendImportSeries);

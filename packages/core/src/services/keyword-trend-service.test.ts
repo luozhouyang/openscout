@@ -167,6 +167,31 @@ describe('KeywordTrendService', () => {
     expect(result.errors).toEqual([expect.objectContaining({ row: 3 })]);
   });
 
+  it('imports JSON with partial point errors and keeps valid points', () => {
+    const { service } = createHarness();
+    const result = service.importDocument({
+      format: 'json',
+      source: { id: 'manual', type: 'user_provided' },
+      content: JSON.stringify({
+        version: 1,
+        series: [
+          {
+            kind: 'keyword',
+            keyword: 'mug',
+            marketId: 'US',
+            points: [
+              { observedAt: '2026-01-01T00:00:00.000Z', searchVolume: 120 },
+              { observedAt: '2026-01-02T00:00:00.000Z' },
+            ],
+          },
+        ],
+      }),
+    });
+    expect(result.status).toBe('partial');
+    expect(result.keywordObservations.inserted).toBe(1);
+    expect(result.errors).toEqual([expect.objectContaining({ seriesIndex: 0, field: 'points.1' })]);
+  });
+
   it('deduplicates analysis series and rejects mixed-source seasonality', () => {
     const { service } = createHarness();
     service.recordKeywordSeries({
@@ -386,6 +411,118 @@ describe('KeywordTrendService', () => {
       latestAt: '2026-03-01T00:00:00.000Z',
     });
     expect(srcA.latestAt.startsWith('1970-')).toBe(false);
+  });
+
+  it('rejects keyword trends consensus across disjoint source windows', () => {
+    const { service } = createHarness();
+    service.recordTrendSeries({
+      keyword: 'mug',
+      marketId: 'US',
+      sourceId: 'src-a',
+      sourceType: 'third_party',
+      points: [
+        {
+          periodStart: '2026-01-01T00:00:00.000Z',
+          periodEnd: '2026-01-07T00:00:00.000Z',
+          value: 40,
+        },
+        {
+          periodStart: '2026-01-08T00:00:00.000Z',
+          periodEnd: '2026-01-14T00:00:00.000Z',
+          value: 80,
+        },
+      ],
+    });
+    service.recordTrendSeries({
+      keyword: 'mug',
+      marketId: 'US',
+      sourceId: 'src-b',
+      sourceType: 'third_party',
+      points: [
+        {
+          periodStart: '2026-03-01T00:00:00.000Z',
+          periodEnd: '2026-03-07T00:00:00.000Z',
+          value: 40,
+        },
+        {
+          periodStart: '2026-03-08T00:00:00.000Z',
+          periodEnd: '2026-03-14T00:00:00.000Z',
+          value: 80,
+        },
+      ],
+    });
+    const result = service.getKeywordTrends({ keyword: 'mug', marketId: 'US' });
+    expect(result.consensus).toMatchObject({
+      direction: 'unknown',
+      agreement: 'insufficient_data',
+    });
+    expect(result.consensus.warnings).toContain(`coverage_mismatch:${result.keyword!.id}`);
+    expect(result.directions).toHaveLength(2);
+    expect(result.directions.every((signal) => signal.direction === 'unknown')).toBe(true);
+    expect(result.directions.every((signal) => signal.pointCount === 0)).toBe(true);
+    expect(result.sources.map((source) => source.pointCount)).toEqual([2, 2]);
+    expect(result.sources.map((source) => source.earliest).sort()).toEqual([
+      '2026-01-01T00:00:00.000Z',
+      '2026-03-01T00:00:00.000Z',
+    ]);
+    expect(result.sources.map((source) => source.latest).sort()).toEqual([
+      '2026-01-08T00:00:00.000Z',
+      '2026-03-08T00:00:00.000Z',
+    ]);
+  });
+
+  it('warns when a keyword trends source has fewer than two points in the common window', () => {
+    const { service } = createHarness();
+    service.recordTrendSeries({
+      keyword: 'mug',
+      marketId: 'US',
+      sourceId: 'src-a',
+      sourceType: 'third_party',
+      points: [
+        {
+          periodStart: '2026-01-01T00:00:00.000Z',
+          periodEnd: '2026-01-07T00:00:00.000Z',
+          value: 40,
+        },
+        {
+          periodStart: '2026-01-15T00:00:00.000Z',
+          periodEnd: '2026-01-21T00:00:00.000Z',
+          value: 60,
+        },
+        {
+          periodStart: '2026-03-01T00:00:00.000Z',
+          periodEnd: '2026-03-07T00:00:00.000Z',
+          value: 80,
+        },
+      ],
+    });
+    service.recordTrendSeries({
+      keyword: 'mug',
+      marketId: 'US',
+      sourceId: 'src-b',
+      sourceType: 'third_party',
+      points: [
+        {
+          periodStart: '2026-02-01T00:00:00.000Z',
+          periodEnd: '2026-02-07T00:00:00.000Z',
+          value: 40,
+        },
+        {
+          periodStart: '2026-03-01T00:00:00.000Z',
+          periodEnd: '2026-03-07T00:00:00.000Z',
+          value: 80,
+        },
+      ],
+    });
+    const result = service.getKeywordTrends({ keyword: 'mug', marketId: 'US' });
+    expect(result.consensus.agreement).toBe('insufficient_data');
+    expect(result.consensus.warnings).toContain(`coverage_mismatch:${result.keyword!.id}`);
+    const srcA = result.directions.find((signal) => signal.sourceId === 'src-a')!;
+    expect(srcA).toMatchObject({
+      direction: 'unknown',
+      pointCount: 1,
+      latestAt: '2026-03-01T00:00:00.000Z',
+    });
   });
 
   it('applies date-only range bounds consistently to analysis series and market view', () => {
