@@ -1843,4 +1843,430 @@ describe('CollectionService', () => {
       expect(rows.count).toBe(0);
     });
   });
+
+  it('resumes a paused task whose platform step was blocked and clears attention on retry', async () => {
+    let temuAttempts = 0;
+    const sends: CollectionTransportRequest[] = [];
+    const sendTask = vi.fn(async (request: CollectionTransportRequest) => {
+      sends.push(request);
+      if (request.platform === 'temu') {
+        temuAttempts += 1;
+        if (temuAttempts === 1) {
+          throw new AppError('CAPTCHA', 'Solve the captcha');
+        }
+      }
+      return { taskId: request.taskId ?? 'ext', chunkCount: 0 };
+    });
+    const controlled = new CollectionService({
+      database: handle,
+      transport: { sendTask },
+      now: () => new Date(NOW),
+      createId: createIds('pause-blocked'),
+    });
+    const task = await controlled.createTask({ goal: 'wall art', platforms: ['etsy', 'temu'] });
+
+    await controlled.start(task.id);
+    await controlled.whenIdle(task.id);
+    expect(controlled.status(task.id)?.status).toBe('blocked');
+    expect(
+      controlled.steps(task.id).find((step) => step.name === 'collect_marketplace:etsy'),
+    ).toMatchObject({ status: 'completed' });
+
+    await controlled.pause(task.id);
+    expect(controlled.status(task.id)?.status).toBe('paused');
+
+    const resumed = await controlled.resume(task.id);
+    expect(resumed.status).toBe('running');
+    await controlled.whenIdle(task.id);
+
+    expect(sends).toHaveLength(3);
+    expect(sends.at(-1)).toMatchObject({
+      platform: 'temu',
+      mode: 'resume',
+      clearAttention: true,
+    });
+    expect(sends.at(-1)?.rerun).toBeUndefined();
+    expect(controlled.status(task.id)?.status).toBe('completed');
+    const temu = controlled
+      .steps(task.id)
+      .find((step) => step.name === 'collect_marketplace:temu');
+    expect(temu).toMatchObject({ status: 'completed' });
+    expect(temu?.error).toBeUndefined();
+    expect(temu?.errorCode).toBeUndefined();
+    expect(temu?.failure).toBeUndefined();
+  });
+
+  it('resumes a paused task whose platform step was waiting for retry', async () => {
+    let attempts = 0;
+    const sends: CollectionTransportRequest[] = [];
+    const sendTask = vi.fn(async (request: CollectionTransportRequest) => {
+      sends.push(request);
+      attempts += 1;
+      if (attempts === 1) {
+        throw new AppError('RATE_LIMITED', 'Slow down', {
+          context: { retryAfterMs: 60_000 },
+        });
+      }
+      return { taskId: request.taskId ?? 'ext', chunkCount: 0 };
+    });
+    const controlled = new CollectionService({
+      database: handle,
+      transport: { sendTask },
+      now: () => new Date(NOW),
+      createId: createIds('pause-retry'),
+    });
+    const task = await controlled.createTask({ goal: 'wall art', platforms: ['etsy'] });
+
+    await controlled.start(task.id);
+    await controlled.whenIdle(task.id);
+    expect(controlled.status(task.id)?.status).toBe('retry_scheduled');
+
+    await controlled.pause(task.id);
+    expect(controlled.status(task.id)?.status).toBe('paused');
+
+    const resumed = await controlled.resume(task.id);
+    expect(resumed.status).toBe('running');
+    await controlled.whenIdle(task.id);
+
+    expect(sends).toHaveLength(2);
+    expect(sends[1]).toMatchObject({ platform: 'etsy', mode: 'resume' });
+    expect(sends[1]?.rerun).toBeUndefined();
+    expect(controlled.status(task.id)?.status).toBe('completed');
+    const step = controlled
+      .steps(task.id)
+      .find((candidate) => candidate.name === 'collect_marketplace:etsy');
+    expect(step).toMatchObject({ status: 'completed' });
+    expect(step?.error).toBeUndefined();
+    expect(step?.errorCode).toBeUndefined();
+    expect(step?.failure).toBeUndefined();
+  });
+
+  it('start resets a parked blocked or retry_scheduled task before dispatching', async () => {
+    const sends: CollectionTransportRequest[] = [];
+    const sendTask = vi.fn(async (request: CollectionTransportRequest) => {
+      sends.push(request);
+      return { taskId: request.taskId ?? 'ext', chunkCount: 0 };
+    });
+    const parked = new CollectionService({
+      database: handle,
+      transport: { sendTask },
+      now: () => new Date(NOW),
+      createId: createIds('start-parked'),
+    });
+    const blocked = await parked.createTask({ goal: 'wall art', platforms: ['etsy'] });
+    parked.handleFailure(`${blocked.id}::etsy`, {
+      code: 'CAPTCHA',
+      kind: 'needs_user',
+      message: 'Solve the captcha',
+      stage: 'collect',
+      retryable: false,
+      attempt: 1,
+      platform: 'etsy',
+    });
+    expect(parked.status(blocked.id)?.status).toBe('blocked');
+
+    await parked.start(blocked.id);
+    await parked.whenIdle(blocked.id);
+    expect(sends).toHaveLength(1);
+    expect(sends[0]).toMatchObject({
+      platform: 'etsy',
+      mode: 'resume',
+      clearAttention: true,
+    });
+    expect(parked.status(blocked.id)?.status).toBe('completed');
+
+    const scheduled = await parked.createTask({ goal: 'wall art', platforms: ['etsy'] });
+    parked.handleFailure(`${scheduled.id}::etsy`, {
+      code: 'RATE_LIMITED',
+      kind: 'rate_limited',
+      message: 'Slow down',
+      stage: 'collect',
+      retryable: true,
+      retryAfterMs: 60_000,
+      attempt: 1,
+      platform: 'etsy',
+    });
+    expect(parked.status(scheduled.id)?.status).toBe('retry_scheduled');
+
+    await parked.start(scheduled.id);
+    await parked.whenIdle(scheduled.id);
+    expect(sends).toHaveLength(2);
+    expect(sends[1]).toMatchObject({ platform: 'etsy', mode: 'resume' });
+    expect(parked.status(scheduled.id)?.status).toBe('completed');
+    expect(parked.status(scheduled.id)?.lastFailure).toBeUndefined();
+  });
+
+  it('handles late completion after a task moved to retry_scheduled or blocked', async () => {
+    const retryTask = await service.createTask({ goal: 'wall art', platforms: ['etsy'] });
+    service.handleFailure(`${retryTask.id}::etsy`, {
+      code: 'RATE_LIMITED',
+      kind: 'rate_limited',
+      message: 'Slow down',
+      stage: 'collect',
+      retryable: true,
+      retryAfterMs: 60_000,
+      attempt: 1,
+      platform: 'etsy',
+    });
+    expect(service.status(retryTask.id)?.status).toBe('retry_scheduled');
+    const retryStep = service
+      .steps(retryTask.id)
+      .find((candidate) => candidate.name === 'collect_marketplace:etsy');
+    expect(retryStep?.status).toBe('retry_scheduled');
+    new SqliteTaskStore(handle.db).updateStep(retryStep!.id, { output: { stale: true } });
+
+    expect(() => service.handleCompleted(`${retryTask.id}::etsy`)).not.toThrow();
+    expect(service.status(retryTask.id)?.status).toBe('completed');
+    const completedRetryStep = service
+      .steps(retryTask.id)
+      .find((candidate) => candidate.name === 'collect_marketplace:etsy');
+    expect(completedRetryStep).toMatchObject({ status: 'completed' });
+    expect(completedRetryStep?.error).toBeUndefined();
+    expect(completedRetryStep?.errorCode).toBeUndefined();
+    expect(completedRetryStep?.failure).toBeUndefined();
+    expect(completedRetryStep?.output).toBeUndefined();
+
+    const blockedTask = await service.createTask({
+      goal: 'wall art',
+      platforms: ['etsy', 'temu'],
+    });
+    service.handleFailure(`${blockedTask.id}::etsy`, {
+      code: 'CAPTCHA',
+      kind: 'needs_user',
+      message: 'Solve the captcha',
+      stage: 'collect',
+      retryable: false,
+      attempt: 1,
+      platform: 'etsy',
+    });
+    service.handleFailure(`${blockedTask.id}::temu`, {
+      code: 'INVALID_INPUT',
+      kind: 'invalid_input',
+      message: 'Unsupported page',
+      stage: 'collect',
+      retryable: false,
+      attempt: 1,
+      platform: 'temu',
+    });
+    expect(service.status(blockedTask.id)?.status).toBe('blocked');
+
+    expect(() => service.handleCompleted(`${blockedTask.id}::etsy`)).not.toThrow();
+    expect(service.status(blockedTask.id)?.status).toBe('partial');
+  });
+
+  it('re-dispatches a due retry that arrives while an older dispatch loop is in flight', async () => {
+    let releaseEtsy: () => void = () => undefined;
+    const etsyGate = new Promise<void>((resolve) => {
+      releaseEtsy = resolve;
+    });
+    let current = new Date(NOW);
+    const sends: CollectionTransportRequest[] = [];
+    const sendTask = vi.fn(async (request: CollectionTransportRequest) => {
+      sends.push(request);
+      if (request.platform === 'etsy') {
+        await etsyGate;
+      }
+      if (
+        request.platform === 'temu' &&
+        sends.filter((entry) => entry.platform === 'temu').length === 1
+      ) {
+        throw new AppError('RATE_LIMITED', 'Slow down', {
+          context: { retryAfterMs: 60_000 },
+        });
+      }
+      return { taskId: request.taskId ?? 'ext', chunkCount: 0 };
+    });
+    const overlapping = new CollectionService({
+      database: handle,
+      transport: { sendTask },
+      now: () => current,
+      createId: createIds('overlap'),
+    });
+    const task = await overlapping.createTask({
+      goal: 'wall art',
+      platforms: ['etsy', 'temu'],
+    });
+
+    await overlapping.start(task.id);
+    await vi.waitFor(() => {
+      expect(
+        overlapping.steps(task.id).find((step) => step.name === 'collect_marketplace:temu')
+          ?.status,
+      ).toBe('retry_scheduled');
+    });
+
+    const scheduled = overlapping.status(task.id);
+    expect(scheduled?.status).toBe('running');
+    current = new Date(Date.parse(scheduled?.nextAttemptAt ?? NOW) + 1);
+    expect(await overlapping.requeueRetryTasks()).toEqual([task.id]);
+
+    releaseEtsy();
+    await overlapping.whenIdle(task.id);
+
+    expect(sends.filter((request) => request.platform === 'temu')).toHaveLength(2);
+    expect(overlapping.status(task.id)?.status).toBe('completed');
+  });
+
+  it('re-arms timers for future retry_scheduled tasks during a requeue scan', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(NOW));
+    try {
+      const sendTask = vi.fn(async (request: CollectionTransportRequest) => ({
+        taskId: request.taskId ?? 'ext',
+        chunkCount: 0,
+      }));
+      const store = new SqliteTaskStore(handle.db);
+      const task = await service.createTask({ goal: 'wall art', platforms: ['etsy'] });
+      store.updateTask(task.id, { status: 'running' });
+      const step = service
+        .steps(task.id)
+        .find((candidate) => candidate.name === 'collect_marketplace:etsy')!;
+      store.updateStep(step.id, { status: 'running' });
+      const failure = {
+        code: 'RATE_LIMITED',
+        kind: 'rate_limited' as const,
+        message: 'Slow down',
+        stage: 'collect',
+        retryable: true,
+        attempt: 1,
+        platform: 'etsy',
+      };
+      store.updateStep(step.id, {
+        status: 'retry_scheduled',
+        error: 'Slow down',
+        errorCode: 'RATE_LIMITED',
+        failure,
+      });
+      store.updateTask(task.id, {
+        status: 'retry_scheduled',
+        nextAttemptAt: new Date(Date.parse(NOW) + 5_000).toISOString(),
+        lastFailure: failure,
+        attemptCount: 1,
+        lastStage: 'collect',
+      });
+      const restarted = new CollectionService({
+        database: handle,
+        transport: { sendTask },
+        now: () => new Date(),
+        createId: createIds('restarted'),
+      });
+
+      expect(await restarted.requeueRetryTasks()).toEqual([]);
+      expect(sendTask).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(5_001);
+      await restarted.whenIdle(task.id);
+
+      expect(sendTask).toHaveBeenCalledTimes(1);
+      expect(restarted.status(task.id)?.status).toBe('completed');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('ignores duplicate task.failed events without incrementing attempts or exhausting retries', async () => {
+    const task = await service.createTask({ goal: 'wall art', platforms: ['etsy'] });
+    const failure = {
+      code: 'BROWSER_DISCONNECTED',
+      kind: 'transient' as const,
+      message: 'extension disconnected',
+      stage: 'collect',
+      retryable: true,
+      attempt: 1,
+      platform: 'etsy',
+    };
+    service.handleFailure(`${task.id}::etsy`, failure);
+    const first = service.status(task.id);
+    expect(first).toMatchObject({ status: 'retry_scheduled', attemptCount: 1 });
+    const scheduledAt = first?.nextAttemptAt;
+
+    for (let index = 0; index < 8; index += 1) {
+      service.handleFailure(`${task.id}::etsy`, failure);
+    }
+
+    const after = service.status(task.id);
+    expect(after).toMatchObject({
+      status: 'retry_scheduled',
+      attemptCount: 1,
+      nextAttemptAt: scheduledAt,
+    });
+    expect(after?.lastFailure?.attempt).toBe(1);
+    const step = service
+      .steps(task.id)
+      .find((candidate) => candidate.name === 'collect_marketplace:etsy');
+    expect(step).toMatchObject({
+      status: 'retry_scheduled',
+      errorCode: 'BROWSER_DISCONNECTED',
+      retryCount: 0,
+    });
+    expect(step?.failure?.attempt).toBe(1);
+
+    const blocked = await service.createTask({ goal: 'wall art', platforms: ['etsy'] });
+    const captcha = {
+      code: 'CAPTCHA',
+      kind: 'needs_user' as const,
+      message: 'Solve the captcha',
+      stage: 'collect',
+      retryable: false,
+      attempt: 1,
+      platform: 'etsy',
+    };
+    service.handleFailure(`${blocked.id}::etsy`, captcha);
+    service.handleFailure(`${blocked.id}::etsy`, captcha);
+    expect(service.status(blocked.id)).toMatchObject({
+      status: 'blocked',
+      attemptCount: 1,
+    });
+  });
+
+  it('clears stale step failure fields when retrying a scheduled step', async () => {
+    let current = new Date(NOW);
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const sendTask = vi.fn(async (request: CollectionTransportRequest) => {
+      await gate;
+      return { taskId: request.taskId ?? 'ext', chunkCount: 0 };
+    });
+    const retrying = new CollectionService({
+      database: handle,
+      transport: { sendTask },
+      now: () => current,
+      createId: createIds('clear-fields'),
+    });
+    const task = await retrying.createTask({ goal: 'wall art', platforms: ['etsy'] });
+    retrying.handleFailure(`${task.id}::etsy`, {
+      code: 'RATE_LIMITED',
+      kind: 'rate_limited',
+      message: 'Slow down',
+      stage: 'collect',
+      retryable: true,
+      retryAfterMs: 60_000,
+      attempt: 1,
+      platform: 'etsy',
+    });
+    const scheduledStep = retrying
+      .steps(task.id)
+      .find((candidate) => candidate.name === 'collect_marketplace:etsy')!;
+    new SqliteTaskStore(handle.db).updateStep(scheduledStep.id, { output: { stale: true } });
+
+    const due = retrying.status(task.id)?.nextAttemptAt;
+    current = new Date(Date.parse(due ?? NOW) + 1);
+    expect(await retrying.requeueRetryTasks()).toEqual([task.id]);
+
+    const resetStep = retrying
+      .steps(task.id)
+      .find((candidate) => candidate.name === 'collect_marketplace:etsy');
+    expect(resetStep?.status === 'running' || resetStep?.status === 'pending').toBe(true);
+    expect(resetStep?.error).toBeUndefined();
+    expect(resetStep?.errorCode).toBeUndefined();
+    expect(resetStep?.failure).toBeUndefined();
+    expect(resetStep?.output).toBeUndefined();
+
+    release();
+    await retrying.whenIdle(task.id);
+    expect(retrying.status(task.id)?.status).toBe('completed');
+  });
 });
+

@@ -8,6 +8,7 @@ import { EventBus } from '../events/event-bus.ts';
 import {
   CollectionTaskReporter,
   redactTaskMessage,
+  redactTaskUrl,
   sanitizeCollectionFailure,
 } from './collection-task-reporter.ts';
 
@@ -187,5 +188,39 @@ describe('CollectionTaskReporter', () => {
       failure({ context: { authorization: 'Bearer context-secret' } }),
     );
     expect(JSON.stringify(sanitized.context)).not.toContain('context-secret');
+  });
+
+  it('redacts JSON-style secrets and sensitive event URL query params', () => {
+    const raw =
+      '{"access_token":"json-secret-token","token": "second-secret-token","ok":"visible"}';
+    const redacted = redactTaskMessage(raw);
+    expect(redacted).not.toContain('json-secret-token');
+    expect(redacted).not.toContain('second-secret-token');
+    expect(redacted).toContain('visible');
+
+    const taskId = createTask('task-url-redact');
+    const event = reporter.append(taskId, {
+      level: 'info',
+      type: 'page_committed',
+      message: 'Committed page',
+      url: 'https://www.etsy.com/search?q=wall+art&access_token=url-secret-token&session_id=session-secret',
+    });
+    expect(event.url).not.toContain('url-secret-token');
+    expect(event.url).not.toContain('session-secret');
+    expect(event.url).toContain('q=wall+art');
+    const objectEvent = reporter.append(taskId, {
+      level: 'info',
+      type: 'progress',
+      message: 'Object secret',
+      data: { token: 'object-secret-token', visible: 'kept' },
+    });
+    expect(JSON.stringify(objectEvent.data)).not.toContain('object-secret-token');
+    expect(JSON.stringify(objectEvent.data)).toContain('kept');
+
+    const redactedUrl = redactTaskUrl(
+      'https://x.test/page?token=url-token-secret&q=ok',
+    );
+    expect(redactedUrl).not.toContain('url-token-secret');
+    expect(redactedUrl).toContain('q=ok');
   });
 });

@@ -21,6 +21,49 @@ const SENSITIVE_PARAM_PATTERN =
   /\b(password|access_token|refresh_token|id_token|token|sessionid|session_id|session|sid|auth|authorization)\s*=\s*[^\s&;,"'<>]+/gi;
 const SCRIPT_STYLE_PATTERN = /<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi;
 const HTML_TAG_PATTERN = /<[^>]+>/g;
+const SENSITIVE_JSON_KEYS = new Set([
+  'password',
+  'passwd',
+  'access_token',
+  'refresh_token',
+  'id_token',
+  'token',
+  'sessionid',
+  'session_id',
+  'session',
+  'sid',
+  'auth',
+  'authorization',
+  'api_key',
+  'apikey',
+  'api-key',
+  'secret',
+  'client_secret',
+  'cookie',
+]);
+const JSON_SENSITIVE_FIELD_PATTERN =
+  /(["'])([^"'\s]+)\1\s*:\s*(["'])(?:\\[\s\S]|(?!\3)[^\\])*\3/gi;
+
+function redactSensitiveParam(_match: string, key: string): string {
+  return `${key}=${REDACTED}`;
+}
+
+function redactSensitiveJsonField(
+  match: string,
+  keyQuote: string,
+  key: string,
+  valueQuote: string,
+): string {
+  if (!SENSITIVE_JSON_KEYS.has(key.toLowerCase())) {
+    return match;
+  }
+  return `${keyQuote}${key}${keyQuote}: ${valueQuote}${REDACTED}${valueQuote}`;
+}
+
+/** Redacts sensitive query parameters from an event URL before persistence. */
+export function redactTaskUrl(url: string): string {
+  return url.replace(SENSITIVE_PARAM_PATTERN, redactSensitiveParam);
+}
 
 /**
  * Removes credentials, cookies and raw HTML from persisted/displayed messages
@@ -34,7 +77,8 @@ export function redactTaskMessage(message: string): string {
     .replace(BEARER_PATTERN, `Bearer ${REDACTED}`)
     .replace(API_KEY_PATTERN, REDACTED)
     .replace(COOKIE_HEADER_PATTERN, REDACTED)
-    .replace(SENSITIVE_PARAM_PATTERN, (_match, key: string) => `${key}=${REDACTED}`)
+    .replace(JSON_SENSITIVE_FIELD_PATTERN, redactSensitiveJsonField)
+    .replace(SENSITIVE_PARAM_PATTERN, redactSensitiveParam)
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, MAX_MESSAGE_LENGTH);
@@ -54,7 +98,7 @@ function redactJson(value: unknown): JsonValue {
     const result: Record<string, JsonValue> = {};
     for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
       if (entry !== undefined) {
-        result[key] = redactJson(entry);
+        result[key] = SENSITIVE_JSON_KEYS.has(key.toLowerCase()) ? REDACTED : redactJson(entry);
       }
     }
     return result;
@@ -139,7 +183,7 @@ export class CollectionTaskReporter {
       ...(message === undefined || message.length === 0 ? {} : { message }),
       ...(input.stage === undefined ? {} : { stage: input.stage }),
       ...(input.pageIndex === undefined ? {} : { pageIndex: input.pageIndex }),
-      ...(input.url === undefined ? {} : { url: input.url }),
+      ...(input.url === undefined ? {} : { url: redactTaskUrl(input.url) }),
       data: input.data === undefined ? {} : (redactJson(input.data) as JsonObject),
     });
   }
