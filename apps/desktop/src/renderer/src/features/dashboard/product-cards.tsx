@@ -78,6 +78,7 @@ function matchEntries(groups: ProductMatchListResult['groups']): ReactNode[] {
 }
 
 interface ProductCountCardProps {
+  viewAllHref: string;
   title: string;
   description: string;
   icon: LucideIcon;
@@ -88,6 +89,7 @@ interface ProductCountCardProps {
 }
 
 function ProductCountCard({
+  viewAllHref,
   title,
   description,
   icon: Icon,
@@ -130,7 +132,7 @@ function ProductCountCard({
               <ul className="flex flex-col gap-2">{entries}</ul>
             )}
             <a
-              href="#/products"
+              href={viewAllHref}
               className="mt-auto text-sm font-medium text-muted-foreground hover:underline"
             >
               {t('common.dashboard.products.viewAll')}
@@ -161,6 +163,7 @@ export function ProductCards() {
   return (
     <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
       <ProductCountCard
+        viewAllHref="#/products"
         title={t('common.dashboard.products.provisional.title')}
         description={t('common.dashboard.products.provisional.description')}
         icon={ClipboardCheck}
@@ -170,6 +173,7 @@ export function ProductCards() {
         emptyMessage={t('common.dashboard.products.provisional.empty')}
       />
       <ProductCountCard
+        viewAllHref="#/products"
         title={t('common.dashboard.products.merges.title')}
         description={t('common.dashboard.products.merges.description')}
         icon={GitMerge}
@@ -179,6 +183,7 @@ export function ProductCards() {
         emptyMessage={t('common.dashboard.products.merges.empty')}
       />
       <ProductCountCard
+        viewAllHref="#/products?view=watch"
         title={t('common.dashboard.products.watch.title')}
         description={t('common.dashboard.products.watch.description')}
         icon={Eye}
@@ -188,6 +193,7 @@ export function ProductCards() {
         emptyMessage={t('common.dashboard.products.watch.empty')}
       />
       <ProductCountCard
+        viewAllHref="#/products?view=pursue"
         title={t('common.dashboard.products.pursue.title')}
         description={t('common.dashboard.products.pursue.description')}
         icon={Rocket}

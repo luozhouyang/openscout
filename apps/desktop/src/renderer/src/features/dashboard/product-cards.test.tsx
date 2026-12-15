@@ -42,6 +42,29 @@ describe('ProductCards', () => {
     expect(screen.getByText('No watched products yet')).toBeInTheDocument();
   });
 
+  it('deep-links the watch and pursue cards to the matching product view', () => {
+    useIpcQueryMock.mockImplementation((channel: string) => {
+      if (channel === 'products.listMatches') {
+        return { data: { groups: [], total: 1 }, isLoading: false, error: null };
+      }
+      return { data: { items: [], total: 1 }, isLoading: false, error: null };
+    });
+    render(
+      <I18nProvider initialLocale="en">
+        <ProductCards />
+      </I18nProvider>,
+    );
+    const hrefs = screen
+      .getAllByRole('link', { name: 'View all products' })
+      .map((link) => link.getAttribute('href'));
+    expect(hrefs).toEqual([
+      '#/products',
+      '#/products',
+      '#/products?view=watch',
+      '#/products?view=pursue',
+    ]);
+  });
+
   it('renders an unavailable state instead of a zero metric when data is absent', () => {
     useIpcQueryMock.mockReturnValue({ data: undefined, isLoading: false, error: null });
     render(

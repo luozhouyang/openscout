@@ -150,6 +150,46 @@ beforeEach(() => {
 });
 
 describe('ProductsPage', () => {
+  it('opens the watch view from a dashboard deep link', () => {
+    window.location.hash = '#/products?view=watch';
+    try {
+      render(
+        <I18nProvider initialLocale="en">
+          <ProductsPage />
+        </I18nProvider>,
+      );
+      expect(screen.getByRole('tab', { name: 'Watch' })).toHaveAttribute('aria-selected', 'true');
+      expect(useIpcQueryMock).toHaveBeenCalledWith(
+        'products.list',
+        expect.objectContaining({ decision: 'watch' }),
+        expect.anything(),
+      );
+    } finally {
+      window.location.hash = '';
+    }
+  });
+
+  it('falls back to all products for an unknown view parameter', () => {
+    window.location.hash = '#/products?view=unknown';
+    try {
+      render(
+        <I18nProvider initialLocale="en">
+          <ProductsPage />
+        </I18nProvider>,
+      );
+      expect(screen.getByRole('tab', { name: 'All' })).toHaveAttribute('aria-selected', 'true');
+      const listCalls = useIpcQueryMock.mock.calls.filter(
+        ([channel]) => channel === 'products.list',
+      );
+      expect(listCalls.length).toBeGreaterThan(0);
+      for (const [, input] of listCalls) {
+        expect(input).not.toHaveProperty('decision');
+      }
+    } finally {
+      window.location.hash = '';
+    }
+  });
+
   it('renders decision columns with formatted price and margin', () => {
     render(
       <I18nProvider initialLocale="en">

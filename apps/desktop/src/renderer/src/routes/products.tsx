@@ -83,6 +83,14 @@ function viewFilters(view: ProductView): ViewFilters {
   }
 }
 
+export function readProductViewFromHash(hash: string): ProductView {
+  const query = hash.split('?')[1] ?? '';
+  const value = new URLSearchParams(query).get('view');
+  return value !== null && (VIEWS as readonly string[]).includes(value)
+    ? (value as ProductView)
+    : 'all';
+}
+
 function errorText(error: Error | null | undefined, fallback: string): string {
   const message = error?.message?.trim();
   return message === undefined || message.length === 0 ? fallback : message;
@@ -181,7 +189,9 @@ function ProductPager({
  */
 export function ProductsPage() {
   const t = useT();
-  const [view, setView] = useState<ProductView>('all');
+  const [view, setView] = useState<ProductView>(() =>
+    readProductViewFromHash(window.location.hash),
+  );
   const [platformId, setPlatformId] = useState('');
   const [keywordId, setKeywordId] = useState('');
   const [query, setQuery] = useState<string | undefined>(undefined);
