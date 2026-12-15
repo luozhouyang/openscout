@@ -129,6 +129,37 @@ describe('MarketOverview', () => {
     expect(screen.queryByText('0')).not.toBeInTheDocument();
   });
 
+  it('hints at the SG/SGD market when no local listing matches the currency', () => {
+    const unavailable = {
+      ...OVERVIEW,
+      available: false,
+      listingCount: 0,
+      sellerCount: 0,
+      keywordCount: 0,
+      averagePrice: undefined,
+      warnings: [],
+    };
+    const { unmount } = renderEn(<MarketOverview overview={unavailable} />);
+    expect(
+      screen.getByText(
+        "No local listings match this market's currency. If you collected Etsy Singapore, switch to SG/SGD.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/\$0\.00/)).not.toBeInTheDocument();
+    unmount();
+
+    render(
+      <I18nProvider initialLocale="zh-CN">
+        <MarketOverview overview={unavailable} />
+      </I18nProvider>,
+    );
+    expect(
+      screen.getByText(
+        '当前市场没有对应币种的本地 Listing。若采集的是 Etsy Singapore，请切换到 SG/SGD。',
+      ),
+    ).toBeInTheDocument();
+  });
+
   it('renders loading, empty and error states honestly', () => {
     const { rerender } = renderEn(<MarketOverview isLoading />);
     expect(screen.getByText('Loading market overview…')).toBeInTheDocument();

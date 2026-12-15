@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { I18nProvider } from '../../i18n';
 import {
+  MARKET_OPTIONS,
   MarketSelector,
   buildTrendSeries,
   formatConfidence,
@@ -67,7 +68,7 @@ describe('MarketSelector', () => {
 
     await user.click(trigger);
     const options = await screen.findAllByRole('option');
-    expect(options).toHaveLength(6);
+    expect(options).toHaveLength(7);
     expect(screen.getByRole('option', { name: 'US — United States' })).toHaveAttribute(
       'aria-selected',
       'true',
@@ -133,6 +134,8 @@ describe('market formatting helpers', () => {
     expect(marketName('UK')).toBe('United Kingdom');
     expect(marketName('ZZ')).toBe('ZZ');
     expect(marketCurrency('AU')).toBe('AUD');
+    expect(MARKET_OPTIONS).toContainEqual({ id: 'SG', name: 'Singapore', currency: 'SGD' });
+    expect(marketCurrency('SG')).toBe('SGD');
     expect(marketCurrency('ZZ')).toBeUndefined();
   });
 

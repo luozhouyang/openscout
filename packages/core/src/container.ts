@@ -73,6 +73,7 @@ import {
   type CollectionServiceOptions,
   type CollectionTransport,
 } from './services/collection-service.ts';
+import { createDashboardService, type DashboardService } from './services/dashboard-service.ts';
 import { syncPlatformCatalogue } from './services/platform-catalogue.ts';
 import { ProductAnalysisService } from './services/product-analysis-service.ts';
 import { ProductService } from './services/product-service.ts';
@@ -210,6 +211,8 @@ export interface CoreContainer {
   socialIngestService: SocialIngestService;
   socialCaptureService: SocialCaptureService;
   products: ProductService;
+  /** Local-data aggregation behind the dashboard summary. */
+  dashboard: DashboardService;
   /** Demand, competition and customer analysis over the product scope. */
   productAnalysis: ProductAnalysisService;
   dataEngine: {
@@ -433,6 +436,15 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
       },
     });
 
+    const dashboard = createDashboardService({
+      platforms: repositories.platforms,
+      listings: repositories.listings,
+      sellers: repositories.sellers,
+      reviews: repositories.reviews,
+      opportunities: repositories.opportunities,
+      research: repositories.research,
+    });
+
     return {
       database,
       ownsDatabase,
@@ -448,6 +460,7 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
       socialIngestService,
       socialCaptureService,
       products: productService,
+      dashboard,
       productAnalysis,
       dataEngine: {
         runPipeline: runDataPipeline,

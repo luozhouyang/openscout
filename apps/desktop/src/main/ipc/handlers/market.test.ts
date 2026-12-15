@@ -12,6 +12,7 @@ import {
   type MarketListing,
   type MarketReview,
   type MarketReviewSource,
+  resolveMarket,
 } from './market';
 
 const LISTINGS: MarketListing[] = [
@@ -181,6 +182,21 @@ describe('market.getOverview', () => {
     expect(overview.confidence).toBe(0);
     expect(overview).not.toHaveProperty('averagePrice');
     expect(overview.warnings.length).toBeGreaterThan(0);
+  });
+
+  it('resolves Singapore as an explicit SGD market', async () => {
+    expect(resolveMarket('SG')).toEqual({
+      id: 'SG',
+      countryCode: 'SG',
+      name: 'Singapore',
+      currency: 'SGD',
+      language: 'en',
+    });
+    const overview = await handlersWith([
+      { id: 'sg-1', price: 12, currency: 'SGD', sellerId: 's1' },
+    ])['market.getOverview']({ marketId: 'SG' });
+    expect(overview.available).toBe(true);
+    expect(overview.listingCount).toBe(1);
   });
 
   it('warns honestly when keywords exist but none are tagged for the market', async () => {

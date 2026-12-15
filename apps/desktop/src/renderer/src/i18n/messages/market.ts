@@ -55,6 +55,8 @@ export const zh: Record<string, string> = {
   'overview.unavailable.title': '市场数据不可用',
   'overview.unavailable.description':
     '市场服务未确认 {market} 的已采集数据。计数显示为不可用，而不是零。',
+  'overview.noListingsHint':
+    '当前市场没有对应币种的本地 Listing。若采集的是 Etsy Singapore，请切换到 SG/SGD。',
   'overview.metrics.listings.label': '刊登数',
   'overview.metrics.listings.detail': '此市场已采集的刊登。',
   'overview.metrics.sellers.label': '卖家',
@@ -209,6 +211,8 @@ export const en: Record<string, string> = {
   'overview.unavailable.title': 'Market data unavailable',
   'overview.unavailable.description':
     'The market service did not confirm collected data for {market}. Counts are shown as unavailable rather than as zero.',
+  'overview.noListingsHint':
+    "No local listings match this market's currency. If you collected Etsy Singapore, switch to SG/SGD.",
   'overview.metrics.listings.label': 'Listings',
   'overview.metrics.listings.detail': 'Collected listings for this market.',
   'overview.metrics.sellers.label': 'Sellers',
