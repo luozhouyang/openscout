@@ -12,6 +12,7 @@ import type {
   OpportunityDimensions,
   OpportunityScore,
 } from '@product-scout/contracts';
+import type { ReactNode } from 'react';
 
 import { EmptyState } from '../../components/empty-state';
 import { useT } from '../../i18n';
@@ -36,6 +37,7 @@ export interface OpportunityTableProps {
   onSelect?: ((opportunity: Opportunity) => void) | undefined;
   emptyTitle?: string | undefined;
   emptyDescription?: string | undefined;
+  emptyAction?: ReactNode | undefined;
 }
 
 /** A score cell, or the explicit missing-data marker; never a zero stand-in. */
@@ -188,6 +190,7 @@ export function OpportunityTable({
   onSelect,
   emptyTitle,
   emptyDescription,
+  emptyAction,
 }: OpportunityTableProps) {
   const t = useT();
   return (
@@ -211,6 +214,7 @@ export function OpportunityTable({
               <EmptyState
                 title={emptyTitle ?? t('discovery.table.empty.title')}
                 {...(emptyDescription === undefined ? {} : { description: emptyDescription })}
+                {...(emptyAction === undefined ? {} : { action: emptyAction })}
                 className="border-0"
               />
             </TableCell>

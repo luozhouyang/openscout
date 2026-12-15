@@ -107,6 +107,7 @@ const EVIDENCE: Evidence = {
 describe('OpportunityExplorerPage', () => {
   beforeEach(() => {
     useIpcQueryMock.mockReset();
+    window.location.hash = '';
   });
 
   it('loads opportunities through the list IPC and renders the required columns', () => {
@@ -234,5 +235,32 @@ describe('OpportunityExplorerPage', () => {
 
     expect(await screen.findByText('Opportunity detail is not available yet')).toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: 'Overview' })).not.toBeInTheDocument();
+  });
+
+  it('links the empty state to the manual discovery runner', () => {
+    mockQueries({ list: { data: [], isLoading: false, error: null } });
+
+    renderEn(<OpportunityExplorerPage />);
+
+    const link = screen.getByRole('link', { name: 'Run discovery' });
+    expect(link).toHaveAttribute('href', '#/discovery/niches?run=1');
+  });
+
+  it('filters opportunities by the nicheId in the hash and shows the filter bar', () => {
+    window.location.hash = '#/discovery/opportunities?nicheId=niche-1';
+    mockQueries({
+      list: { data: [OPPORTUNITY], isLoading: false, error: null },
+      detail: { data: DETAIL, isLoading: false, error: null },
+    });
+
+    renderEn(<OpportunityExplorerPage />);
+
+    expect(useIpcQueryMock).toHaveBeenCalledWith('opportunities.list', {
+      limit: 50,
+      nicheId: 'niche-1',
+    });
+    expect(screen.getByText(/Showing only this niche/i)).toBeInTheDocument();
+    const clear = screen.getByRole('link', { name: /Clear niche filter/i });
+    expect(clear).toHaveAttribute('href', '#/discovery/opportunities');
   });
 });

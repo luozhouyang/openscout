@@ -1,6 +1,6 @@
 import { Alert, AlertDescription, AlertTitle } from '@product-scout/ui/components/alert';
 import { Badge } from '@product-scout/ui/components/badge';
-import { Button } from '@product-scout/ui/components/button';
+import { Button, buttonVariants } from '@product-scout/ui/components/button';
 import type { Opportunity, OpportunityDetail, OpportunityScore } from '@product-scout/contracts';
 import { CircleAlert, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -43,6 +43,15 @@ function errorCode(error: unknown): string | undefined {
 function errorMessage(error: unknown, fallback: string): string {
   const raw = error instanceof Error && error.message !== '' ? error.message : fallback;
   return redactFailureReason(raw) ?? fallback;
+}
+
+function readNicheIdFromHash(): string | undefined {
+  if (typeof window === 'undefined') {
+    return undefined;
+  }
+  const query = window.location.hash.split('?')[1] ?? '';
+  const value = new URLSearchParams(query).get('nicheId')?.trim();
+  return value === undefined || value === '' ? undefined : value;
 }
 
 /** Guard the detail payload so a malformed stub never reaches the tab renderer. */
@@ -156,13 +165,27 @@ function OpportunityDetailPanel({
  */
 export function OpportunityExplorerBody() {
   const t = useT();
-  const listQuery = useIpcQuery('opportunities.list', { limit: 50 });
+  const [nicheId, setNicheId] = useState<string | undefined>(readNicheIdFromHash);
+  const listQuery = useIpcQuery('opportunities.list', {
+    limit: 50,
+    ...(nicheId === undefined ? {} : { nicheId }),
+  });
   const [filters, setFilters] = useState<OpportunityFilterValues>(INITIAL_FILTERS);
   const [selectedId, setSelectedId] = useState<string | undefined>(undefined);
   const [evidenceId, setEvidenceId] = useState<string | undefined>(undefined);
   const [scores, setScores] = useState<Readonly<Record<string, OpportunityScore | undefined>>>({});
   const [promotedProducts, setPromotedProducts] = useState<Readonly<Record<string, string>>>({});
   const [detailDismissed, setDetailDismissed] = useState(false);
+
+  useEffect(() => {
+    const onHashChange = (): void => {
+      setNicheId(readNicheIdFromHash());
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => {
+      window.removeEventListener('hashchange', onHashChange);
+    };
+  }, []);
 
   const opportunities = listQuery.data ?? EMPTY_OPPORTUNITIES;
   const visible = useMemo(
@@ -194,6 +217,17 @@ export function OpportunityExplorerBody() {
 
   return (
     <>
+      {nicheId === undefined ? null : (
+        <Alert>
+          <AlertTitle>{t('discovery.opportunities.nicheFilter.title')}</AlertTitle>
+          <AlertDescription className="flex flex-wrap items-center gap-2">
+            <span className="font-mono text-xs">{nicheId}</span>
+            <a className="underline underline-offset-3" href="#/discovery/opportunities">
+              {t('discovery.opportunities.nicheFilter.clear')}
+            </a>
+          </AlertDescription>
+        </Alert>
+      )}
       {listQuery.error !== null && listQuery.error !== undefined ? (
         <div className="flex flex-col gap-2">
           {code === undefined ? null : (
@@ -251,6 +285,14 @@ export function OpportunityExplorerBody() {
               : {
                   emptyDescription: t('discovery.opportunities.empty.description'),
                 })}
+            emptyAction={
+              <a
+                href="#/discovery/niches?run=1"
+                className={buttonVariants({ variant: 'outline', size: 'sm' })}
+              >
+                {t('discovery.opportunities.empty.run')}
+              </a>
+            }
           />
         </>
       )}
