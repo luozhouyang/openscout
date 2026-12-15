@@ -656,6 +656,7 @@ async function bootstrap(): Promise<void> {
       }),
       products: createProductsIpcHandlers({
         products: container.core.products,
+        scoring: container.core.opportunityScoring,
         analysis: {
           getDemandAnalysis: (input) => container.core.productAnalysis.getDemandAnalysis(input),
           getCompetitionAnalysis: (input) =>

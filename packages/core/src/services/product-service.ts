@@ -746,6 +746,72 @@ export class ProductService {
     return { groups: rows.slice(offset, offset + limit), total: rows.length };
   }
 
+  /**
+   * Physically deletes a product and every row that only exists for it.
+   *
+   * A product owns its listings, so the listing-derived observations, reviews,
+   * social/niche links and matches go with it. Product-level keyword,
+   * competitor, opportunity, tracking, sourcing, profit and scoring rows are
+   * removed too. Shared entities (keywords, sellers, opportunities, evidence,
+   * social posts and historical reports) stay; products that were merged into
+   * this one keep their archived row but lose the dangling mergedIntoId.
+   *
+   * The operation is a single transaction and is idempotent: deleting an id
+   * that no longer exists returns false without touching anything.
+   */
+  delete(id: string): boolean {
+    if (this.products.findById(id) === undefined) {
+      return false;
+    }
+
+    const listingsOfProduct = 'SELECT id FROM platform_listings WHERE product_id = ?';
+
+    this.db.transaction(() => {
+      // Listing-owned rows must go before the listings themselves.
+      for (const table of [
+        'listing_observations',
+        'reviews',
+        'social_post_listings',
+        'niche_listings',
+        'product_competitors',
+      ]) {
+        this.db.$client
+          .prepare(`DELETE FROM ${table} WHERE listing_id IN (${listingsOfProduct})`)
+          .run(id);
+      }
+      this.db.$client
+        .prepare(
+          `DELETE FROM product_matches
+            WHERE source_listing_id IN (${listingsOfProduct})
+               OR target_listing_id IN (${listingsOfProduct})`,
+        )
+        .run(id, id);
+
+      // Product-owned rows and links.
+      for (const table of [
+        'product_keywords',
+        'product_competitors',
+        'product_opportunities',
+        'product_tracking_settings',
+        'opportunity_dimension_assessments',
+        'supplier_quotes',
+        'cost_profiles',
+        'profit_scenarios',
+      ]) {
+        this.db.$client.prepare(`DELETE FROM ${table} WHERE product_id = ?`).run(id);
+      }
+
+      // Archived merge sources may still point at this product.
+      this.db.$client
+        .prepare('UPDATE products SET merged_into_id = NULL WHERE merged_into_id = ?')
+        .run(id);
+      this.db.$client.prepare('DELETE FROM platform_listings WHERE product_id = ?').run(id);
+      this.db.$client.prepare('DELETE FROM products WHERE id = ?').run(id);
+    });
+
+    return true;
+  }
+
   /** Archives an empty product, or a source that was already merged away. */
   archive(id: string): ProductRecord {
     const product = this.requireProduct(id);

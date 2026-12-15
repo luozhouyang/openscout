@@ -47,6 +47,7 @@ function createService(overrides: Partial<ProductsServicePort> = {}): ProductsSe
     merge: vi.fn(),
     split: vi.fn(),
     archive: vi.fn(),
+    delete: vi.fn(() => false),
     listMatches: vi.fn(),
     resolveMatch: vi.fn(),
     promoteOpportunity: vi.fn(),
@@ -209,6 +210,59 @@ describe('products IPC handlers', () => {
     expect(merge).toHaveBeenCalledWith('p1', ['p2', 'p3']);
     expect(split).toHaveBeenCalledWith('p1', 'l1');
     expect(archive).toHaveBeenCalledWith('p1');
+  });
+
+  it('deletes a product and recomputes its linked opportunities', async () => {
+    const get = vi.fn(() => ({
+      ...DETAIL,
+      opportunities: [
+        {
+          productId: 'p1',
+          opportunityId: 'op1',
+          name: 'Linen niche',
+          status: 'candidate',
+          origin: 'manual' as const,
+        },
+      ],
+    }));
+    const remove = vi.fn(() => true);
+    const recompute = vi.fn();
+    const handlers = createProductsIpcHandlers({
+      products: createService({ get, delete: remove }),
+      scoring: { recompute },
+    });
+
+    await expect(handlers['products.delete']({ id: 'p1' })).resolves.toEqual({ deleted: true });
+    expect(remove).toHaveBeenCalledWith('p1');
+    expect(recompute).toHaveBeenCalledWith('op1');
+  });
+
+  it('keeps a successful delete when opportunity recomputation fails', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const get = vi.fn(() => ({
+      ...DETAIL,
+      opportunities: [
+        {
+          productId: 'p1',
+          opportunityId: 'op1',
+          name: 'Linen niche',
+          status: 'candidate',
+          origin: 'manual' as const,
+        },
+      ],
+    }));
+    const remove = vi.fn(() => true);
+    const handlers = createProductsIpcHandlers({
+      products: createService({ get, delete: remove }),
+      scoring: {
+        recompute: () => {
+          throw new Error('scoring unavailable');
+        },
+      },
+    });
+
+    await expect(handlers['products.delete']({ id: 'p1' })).resolves.toEqual({ deleted: true });
+    warn.mockRestore();
   });
 
   it('delegates opportunity promotion by opportunity id', async () => {

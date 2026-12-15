@@ -52,6 +52,7 @@ export const PRODUCT_IPC_CHANNELS = [
   'products.merge',
   'products.split',
   'products.archive',
+  'products.delete',
   'products.listMatches',
   'products.resolveMatch',
   'products.promoteOpportunity',
@@ -92,6 +93,7 @@ export interface ProductsServicePort {
   merge(targetId: string, sourceIds: readonly string[]): ProductRecord;
   split(productId: string, listingId: string): ProductRecord;
   archive(id: string): ProductRecord;
+  delete(id: string): boolean;
   listMatches(input: {
     limit?: number | undefined;
     offset?: number | undefined;
@@ -136,8 +138,15 @@ export interface ProductsAnalysisPort {
   ): Promise<ProductReviewListResult>;
 }
 
+/** Opportunity score recomputation after a delete changes linked assessments. */
+export interface ProductsScoringSource {
+  recompute: (opportunityId: string) => unknown;
+}
+
 export function createProductsIpcHandlers(deps: {
   products: ProductsServicePort;
+  /** Optional so callers without the scoring service fail closed, not silently. */
+  scoring?: ProductsScoringSource | undefined;
   /** Optional so callers without the analysis service fail closed, not silently. */
   analysis?: ProductsAnalysisPort | undefined;
   /** Optional keyword backfill port, kept separate from ProductsServicePort. */
@@ -173,6 +182,26 @@ export function createProductsIpcHandlers(deps: {
     'products.merge': async (input) => deps.products.merge(input.targetId, input.sourceIds),
     'products.split': async (input) => deps.products.split(input.productId, input.listingId),
     'products.archive': async (input) => deps.products.archive(input.id),
+    'products.delete': async (input) => {
+      // Read the links first: deletion removes the rows that name them.
+      const detail = deps.products.get(input.id);
+      const opportunityIds = [
+        ...new Set(detail?.opportunities.map((link) => link.opportunityId) ?? []),
+      ];
+      const deleted = deps.products.delete(input.id);
+      if (deleted && deps.scoring !== undefined) {
+        for (const opportunityId of opportunityIds) {
+          try {
+            deps.scoring.recompute(opportunityId);
+          } catch (error) {
+            // Scoring is derivative and must never turn a successful delete
+            // into a failed request.
+            console.warn('[products] failed to recompute opportunity after delete', error);
+          }
+        }
+      }
+      return { deleted };
+    },
     'products.listMatches': async (input) => deps.products.listMatches(input),
     'products.resolveMatch': async (input) => deps.products.resolveMatch(input),
     'products.promoteOpportunity': async (input) =>

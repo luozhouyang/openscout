@@ -23,6 +23,7 @@ export const zh: Record<string, string> = {
   'columns.opportunity': '机会分',
   'columns.margin': '利润率',
   'columns.lastSeen': '最近采集',
+  'columns.actions': '操作',
 
   'price.mixed': '多币种',
 
@@ -162,6 +163,18 @@ export const zh: Record<string, string> = {
   'actions.mergeSelected': '合并所选',
   'actions.setDecision': '设置决策',
   'actions.archive': '归档',
+  'actions.delete': '删除',
+  'actions.deleteSelected': '删除所选',
+  'actions.deleteRowAria': '删除产品 {name}',
+  'actions.deleting': '正在删除…',
+  'actions.error.delete': '无法删除所选产品：{message}',
+  'actions.deleteConfirm.title': '永久删除产品？',
+  'actions.deleteConfirm.descriptionOne':
+    '将永久删除“{name}”及其关联的 listing、评论、观测、报价、利润场景和评分。此操作无法恢复。',
+  'actions.deleteConfirm.descriptionMany':
+    '将永久删除 {count} 个产品及其关联的 listing、评论、观测、报价、利润场景和评分。此操作无法恢复。',
+  'actions.deleteConfirm.cancel': '取消',
+  'actions.deleteConfirm.confirm': '永久删除',
   'actions.exportCsv': '导出 CSV',
   'actions.clearSelection': '取消选择',
   'actions.label': '批量操作',
@@ -553,6 +566,7 @@ export const en: Record<string, string> = {
   'columns.opportunity': 'Opportunity',
   'columns.margin': 'Margin',
   'columns.lastSeen': 'Last seen',
+  'columns.actions': 'Actions',
 
   'price.mixed': 'Mixed currencies',
 
@@ -695,6 +709,18 @@ export const en: Record<string, string> = {
   'actions.mergeSelected': 'Merge selected',
   'actions.setDecision': 'Set decision',
   'actions.archive': 'Archive',
+  'actions.delete': 'Delete',
+  'actions.deleteSelected': 'Delete selected',
+  'actions.deleteRowAria': 'Delete product {name}',
+  'actions.deleting': 'Deleting…',
+  'actions.error.delete': 'Could not delete the selected products: {message}',
+  'actions.deleteConfirm.title': 'Permanently delete?',
+  'actions.deleteConfirm.descriptionOne':
+    'This permanently deletes “{name}” and its linked listings, reviews, observations, quotes, profit scenarios, and scores. This cannot be undone.',
+  'actions.deleteConfirm.descriptionMany':
+    'This permanently deletes {count} products and their linked listings, reviews, observations, quotes, profit scenarios, and scores. This cannot be undone.',
+  'actions.deleteConfirm.cancel': 'Cancel',
+  'actions.deleteConfirm.confirm': 'Delete permanently',
   'actions.exportCsv': 'Export CSV',
   'actions.clearSelection': 'Clear selection',
   'actions.label': 'Bulk actions',

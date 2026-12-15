@@ -802,6 +802,10 @@ export const IpcMap = {
   'products.merge': { input: ProductMergeInputSchema, output: ProductRecordSchema },
   'products.split': { input: ProductSplitInputSchema, output: ProductRecordSchema },
   'products.archive': { input: z.object({ id: IdSchema }), output: ProductRecordSchema },
+  'products.delete': {
+    input: z.object({ id: IdSchema }),
+    output: z.object({ deleted: z.boolean() }),
+  },
   'products.listMatches': {
     input: z.object({
       limit: z.number().int().positive().max(100).optional(),

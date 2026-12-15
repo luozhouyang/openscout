@@ -452,6 +452,145 @@ describe('ProductService links', () => {
   });
 });
 
+describe('ProductService delete', () => {
+  function rowCount(table: string, where: string, ...params: unknown[]): number {
+    const row = handle.db.$client
+      .prepare(`SELECT COUNT(*) AS count FROM ${table} WHERE ${where}`)
+      .get(...params) as { count: number } | undefined;
+    return row?.count ?? 0;
+  }
+
+  it('physically deletes a product, its listings and every product-owned row', () => {
+    const target = service.ensureProductForListing(seedListing('l1'));
+    const other = service.ensureProductForListing(seedListing('l2'));
+    const opportunity = seedOpportunity('op1', 'Linen niche');
+    const keyword = keywords.ensureKeyword('linen tote');
+    const sharedEvidence = evidence.insert({
+      id: 'ev-shared',
+      sourceType: 'marketplace',
+      collectedAt: '2026-12-01T00:00:00.000Z',
+    });
+    const mergedSource = products.create({ id: 'merged-source', canonicalName: 'Merged source' });
+    products.update(mergedSource.id, { status: 'archived', mergedIntoId: target.id });
+
+    links.upsertKeyword({ productId: target.id, keywordId: keyword.id, origin: 'manual' });
+    links.upsertCompetitor({
+      productId: target.id,
+      listingId: 'l2',
+      origin: 'manual',
+      status: 'confirmed',
+    });
+    links.upsertCompetitor({
+      productId: other.id,
+      listingId: 'l1',
+      origin: 'manual',
+      status: 'confirmed',
+    });
+    links.linkOpportunity({
+      productId: target.id,
+      opportunityId: opportunity.id,
+      origin: 'manual',
+    });
+    seedMatch();
+
+    observations.insert({
+      id: 'obs-1',
+      listingId: 'l1',
+      observedAt: '2026-12-05T00:00:00.000Z',
+      reviewCount: 10,
+      sourceId: 'etsy',
+    });
+    handle.db.$client
+      .prepare(
+        `INSERT INTO reviews (id, listing_id, external_id, rating, content, created_at, collected_at)
+         VALUES ('review-1', 'l1', 'ext-review-1', 5, 'Soft linen', ?, ?)`,
+      )
+      .run('2026-12-01T00:00:00.000Z', '2026-12-02T00:00:00.000Z');
+    handle.db.$client
+      .prepare(
+        `INSERT INTO social_post_listings (post_id, listing_id, mention_type, method, confidence, created_at)
+         VALUES ('post-1', 'l1', 'mention', 'manual', 0.8, ?)`,
+      )
+      .run('2026-12-01T00:00:00.000Z');
+    handle.db.$client
+      .prepare('INSERT INTO niche_listings (niche_id, listing_id, created_at) VALUES (?, ?, ?)')
+      .run('niche-1', 'l1', '2026-12-01T00:00:00.000Z');
+    handle.db.$client
+      .prepare(
+        `INSERT INTO opportunity_dimension_assessments
+           (opportunity_id, product_id, dimension, score, evidence_ids_json, method, assessed_at, updated_at)
+         VALUES (?, ?, 'growth', 70, '["ev-shared"]', 'growth_rate_centered_50', ?, ?)`,
+      )
+      .run(opportunity.id, target.id, '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z');
+    handle.db.$client
+      .prepare(
+        `INSERT INTO product_tracking_settings (product_id, created_at, updated_at)
+         VALUES (?, ?, ?)`,
+      )
+      .run(target.id, '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z');
+    handle.db.$client
+      .prepare(
+        `INSERT INTO supplier_quotes
+           (id, supplier_id, product_id, unit_price, currency, minimum_order_quantity, evidence_id, created_at)
+         VALUES ('quote-1', 'supplier-1', ?, 4, 'USD', 10, 'ev-shared', ?)`,
+      )
+      .run(target.id, '2026-12-01T00:00:00.000Z');
+    handle.db.$client
+      .prepare(
+        `INSERT INTO cost_profiles (id, product_id, currency, created_at)
+         VALUES ('cost-1', ?, 'USD', ?)`,
+      )
+      .run(target.id, '2026-12-01T00:00:00.000Z');
+    handle.db.$client
+      .prepare(
+        `INSERT INTO profit_scenarios (id, name, product_id, input_json, result_json, created_at)
+         VALUES ('scenario-1', 'Base', ?, '{}', '{}', ?)`,
+      )
+      .run(target.id, '2026-12-01T00:00:00.000Z');
+
+    expect(service.delete(target.id)).toBe(true);
+
+    expect(products.findById(target.id)).toBeUndefined();
+    expect(listings.findById('l1')).toBeUndefined();
+    expect(rowCount('listing_observations', 'listing_id = ?', 'l1')).toBe(0);
+    expect(rowCount('reviews', 'listing_id = ?', 'l1')).toBe(0);
+    expect(rowCount('social_post_listings', 'listing_id = ?', 'l1')).toBe(0);
+    expect(rowCount('niche_listings', 'listing_id = ?', 'l1')).toBe(0);
+    expect(
+      rowCount('product_matches', 'source_listing_id = ? OR target_listing_id = ?', 'l1', 'l1'),
+    ).toBe(0);
+    expect(rowCount('product_keywords', 'product_id = ?', target.id)).toBe(0);
+    expect(rowCount('product_competitors', 'product_id = ?', target.id)).toBe(0);
+    // Another product must not keep a competitor link to a deleted listing.
+    expect(rowCount('product_competitors', 'product_id = ?', other.id)).toBe(0);
+    expect(rowCount('product_opportunities', 'product_id = ?', target.id)).toBe(0);
+    expect(rowCount('product_tracking_settings', 'product_id = ?', target.id)).toBe(0);
+    expect(rowCount('opportunity_dimension_assessments', 'product_id = ?', target.id)).toBe(0);
+    expect(rowCount('supplier_quotes', 'product_id = ?', target.id)).toBe(0);
+    expect(rowCount('cost_profiles', 'product_id = ?', target.id)).toBe(0);
+    expect(rowCount('profit_scenarios', 'product_id = ?', target.id)).toBe(0);
+
+    // Shared and unrelated rows survive.
+    expect(products.findById(other.id)).toBeDefined();
+    expect(listings.findById('l2')).toBeDefined();
+    expect(opportunities.findById(opportunity.id)).toBeDefined();
+    expect(rowCount('keywords', 'id = ?', keyword.id)).toBe(1);
+    expect(evidence.findByIds([sharedEvidence.id])).toHaveLength(1);
+    expect(products.findById(mergedSource.id)?.mergedIntoId).toBeUndefined();
+
+    // Repeating the delete is a no-op instead of an error.
+    expect(service.delete(target.id)).toBe(false);
+  });
+
+  it('deletes archived products that still have listings', () => {
+    const product = service.ensureProductForListing(seedListing('l1'));
+    products.update(product.id, { status: 'archived' });
+
+    expect(service.delete(product.id)).toBe(true);
+    expect(listings.findById('l1')).toBeUndefined();
+  });
+});
+
 describe('ProductService status guards', () => {
   it('requires a listing before a product can be confirmed', () => {
     products.create({ id: 'empty', canonicalName: 'Empty product' });

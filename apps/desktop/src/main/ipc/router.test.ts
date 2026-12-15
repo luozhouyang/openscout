@@ -142,6 +142,7 @@ function productsServiceStub() {
     merge: vi.fn(),
     split: vi.fn(),
     archive: vi.fn(),
+    delete: vi.fn(() => false),
     listMatches: vi.fn(() => ({ groups: [], total: 0 })),
     resolveMatch: vi.fn(() => ({ merged: false })),
     promoteOpportunity: vi.fn(),

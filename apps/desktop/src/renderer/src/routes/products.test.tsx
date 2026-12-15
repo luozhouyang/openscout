@@ -447,7 +447,97 @@ describe('ProductsPage', () => {
     expect(within(bulk).getByRole('button', { name: 'Pursue' })).toBeDisabled();
     expect(within(bulk).getByRole('button', { name: 'Reject' })).toBeDisabled();
     expect(within(bulk).getByRole('button', { name: 'Archive' })).toBeDisabled();
+    expect(within(bulk).getByRole('button', { name: 'Delete selected' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Export CSV' })).toBeEnabled();
+  });
+
+  it('confirms a row deletion before physically deleting the product', async () => {
+    const user = userEvent.setup();
+    invokeIpcMock.mockResolvedValue({ deleted: true });
+
+    render(
+      <I18nProvider initialLocale="en">
+        <ProductsPage />
+      </I18nProvider>,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Delete product Linen tote' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('Permanently delete?')).toBeInTheDocument();
+    expect(invokeIpcMock).not.toHaveBeenCalledWith('products.delete', expect.anything());
+
+    await user.click(within(dialog).getByRole('button', { name: 'Delete permanently' }));
+
+    await waitFor(() => {
+      expect(invokeIpcMock).toHaveBeenCalledWith('products.delete', { id: 'p1' });
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+  });
+
+  it('cancels a row deletion without calling the IPC', async () => {
+    const user = userEvent.setup();
+
+    render(
+      <I18nProvider initialLocale="en">
+        <ProductsPage />
+      </I18nProvider>,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Delete product Linen tote' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+
+    expect(invokeIpcMock).not.toHaveBeenCalledWith('products.delete', expect.anything());
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+  });
+
+  it('deletes the selected products from the bulk bar', async () => {
+    const user = userEvent.setup();
+    invokeIpcMock.mockResolvedValue({ deleted: true });
+
+    render(
+      <I18nProvider initialLocale="en">
+        <ProductsPage />
+      </I18nProvider>,
+    );
+
+    await user.click(screen.getByRole('checkbox', { name: 'Select Linen tote' }));
+    const bulk = screen.getByRole('group', { name: 'Bulk actions' });
+    await user.click(within(bulk).getByRole('button', { name: 'Delete selected' }));
+
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(/permanently deletes/i)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Delete permanently' }));
+
+    await waitFor(() => {
+      expect(invokeIpcMock).toHaveBeenCalledWith('products.delete', { id: 'p1' });
+    });
+  });
+
+  it('surfaces delete failures and closes the confirmation', async () => {
+    const user = userEvent.setup();
+    invokeIpcMock.mockRejectedValue(new Error('database locked'));
+
+    render(
+      <I18nProvider initialLocale="en">
+        <ProductsPage />
+      </I18nProvider>,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Delete product Linen tote' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Delete permanently' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Could not delete the selected products: database locked',
+    );
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
   });
 
   it('surfaces batch action errors and keeps the selection', async () => {

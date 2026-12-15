@@ -20,6 +20,7 @@ const BASE_ROW = {
 function renderTable(
   row: typeof BASE_ROW & { opportunityScore?: number; profitMargin?: number } = BASE_ROW,
   onOpenDrawer: (target: unknown) => void = () => undefined,
+  onDeleteRow: (target: unknown) => void = () => undefined,
 ) {
   return render(
     <I18nProvider initialLocale="en">
@@ -30,6 +31,7 @@ function renderTable(
         onToggleRow={() => undefined}
         onToggleAll={() => undefined}
         onOpenDrawer={onOpenDrawer as never}
+        onDeleteRow={onDeleteRow as never}
       />
     </I18nProvider>,
   );
@@ -54,6 +56,18 @@ describe('ProductTable seller button', () => {
       sellerId: 's1',
       displayName: 'Very long seller display name',
     });
+  });
+});
+
+describe('ProductTable row actions', () => {
+  it('offers one delete action per row and passes the row back', async () => {
+    const user = userEvent.setup();
+    const onDeleteRow = vi.fn();
+    renderTable(BASE_ROW, () => undefined, onDeleteRow);
+
+    await user.click(screen.getByRole('button', { name: 'Delete product Mug' }));
+
+    expect(onDeleteRow).toHaveBeenCalledWith(BASE_ROW);
   });
 });
 

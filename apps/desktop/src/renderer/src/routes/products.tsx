@@ -17,6 +17,7 @@ import {
   Download,
   GitMerge,
   RefreshCw,
+  Trash2,
 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 
@@ -37,6 +38,7 @@ import {
   type ProductSort,
   type ProductView,
 } from '../features/products/product-filters';
+import { DeleteProductsDialog } from '../features/products/delete-products-dialog';
 import { ProductTable } from '../features/products/product-table';
 import { EntityDrawer, type EntityDrawerTarget } from '../features/products/entity-drawer';
 import { useIpcQuery } from '../hooks/use-ipc-query';
@@ -202,6 +204,8 @@ export function ProductsPage() {
   const [mergeSelection, setMergeSelection] = useState<ProductSummary[] | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [drawerTarget, setDrawerTarget] = useState<EntityDrawerTarget | null>(null);
+  const [deleteTargets, setDeleteTargets] = useState<ProductSummary[] | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [pageIndex, setPageIndex] = useState(0);
   const [exporting, setExporting] = useState(false);
 
@@ -343,6 +347,38 @@ export function ProductsPage() {
       () => Promise.all(selectedRows.map((row) => invokeIpc('products.archive', { id: row.id }))),
       'products.actions.error.archive',
     );
+  };
+
+  const requestDelete = (rows: readonly ProductSummary[]): void => {
+    if (rows.length === 0) {
+      return;
+    }
+    setActionError(null);
+    setDeleteTargets([...rows]);
+  };
+
+  const deleteRequested = async (): Promise<void> => {
+    const targets = deleteTargets;
+    if (targets === null || targets.length === 0) {
+      return;
+    }
+    setActionError(null);
+    setDeleting(true);
+    try {
+      await Promise.all(targets.map((row) => invokeIpc('products.delete', { id: row.id })));
+      setSelectedIds(new Set());
+      setTrackingFeedback(undefined);
+    } catch (caught) {
+      setActionError(
+        t('products.actions.error.delete', {
+          message: caughtMessage(caught, t('products.actions.error.fallback')),
+        }),
+      );
+    } finally {
+      setDeleting(false);
+      setDeleteTargets(null);
+      refetchAll();
+    }
   };
 
   const resolveMatch = async (input: MergeResolveInput): Promise<unknown> => {
@@ -684,6 +720,18 @@ export function ProductsPage() {
               <Button
                 type="button"
                 size="sm"
+                variant="destructive"
+                disabled={deleting}
+                onClick={() => {
+                  requestDelete(selectedRows);
+                }}
+              >
+                <Trash2 aria-hidden="true" />
+                {deleting ? t('products.actions.deleting') : t('products.actions.deleteSelected')}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
                 variant="ghost"
                 onClick={() => {
                   setSelectedIds(new Set());
@@ -803,6 +851,9 @@ export function ProductsPage() {
                   onToggleRow={toggleRow}
                   onToggleAll={toggleAll}
                   onOpenDrawer={setDrawerTarget}
+                  onDeleteRow={(row) => {
+                    requestDelete([row]);
+                  }}
                 />
               </div>
               <ProductPager
@@ -819,6 +870,19 @@ export function ProductsPage() {
         </>
       )}
       <EntityDrawer target={drawerTarget} onClose={() => setDrawerTarget(null)} />
+      <DeleteProductsDialog
+        targets={deleteTargets ?? []}
+        open={deleteTargets !== null}
+        deleting={deleting}
+        onOpenChange={(open) => {
+          if (!open) {
+            setDeleteTargets(null);
+          }
+        }}
+        onConfirm={() => {
+          void deleteRequested();
+        }}
+      />
     </PageShell>
   );
 }

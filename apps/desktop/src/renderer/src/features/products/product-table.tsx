@@ -11,7 +11,7 @@ import {
   TableRow,
 } from '@product-scout/ui/components/table';
 
-import { ImageOff, Star } from 'lucide-react';
+import { ImageOff, Star, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 
 import { useT } from '../../i18n';
@@ -68,6 +68,8 @@ interface ProductTableProps {
   onToggleRow: (id: string) => void;
   onToggleAll: (selected: boolean) => void;
   onOpenDrawer: (target: EntityDrawerTarget) => void;
+  /** Requests permanent deletion for one product row. */
+  onDeleteRow: (row: ProductSummary) => void;
   /** Applies a keyword filter when a row keyword chip is clicked. */
   onKeywordSelect?: ((keywordId: string) => void) | undefined;
 }
@@ -84,6 +86,7 @@ export function ProductTable({
   onToggleRow,
   onToggleAll,
   onOpenDrawer,
+  onDeleteRow,
   onKeywordSelect,
 }: ProductTableProps) {
   const t = useT();
@@ -116,6 +119,9 @@ export function ProductTable({
             <TableHead className="text-right">{t('products.columns.opportunity')}</TableHead>
             <TableHead className="text-right">{t('products.columns.margin')}</TableHead>
             <TableHead>{t('products.columns.lastSeen')}</TableHead>
+            <TableHead className="w-10 text-right">
+              <span className="sr-only">{t('products.columns.actions')}</span>
+            </TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -375,6 +381,22 @@ export function ProductTable({
                 </TableCell>
                 <TableCell className="whitespace-nowrap text-xs text-muted-foreground">
                   {formatDate(row.lastSeenAt)}
+                </TableCell>
+                <TableCell className="text-right">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={t('products.actions.deleteRowAria', {
+                      name: row.canonicalName,
+                    })}
+                    title={t('products.actions.delete')}
+                    onClick={() => {
+                      onDeleteRow(row);
+                    }}
+                  >
+                    <Trash2 aria-hidden="true" />
+                  </Button>
                 </TableCell>
               </TableRow>
             );
