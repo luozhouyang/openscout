@@ -225,4 +225,38 @@ describe('TaskExecutor', () => {
     expect(second.ok).toBe(true);
     expect(peak).toBe(1);
   });
+
+  it('refuses to auto-resume blocked and retry_scheduled tasks', async () => {
+    const executor = new TaskExecutor(store, new TaskScheduler());
+    const handler = vi.fn().mockResolvedValue('should not run');
+
+    for (const [taskId, status, nextAttemptAt] of [
+      ['blocked-1', 'blocked', undefined],
+      ['retry-1', 'retry_scheduled', '2026-12-16T00:00:00.000Z'],
+    ] as const) {
+      store.createTask({
+        id: taskId,
+        name: taskId,
+        status,
+        input: { goal: 'goal', platforms: ['etsy'] },
+        ...(nextAttemptAt === undefined ? {} : { nextAttemptAt }),
+      });
+      store.createStep({ id: `${taskId}-step`, taskId, name: 'collect' });
+
+      const result = await executor.execute(
+        requireTask(taskId),
+        requireStep(taskId),
+        handler,
+        { maxRetries: 0, retryDelayMs: 0, resource: 'sqlite_write' },
+      );
+
+      expect(result).toMatchObject({ ok: false, attempts: 0 });
+      if (!result.ok) {
+        expect(result.error.message).toContain('cannot be resumed automatically');
+      }
+      expect(handler).not.toHaveBeenCalled();
+      expect(store.getTask(taskId)?.status).toBe(status);
+      expect(store.listSteps(taskId)[0]?.status).toBe('pending');
+    }
+  });
 });

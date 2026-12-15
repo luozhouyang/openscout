@@ -321,4 +321,174 @@ describe('SqliteTaskStore', () => {
     store.updateTask('task-lifecycle', { status: 'failed' });
     expect(store.getTask('task-lifecycle')?.status).toBe('failed');
   });
+
+  it('skips blocked tasks and not-yet-due retry_scheduled tasks when claiming steps', () => {
+    store.createTask({
+      id: 'blocked-1',
+      name: 'Blocked',
+      status: 'blocked',
+      input: { goal: 'goal', platforms: ['etsy'] },
+    });
+    store.createStep({ id: 'blocked-step', taskId: 'blocked-1', name: 'collect' });
+
+    store.createTask({
+      id: 'retry-future',
+      name: 'Future retry',
+      status: 'retry_scheduled',
+      nextAttemptAt: '2026-12-16T02:00:00.000Z',
+      input: { goal: 'goal', platforms: ['etsy'] },
+    });
+    store.createStep({ id: 'retry-future-step', taskId: 'retry-future', name: 'collect' });
+
+    store.createTask({
+      id: 'retry-undated',
+      name: 'Undated retry',
+      status: 'retry_scheduled',
+      input: { goal: 'goal', platforms: ['etsy'] },
+    });
+    store.createStep({ id: 'retry-undated-step', taskId: 'retry-undated', name: 'collect' });
+
+    store.createTask({
+      id: 'retry-due',
+      name: 'Due retry',
+      status: 'retry_scheduled',
+      nextAttemptAt: '2026-12-16T00:30:00.000Z',
+      input: { goal: 'goal', platforms: ['etsy'] },
+    });
+    store.createStep({ id: 'retry-due-step', taskId: 'retry-due', name: 'collect' });
+
+    const timedStore = new SqliteTaskStore(handle.db, {
+      now: () => new Date('2026-12-16T01:00:00.000Z'),
+    });
+
+    expect(timedStore.claimNextStep('blocked-1')).toBeUndefined();
+    expect(timedStore.claimNextStep('retry-future')).toBeUndefined();
+    expect(timedStore.claimNextStep('retry-undated')).toBeUndefined();
+    expect(timedStore.claimNextStep('retry-due')?.id).toBe('retry-due-step');
+    expect(timedStore.claimNextStep('retry-due')).toBeUndefined();
+  });
+
+  it('recovers an interrupted rate-limited task using retryAfterMs', () => {
+    store.createTask({
+      id: 'task-rate-limited',
+      name: 'Rate limited',
+      status: 'running',
+      input: { goal: 'goal', platforms: ['etsy'] },
+      attemptCount: 2,
+      lastFailure: {
+        code: 'RATE_LIMITED',
+        kind: 'rate_limited',
+        message: 'slow down',
+        stage: 'collection',
+        retryable: true,
+        retryAfterMs: 60_000,
+        attempt: 2,
+      },
+    });
+    store.createStep({
+      id: 'step-rate-limited',
+      taskId: 'task-rate-limited',
+      name: 'collect',
+      status: 'running',
+    });
+
+    const result = store.recoverTask('task-rate-limited', {
+      now: new Date('2026-12-16T00:00:00.000Z'),
+    });
+
+    expect(result).toEqual({ paused: false, requeuedStepIds: ['step-rate-limited'] });
+    expect(store.getTask('task-rate-limited')).toMatchObject({
+      status: 'retry_scheduled',
+      nextAttemptAt: '2026-12-16T00:01:00.000Z',
+    });
+    expect(store.listSteps('task-rate-limited')[0]?.status).toBe('pending');
+  });
+
+  it('does not schedule a retry when interrupted attempts are exhausted', () => {
+    store.createTask({
+      id: 'task-exhausted',
+      name: 'Exhausted',
+      status: 'running',
+      input: { goal: 'goal', platforms: ['etsy'] },
+      attemptCount: 5,
+      lastFailure: {
+        code: 'BROWSER_DISCONNECTED',
+        kind: 'transient',
+        message: 'gone',
+        stage: 'collection',
+        retryable: true,
+        attempt: 5,
+      },
+    });
+    store.createStep({
+      id: 'step-exhausted',
+      taskId: 'task-exhausted',
+      name: 'collect',
+      status: 'running',
+    });
+
+    const result = store.recoverTask('task-exhausted', {
+      scheduleRetry: true,
+      now: new Date('2026-12-16T00:00:00.000Z'),
+      random: () => 0,
+    });
+
+    expect(result).toEqual({ paused: true, requeuedStepIds: ['step-exhausted'] });
+    expect(store.getTask('task-exhausted')?.status).toBe('paused');
+    expect(store.listSteps('task-exhausted')[0]?.status).toBe('pending');
+  });
+
+  it('honors a higher persisted attemptCount when deciding recovered retries', () => {
+    store.createTask({
+      id: 'task-attempt-count',
+      name: 'Attempt count exhausted',
+      status: 'running',
+      input: { goal: 'goal', platforms: ['etsy'] },
+      attemptCount: 5,
+      lastFailure: {
+        code: 'NAVIGATION_TIMEOUT',
+        kind: 'transient',
+        message: 'timeout',
+        stage: 'collection',
+        retryable: true,
+        attempt: 1,
+      },
+    });
+
+    const result = store.recoverTask('task-attempt-count', {
+      now: new Date('2026-12-16T00:00:00.000Z'),
+    });
+
+    expect(result.paused).toBe(true);
+    expect(store.getTask('task-attempt-count')?.status).toBe('paused');
+  });
+
+  it('schedules an interrupted retryable failure with backoff from the recorded attempt', () => {
+    store.createTask({
+      id: 'task-transient',
+      name: 'Transient',
+      status: 'running',
+      input: { goal: 'goal', platforms: ['etsy'] },
+      attemptCount: 2,
+      lastFailure: {
+        code: 'BROWSER_DISCONNECTED',
+        kind: 'transient',
+        message: 'gone',
+        stage: 'collection',
+        retryable: true,
+        attempt: 2,
+      },
+    });
+
+    const result = store.recoverTask('task-transient', {
+      now: new Date('2026-12-16T00:00:00.000Z'),
+      random: () => 0,
+    });
+
+    expect(result.paused).toBe(false);
+    expect(store.getTask('task-transient')).toMatchObject({
+      status: 'retry_scheduled',
+      nextAttemptAt: '2026-12-16T00:00:02.000Z',
+    });
+  });
 });

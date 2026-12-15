@@ -74,14 +74,18 @@ export interface UpdateStepInput {
 export interface RecoverTaskOptions {
   /**
    * Move an interrupted `running` task to `retry_scheduled` instead of
-   * pausing it. Defaults to false for conservative, manual recovery.
+   * pausing it when no retryable failure is recorded. Defaults to false for
+   * conservative, manual recovery. A recorded failure still goes through the
+   * retry policy (so blocked/exhausted failures pause instead).
    */
   scheduleRetry?: boolean;
-  /** Explicit next attempt time; defaults to now + backoff. */
+  /** Explicit next attempt time; overrides the policy-computed timestamp. */
   nextAttemptAt?: string;
   /** Clock used when computing the default next attempt time. */
   now?: Date | string;
   random?: () => number;
+  /** Maximum attempts for transient/ingestion retry decisions. */
+  maxAttempts?: number;
 }
 
 export interface RecoverTaskResult {

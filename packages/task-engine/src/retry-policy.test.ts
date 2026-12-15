@@ -1,3 +1,4 @@
+import { AppError } from '@product-scout/shared';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -83,6 +84,7 @@ describe('collection retry policy', () => {
   });
 
   it('computes deterministic exponential backoff with jitter bounded by cap', () => {
+    // random() === 0 is the documented deterministic no-jitter sentinel.
     expect(computeBackoffDelayMs(1, { random: () => 0 })).toBe(1000);
     expect(computeBackoffDelayMs(3, { random: () => 0 })).toBe(4000);
     expect(computeBackoffDelayMs(3, { random: () => 0.5 })).toBe(4000);
@@ -148,5 +150,123 @@ describe('collection retry policy', () => {
     expect(decideTaskRetry(extraction, { now: new Date('2026-12-16T00:00:00.000Z'), random: () => 0 }))
       .toEqual({ action: 'retry', nextAttemptAt: '2026-12-16T00:00:08.000Z' });
     expect(decideTaskRetry(transient, { maxAttempts: 6 })).toMatchObject({ action: 'retry' });
+  });
+
+  it('prefers a nested structured failure payload and keeps its retryable flag', () => {
+    const captchaFailure = {
+      code: 'CAPTCHA',
+      kind: 'needs_user' as const,
+      message: 'Solve the captcha on Etsy',
+      stage: 'extension',
+      retryable: false,
+      attempt: 2,
+      platform: 'etsy',
+    };
+    const gatewayCaptcha = new AppError('EXTRACTION_FAILED', 'Solve the captcha on Etsy', {
+      retryable: false,
+      context: {
+        taskId: 'task-1',
+        extensionErrorCode: 'CAPTCHA',
+        failureCode: 'CAPTCHA',
+        failureKind: 'needs_user',
+        failure: captchaFailure,
+      },
+    });
+    const captcha = toCollectionFailure(gatewayCaptcha, { attempt: 2, platform: 'etsy' });
+    expect(captcha).toMatchObject({
+      code: 'CAPTCHA',
+      kind: 'needs_user',
+      message: 'Solve the captcha on Etsy',
+      stage: 'extension',
+      retryable: false,
+      attempt: 2,
+      platform: 'etsy',
+    });
+    expect(decideTaskRetry(captcha)).toEqual({ action: 'blocked' });
+
+    const invalidFailure = {
+      code: 'INVALID_INPUT',
+      kind: 'invalid_input' as const,
+      message: 'Unsupported query',
+      stage: 'extension',
+      retryable: false,
+      attempt: 1,
+    };
+    const gatewayInvalid = new AppError('EXTRACTION_FAILED', 'Unsupported query', {
+      retryable: false,
+      context: {
+        taskId: 'task-2',
+        extensionErrorCode: 'INVALID_INPUT',
+        failureCode: 'INVALID_INPUT',
+        failureKind: 'invalid_input',
+        failure: invalidFailure,
+      },
+    });
+    const invalid = toCollectionFailure(gatewayInvalid);
+    expect(invalid).toMatchObject({
+      code: 'INVALID_INPUT',
+      kind: 'invalid_input',
+      retryable: false,
+    });
+    expect(decideTaskRetry(invalid)).toEqual({ action: 'fail' });
+
+    const explicitTransient = toCollectionFailure(
+      new AppError('BROWSER_DISCONNECTED', 'explicitly non-retryable', {
+        retryable: false,
+        context: {
+          failure: {
+            code: 'BROWSER_DISCONNECTED',
+            kind: 'transient',
+            message: 'explicitly non-retryable',
+            stage: 'extension',
+            retryable: false,
+            attempt: 1,
+          },
+        },
+      }),
+    );
+    expect(explicitTransient.retryable).toBe(false);
+  });
+
+  it('falls back to context failureCode/extensionErrorCode and normalizes retryable by kind', () => {
+    const legacyCaptcha = new AppError('EXTRACTION_FAILED', 'Blocked by captcha', {
+      retryable: true,
+      context: { taskId: 'task-1', extensionErrorCode: 'CAPTCHA' },
+    });
+    expect(toCollectionFailure(legacyCaptcha)).toMatchObject({
+      code: 'CAPTCHA',
+      kind: 'needs_user',
+      retryable: false,
+    });
+
+    const failureCodeCaptcha = new AppError('EXTRACTION_FAILED', 'Blocked by captcha', {
+      retryable: true,
+      context: { taskId: 'task-1', failureCode: 'CAPTCHA' },
+    });
+    expect(toCollectionFailure(failureCodeCaptcha)).toMatchObject({
+      code: 'CAPTCHA',
+      kind: 'needs_user',
+      retryable: false,
+    });
+
+    const acceptTimeout = new AppError('BROWSER_DISCONNECTED', 'Timed out waiting for task.accepted', {
+      retryable: true,
+      context: { taskId: 'task-1', failureCode: 'ACCEPT_TIMEOUT' },
+    });
+    const timeoutFailure = toCollectionFailure(acceptTimeout);
+    expect(timeoutFailure).toMatchObject({
+      code: 'ACCEPT_TIMEOUT',
+      kind: 'transient',
+      retryable: true,
+    });
+    expect(
+      decideTaskRetry(timeoutFailure, {
+        now: new Date('2026-12-16T00:00:00.000Z'),
+        random: () => 0,
+      }),
+    ).toEqual({
+      action: 'retry',
+      nextAttemptAt: '2026-12-16T00:00:01.000Z',
+    });
   });
 });

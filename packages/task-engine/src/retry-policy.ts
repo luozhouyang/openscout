@@ -1,7 +1,8 @@
-import type {
-  CollectionFailure,
-  CollectionFailureKind,
-  JsonObject,
+import {
+  CollectionFailureSchema,
+  type CollectionFailure,
+  type CollectionFailureKind,
+  type JsonObject,
 } from '@product-scout/contracts';
 
 const TRANSIENT = new Set([
@@ -75,10 +76,21 @@ function nonNegativeInteger(value: unknown): number | undefined {
     : undefined;
 }
 
+function isRetryableKind(kind: CollectionFailureKind): boolean {
+  return kind === 'transient' || kind === 'rate_limited' || kind === 'ingestion';
+}
+
 /**
  * Normalize an Error-like value (or a structured failure payload) into the
- * shared `CollectionFailure` contract. Context fields override values on the
- * error itself; missing stage/attempt fall back to `collection` and `1`.
+ * shared `CollectionFailure` contract.
+ *
+ * A valid nested `context.failure` payload (produced by the gateway when the
+ * extension sent a structured failure) is preferred and preserves its
+ * `retryable` flag. Otherwise the precise failure code is recovered from
+ * `context.failureCode` / `context.extensionErrorCode` and `retryable` is
+ * normalized from the resolved kind. Explicit context fields override values
+ * on the error itself; missing stage/attempt fall back to `collection` and
+ * `1`.
  */
 export function toCollectionFailure(
   error: unknown,
@@ -88,42 +100,66 @@ export function toCollectionFailure(
     typeof error === 'object' && error !== null ? (error as FailureErrorLike) : {};
   const errorContext = asRecord(source.context);
 
+  const parsedFailure = CollectionFailureSchema.safeParse(errorContext?.['failure']);
+  const nestedFailure = parsedFailure.success ? parsedFailure.data : undefined;
+
+  const contextFailureCode =
+    nonEmptyString(errorContext?.['failureCode']) ??
+    nonEmptyString(errorContext?.['extensionErrorCode']) ??
+    nonEmptyString(errorContext?.['errorCode']);
+
   const code =
-    context.code ?? nonEmptyString(source.code) ?? 'INTERNAL_ERROR';
-  const kind = classifyCollectionFailureCode(code);
+    context.code ??
+    (nestedFailure === undefined
+      ? contextFailureCode ?? nonEmptyString(source.code)
+      : nestedFailure.code) ??
+    'INTERNAL_ERROR';
+  const kind =
+    nestedFailure !== undefined && (context.code === undefined || context.code === nestedFailure.code)
+      ? nestedFailure.kind
+      : classifyCollectionFailureCode(code);
   const message =
     context.message ??
+    nestedFailure?.message ??
     nonEmptyString(source.message) ??
     nonEmptyString(source.code) ??
     code;
   const stage =
     context.stage ??
+    nestedFailure?.stage ??
     nonEmptyString(source.stage) ??
     nonEmptyString(errorContext?.['stage']) ??
     'collection';
   const attempt =
     nonNegativeInteger(context.attempt) ??
+    nestedFailure?.attempt ??
     nonNegativeInteger(source.attempt) ??
     nonNegativeInteger(errorContext?.['attempt']) ??
     1;
+  // Structured failures carry an explicit retryable decision. For legacy or
+  // wrapped errors, derive retryability from the resolved kind so an anti-bot
+  // or invalid-input code can never be retried just because a generic wrapper
+  // marked the outer error retryable.
   const retryableValue =
-    typeof source.retryable === 'boolean'
-      ? source.retryable
-      : kind === 'transient' || kind === 'rate_limited' || kind === 'ingestion';
+    nestedFailure !== undefined ? nestedFailure.retryable : isRetryableKind(kind);
   const retryAfterMs =
     nonNegativeInteger(context.retryAfterMs) ??
+    nestedFailure?.retryAfterMs ??
     nonNegativeInteger(source.retryAfterMs) ??
     nonNegativeInteger(errorContext?.['retryAfterMs']);
   const pageIndex =
     nonNegativeInteger(context.pageIndex) ??
+    nestedFailure?.pageIndex ??
     nonNegativeInteger(source.pageIndex) ??
     nonNegativeInteger(errorContext?.['pageIndex']);
   const platform =
     nonEmptyString(context.platform) ??
+    nestedFailure?.platform ??
     nonEmptyString(source.platform) ??
     nonEmptyString(errorContext?.['platform']);
 
   const mergedContext: JsonObject = {
+    ...((nestedFailure?.context ?? {}) as JsonObject),
     ...((errorContext ?? {}) as JsonObject),
     ...(context.context ?? {}),
   };
@@ -154,8 +190,9 @@ export interface BackoffOptions {
  * Exponential backoff with bounded jitter:
  * `min(capMs, baseMs * 2 ** (attempt - 1)) * (0.8 + random() * 0.4)`.
  *
- * A deterministic `random` returning `0` disables jitter so callers/tests get
- * the exact base delay.
+ * `random() === 0` is a deterministic sentinel meaning "no jitter" (factor 1)
+ * so callers/tests can request the exact exponential delay; non-zero draws
+ * map to `[0.8, 1.2]` as documented.
  */
 export function computeBackoffDelayMs(attempt: number, options: BackoffOptions = {}): number {
   const baseMs = Math.max(0, options.baseMs ?? DEFAULT_BACKOFF_BASE_MS);
@@ -166,6 +203,7 @@ export function computeBackoffDelayMs(attempt: number, options: BackoffOptions =
   const exponential = Math.min(capMs, baseMs * 2 ** (normalizedAttempt - 1));
   const rawRandom = random();
   const randomValue = Number.isFinite(rawRandom) ? Math.min(1, Math.max(0, rawRandom)) : 0.5;
+  // 0 is the documented deterministic no-jitter sentinel.
   const jitterFactor = randomValue === 0 ? 1 : 0.8 + randomValue * 0.4;
 
   return Math.round(exponential * jitterFactor);

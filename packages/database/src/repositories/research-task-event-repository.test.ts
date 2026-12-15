@@ -192,4 +192,57 @@ describe('ResearchTaskEventRepository', () => {
 
     expect(chunks.recordFailure('missing', 0, 0, 'nope')).toBe(false);
   });
+
+  it('normalizes appended event timestamps to UTC ISO and rejects invalid timestamps', () => {
+    research.createTask({
+      id: 'task-offset',
+      name: 'Offset timestamps',
+      input: { goal: 'Wall art', platforms: ['etsy'] },
+    });
+
+    const first = events.append({
+      id: 'offset-1',
+      taskId: 'task-offset',
+      at: '2026-12-16T08:00:00+08:00',
+      level: 'info',
+      type: 'progress',
+    });
+    expect(first.at).toBe('2026-12-16T00:00:00.000Z');
+
+    const second = events.append({
+      id: 'offset-2',
+      taskId: 'task-offset',
+      at: '2026-12-16T00:30:00.000Z',
+      level: 'info',
+      type: 'progress',
+    });
+    expect(second.at).toBe('2026-12-16T00:30:00.000Z');
+    expect(events.listByTask('task-offset').map((event) => event.id)).toEqual([
+      'offset-1',
+      'offset-2',
+    ]);
+
+    events.append({
+      id: 'offset-3',
+      taskId: 'task-offset',
+      at: '2026-12-16T09:00:00+08:00',
+      level: 'info',
+      type: 'progress',
+    });
+    expect(events.prune('task-offset', 2)).toBe(1);
+    expect(events.listByTask('task-offset').map((event) => event.id)).toEqual([
+      'offset-2',
+      'offset-3',
+    ]);
+
+    expect(() =>
+      events.append({
+        id: 'offset-invalid',
+        taskId: 'task-offset',
+        at: 'not-a-date',
+        level: 'info',
+        type: 'progress',
+      }),
+    ).toThrow('invalid timestamp');
+  });
 });

@@ -758,4 +758,327 @@ describe('ExtensionGateway', () => {
       retryAfterMs: 5_000,
     });
   });
+
+  it('emits a structured task.failed event when an accepted startTask disconnects', async () => {
+    vi.useFakeTimers();
+    const sent: MessageEnvelope[] = [];
+    const events: CollectionEvent[] = [];
+    const gateway = new ExtensionGateway({
+      send: (message) => {
+        sent.push(message);
+      },
+      acceptTimeoutMs: 200,
+      defaultLeaseMs: 1_000,
+    });
+    gateways.push(gateway);
+    gateway.onEvent((event) => events.push(event));
+
+    const pending = gateway.startTask({
+      taskId: 'task-disconnect',
+      platform: 'etsy',
+      action: 'search',
+      url: 'https://www.etsy.com/search?q=wallet',
+      attemptId: 'attempt-disconnect',
+    });
+    gateway.handleEnvelope(
+      makeEnvelope('accepted-1', 'task.accepted', {
+        taskId: 'task-disconnect',
+        attemptId: 'attempt-disconnect',
+        acceptedAt: ISO,
+      }),
+    );
+    await expect(pending).resolves.toEqual({
+      taskId: 'task-disconnect',
+      attemptId: 'attempt-disconnect',
+      acceptedAt: ISO,
+    });
+    expect(gateway.pendingCount).toBe(1);
+
+    gateway.handleDisconnect();
+
+    expect(gateway.pendingCount).toBe(0);
+    const failures = events.filter((event) => event.type === 'task.failed');
+    expect(failures).toHaveLength(1);
+    expect(failures[0]).toMatchObject({
+      type: 'task.failed',
+      taskId: 'task-disconnect',
+      attemptId: 'attempt-disconnect',
+      errorCode: 'BROWSER_DISCONNECTED',
+      failure: {
+        code: 'BROWSER_DISCONNECTED',
+        kind: 'transient',
+        retryable: true,
+        attempt: 1,
+        context: { taskId: 'task-disconnect', attemptId: 'attempt-disconnect' },
+      },
+    });
+
+    // Neither a repeated disconnect nor the cleared lease timer emits again.
+    gateway.handleDisconnect();
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(events.filter((event) => event.type === 'task.failed')).toHaveLength(1);
+  });
+
+  it('rejects an accepted sendTask and emits task.failed on disconnect', async () => {
+    const sent: MessageEnvelope[] = [];
+    const events: CollectionEvent[] = [];
+    const gateway = new ExtensionGateway({
+      send: (message) => {
+        sent.push(message);
+      },
+      acceptTimeoutMs: 200,
+    });
+    gateways.push(gateway);
+    gateway.onEvent((event) => events.push(event));
+
+    const pending = gateway.sendTask({
+      taskId: 'task-complete-disconnect',
+      platform: 'etsy',
+      action: 'search',
+      url: 'https://www.etsy.com/search?q=wallet',
+      attemptId: 'attempt-complete-disconnect',
+    });
+    gateway.handleEnvelope(
+      makeEnvelope('accepted-1', 'task.accepted', {
+        taskId: 'task-complete-disconnect',
+        attemptId: 'attempt-complete-disconnect',
+        acceptedAt: ISO,
+      }),
+    );
+
+    gateway.handleDisconnect();
+
+    await expect(pending).rejects.toMatchObject({
+      code: 'BROWSER_DISCONNECTED',
+      retryable: true,
+      message: 'Extension client disconnected',
+    });
+    expect(events.filter((event) => event.type === 'task.failed')).toHaveLength(1);
+    expect(events.at(-1)).toMatchObject({
+      type: 'task.failed',
+      taskId: 'task-complete-disconnect',
+      attemptId: 'attempt-complete-disconnect',
+      failure: { code: 'BROWSER_DISCONNECTED', kind: 'transient', retryable: true },
+    });
+  });
+
+  it('rejects a duplicate pending taskId without overwriting or hanging the first task', async () => {
+    const sent: MessageEnvelope[] = [];
+    const gateway = new ExtensionGateway({
+      send: (message) => {
+        sent.push(message);
+      },
+      acceptTimeoutMs: 200,
+    });
+    gateways.push(gateway);
+
+    const first = gateway.startTask({
+      taskId: 'dup-task',
+      platform: 'etsy',
+      action: 'search',
+      url: 'https://www.etsy.com/search?q=wallet',
+      attemptId: 'attempt-1',
+    });
+    expect(sent).toHaveLength(1);
+
+    await expect(
+      gateway.startTask({
+        taskId: 'dup-task',
+        platform: 'etsy',
+        action: 'search',
+        url: 'https://www.etsy.com/search?q=wallet',
+        attemptId: 'attempt-2',
+      }),
+    ).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+    await expect(
+      gateway.sendTask({
+        taskId: 'dup-task',
+        platform: 'etsy',
+        action: 'search',
+        url: 'https://www.etsy.com/search?q=wallet',
+      }),
+    ).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+
+    expect(sent).toHaveLength(1);
+    expect(gateway.pendingCount).toBe(1);
+
+    gateway.handleEnvelope(
+      makeEnvelope('accepted-1', 'task.accepted', {
+        taskId: 'dup-task',
+        attemptId: 'attempt-1',
+        acceptedAt: ISO,
+      }),
+    );
+    await expect(first).resolves.toEqual({
+      taskId: 'dup-task',
+      attemptId: 'attempt-1',
+      acceptedAt: ISO,
+    });
+    gateway.handleEnvelope(makeEnvelope('completed-1', 'task.completed', { taskId: 'dup-task' }));
+    expect(gateway.pendingCount).toBe(0);
+  });
+
+  it('ignores heartbeat, failed and accepted events from a different attemptId', async () => {
+    vi.useFakeTimers();
+    const sent: MessageEnvelope[] = [];
+    const events: CollectionEvent[] = [];
+    const gateway = new ExtensionGateway({
+      send: (message) => {
+        sent.push(message);
+      },
+      acceptTimeoutMs: 200,
+      defaultLeaseMs: 1_000,
+    });
+    gateways.push(gateway);
+    gateway.onEvent((event) => events.push(event));
+
+    const pending = gateway.startTask({
+      taskId: 'task-stale',
+      platform: 'etsy',
+      action: 'search',
+      url: 'https://www.etsy.com/search?q=wallet',
+      attemptId: 'attempt-current',
+    });
+    gateway.handleEnvelope(
+      makeEnvelope('accepted-1', 'task.accepted', {
+        taskId: 'task-stale',
+        attemptId: 'attempt-current',
+        acceptedAt: new Date().toISOString(),
+      }),
+    );
+    await expect(pending).resolves.toMatchObject({ attemptId: 'attempt-current' });
+
+    gateway.handleEnvelope(
+      makeEnvelope('accepted-stale', 'task.accepted', {
+        taskId: 'task-stale',
+        attemptId: 'attempt-old',
+        acceptedAt: new Date().toISOString(),
+      }),
+    );
+    expect(events.filter((event) => event.type === 'task.accepted')).toHaveLength(1);
+
+    await vi.advanceTimersByTimeAsync(700);
+    gateway.handleEnvelope(
+      makeEnvelope('heartbeat-stale', 'task.heartbeat', {
+        taskId: 'task-stale',
+        attemptId: 'attempt-old',
+        at: new Date().toISOString(),
+        phase: 'extracting',
+        pageIndex: 1,
+        recordsCollected: 5,
+      }),
+    );
+    gateway.handleEnvelope(
+      makeEnvelope('failed-stale', 'task.failed', {
+        taskId: 'task-stale',
+        attemptId: 'attempt-old',
+        error: 'stale failure',
+        errorCode: 'CAPTCHA',
+      }),
+    );
+    expect(gateway.pendingCount).toBe(1);
+    expect(events.some((event) => event.type === 'task.failed')).toBe(false);
+
+    // The stale heartbeat did not refresh the lease, so the current attempt
+    // still expires at the original deadline.
+    await vi.advanceTimersByTimeAsync(400);
+    expect(gateway.pendingCount).toBe(0);
+    const failures = events.filter((event) => event.type === 'task.failed');
+    expect(failures).toHaveLength(1);
+    expect(failures[0]).toMatchObject({
+      type: 'task.failed',
+      taskId: 'task-stale',
+      attemptId: 'attempt-current',
+      errorCode: 'LEASE_EXPIRED',
+      failure: { code: 'LEASE_EXPIRED', kind: 'transient', retryable: true },
+    });
+  });
+
+  it('suppresses late terminal events after lease expiry', async () => {
+    vi.useFakeTimers();
+    const sent: MessageEnvelope[] = [];
+    const events: CollectionEvent[] = [];
+    const gateway = new ExtensionGateway({
+      send: (message) => {
+        sent.push(message);
+      },
+      acceptTimeoutMs: 200,
+      defaultLeaseMs: 500,
+    });
+    gateways.push(gateway);
+    gateway.onEvent((event) => events.push(event));
+
+    const pending = gateway.startTask({
+      taskId: 'task-late',
+      platform: 'etsy',
+      action: 'search',
+      url: 'https://www.etsy.com/search?q=wallet',
+      attemptId: 'attempt-late',
+    });
+    gateway.handleEnvelope(
+      makeEnvelope('accepted-1', 'task.accepted', {
+        taskId: 'task-late',
+        attemptId: 'attempt-late',
+        acceptedAt: new Date().toISOString(),
+      }),
+    );
+    await pending;
+
+    await vi.advanceTimersByTimeAsync(500);
+    expect(events.filter((event) => event.type === 'task.failed')).toHaveLength(1);
+    const eventCount = events.length;
+
+    gateway.handleEnvelope(
+      makeEnvelope('late-failed', 'task.failed', {
+        taskId: 'task-late',
+        attemptId: 'attempt-late',
+        error: 'late failure',
+        errorCode: 'CAPTCHA',
+      }),
+    );
+    gateway.handleEnvelope(
+      makeEnvelope('late-completed', 'task.completed', { taskId: 'task-late' }),
+    );
+    gateway.handleDisconnect();
+
+    expect(gateway.pendingCount).toBe(0);
+    expect(events).toHaveLength(eventCount);
+  });
+
+  it('attaches ACCEPT_TIMEOUT failure context for startTask and sendTask timeouts', async () => {
+    vi.useFakeTimers();
+    const gateway = new ExtensionGateway({
+      send: () => undefined,
+      acceptTimeoutMs: 100,
+    });
+    gateways.push(gateway);
+
+    const start = gateway.startTask({
+      taskId: 'timeout-start',
+      platform: 'etsy',
+      action: 'search',
+      url: 'https://www.etsy.com/search?q=wallet',
+    });
+    const startRejection = expect(start).rejects.toMatchObject({
+      code: 'BROWSER_DISCONNECTED',
+      retryable: true,
+      context: { taskId: 'timeout-start', failureCode: 'ACCEPT_TIMEOUT' },
+    });
+    await vi.advanceTimersByTimeAsync(100);
+    await startRejection;
+
+    const complete = gateway.sendTask({
+      taskId: 'timeout-complete',
+      platform: 'etsy',
+      action: 'search',
+      url: 'https://www.etsy.com/search?q=wallet',
+    });
+    const completeRejection = expect(complete).rejects.toMatchObject({
+      code: 'BROWSER_DISCONNECTED',
+      retryable: true,
+      context: { taskId: 'timeout-complete', failureCode: 'ACCEPT_TIMEOUT' },
+    });
+    await vi.advanceTimersByTimeAsync(100);
+    await completeRejection;
+  });
 });

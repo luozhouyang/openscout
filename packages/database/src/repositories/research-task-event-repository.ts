@@ -34,6 +34,17 @@ function nextEventId(at: string): string {
   return `${at}-${String(eventSequence).padStart(8, '0')}-${randomUUID()}`;
 }
 
+function normalizeEventTimestamp(at: string | undefined): string {
+  if (at === undefined) {
+    return nowIso();
+  }
+  const date = new Date(at);
+  if (Number.isNaN(date.getTime())) {
+    throw new TypeError('ResearchTaskEventRepository.append received an invalid timestamp');
+  }
+  return date.toISOString();
+}
+
 function toEvent(row: ResearchTaskEventRow): CollectionTaskEvent {
   return {
     id: row.id,
@@ -59,7 +70,7 @@ export class ResearchTaskEventRepository {
   constructor(private readonly db: DatabaseClient) {}
 
   append(input: AppendResearchTaskEventInput): CollectionTaskEvent {
-    const at = input.at ?? nowIso();
+    const at = normalizeEventTimestamp(input.at);
     const row = this.db
       .insert(researchTaskEvents)
       .values({

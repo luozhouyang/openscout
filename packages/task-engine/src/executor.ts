@@ -139,6 +139,22 @@ export class TaskExecutor {
         };
       }
 
+      if (awaitingExplicitAuthorization(latestTask.status)) {
+        skipPersistence = true;
+        const error = new AppError(
+          'INVALID_INPUT',
+          `Task ${task.id} is ${latestTask.status} and cannot be resumed automatically`,
+          { retryable: false },
+        );
+        return {
+          ok: false as const,
+          stepId: step.id,
+          attempts: 0,
+          durationMs: 0,
+          error,
+        };
+      }
+
       if (resumableTaskStatus(latestTask.status)) {
         transition(latestTask.status, 'running');
         const patch: UpdateTaskInput = { status: 'running' };
@@ -216,13 +232,19 @@ export class TaskExecutor {
   }
 }
 
+/**
+ * `blocked` requires a user action and `retry_scheduled` is driven by the
+ * desktop scheduler at its due time; the executor must not auto-resume either.
+ */
+function awaitingExplicitAuthorization(status: TaskStatus): boolean {
+  return status === 'blocked' || status === 'retry_scheduled';
+}
+
 function resumableTaskStatus(status: TaskStatus): boolean {
   return (
     status === 'pending' ||
     status === 'paused' ||
-    status === 'waiting_for_browser' ||
-    status === 'retry_scheduled' ||
-    status === 'blocked'
+    status === 'waiting_for_browser'
   );
 }
 

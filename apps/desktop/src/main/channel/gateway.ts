@@ -93,6 +93,8 @@ interface PendingTask {
   taskId: string;
   mode: PendingTaskMode;
   attemptId: string;
+  /** Whether attemptId is part of the negotiated protocol (sent/requested). */
+  attemptKnown: boolean;
   leaseMs: number;
   accepted: boolean;
   acceptedAt: string | undefined;
@@ -107,10 +109,10 @@ interface PendingTask {
   warnings: string[];
   totalChunks: number | undefined;
   nextCheckpoint: string | undefined;
-  resolveAccept?: (result: StartTaskResult) => void;
-  rejectAccept?: (error: unknown) => void;
-  resolveComplete?: (result: CollectResult) => void;
-  rejectComplete?: (error: unknown) => void;
+  resolveAccept?: ((result: StartTaskResult) => void) | undefined;
+  rejectAccept?: ((error: unknown) => void) | undefined;
+  resolveComplete?: ((result: CollectResult) => void) | undefined;
+  rejectComplete?: ((error: unknown) => void) | undefined;
 }
 
 /**
@@ -125,6 +127,16 @@ const NON_RETRYABLE_EXTENSION_CODES: ReadonlySet<string> = new Set([
   'BLOCKED',
   'AUTH_STATE_MISMATCH',
 ]);
+
+/** How long late terminal events are suppressed after a task settles. */
+const TERMINAL_RETENTION_MS = 60_000;
+
+function eventAttemptId(event: CollectionEvent): string | undefined {
+  if (event.type === 'task.accepted' || event.type === 'task.heartbeat' || event.type === 'task.failed') {
+    return event.attemptId;
+  }
+  return undefined;
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -229,6 +241,8 @@ export class ExtensionGateway {
   readonly #onFocusRequested: (() => void) | undefined;
   readonly #emitter = new EventEmitter();
   readonly #pending = new Map<string, PendingTask>();
+  /** Recently settled task attempts, keyed taskId -> attemptId -> expiry ms. */
+  readonly #terminal = new Map<string, Map<string, number>>();
   #disposed = false;
 
   constructor(options: ExtensionGatewayOptions) {
@@ -278,6 +292,13 @@ export class ExtensionGateway {
     }
 
     const taskId = request.taskId ?? randomUUID();
+    if (this.#pending.has(taskId)) {
+      return Promise.reject(
+        new AppError('INVALID_INPUT', `Collection task ${taskId} is already pending`, {
+          context: { taskId },
+        }),
+      );
+    }
     const attemptId = request.attemptId ?? randomUUID();
     const mode = request.mode ?? 'start';
     const leaseMs = request.leaseMs ?? this.#defaultLeaseMs;
@@ -304,6 +325,7 @@ export class ExtensionGateway {
       taskId,
       mode: 'start',
       attemptId,
+      attemptKnown: true,
       leaseMs,
       accepted: false,
       acceptedAt: undefined,
@@ -346,6 +368,13 @@ export class ExtensionGateway {
     }
 
     const taskId = request.taskId ?? randomUUID();
+    if (this.#pending.has(taskId)) {
+      return Promise.reject(
+        new AppError('INVALID_INPUT', `Collection task ${taskId} is already pending`, {
+          context: { taskId },
+        }),
+      );
+    }
     const payload = buildTaskPayload(request, taskId);
     const envelope: MessageEnvelope<CollectTaskEnvelopePayload> = {
       id: this.#createId(),
@@ -369,6 +398,7 @@ export class ExtensionGateway {
       taskId,
       mode: 'complete',
       attemptId: request.attemptId ?? randomUUID(),
+      attemptKnown: request.attemptId !== undefined,
       leaseMs: request.leaseMs ?? this.#defaultLeaseMs,
       accepted: false,
       acceptedAt: undefined,
@@ -518,8 +548,30 @@ export class ExtensionGateway {
     }
 
     const event = eventResult.data;
+
+    // Late terminal events for an already settled task/attempt must not be
+    // re-emitted (for example after a lease expiry).
+    if (
+      (event.type === 'task.failed' || event.type === 'task.completed') &&
+      this.#isTerminalReplay(event)
+    ) {
+      return;
+    }
+
     const pending = this.#pending.get(event.taskId);
     if (pending !== undefined) {
+      const incomingAttemptId = eventAttemptId(event);
+      if (incomingAttemptId !== undefined) {
+        if (!pending.attemptKnown) {
+          pending.attemptId = incomingAttemptId;
+          pending.attemptKnown = true;
+        } else if (incomingAttemptId !== pending.attemptId) {
+          // Stale event from a different attempt: do not touch the current
+          // pending task or emit the event.
+          return;
+        }
+      }
+
       switch (event.type) {
         case 'task.accepted': {
           this.#handleAccepted(pending, event);
@@ -553,15 +605,32 @@ export class ExtensionGateway {
 
   /** Rejects every in-flight task after the extension client disconnects. */
   handleDisconnect(): void {
-    const taskIds = Array.from(this.#pending.keys());
-    for (const taskId of taskIds) {
-      this.#failTask(
-        taskId,
-        new AppError('BROWSER_DISCONNECTED', 'Extension client disconnected', {
-          retryable: true,
-          context: { taskId },
-        }),
-      );
+    for (const taskId of Array.from(this.#pending.keys())) {
+      const pending = this.#pending.get(taskId);
+      if (pending === undefined) {
+        continue;
+      }
+      const failure: CollectionFailure = {
+        code: 'BROWSER_DISCONNECTED',
+        kind: 'transient',
+        message: 'Extension client disconnected',
+        stage: 'extension',
+        retryable: true,
+        attempt: 1,
+        platform: pending.platform,
+        context: { taskId, attemptId: pending.attemptId },
+      };
+      const error = new AppError('BROWSER_DISCONNECTED', failure.message, {
+        retryable: true,
+        context: {
+          taskId,
+          attemptId: pending.attemptId,
+          failureCode: failure.code,
+          failureKind: failure.kind,
+          failure,
+        },
+      });
+      this.#failTask(taskId, error, { emitFailure: true, failure });
     }
   }
 
@@ -582,17 +651,28 @@ export class ExtensionGateway {
       }
       this.#clearPendingTimers(pending);
       this.#pending.delete(pending.taskId);
-      const error = new AppError(
-        'BROWSER_DISCONNECTED',
-        `Timed out waiting for task.accepted after ${this.#acceptTimeoutMs}ms`,
-        {
-          retryable: true,
-          context: {
-            taskId: pending.taskId,
-            ...(pending.mode === 'start' ? { failureCode: 'ACCEPT_TIMEOUT' } : {}),
-          },
+      this.#recordTerminal(pending.taskId, pending.attemptId);
+      const message = `Timed out waiting for task.accepted after ${this.#acceptTimeoutMs}ms`;
+      const failure: CollectionFailure = {
+        code: 'ACCEPT_TIMEOUT',
+        kind: 'transient',
+        message,
+        stage: 'extension',
+        retryable: true,
+        attempt: 1,
+        platform: pending.platform,
+        context: { taskId: pending.taskId, attemptId: pending.attemptId },
+      };
+      const error = new AppError('BROWSER_DISCONNECTED', message, {
+        retryable: true,
+        context: {
+          taskId: pending.taskId,
+          attemptId: pending.attemptId,
+          failureCode: failure.code,
+          failureKind: failure.kind,
+          failure,
         },
-      );
+      });
       if (pending.mode === 'start') {
         const reject = pending.rejectAccept;
         pending.resolveAccept = undefined;
@@ -607,6 +687,7 @@ export class ExtensionGateway {
     }, this.#acceptTimeoutMs);
     acceptTimer.unref?.();
     pending.acceptTimer = acceptTimer;
+    this.#terminal.get(pending.taskId)?.delete(pending.attemptId);
     this.#pending.set(pending.taskId, pending);
   }
 
@@ -619,8 +700,9 @@ export class ExtensionGateway {
       }
       const acceptedAt = event.acceptedAt ?? this.#now().toISOString();
       pending.acceptedAt = acceptedAt;
-      if (event.attemptId !== undefined) {
+      if (event.attemptId !== undefined && !pending.attemptKnown) {
         pending.attemptId = event.attemptId;
+        pending.attemptKnown = true;
       }
       if (pending.mode === 'start') {
         const resolve = pending.resolveAccept;
@@ -659,6 +741,7 @@ export class ExtensionGateway {
     }
     this.#clearPendingTimers(pending);
     this.#pending.delete(pending.taskId);
+    this.#recordTerminal(pending.taskId, pending.attemptId);
 
     const failure: CollectionFailure = {
       code: 'LEASE_EXPIRED',
@@ -763,6 +846,7 @@ export class ExtensionGateway {
   #completeTask(pending: PendingTask): void {
     this.#clearPendingTimers(pending);
     this.#pending.delete(pending.taskId);
+    this.#recordTerminal(pending.taskId, pending.attemptId);
     if (pending.mode === 'start') {
       const reject = pending.rejectAccept;
       pending.resolveAccept = undefined;
@@ -792,13 +876,19 @@ export class ExtensionGateway {
     });
   }
 
-  #failTask(taskId: string, error: AppError): void {
+  #failTask(
+    taskId: string,
+    error: AppError,
+    options: { emitFailure?: boolean; failure?: CollectionFailure } = {},
+  ): void {
     const pending = this.#pending.get(taskId);
     if (pending === undefined) {
       return;
     }
     this.#clearPendingTimers(pending);
     this.#pending.delete(taskId);
+    this.#recordTerminal(pending.taskId, pending.attemptId);
+
     if (pending.mode === 'start') {
       const reject = pending.rejectAccept;
       pending.resolveAccept = undefined;
@@ -810,6 +900,67 @@ export class ExtensionGateway {
       pending.rejectComplete = undefined;
       reject?.(error);
     }
+
+    // Accepted tasks keep running without an awaiting promise (startTask), so
+    // a transport disconnect must still surface a terminal event to the task
+    // engine.
+    if (pending.accepted && options.emitFailure === true) {
+      const failure: CollectionFailure = options.failure ?? {
+        code: error.code,
+        kind: error.code === 'BROWSER_DISCONNECTED' ? 'transient' : 'permanent',
+        message: error.message,
+        stage: 'extension',
+        retryable: error.retryable,
+        attempt: 1,
+        platform: pending.platform,
+        context: { taskId: pending.taskId, attemptId: pending.attemptId },
+      };
+      this.#emitEvent({
+        type: 'task.failed',
+        taskId: pending.taskId,
+        error: error.message,
+        errorCode: failure.code,
+        failure,
+        attemptId: pending.attemptId,
+      });
+    }
+  }
+
+  #recordTerminal(taskId: string, attemptId: string): void {
+    this.#pruneTerminal();
+    let attempts = this.#terminal.get(taskId);
+    if (attempts === undefined) {
+      attempts = new Map();
+      this.#terminal.set(taskId, attempts);
+    }
+    attempts.set(attemptId, Date.now() + TERMINAL_RETENTION_MS);
+  }
+
+  #pruneTerminal(): void {
+    const now = Date.now();
+    for (const [taskId, attempts] of this.#terminal) {
+      for (const [attemptId, expiresAt] of attempts) {
+        if (expiresAt <= now) {
+          attempts.delete(attemptId);
+        }
+      }
+      if (attempts.size === 0) {
+        this.#terminal.delete(taskId);
+      }
+    }
+  }
+
+  #isTerminalReplay(event: CollectionEvent & { type: 'task.failed' | 'task.completed' }): boolean {
+    this.#pruneTerminal();
+    const attempts = this.#terminal.get(event.taskId);
+    if (attempts === undefined || attempts.size === 0) {
+      return false;
+    }
+    const attemptId = event.type === 'task.failed' ? event.attemptId : undefined;
+    if (attemptId !== undefined) {
+      return attempts.has(attemptId);
+    }
+    return !this.#pending.has(event.taskId);
   }
 
   #emitEvent(event: CollectionEvent): void {

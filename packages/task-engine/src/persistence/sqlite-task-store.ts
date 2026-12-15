@@ -14,9 +14,9 @@ import {
   researchTaskSteps,
   researchTasks,
 } from '@product-scout/database';
-import { and, asc, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, lte, or } from 'drizzle-orm';
 
-import { computeBackoffDelayMs } from '../retry-policy.ts';
+import { decideTaskRetry } from '../retry-policy.ts';
 import { transition } from '../state-machine.ts';
 import type {
   CreateStepInput,
@@ -38,7 +38,22 @@ const NON_TERMINAL_STATUSES: TaskStatus[] = [
   'blocked',
 ];
 
-const RETRYABLE_FAILURE_KINDS = new Set(['transient', 'rate_limited', 'ingestion']);
+/**
+ * Task statuses whose pending steps can be claimed. `blocked` always waits for
+ * a human action, and `retry_scheduled` is only claimable once its
+ * `nextAttemptAt` is due (see `claimNextStep`).
+ */
+const CLAIMABLE_TASK_STATUSES: TaskStatus[] = [
+  'pending',
+  'running',
+  'waiting_for_browser',
+  'paused',
+];
+
+export interface SqliteTaskStoreOptions {
+  /** Clock used for due-time checks; defaults to the system clock. */
+  now?: () => Date;
+}
 
 /**
  * SQLite-backed task store. The research repository already owns the
@@ -46,9 +61,14 @@ const RETRYABLE_FAILURE_KINDS = new Set(['transient', 'rate_limited', 'ingestion
  */
 export class SqliteTaskStore implements TaskStore {
   private readonly repository: ResearchRepository;
+  private readonly now: () => Date;
 
-  constructor(private readonly db: DatabaseClient) {
+  constructor(
+    private readonly db: DatabaseClient,
+    options: SqliteTaskStoreOptions = {},
+  ) {
     this.repository = new ResearchRepository(db);
+    this.now = options.now ?? (() => new Date());
   }
 
   createTask(input: CreateTaskInput): ResearchTask {
@@ -158,10 +178,19 @@ export class SqliteTaskStore implements TaskStore {
   }
 
   claimNextStep(taskId?: string): ResearchTaskStep | undefined {
+    const now = this.now().toISOString();
     const claimedId = this.db.transaction((tx) => {
+      const claimableTask = or(
+        inArray(researchTasks.status, CLAIMABLE_TASK_STATUSES),
+        and(
+          eq(researchTasks.status, 'retry_scheduled'),
+          isNotNull(researchTasks.nextAttemptAt),
+          lte(researchTasks.nextAttemptAt, now),
+        ),
+      );
       const conditions = [
         eq(researchTaskSteps.status, 'pending'),
-        inArray(researchTasks.status, NON_TERMINAL_STATUSES),
+        claimableTask!,
       ];
       if (taskId !== undefined) {
         conditions.push(eq(researchTaskSteps.taskId, taskId));
@@ -235,18 +264,36 @@ export class SqliteTaskStore implements TaskStore {
 
       let paused = false;
       if (task.status === 'running') {
-        const shouldScheduleRetry =
-          options.scheduleRetry === true || failureAllowsRetry(existing?.lastFailure);
-        if (shouldScheduleRetry) {
-          const nextAttemptAt =
-            options.nextAttemptAt ??
-            new Date(
-              normalizeNow(options.now).getTime() +
-                computeBackoffDelayMs(
-                  (existing?.attemptCount ?? 0) + 1,
-                  options.random === undefined ? {} : { random: options.random },
-                ),
-            ).toISOString();
+        const now = normalizeNow(options.now);
+        const recordedFailure = existing?.lastFailure;
+        let failure: CollectionFailure | undefined =
+          recordedFailure === undefined
+            ? undefined
+            : normalizeRecoveryFailure(recordedFailure, existing?.attemptCount ?? 0);
+        if (failure === undefined && options.scheduleRetry === true) {
+          failure = {
+            code: 'BROWSER_DISCONNECTED',
+            kind: 'transient',
+            message: 'Collection task was interrupted while running',
+            stage: 'recovery',
+            retryable: true,
+            attempt: (existing?.attemptCount ?? 0) + 1,
+          };
+        }
+
+        const decision =
+          failure === undefined
+            ? undefined
+            : decideTaskRetry(failure, {
+                now,
+                ...(options.random === undefined ? {} : { random: options.random }),
+                ...(options.maxAttempts === undefined
+                  ? {}
+                  : { maxAttempts: options.maxAttempts }),
+              });
+
+        if (decision?.action === 'retry') {
+          const nextAttemptAt = options.nextAttemptAt ?? decision.nextAttemptAt;
           transition(task.status, 'retry_scheduled');
           tx.update(researchTasks)
             .set({ status: 'retry_scheduled', nextAttemptAt })
@@ -291,12 +338,22 @@ function stepRuntimeFields(input: UpdateStepInput | CreateStepInput) {
   };
 }
 
-function failureAllowsRetry(failure: CollectionFailure | undefined): boolean {
-  return (
-    failure !== undefined &&
-    failure.retryable &&
-    RETRYABLE_FAILURE_KINDS.has(failure.kind)
-  );
+function normalizeRecoveryFailure(
+  failure: CollectionFailure,
+  attemptCount: number,
+): CollectionFailure {
+  // Honor the failure's own attempt so maxAttempts/backoff are stable across
+  // restarts, but never ignore a higher persisted attemptCount.
+  const recordedAttempt = Number.isFinite(failure.attempt)
+    ? Math.max(1, Math.floor(failure.attempt))
+    : 1;
+  const persistedAttempt = Number.isFinite(attemptCount)
+    ? Math.max(0, Math.floor(attemptCount))
+    : 0;
+  const attempt = Math.max(1, recordedAttempt, persistedAttempt);
+  // Retryability is derived from the failure kind by decideTaskRetry, keeping
+  // recovery consistent with the shared retry policy even for legacy rows.
+  return attempt === failure.attempt ? failure : { ...failure, attempt };
 }
 
 function normalizeNow(value: Date | string | undefined): Date {
