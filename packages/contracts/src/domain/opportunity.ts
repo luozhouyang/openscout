@@ -35,12 +35,35 @@ export const OpportunityScoreStatusSchema = z.enum([
 
 export type OpportunityScoreStatus = z.infer<typeof OpportunityScoreStatusSchema>;
 
+export const OpportunityDimensionSchema = z.enum([
+  'demand',
+  'growth',
+  'competition',
+  'profitability',
+  'entryFeasibility',
+]);
+
+export type OpportunityDimension = z.infer<typeof OpportunityDimensionSchema>;
+
+/** Per-dimension persisted score explanation (method + coverage/status). */
+export const OpportunityScoreExplanationsSchema = z.object({
+  demand: z.string().optional(),
+  growth: z.string().optional(),
+  competition: z.string().optional(),
+  profitability: z.string().optional(),
+  entryFeasibility: z.string().optional(),
+});
+
+export type OpportunityScoreExplanations = z.infer<typeof OpportunityScoreExplanationsSchema>;
+
 export const OpportunityScoreSchema = z.object({
   opportunityId: IdSchema,
   /** Absent when no dimension could be scored; never imputed as 0. */
   totalScore: ScoreSchema.optional(),
   /** Partial by design: only measured, evidence-backed dimensions are present. */
   dimensions: OpportunityDimensionsSchema.partial(),
+  /** Optional transparent explanation per measured dimension. */
+  explanations: OpportunityScoreExplanationsSchema.optional(),
   evidenceConfidence: ConfidenceSchema,
   missingData: z.array(z.string()),
   scoreVersion: z.string().min(1),
@@ -51,15 +74,20 @@ export const OpportunityScoreSchema = z.object({
 
 export type OpportunityScore = z.infer<typeof OpportunityScoreSchema>;
 
-export const OpportunityDimensionSchema = z.enum([
-  'demand',
-  'growth',
-  'competition',
-  'profitability',
-  'entryFeasibility',
-]);
+/** Evidence-backed assessment of one dimension for one product on an opportunity. */
+export const OpportunityDimensionAssessmentSchema = z.object({
+  opportunityId: IdSchema,
+  productId: IdSchema,
+  dimension: OpportunityDimensionSchema,
+  score: ScoreSchema,
+  confidence: ConfidenceSchema.optional(),
+  evidenceIds: z.array(IdSchema),
+  method: z.string().min(1),
+  assessedAt: IsoDateSchema,
+  updatedAt: IsoDateSchema,
+});
 
-export type OpportunityDimension = z.infer<typeof OpportunityDimensionSchema>;
+export type OpportunityDimensionAssessment = z.infer<typeof OpportunityDimensionAssessmentSchema>;
 
 export const OpportunityEvidenceSchema = z.object({
   opportunityId: IdSchema,

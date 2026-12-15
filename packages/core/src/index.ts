@@ -6,6 +6,7 @@ export * from './services/collection-service.ts';
 export * from './services/discovery-service.ts';
 export * from './services/research-service.ts';
 export * from './services/opportunity-scoring.ts';
+export * from './services/opportunity-scoring-service.ts';
 export * from './services/opportunity-writer.ts';
 export * from './services/entry-strategy-service.ts';
 export * from './services/keyword-backfill-service.ts';

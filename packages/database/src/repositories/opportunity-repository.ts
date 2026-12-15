@@ -6,6 +6,8 @@ import type {
   OpportunityEvidence,
 } from '@product-scout/contracts';
 
+import { newId } from '@product-scout/shared';
+
 import type { DatabaseClient } from '../client.ts';
 import { opportunities, opportunityEvidence, opportunityScores } from '../schema/index.ts';
 import { nowIso, parseJson } from './json.ts';
@@ -33,6 +35,24 @@ export interface AppendOpportunityScoreInput {
   explanation?: string | undefined;
   evidenceIds?: string[] | undefined;
   createdAt?: string | undefined;
+}
+
+export interface ReplaceScoreDraft {
+  dimension: OpportunityDimension;
+  score: number;
+  weight?: number | undefined;
+  confidence?: number | undefined;
+  explanation?: string | undefined;
+  evidenceIds?: readonly string[] | undefined;
+}
+
+export interface ReplaceScoreSnapshotInput {
+  score?: number | undefined;
+  drafts: readonly ReplaceScoreDraft[];
+}
+
+export interface ReplaceScoreSnapshotResult {
+  changed: boolean;
 }
 
 export interface AddOpportunityEvidenceInput {
@@ -70,8 +90,17 @@ interface RawOpportunityScoreRow {
   created_at: string;
 }
 
+function normalizedEvidenceKey(ids: readonly string[] | undefined): string {
+  return [...new Set((ids ?? []).map((id) => id.trim()).filter((id) => id.length > 0))]
+    .sort()
+    .join('\u0000');
+}
+
 export class OpportunityRepository {
-  constructor(private readonly db: DatabaseClient) {}
+  constructor(
+    private readonly db: DatabaseClient,
+    private readonly createId: () => string = newId,
+  ) {}
 
   upsert(input: UpsertOpportunityInput): Opportunity {
     const row = this.db
@@ -234,6 +263,96 @@ export class OpportunityRepository {
       .all(opportunityId) as RawOpportunityScoreRow[];
 
     return rows.map(toRawScore);
+  }
+
+  /**
+   * Replaces the current score snapshot for one opportunity and syncs the
+   * denormalized `opportunities.score` in a single transaction.
+   *
+   * Identical snapshots (same dimensions, scores, evidence sets and total
+   * score) are a no-op so repeated recomputation never appends duplicate rows.
+   */
+  replaceScoreSnapshot(
+    opportunityId: string,
+    input: ReplaceScoreSnapshotInput,
+    now: string = nowIso(),
+  ): ReplaceScoreSnapshotResult {
+    return this.db.transaction((tx) => {
+      const existingRows = tx
+        .select()
+        .from(opportunityScores)
+        .where(eq(opportunityScores.opportunityId, opportunityId))
+        .all();
+      const latestByDimension = new Map<OpportunityDimension, OpportunityScoreRecord>();
+      for (const row of existingRows) {
+        const record = toScore(row);
+        const current = latestByDimension.get(record.dimension);
+        if (
+          current === undefined ||
+          record.createdAt > current.createdAt ||
+          (record.createdAt === current.createdAt && record.id >= current.id)
+        ) {
+          latestByDimension.set(record.dimension, record);
+        }
+      }
+
+      const draftByDimension = new Map<OpportunityDimension, ReplaceScoreDraft>();
+      for (const draft of input.drafts) {
+        draftByDimension.set(draft.dimension, draft);
+      }
+
+      const existingOpportunity = tx
+        .select()
+        .from(opportunities)
+        .where(eq(opportunities.id, opportunityId))
+        .get();
+      const existingScore = existingOpportunity?.score ?? undefined;
+
+      const sameDimensions =
+        existingRows.length === latestByDimension.size &&
+        existingRows.length === draftByDimension.size;
+      let same = sameDimensions && existingScore === input.score;
+      if (same) {
+        for (const [dimension, draft] of draftByDimension) {
+          const current = latestByDimension.get(dimension);
+          if (current === undefined || current.score !== draft.score) {
+            same = false;
+            break;
+          }
+          if (
+            normalizedEvidenceKey(current.evidenceIds) !== normalizedEvidenceKey(draft.evidenceIds)
+          ) {
+            same = false;
+            break;
+          }
+        }
+      }
+      if (same) {
+        return { changed: false };
+      }
+
+      tx.delete(opportunityScores).where(eq(opportunityScores.opportunityId, opportunityId)).run();
+      for (const draft of input.drafts) {
+        tx.insert(opportunityScores)
+          .values({
+            id: this.createId(),
+            opportunityId,
+            dimension: draft.dimension,
+            score: draft.score,
+            weight: draft.weight ?? 1,
+            confidence: draft.confidence ?? null,
+            explanation: draft.explanation ?? null,
+            evidenceIdsJson: JSON.stringify(draft.evidenceIds ?? []),
+            createdAt: now,
+          })
+          .run();
+      }
+      tx.update(opportunities)
+        .set({ score: input.score ?? null })
+        .where(eq(opportunities.id, opportunityId))
+        .run();
+      return { changed: true };
+    });
   }
 
   addEvidence(input: AddOpportunityEvidenceInput): void {

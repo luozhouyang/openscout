@@ -7,6 +7,7 @@ export * from './image.ts';
 export * from './market.ts';
 export * from './observation.ts';
 export * from './opportunity.ts';
+export * from './opportunity-scoring.ts';
 export * from './platform.ts';
 export * from './product.ts';
 export * from './profit.ts';

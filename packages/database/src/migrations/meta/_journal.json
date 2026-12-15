@@ -120,6 +120,13 @@
       "when": 1797313069880,
       "tag": "0016_listing_market",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "6",
+      "when": 1797316649292,
+      "tag": "0017_opportunity_dimension_assessments",
+      "breakpoints": true
     }
   ]
 }

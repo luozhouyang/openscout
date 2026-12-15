@@ -125,3 +125,49 @@ describe('OpportunityTabs', () => {
     expect(screen.getByRole('button', { name: 'No evidence linked for Demand' })).toBeDisabled();
   });
 });
+
+describe('OpportunityTabs scoring transparency', () => {
+  it('shows assessment method and score explanation without rendering missing scores as 0', () => {
+    renderEn(
+      <OpportunityTabs
+        detail={{
+          ...DETAIL,
+          score: {
+            ...SCORE,
+            dimensions: { growth: 60 },
+            missingData: ['demand', 'competition', 'profitability', 'entryFeasibility'],
+            explanations: {
+              growth: 'method=growth_rate_centered_50; coverage=0.15; status=insufficient_data',
+            },
+            status: 'insufficient_data',
+            totalScore: undefined,
+          },
+          dimensionAssessments: [
+            {
+              opportunityId: 'opp-1',
+              productId: 'p1',
+              dimension: 'growth',
+              score: 60,
+              confidence: 0.7,
+              evidenceIds: ['ev-2'],
+              method: 'growth_rate_centered_50',
+              assessedAt: '2026-12-15T10:00:00.000Z',
+              updatedAt: '2026-12-15T10:00:00.000Z',
+            },
+          ],
+          evidence: [],
+        }}
+        onEvidence={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText('Method: growth_rate_centered_50')).toBeInTheDocument();
+    expect(
+      screen.getByText(/method=growth_rate_centered_50; coverage=0.15; status=insufficient_data/),
+    ).toBeInTheDocument();
+    expect(screen.getAllByText('Insufficient data').length).toBeGreaterThan(0);
+    expect(screen.getByText(/external demand benchmark/i)).toBeInTheDocument();
+    expect(screen.getByText(/external entry feasibility benchmark/i)).toBeInTheDocument();
+    expect(screen.queryByText('0')).not.toBeInTheDocument();
+  });
+});

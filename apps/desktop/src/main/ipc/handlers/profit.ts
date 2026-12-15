@@ -92,9 +92,15 @@ export interface ProfitScenarioStore {
   deleteScenario: (id: string) => boolean;
 }
 
+export interface ProfitScoringSource {
+  recordProfitability: (productId: string, scenario: ProfitScenario) => unknown;
+}
+
 export interface ProfitIpcDependencies {
   profitEngine: ProfitEnginePort;
   profits: ProfitScenarioStore;
+  /** Writes the profitability dimension assessment after a product scenario saves. */
+  scoring?: ProfitScoringSource | undefined;
   /** Deterministic id source for tests; defaults to the shared id generator. */
   createId?: (() => string) | undefined;
 }
@@ -185,13 +191,22 @@ export function createProfitIpcHandlers(dependencies: ProfitIpcDependencies): Pr
       const result = runEngine(() => dependencies.profitEngine.calculateProfit(input.input));
       // `pricingStrategy` is not part of the persisted scenario contract and is
       // intentionally not stored or echoed back.
-      return dependencies.profits.saveScenario({
+      const saved = dependencies.profits.saveScenario({
         id: createId(),
         ...(input.productId === undefined ? {} : { productId: input.productId }),
         name: input.name,
         input: input.input,
         result: toProfitResult(result),
       });
+      if (saved.productId !== undefined && dependencies.scoring !== undefined) {
+        try {
+          dependencies.scoring.recordProfitability(saved.productId, saved);
+        } catch (error) {
+          // Scoring is derivative and must never roll back the saved scenario.
+          console.warn('[profit] failed to record profitability assessment', error);
+        }
+      }
+      return saved;
     },
     'profit.listScenarios': async (input) => {
       const limit = input.limit ?? 50;

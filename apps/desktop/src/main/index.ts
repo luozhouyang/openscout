@@ -633,6 +633,8 @@ async function bootstrap(): Promise<void> {
       opportunities: createOpportunitiesIpcHandlers({
         opportunities: container.core.repositories.opportunities,
         links: container.core.repositories.productLinks,
+        scoring: container.core.opportunityScoring,
+        assessments: container.core.repositories.opportunityAssessments,
       }),
       discovery: createDiscoveryIpcHandlers({ discovery: container.core.discovery }),
       market: createMarketIpcHandlers({
@@ -674,6 +676,7 @@ async function bootstrap(): Promise<void> {
       profit: createProfitIpcHandlers({
         profitEngine: container.core.profitEngine,
         profits: container.core.repositories.profits,
+        scoring: container.core.opportunityScoring,
       }),
       sourcing: createSourcingIpcHandlers({
         profits: container.core.repositories.profits,

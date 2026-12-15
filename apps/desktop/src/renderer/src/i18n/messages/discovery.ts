@@ -47,6 +47,10 @@ export const zh: Record<string, string> = {
   'opportunities.detail.title': '机会详情',
   'opportunities.detail.aria': '机会详情',
   'opportunities.detail.close': '关闭详情',
+  'opportunities.recompute': '重新评分',
+  'opportunities.recomputing': '正在重新评分…',
+  'opportunities.recomputeError': '无法重新评分。',
+  'opportunities.recomputeSuccess': '评分已重新计算。',
 
   'niches.title': '新兴细分市场',
   'niches.description': '需求增长快于竞争的新兴细分市场集群。',
@@ -86,6 +90,9 @@ export const zh: Record<string, string> = {
   'tabs.evidence.noneLinkedTitle': '{label} 尚未关联证据',
   'tabs.evidence.forAria': '{label} 的证据（{id}）',
   'tabs.evidence.weight': '关联证据权重 {weight}',
+  'tabs.dimension.method': '方法：{method}',
+  'tabs.missingHint.demand': '需要外部需求基准数据（方法学待定）。',
+  'tabs.missingHint.entryFeasibility': '需要外部入场可行性基准数据（方法学待定）。',
 
   'overview.title': '概览',
   'overview.description': '持久化的机会摘要、评分覆盖率和有证据支撑的维度。',
@@ -254,6 +261,10 @@ export const en: Record<string, string> = {
   'opportunities.detail.title': 'Opportunity detail',
   'opportunities.detail.aria': 'Opportunity detail',
   'opportunities.detail.close': 'Close detail',
+  'opportunities.recompute': 'Recompute score',
+  'opportunities.recomputing': 'Recomputing…',
+  'opportunities.recomputeError': 'Could not recompute the score.',
+  'opportunities.recomputeSuccess': 'Score recomputed.',
 
   'niches.title': 'Emerging Niches',
   'niches.description': 'Niche clusters whose demand is growing faster than their competition.',
@@ -293,6 +304,10 @@ export const en: Record<string, string> = {
   'tabs.evidence.noneLinkedTitle': 'No evidence is linked to {label}',
   'tabs.evidence.forAria': 'Evidence for {label} ({id})',
   'tabs.evidence.weight': 'Linked evidence weight {weight}',
+  'tabs.dimension.method': 'Method: {method}',
+  'tabs.missingHint.demand': 'Needs an external demand benchmark (methodology pending).',
+  'tabs.missingHint.entryFeasibility':
+    'Needs an external entry feasibility benchmark (methodology pending).',
 
   'overview.title': 'Overview',
   'overview.description':

@@ -178,3 +178,105 @@ describe('opportunities.get', () => {
     });
   });
 });
+
+describe('opportunities.recomputeScore', () => {
+  it('calls the scoring service before assembling the latest detail', async () => {
+    let latest: OpportunityScoreRecordSource[] = [
+      {
+        dimension: 'profitability',
+        score: 30,
+        confidence: 0.5,
+        createdAt: '2026-12-15T09:00:00.000Z',
+      },
+    ];
+    const getLatestScores = vi.fn(() => latest);
+    const source = stubSource({ getLatestScores });
+    const recompute = vi.fn(() => {
+      latest = [
+        {
+          dimension: 'profitability',
+          score: 30,
+          confidence: 0.7,
+          explanation: 'method=net_margin_percent; coverage=0.25; status=insufficient_data',
+          createdAt: '2026-12-15T10:00:00.000Z',
+        },
+        {
+          dimension: 'growth',
+          score: 60,
+          confidence: 0.7,
+          createdAt: '2026-12-15T10:00:00.000Z',
+        },
+      ];
+      return { status: 'insufficient_data' };
+    });
+    const handlers = createOpportunitiesIpcHandlers({
+      opportunities: source,
+      scoring: { recompute: recompute as never },
+    });
+
+    const detail = await handlers['opportunities.recomputeScore']({ id: 'opp-1' });
+
+    expect(recompute).toHaveBeenCalledWith('opp-1');
+    expect(recompute.mock.invocationCallOrder[0]).toBeLessThan(
+      getLatestScores.mock.invocationCallOrder[0] ?? 0,
+    );
+    expect(detail.score?.dimensions).toEqual({ growth: 60, profitability: 30 });
+    expect(detail.score?.explanations).toEqual({
+      profitability: 'method=net_margin_percent; coverage=0.25; status=insufficient_data',
+    });
+    expect(OpportunityDetailSchema.parse(detail)).toEqual(detail);
+  });
+
+  it('returns assessment methods on the detail when the assessment source is wired', async () => {
+    const source = stubSource();
+    const handlers = createOpportunitiesIpcHandlers({
+      opportunities: source,
+      scoring: { recompute: vi.fn(() => ({})) as never },
+      assessments: {
+        list: vi.fn(() => [
+          {
+            opportunityId: 'opp-1',
+            productId: 'p1',
+            dimension: 'growth' as const,
+            score: 60,
+            confidence: 0.7,
+            evidenceIds: ['ev-g'],
+            method: 'growth_rate_centered_50',
+            assessedAt: '2026-12-15T10:00:00.000Z',
+            updatedAt: '2026-12-15T10:00:00.000Z',
+          },
+        ]),
+      },
+    });
+
+    const detail = await handlers['opportunities.get']({ id: 'opp-1' });
+    expect(detail.dimensionAssessments).toEqual([
+      expect.objectContaining({ dimension: 'growth', method: 'growth_rate_centered_50' }),
+    ]);
+    expect(OpportunityDetailSchema.parse(detail)).toEqual(detail);
+  });
+
+  it('rejects an unknown opportunity with INVALID_INPUT before scoring', async () => {
+    const source = stubSource({ findById: vi.fn(() => undefined) });
+    const recompute = vi.fn();
+    const handlers = createOpportunitiesIpcHandlers({
+      opportunities: source,
+      scoring: { recompute: recompute as never },
+    });
+
+    await expect(handlers['opportunities.recomputeScore']({ id: 'missing' })).rejects.toMatchObject(
+      {
+        code: 'INVALID_INPUT',
+        context: { reason: 'not_found', opportunityId: 'missing' },
+      },
+    );
+    expect(recompute).not.toHaveBeenCalled();
+  });
+
+  it('fails with NOT_IMPLEMENTED when no scoring service is wired', async () => {
+    const handlers = createOpportunitiesIpcHandlers({ opportunities: stubSource() });
+    await expect(handlers['opportunities.recomputeScore']({ id: 'opp-1' })).rejects.toMatchObject({
+      code: 'NOT_IMPLEMENTED',
+    });
+  });
+});

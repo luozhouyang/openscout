@@ -5,6 +5,7 @@ import { ReasoningEffortSchema } from '../domain/ai.ts';
 import { EvidenceSchema } from '../domain/evidence.ts';
 import { MarketSchema, TrendObservationSchema } from '../domain/market.ts';
 import {
+  OpportunityDimensionAssessmentSchema,
   OpportunityEvidenceSchema,
   OpportunitySchema,
   OpportunityScoreSchema,
@@ -390,6 +391,8 @@ export const OpportunityDetailSchema = z.object({
   score: OpportunityScoreSchema.optional(),
   evidence: z.array(OpportunityEvidenceSchema),
   linkedProductIds: z.array(IdSchema).default([]),
+  /** Per-product dimension assessments behind the score snapshot, when wired. */
+  dimensionAssessments: z.array(OpportunityDimensionAssessmentSchema).optional(),
 });
 
 export type OpportunityDetail = z.infer<typeof OpportunityDetailSchema>;
@@ -938,6 +941,10 @@ export const IpcMap = {
     output: z.array(OpportunitySchema),
   },
   'opportunities.get': { input: OpportunityIdInputSchema, output: OpportunityDetailSchema },
+  'opportunities.recomputeScore': {
+    input: OpportunityIdInputSchema,
+    output: OpportunityDetailSchema,
+  },
   'discovery.getNiches': { input: z.undefined(), output: z.array(NicheSummarySchema) },
   'discovery.discoverNiches': { input: DiscoveryRunInputSchema, output: DiscoveryRunResultSchema },
   'discovery.getLastRun': {

@@ -12,12 +12,19 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../../i18n';
 import { OpportunityExplorerPage } from './opportunities';
 
-const { useIpcQueryMock } = vi.hoisted(() => ({
+const { useIpcQueryMock, invokeIpcMock } = vi.hoisted(() => ({
   useIpcQueryMock: vi.fn(),
+  invokeIpcMock: vi.fn(),
 }));
 
 vi.mock('../../hooks/use-ipc-query', () => ({
   useIpcQuery: (...args: unknown[]) => useIpcQueryMock(...args),
+}));
+
+vi.mock('../../lib/ipc', () => ({
+  invokeIpc: (...args: unknown[]) => invokeIpcMock(...args),
+  isIpcClientError: (value: unknown) =>
+    typeof value === 'object' && value !== null && 'code' in value,
 }));
 
 interface QueryResult {
@@ -107,6 +114,7 @@ const EVIDENCE: Evidence = {
 describe('OpportunityExplorerPage', () => {
   beforeEach(() => {
     useIpcQueryMock.mockReset();
+    invokeIpcMock.mockReset();
     window.location.hash = '';
   });
 
@@ -262,5 +270,57 @@ describe('OpportunityExplorerPage', () => {
     expect(screen.getByText(/Showing only this niche/i)).toBeInTheDocument();
     const clear = screen.getByRole('link', { name: /Clear niche filter/i });
     expect(clear).toHaveAttribute('href', '#/discovery/opportunities');
+  });
+});
+
+describe('OpportunityExplorerPage recompute', () => {
+  beforeEach(() => {
+    useIpcQueryMock.mockReset();
+    invokeIpcMock.mockReset();
+    window.location.hash = '';
+  });
+
+  it('recomputes the selected opportunity score and refetches its detail', async () => {
+    const user = userEvent.setup();
+    const refetch = vi.fn().mockResolvedValue(undefined);
+    mockQueries({
+      list: { data: [OPPORTUNITY], isLoading: false, error: null },
+      detail: { data: DETAIL, isLoading: false, error: null, refetch },
+    });
+    invokeIpcMock.mockResolvedValue(DETAIL);
+
+    renderEn(<OpportunityExplorerPage />);
+    await user.click(screen.getByRole('row', { name: 'Open Portable blender' }));
+
+    const button = await screen.findByRole('button', { name: 'Recompute score' });
+    expect(button).toBeEnabled();
+    await user.click(button);
+
+    expect(invokeIpcMock).toHaveBeenCalledWith('opportunities.recomputeScore', { id: 'opp-1' });
+    await waitFor(() => expect(refetch).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText('Score recomputed.')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Opportunity detail' })).toBeInTheDocument();
+  });
+
+  it('shows a redacted error when recompute fails', async () => {
+    const user = userEvent.setup();
+    const refetch = vi.fn().mockResolvedValue(undefined);
+    mockQueries({
+      list: { data: [OPPORTUNITY], isLoading: false, error: null },
+      detail: { data: DETAIL, isLoading: false, error: null, refetch },
+    });
+    invokeIpcMock.mockRejectedValue(
+      new Error('recompute failed with Bearer secret-token-123 and api_key=sk-live-abc'),
+    );
+
+    renderEn(<OpportunityExplorerPage />);
+    await user.click(screen.getByRole('row', { name: 'Open Portable blender' }));
+    await user.click(await screen.findByRole('button', { name: 'Recompute score' }));
+
+    expect(await screen.findByText('Could not recompute the score.')).toBeInTheDocument();
+    expect(screen.getByText(/Bearer \[REDACTED\]/)).toBeInTheDocument();
+    expect(screen.queryByText(/secret-token-123/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/sk-live-abc/)).not.toBeInTheDocument();
+    expect(refetch).not.toHaveBeenCalled();
   });
 });

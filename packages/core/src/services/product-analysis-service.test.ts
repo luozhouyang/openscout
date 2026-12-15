@@ -21,6 +21,8 @@ let service: ProductAnalysisService;
 let links: ProductLinkRepository;
 let listings: ListingRepository;
 let observations: ObservationRepository;
+let products: ProductRepository;
+let reviews: ReviewRepository;
 let keywordObservations: KeywordObservation[];
 let trendObservations: TrendObservation[];
 type IntelligenceMock = {
@@ -69,6 +71,62 @@ function marketMetric(value: number, unit: string, evidenceIds: string[]) {
     methodology: 'fixture metric',
     confidence: 0.7,
     evidenceIds,
+  };
+}
+
+const SCORING_NOW = '2026-12-15T10:00:00.000Z';
+
+function marketResult(overrides: Record<string, unknown> = {}) {
+  return {
+    nicheId: 'p1',
+    market: 'US',
+    period: PERIOD,
+    searchDemand: marketMetric(1200, 'searches', ['ev-k1']),
+    listingCount: marketMetric(1, 'listings', ['ev-l1']),
+    confidence: 0.7,
+    status: 'partial' as const,
+    warnings: ['market warning'],
+    ...overrides,
+  };
+}
+
+function competitionResult(
+  overrides: { hhi?: number; evidenceIds?: string[]; confidence?: number } = {},
+) {
+  return {
+    nicheId: 'p1',
+    listingCount: 1,
+    sellerCount: 1,
+    priceDistribution: {
+      values: [25],
+      count: 1,
+      min: 25,
+      max: 25,
+      p25: 25,
+      median: 25,
+      p75: 25,
+      currency: 'USD',
+    },
+    topProducts: ['l2'],
+    topSellers: ['etsy:s1'],
+    concentration: {
+      basis: 'review_concentration' as const,
+      volumeBasis: 'declared_review_count' as const,
+      hhi: overrides.hhi ?? 10_000,
+      topN: 1,
+      topShare: 1,
+      reviewCount: 40,
+      listingCount: 1,
+      observedListingCount: 1,
+      reviewCoverage: 1,
+      normalized: false,
+      warnings: [],
+    },
+    productSimilarity: 0.8,
+    differentiationOpportunities: ['Price band gap'],
+    confidence: overrides.confidence ?? 0.75,
+    evidenceIds: overrides.evidenceIds ?? ['ev-l2'],
+    warnings: [],
   };
 }
 
@@ -158,7 +216,7 @@ function addCompetitorListing(
 
 beforeEach(() => {
   handle = createDatabase({ path: ':memory:', runMigrations: true });
-  const products = new ProductRepository(handle.db);
+  products = new ProductRepository(handle.db);
   listings = new ListingRepository(handle.db);
   observations = new ObservationRepository(handle.db);
   products.create({
@@ -178,6 +236,7 @@ beforeEach(() => {
     origin: 'manual',
     status: 'confirmed',
   });
+  reviews = new ReviewRepository(handle.db);
   keywordObservations = [];
   trendObservations = [];
   intelligence = {
@@ -234,7 +293,7 @@ beforeEach(() => {
     products,
     links,
     listings,
-    reviews: new ReviewRepository(handle.db),
+    reviews,
     keywords: keywordPort(),
     observations,
     intelligence,
@@ -1103,5 +1162,140 @@ describe('ProductAnalysisService.getReviewSummary', () => {
     // Unrated rows are still persisted reviews, so they keep feeding themes.
     const themesCall = intelligence.extractReviewThemes.mock.calls.at(0)?.[0];
     expect(themesCall?.map((review) => review.id)).toEqual(['r1', 'r2', 'r3']);
+  });
+});
+
+describe('ProductAnalysisService scoring writes', () => {
+  function scoredService() {
+    const scoring = { replaceProductDimension: vi.fn() };
+    const analysis = new ProductAnalysisService({
+      products,
+      links,
+      listings,
+      reviews,
+      keywords: keywordPort(),
+      observations,
+      intelligence,
+      scoring,
+      now: () => SCORING_NOW,
+    });
+    return { analysis, scoring };
+  }
+
+  it('writes an evidenced growth assessment after demand analysis', async () => {
+    const { analysis, scoring } = scoredService();
+    intelligence.validateMarket.mockReturnValue(
+      marketResult({
+        growthRate: {
+          value: 0.1,
+          unit: 'ratio',
+          sourceType: 'marketplace',
+          methodology: 'fixture growth',
+          confidence: 0.65,
+          evidenceIds: ['ev-growth'],
+        },
+      }) as never,
+    );
+
+    await analysis.getDemandAnalysis({ productId: 'p1', market: MARKET, period: PERIOD });
+
+    expect(scoring.replaceProductDimension).toHaveBeenCalledWith(
+      'p1',
+      'growth',
+      expect.objectContaining({
+        score: 60,
+        confidence: 0.65,
+        evidenceIds: ['ev-growth'],
+        method: 'growth_rate_centered_50',
+        assessedAt: SCORING_NOW,
+      }),
+    );
+  });
+
+  it('clears growth when demand growth has no evidence or is absent', async () => {
+    const { analysis, scoring } = scoredService();
+    intelligence.validateMarket.mockReturnValue(
+      marketResult({
+        growthRate: marketMetric(0.1, 'ratio', []),
+      }) as never,
+    );
+
+    await analysis.getDemandAnalysis({ productId: 'p1', market: MARKET, period: PERIOD });
+    expect(scoring.replaceProductDimension).toHaveBeenLastCalledWith('p1', 'growth', undefined);
+
+    intelligence.validateMarket.mockReturnValue(marketResult() as never);
+    await analysis.getDemandAnalysis({ productId: 'p1', market: MARKET, period: PERIOD });
+    expect(scoring.replaceProductDimension).toHaveBeenLastCalledWith('p1', 'growth', undefined);
+  });
+
+  it('does not fail analysis when the scoring write throws', async () => {
+    const { analysis, scoring } = scoredService();
+    scoring.replaceProductDimension.mockImplementation(() => {
+      throw new Error('scoring down');
+    });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    intelligence.validateMarket.mockReturnValue(
+      marketResult({
+        growthRate: {
+          value: 0.1,
+          unit: 'ratio',
+          sourceType: 'marketplace',
+          methodology: 'fixture growth',
+          confidence: 0.65,
+          evidenceIds: ['ev-growth'],
+        },
+      }) as never,
+    );
+
+    const result = await analysis.getDemandAnalysis({
+      productId: 'p1',
+      market: MARKET,
+      period: PERIOD,
+    });
+    expect(result.status).toBe('partial');
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it('writes an evidenced competition assessment from HHI and clears without evidence', async () => {
+    const { analysis, scoring } = scoredService();
+    intelligence.analyzeCompetition.mockReturnValue(
+      competitionResult({ hhi: 0.2, evidenceIds: ['ev-l2'], confidence: 0.75 }) as never,
+    );
+
+    await analysis.getCompetitionAnalysis({ productId: 'p1', market: MARKET });
+
+    expect(scoring.replaceProductDimension).toHaveBeenCalledWith(
+      'p1',
+      'competition',
+      expect.objectContaining({
+        score: 80,
+        confidence: 0.75,
+        evidenceIds: ['ev-l2'],
+        method: 'competition_hhi_inverse',
+        assessedAt: SCORING_NOW,
+      }),
+    );
+
+    scoring.replaceProductDimension.mockClear();
+    intelligence.analyzeCompetition.mockReturnValue(
+      competitionResult({ hhi: 0.2, evidenceIds: [] }) as never,
+    );
+    await analysis.getCompetitionAnalysis({ productId: 'p1', market: MARKET });
+    expect(scoring.replaceProductDimension).toHaveBeenCalledWith('p1', 'competition', undefined);
+  });
+
+  it('normalizes the engine 0-10000 HHI scale before scoring competition', async () => {
+    const { analysis, scoring } = scoredService();
+    intelligence.analyzeCompetition.mockReturnValue(
+      competitionResult({ hhi: 5000, evidenceIds: ['ev-l2'] }) as never,
+    );
+
+    await analysis.getCompetitionAnalysis({ productId: 'p1', market: MARKET });
+    expect(scoring.replaceProductDimension).toHaveBeenCalledWith(
+      'p1',
+      'competition',
+      expect.objectContaining({ score: 50 }),
+    );
   });
 });

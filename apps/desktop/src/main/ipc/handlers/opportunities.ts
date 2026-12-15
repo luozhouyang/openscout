@@ -4,8 +4,10 @@ import type {
   Opportunity,
   OpportunityDetail,
   OpportunityDimension,
+  OpportunityDimensionAssessment,
   OpportunityEvidence,
   OpportunityScore,
+  OpportunityScoreExplanations,
   OpportunityScoreStatus,
 } from '@product-scout/contracts';
 import { AppError } from '@product-scout/shared';
@@ -21,7 +23,11 @@ import { AppError } from '@product-scout/shared';
  * Registration is intentionally not performed here; the router owns it.
  */
 
-export const OPPORTUNITY_IPC_CHANNELS = ['opportunities.list', 'opportunities.get'] as const;
+export const OPPORTUNITY_IPC_CHANNELS = [
+  'opportunities.list',
+  'opportunities.get',
+  'opportunities.recomputeScore',
+] as const;
 
 export type OpportunityIpcChannel = (typeof OPPORTUNITY_IPC_CHANNELS)[number];
 
@@ -42,6 +48,7 @@ export interface OpportunityScoreRecordSource {
   dimension: OpportunityDimension;
   score: number;
   confidence?: number | undefined;
+  explanation?: string | undefined;
   createdAt: string;
 }
 
@@ -58,9 +65,19 @@ export interface OpportunityLinkSource {
   listProductIdsByOpportunity: (opportunityId: string) => string[];
 }
 
+export interface OpportunityScoringSource {
+  recompute: (opportunityId: string) => OpportunityScore | unknown;
+}
+
+export interface OpportunityAssessmentSource {
+  list: (opportunityId: string) => OpportunityDimensionAssessment[];
+}
+
 export interface OpportunitiesIpcDependencies {
   opportunities: OpportunityRecordSource;
   links?: OpportunityLinkSource | undefined;
+  scoring?: OpportunityScoringSource | undefined;
+  assessments?: OpportunityAssessmentSource | undefined;
 }
 
 const DIMENSIONS: readonly OpportunityDimension[] = [
@@ -112,6 +129,7 @@ export function toOpportunityScore(
 
   const latest = newestPerDimension(records);
   const dimensions: Partial<Record<OpportunityDimension, number>> = {};
+  const explanations: OpportunityScoreExplanations = {};
   const confidences: number[] = [];
   for (const dimension of DIMENSIONS) {
     const record = latest.get(dimension);
@@ -119,10 +137,14 @@ export function toOpportunityScore(
       continue;
     }
     dimensions[dimension] = record.score;
+    if (record.explanation !== undefined && record.explanation.length > 0) {
+      explanations[dimension] = record.explanation;
+    }
     if (record.confidence !== undefined) {
       confidences.push(clampConfidence(record.confidence));
     }
   }
+  const hasExplanations = Object.keys(explanations).length > 0;
 
   const missingData = DIMENSIONS.filter((dimension) => latest.get(dimension) === undefined);
   const coverage = (DIMENSIONS.length - missingData.length) / DIMENSIONS.length;
@@ -141,6 +163,7 @@ export function toOpportunityScore(
     opportunityId: opportunity.id,
     ...(opportunity.score === undefined ? {} : { totalScore: opportunity.score }),
     dimensions,
+    ...(hasExplanations ? { explanations } : {}),
     evidenceConfidence,
     missingData,
     scoreVersion: SCORE_VERSION,
@@ -169,6 +192,40 @@ function sortEvidence(links: OpportunityEvidence[]): OpportunityEvidence[] {
     );
 }
 
+function requireOpportunity(
+  dependencies: OpportunitiesIpcDependencies,
+  opportunityId: string,
+): Opportunity {
+  const opportunity = dependencies.opportunities.findById(opportunityId);
+  if (opportunity === undefined) {
+    throw new AppError('INVALID_INPUT', `opportunity not found: ${opportunityId}`, {
+      context: { reason: 'not_found', opportunityId },
+    });
+  }
+  return opportunity;
+}
+
+function buildOpportunityDetail(
+  dependencies: OpportunitiesIpcDependencies,
+  opportunityId: string,
+): OpportunityDetail {
+  const opportunity = requireOpportunity(dependencies, opportunityId);
+  const score = toOpportunityScore(
+    opportunity,
+    dependencies.opportunities.getLatestScores(opportunity.id),
+  );
+  const evidence = sortEvidence(dependencies.opportunities.listEvidence(opportunity.id));
+  const dimensionAssessments = dependencies.assessments?.list(opportunity.id);
+
+  return {
+    opportunity,
+    ...(score === undefined ? {} : { score }),
+    evidence,
+    linkedProductIds: dependencies.links?.listProductIdsByOpportunity(opportunity.id) ?? [],
+    ...(dimensionAssessments === undefined ? {} : { dimensionAssessments }),
+  };
+}
+
 export function createOpportunitiesIpcHandlers(
   dependencies: OpportunitiesIpcDependencies,
 ): OpportunitiesIpcHandlers {
@@ -183,27 +240,14 @@ export function createOpportunitiesIpcHandlers(
       };
       return dependencies.opportunities.list(query);
     },
-    'opportunities.get': async (input) => {
-      const opportunity = dependencies.opportunities.findById(input.id);
-      if (opportunity === undefined) {
-        throw new AppError('INVALID_INPUT', `opportunity not found: ${input.id}`, {
-          context: { reason: 'not_found', opportunityId: input.id },
-        });
+    'opportunities.get': async (input) => buildOpportunityDetail(dependencies, input.id),
+    'opportunities.recomputeScore': async (input) => {
+      requireOpportunity(dependencies, input.id);
+      if (dependencies.scoring === undefined) {
+        throw new AppError('NOT_IMPLEMENTED', 'opportunities.recomputeScore is not configured');
       }
-
-      const score = toOpportunityScore(
-        opportunity,
-        dependencies.opportunities.getLatestScores(opportunity.id),
-      );
-      const evidence = sortEvidence(dependencies.opportunities.listEvidence(opportunity.id));
-
-      const detail: OpportunityDetail = {
-        opportunity,
-        ...(score === undefined ? {} : { score }),
-        evidence,
-        linkedProductIds: dependencies.links?.listProductIdsByOpportunity(opportunity.id) ?? [],
-      };
-      return detail;
+      dependencies.scoring.recompute(input.id);
+      return buildOpportunityDetail(dependencies, input.id);
     },
   };
 }

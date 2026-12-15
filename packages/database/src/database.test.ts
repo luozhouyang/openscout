@@ -816,6 +816,7 @@ describe('database', () => {
       'niche_listings',
       'niches',
       'opportunities',
+      'opportunity_dimension_assessments',
       'opportunity_evidence',
       'opportunity_scores',
       'platform_listings',

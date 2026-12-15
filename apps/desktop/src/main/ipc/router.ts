@@ -492,6 +492,9 @@ function buildHandlers(services: IpcServices): Record<IpcChannel, IpcHandler> {
     handlers['opportunities.get'] = fromMap('opportunities.get', (input) =>
       opportunities['opportunities.get'](input),
     );
+    handlers['opportunities.recomputeScore'] = fromMap('opportunities.recomputeScore', (input) =>
+      opportunities['opportunities.recomputeScore'](input),
+    );
   }
 
   if (services.discovery !== undefined) {

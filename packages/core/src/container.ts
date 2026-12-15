@@ -17,6 +17,7 @@ import {
   NicheRepository,
   ObservationRepository,
   OpportunityRepository,
+  OpportunityScoringRepository,
   PlatformRepository,
   ProductLinkRepository,
   ProductRepository,
@@ -86,6 +87,7 @@ import { ProductReportService } from './services/product-report-service.ts';
 import { ProductService } from './services/product-service.ts';
 import { ResearchService } from './services/research-service.ts';
 import { createOpportunityWriter } from './services/opportunity-writer.ts';
+import { OpportunityScoringService } from './services/opportunity-scoring-service.ts';
 import { ResearchRunService, type ReportWriterPort } from './services/research-run-service.ts';
 import {
   SocialIngestService,
@@ -193,6 +195,7 @@ export interface CoreRepositories {
   niches: NicheRepository;
   observations: ObservationRepository;
   opportunities: OpportunityRepository;
+  opportunityAssessments: OpportunityScoringRepository;
   platforms: PlatformRepository;
   productLinks: ProductLinkRepository;
   products: ProductRepository;
@@ -231,6 +234,8 @@ export interface CoreContainer {
   keywordBackfill: KeywordBackfillService;
   /** Evidence-backed keyword/trend observation writer and reader. */
   keywordTrendService: KeywordTrendService;
+  /** Evidence-backed dimension assessments and opportunity score recomputation. */
+  opportunityScoring: OpportunityScoringService;
   /** Demand, competition and customer analysis over the product scope. */
   productAnalysis: ProductAnalysisService;
   /** Evidence-backed market entry strategy for a product. */
@@ -308,7 +313,8 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
       listings: new ListingRepository(database.db),
       niches: new NicheRepository(database.db),
       observations: new ObservationRepository(database.db),
-      opportunities: new OpportunityRepository(database.db),
+      opportunities: new OpportunityRepository(database.db, options.createId ?? newId),
+      opportunityAssessments: new OpportunityScoringRepository(database.db),
       platforms: new PlatformRepository(database.db),
       productLinks: new ProductLinkRepository(database.db),
       products: new ProductRepository(database.db),
@@ -444,6 +450,16 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
       }
     });
 
+    const containerNowIso =
+      options.now === undefined ? undefined : () => options.now!().toISOString();
+    const opportunityScoring = new OpportunityScoringService({
+      assessments: repositories.opportunityAssessments,
+      opportunities: repositories.opportunities,
+      links: repositories.productLinks,
+      ...(containerNowIso === undefined ? {} : { now: containerNowIso }),
+      ...(options.createId === undefined ? {} : { createId: options.createId }),
+    });
+
     // Product analysis reuses the same deterministic engines as the market
     // pages; the scope keeps only confirmed links and persisted evidence.
     const productAnalysis = new ProductAnalysisService({
@@ -458,6 +474,8 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
       socialComments: repositories.socialComments,
       opportunities: repositories.opportunities,
       niches: repositories.niches,
+      scoring: opportunityScoring,
+      ...(containerNowIso === undefined ? {} : { now: containerNowIso }),
       intelligence: {
         validateMarket,
         analyzeCompetition,
@@ -530,6 +548,7 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
       dashboard,
       keywordBackfill,
       keywordTrendService,
+      opportunityScoring,
       productAnalysis,
       entryStrategy,
       productReports,

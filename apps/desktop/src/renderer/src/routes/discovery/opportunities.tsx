@@ -21,6 +21,7 @@ import { PromoteOpportunityButton } from '../../features/discovery/promote-oppor
 import { EvidenceDrawer } from '../../features/evidence/evidence-drawer';
 import { useIpcQuery } from '../../hooks/use-ipc-query';
 import { useT } from '../../i18n';
+import { invokeIpc } from '../../lib/ipc';
 
 const EMPTY_OPPORTUNITIES: readonly Opportunity[] = [];
 
@@ -81,8 +82,13 @@ function OpportunityDetailPanel({
   onPromoted: (productId: string) => void;
 }) {
   const t = useT();
-  const { data, error, isLoading } = useIpcQuery('opportunities.get', { id: opportunityId });
+  const { data, error, isLoading, refetch } = useIpcQuery('opportunities.get', {
+    id: opportunityId,
+  });
   const detail = isOpportunityDetail(data) ? data : undefined;
+  const [recomputing, setRecomputing] = useState(false);
+  const [recomputeError, setRecomputeError] = useState<string | undefined>(undefined);
+  const [recomputeSuccess, setRecomputeSuccess] = useState(false);
   // Persisted links win; the in-session map covers a promotion made just now,
   // before the detail query refetches.
   const linkedProductId = detail?.linkedProductIds?.[0] ?? productId;
@@ -94,6 +100,25 @@ function OpportunityDetailPanel({
   }, [detail, onDetailLoaded]);
 
   const code = errorCode(error);
+
+  const handleRecompute = useCallback(async () => {
+    setRecomputing(true);
+    setRecomputeError(undefined);
+    setRecomputeSuccess(false);
+    try {
+      await invokeIpc('opportunities.recomputeScore', { id: opportunityId });
+      await refetch();
+      setRecomputeSuccess(true);
+    } catch (recomputeFailure) {
+      const raw =
+        recomputeFailure instanceof Error && recomputeFailure.message !== ''
+          ? recomputeFailure.message
+          : t('discovery.opportunities.error.generic');
+      setRecomputeError(redactFailureReason(raw) ?? t('discovery.opportunities.error.generic'));
+    } finally {
+      setRecomputing(false);
+    }
+  }, [opportunityId, refetch, t]);
 
   return (
     <section
@@ -108,6 +133,18 @@ function OpportunityDetailPanel({
           <p className="font-mono text-xs text-muted-foreground">{opportunityId}</p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={recomputing}
+            onClick={() => {
+              void handleRecompute();
+            }}
+          >
+            {recomputing
+              ? t('discovery.opportunities.recomputing')
+              : t('discovery.opportunities.recompute')}
+          </Button>
           <PromoteOpportunityButton
             opportunityId={opportunityId}
             productId={linkedProductId}
@@ -126,6 +163,20 @@ function OpportunityDetailPanel({
 
       {isLoading && detail === undefined ? (
         <LoadingState label={t('discovery.opportunities.loadingDetail')} rows={2} />
+      ) : null}
+
+      {recomputeError === undefined ? null : (
+        <Alert variant="destructive">
+          <CircleAlert />
+          <AlertTitle>{t('discovery.opportunities.recomputeError')}</AlertTitle>
+          <AlertDescription>{recomputeError}</AlertDescription>
+        </Alert>
+      )}
+
+      {recomputeSuccess ? (
+        <p role="status" className="text-sm text-muted-foreground">
+          {t('discovery.opportunities.recomputeSuccess')}
+        </p>
       ) : null}
 
       {error !== null && error !== undefined ? (

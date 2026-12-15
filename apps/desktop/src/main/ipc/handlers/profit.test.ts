@@ -59,6 +59,7 @@ function stubStore(): ProfitScenarioStore {
   return {
     saveScenario: vi.fn((input) => ({
       id: input.id,
+      ...(input.productId === undefined ? {} : { productId: input.productId }),
       name: input.name,
       input: input.input,
       result: input.result,
@@ -238,5 +239,69 @@ describe('profit.deleteScenario', () => {
     await expect(handlers['profit.deleteScenario']({ id: 'scenario-1' })).resolves.toEqual({
       deleted: false,
     });
+  });
+});
+
+describe('profit.saveScenario scoring hook', () => {
+  it('records profitability after saving a product scenario with quote evidence', async () => {
+    const recordProfitability = vi.fn();
+    const handlers = createProfitIpcHandlers({
+      profitEngine: stubEngine(),
+      profits: stubStore(),
+      scoring: { recordProfitability },
+      createId: () => 'scenario-1',
+    });
+
+    const input: ProfitCalculationInput = { ...INPUT, quoteEvidenceId: 'ev-quote' };
+    const saved = await handlers['profit.saveScenario']({
+      name: 'Base case',
+      productId: 'product-1',
+      input,
+    });
+
+    expect(recordProfitability).toHaveBeenCalledWith(
+      'product-1',
+      expect.objectContaining({
+        id: 'scenario-1',
+        productId: 'product-1',
+        input: expect.objectContaining({ quoteEvidenceId: 'ev-quote' }),
+      }),
+    );
+    expect(saved).toMatchObject({ id: 'scenario-1', productId: 'product-1' });
+  });
+
+  it('does not record profitability for a scenario without a product', async () => {
+    const recordProfitability = vi.fn();
+    const handlers = createProfitIpcHandlers({
+      profitEngine: stubEngine(),
+      profits: stubStore(),
+      scoring: { recordProfitability },
+      createId: () => 'scenario-1',
+    });
+
+    await handlers['profit.saveScenario']({ name: 'Global case', input: INPUT });
+    expect(recordProfitability).not.toHaveBeenCalled();
+  });
+
+  it('keeps the saved scenario when the scoring hook fails', async () => {
+    const recordProfitability = vi.fn(() => {
+      throw new Error('scoring down');
+    });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const handlers = createProfitIpcHandlers({
+      profitEngine: stubEngine(),
+      profits: stubStore(),
+      scoring: { recordProfitability },
+      createId: () => 'scenario-1',
+    });
+
+    const saved = await handlers['profit.saveScenario']({
+      name: 'Base case',
+      productId: 'product-1',
+      input: { ...INPUT, quoteEvidenceId: 'ev-quote' },
+    });
+    expect(saved).toMatchObject({ id: 'scenario-1', productId: 'product-1' });
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
   });
 });

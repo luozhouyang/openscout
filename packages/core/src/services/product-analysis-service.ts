@@ -55,6 +55,13 @@ import type {
 import { computeObservationTrend } from '@product-scout/intelligence';
 import { AppError } from '@product-scout/shared';
 
+import {
+  DIMENSION_SCORING_METHODS,
+  scoreCompetitionHhi,
+  scoreGrowthRate,
+} from './opportunity-scoring.ts';
+import type { OpportunityScoringService } from './opportunity-scoring-service.ts';
+
 /**
  * Keyword reads needed to align a product's keyword cohort with a market.
  * The market lookup is optional so lightweight callers (and tests) can supply
@@ -89,6 +96,10 @@ export interface ProductAnalysisDeps {
   /** Linked opportunities and their niches; used by competition analysis. */
   opportunities?: OpportunityRepository;
   niches?: NicheRepository;
+  /** Writes evidence-backed dimension assessments; analysis never fails on it. */
+  scoring?: Pick<OpportunityScoringService, 'replaceProductDimension'> | undefined;
+  /** Deterministic clock for assessment timestamps. */
+  now?: (() => string) | undefined;
   intelligence: ProductAnalysisIntelligence;
 }
 
@@ -158,6 +169,74 @@ export class ProductAnalysisService {
 
   constructor(deps: ProductAnalysisDeps) {
     this.deps = deps;
+  }
+
+  private scoringNow(): string {
+    return (this.deps.now ?? (() => new Date().toISOString()))();
+  }
+
+  private safeScoring(
+    label: string,
+    action: (scoring: NonNullable<ProductAnalysisDeps['scoring']>) => void,
+  ): void {
+    const scoring = this.deps.scoring;
+    if (scoring === undefined) return;
+    try {
+      action(scoring);
+    } catch (error) {
+      // Assessment writes are derivative; never block the analysis result.
+      console.warn(`[product-analysis] failed to record ${label} assessment`, error);
+    }
+  }
+
+  private syncDemandScoring(productId: string, result: ProductDemandAnalysis): void {
+    this.safeScoring('growth', (scoring) => {
+      const metric = result.growthRate;
+      if (
+        metric !== undefined &&
+        metric.unit === 'ratio' &&
+        Number.isFinite(metric.value) &&
+        metric.evidenceIds.length > 0
+      ) {
+        scoring.replaceProductDimension(productId, 'growth', {
+          score: scoreGrowthRate(metric.value),
+          confidence: metric.confidence,
+          evidenceIds: metric.evidenceIds,
+          method: DIMENSION_SCORING_METHODS.growth,
+          assessedAt: this.scoringNow(),
+        });
+      } else {
+        scoring.replaceProductDimension(productId, 'growth', undefined);
+      }
+    });
+  }
+
+  private syncCompetitionScoring(productId: string, result: ProductCompetitionAnalysis): void {
+    this.safeScoring('competition', (scoring) => {
+      const rawHhi = result.concentrationHhi;
+      let normalizedHhi: number | undefined;
+      if (rawHhi !== undefined && Number.isFinite(rawHhi) && rawHhi >= 0) {
+        // The competition engine reports HHI on the 0–10,000 scale; assessments
+        // use the normalized 0–1 ratio required by the scoring methodology.
+        if (rawHhi <= 1) {
+          normalizedHhi = rawHhi;
+        } else if (rawHhi <= 10_000) {
+          normalizedHhi = rawHhi / 10_000;
+        }
+      }
+      const evidenceIds = result.evidenceIds.filter((id) => id.trim().length > 0);
+      if (normalizedHhi !== undefined && evidenceIds.length > 0) {
+        scoring.replaceProductDimension(productId, 'competition', {
+          score: scoreCompetitionHhi(normalizedHhi),
+          confidence: result.confidence,
+          evidenceIds,
+          method: DIMENSION_SCORING_METHODS.competition,
+          assessedAt: this.scoringNow(),
+        });
+      } else {
+        scoring.replaceProductDimension(productId, 'competition', undefined);
+      }
+    });
   }
 
   async resolveScope(input: ProductAnalysisScopeInput): Promise<ProductAnalysisScope> {
@@ -306,7 +385,7 @@ export class ProductAnalysisService {
     if (keywordIds.length === 0) {
       const hasObservedTrend =
         observedTrend.reviewVelocity !== undefined || observedTrend.reviewGrowthRate !== undefined;
-      return {
+      const result: ProductDemandAnalysis = {
         status: hasObservedTrend ? 'partial' : 'insufficient_data',
         marketId: input.market.id,
         period,
@@ -315,6 +394,8 @@ export class ProductAnalysisService {
         warnings: uniqueStrings([...warnings, ...observedTrend.warnings]),
         evidenceIds: uniqueEvidenceIds([...scope.evidenceIds, ...observedTrend.evidenceIds]),
       };
+      this.syncDemandScoring(input.productId, result);
+      return result;
     }
 
     const latestByListing = new Map(
@@ -383,7 +464,7 @@ export class ProductAnalysisService {
     const seasonality =
       metrics.seasonality === undefined ? undefined : toProductSeasonality(metrics.seasonality);
 
-    return {
+    const result: ProductDemandAnalysis = {
       status: metrics.status,
       marketId: input.market.id,
       period,
@@ -414,6 +495,8 @@ export class ProductAnalysisService {
         ...observedTrend.evidenceIds,
       ]),
     };
+    this.syncDemandScoring(input.productId, result);
+    return result;
   }
 
   /**
@@ -435,7 +518,7 @@ export class ProductAnalysisService {
     const confirmed = scope.competitors.confirmed;
 
     if (confirmed.length === 0) {
-      return {
+      const result: ProductCompetitionAnalysis = {
         status: 'insufficient_data',
         marketId: input.market.id,
         competitorSource: 'none',
@@ -451,6 +534,8 @@ export class ProductAnalysisService {
         ),
         evidenceIds: [],
       };
+      this.syncCompetitionScoring(input.productId, result);
+      return result;
     }
 
     const competitorListings = uniqueListings(
@@ -508,7 +593,7 @@ export class ProductAnalysisService {
       ...(result.warnings ?? []).map((warning) => warning.message),
     ]);
 
-    return {
+    const analysisResult: ProductCompetitionAnalysis = {
       status:
         competitorListings.length === 0
           ? 'insufficient_data'
@@ -540,6 +625,8 @@ export class ProductAnalysisService {
         ...result.evidenceIds,
       ]),
     };
+    this.syncCompetitionScoring(input.productId, analysisResult);
+    return analysisResult;
   }
 
   /**

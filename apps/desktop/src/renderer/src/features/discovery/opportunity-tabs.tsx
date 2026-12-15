@@ -129,15 +129,22 @@ function EvidenceButton({
   );
 }
 
+const MISSING_HINT_KEYS: Partial<Record<OpportunityDimension, string>> = {
+  demand: 'discovery.tabs.missingHint.demand',
+  entryFeasibility: 'discovery.tabs.missingHint.entryFeasibility',
+};
+
 function DimensionList({
   dimensions,
   score,
   evidence,
+  assessments,
   onEvidence,
 }: {
   dimensions: readonly OpportunityDimension[];
   score: OpportunityScore | undefined;
   evidence: OpportunityDetail['evidence'];
+  assessments?: OpportunityDetail['dimensionAssessments'];
   onEvidence: ((evidenceId: string) => void) | undefined;
 }) {
   const t = useT();
@@ -145,22 +152,37 @@ function DimensionList({
   return (
     <ul className="flex flex-col gap-2" aria-label={t('discovery.tabs.dimensions.aria')}>
       {dimensions.map((dimension) => {
-        const value = formatScore(score?.dimensions[dimension], score?.status, missingLabel);
+        const dimensionScore = score?.dimensions[dimension];
+        const missing = dimensionScore === undefined;
+        const value = formatScore(dimensionScore, undefined, missingLabel);
+        const assessment = assessments?.find((entry) => entry.dimension === dimension);
+        const explanation = score?.explanations?.[dimension];
+        const hintKey = MISSING_HINT_KEYS[dimension];
         return (
           <li
             key={dimension}
-            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border px-3 py-2"
+            className="flex flex-col gap-1 rounded-lg border border-border px-3 py-2"
           >
-            <span className="text-sm font-medium text-foreground">
-              {t(DIMENSION_KEYS[dimension])}
-            </span>
-            <span className="flex items-center gap-2">
-              <ScoreBadge
-                value={value}
-                missing={score?.status === 'insufficient_data' || value === missingLabel}
-              />
-              <EvidenceButton dimension={dimension} evidence={evidence} onEvidence={onEvidence} />
-            </span>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-sm font-medium text-foreground">
+                {t(DIMENSION_KEYS[dimension])}
+              </span>
+              <span className="flex items-center gap-2">
+                <ScoreBadge value={value} missing={missing} />
+                <EvidenceButton dimension={dimension} evidence={evidence} onEvidence={onEvidence} />
+              </span>
+            </div>
+            {assessment === undefined ? null : (
+              <p className="text-xs text-muted-foreground">
+                {t('discovery.tabs.dimension.method', { method: assessment.method })}
+              </p>
+            )}
+            {explanation === undefined || explanation === '' ? null : (
+              <p className="text-xs text-muted-foreground">{explanation}</p>
+            )}
+            {missing && hintKey !== undefined ? (
+              <p className="text-xs text-muted-foreground">{t(hintKey)}</p>
+            ) : null}
           </li>
         );
       })}
@@ -267,6 +289,7 @@ function OverviewTab({
             dimensions={ALL_DIMENSIONS}
             score={score}
             evidence={detail.evidence}
+            assessments={detail.dimensionAssessments}
             onEvidence={onEvidence}
           />
         </section>
@@ -324,6 +347,7 @@ function MarketTab({
         dimensions={['demand', 'growth']}
         score={detail.score}
         evidence={detail.evidence}
+        assessments={detail.dimensionAssessments}
         onEvidence={onEvidence}
       />
       <EmptyState
@@ -352,6 +376,7 @@ function CompetitionTab({
         dimensions={['competition']}
         score={detail.score}
         evidence={detail.evidence}
+        assessments={detail.dimensionAssessments}
         onEvidence={onEvidence}
       />
       <EmptyState
@@ -380,6 +405,7 @@ function ProfitabilityTab({
         dimensions={['profitability']}
         score={detail.score}
         evidence={detail.evidence}
+        assessments={detail.dimensionAssessments}
         onEvidence={onEvidence}
       />
       <EmptyState
@@ -414,6 +440,7 @@ function EntryStrategyTab({
         dimensions={['entryFeasibility']}
         score={detail.score}
         evidence={detail.evidence}
+        assessments={detail.dimensionAssessments}
         onEvidence={onEvidence}
       />
       <EmptyState
