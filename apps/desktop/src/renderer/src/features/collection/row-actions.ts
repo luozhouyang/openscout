@@ -29,7 +29,8 @@ export const ACTION_PENDING_KEYS: Record<TaskAction, string> = {
  *
  * `retry` and `continue` resume from the extension checkpoint through
  * `research.retry({ mode: 'resume' })`; `rerun` is the explicit full restart
- * that purges prior chunks. Terminal and partial statuses offer no action.
+ * that purges prior chunks. Completed/cancelled tasks offer no action; a
+ * partial task still exposes retry for its failed sibling platform.
  */
 export function marketplaceActions(status: TaskStatus): readonly TaskAction[] {
   switch (status) {
@@ -45,6 +46,8 @@ export function marketplaceActions(status: TaskStatus): readonly TaskAction[] {
       return ['continue', 'cancel'];
     case 'paused':
       return ['resume', 'cancel'];
+    case 'partial':
+      return ['retry', 'rerun'];
     case 'failed':
       return ['retry', 'rerun', 'cancel'];
     default:
