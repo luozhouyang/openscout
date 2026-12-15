@@ -26,7 +26,8 @@ import {
  * `reports.list` returns persisted report records (optionally filtered by task,
  * opportunity or format) newest first. `reports.export` receives only
  * `{ reportId, format }` from the renderer: the handler loads the persisted
- * report record from the research repository, rebuilds a document from related
+ * report record from the research repository, prefers the document snapshot saved
+ * with the report, otherwise rebuilds one from related
  * opportunities/evidence (never inventing section prose), and generates the
  * requested format under `appPaths.reports`.
  *
@@ -63,6 +64,8 @@ export interface ReportRecordSource {
   listReportRecords(query?: ReportListQuery): ResearchReport[];
   /** Deletes the persisted record; returns `false` when it was absent. */
   deleteReport(id: string): boolean;
+  /** Raw document snapshot saved with the report; absent for legacy records. */
+  findReportDocument?: ((id: string) => Record<string, unknown> | undefined) | undefined;
 }
 
 export interface OpportunityRecordSource {
@@ -262,7 +265,17 @@ export function createReportsIpcHandlers(dependencies: ReportsIpcDependencies): 
       }
 
       try {
-        const document = buildPersistedReportDocument(report, loadSources(report, dependencies));
+        const stored = dependencies.research.findReportDocument?.(report.id);
+        const document: ReportExportData =
+          stored !== undefined && typeof stored['title'] === 'string'
+            ? {
+                ...(stored as unknown as ReportExportData),
+                taskId: report.taskId,
+                title: stored['title'],
+                productIds: report.productIds ?? [],
+                evidenceIds: report.evidenceIds,
+              }
+            : buildPersistedReportDocument(report, loadSources(report, dependencies));
         return await service.export(input.format, {
           ...document,
           ...(input.productIds === undefined ? {} : { productIds: input.productIds }),

@@ -70,6 +70,8 @@ export interface SaveResearchReportInput {
   filePath: string;
   generatedAt: string;
   evidenceIds: string[];
+  /** Raw report document snapshot, kept so re-exports stay lossless. */
+  document?: unknown | undefined;
   createdAt?: string | undefined;
 }
 
@@ -211,6 +213,7 @@ export class ResearchRepository {
         filePath: input.filePath,
         generatedAt: input.generatedAt,
         evidenceIdsJson: JSON.stringify(input.evidenceIds),
+        documentJson: input.document === undefined ? null : JSON.stringify(input.document),
         createdAt: input.createdAt ?? nowIso(),
       })
       .returning()
@@ -222,6 +225,15 @@ export class ResearchRepository {
   findReport(id: string): ResearchReport | undefined {
     const row = this.db.select().from(researchReports).where(eq(researchReports.id, id)).get();
     return row ? toReport(row) : undefined;
+  }
+
+  findReportDocument(id: string): Record<string, unknown> | undefined {
+    const row = this.db.select().from(researchReports).where(eq(researchReports.id, id)).get();
+    if (row === undefined || row.documentJson === null) return undefined;
+    const parsed = parseJson<unknown>(row.documentJson, undefined);
+    return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : undefined;
   }
 
   /** Deletes one report record; returns `false` when it did not exist. */

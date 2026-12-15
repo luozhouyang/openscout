@@ -341,22 +341,19 @@ export class ResearchRunService implements ResearchRunServicePort {
     const status: ResearchPublishResult['status'] = allowInconclusive
       ? 'inconclusive'
       : 'published';
-    const written = await this.writer.write({
-      researchId,
-      document: buildReportDocument(
-        context,
-        {
-          status,
-          confidence: check.confidence,
-          findings: check.findings,
-          unknowns: check.unknowns,
-          nextDataToCollect: check.nextDataToCollect,
-        },
-        evidenceIds,
-        generatedAt,
-      ),
+    const document = buildReportDocument(
+      context,
+      {
+        status,
+        confidence: check.confidence,
+        findings: check.findings,
+        unknowns: check.unknowns,
+        nextDataToCollect: check.nextDataToCollect,
+      },
       evidenceIds,
-    });
+      generatedAt,
+    );
+    const written = await this.writer.write({ researchId, document, evidenceIds });
     const reportId = written.reportId.length > 0 ? written.reportId : this.createId();
 
     this.runs.saveReport({
@@ -367,6 +364,7 @@ export class ResearchRunService implements ResearchRunServicePort {
       generatedAt,
       evidenceIds,
       opportunityIds: [],
+      document,
     });
     this.runs.updateStatus(researchId, 'finalized');
 

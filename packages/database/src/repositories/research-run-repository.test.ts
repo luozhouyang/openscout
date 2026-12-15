@@ -145,4 +145,28 @@ describe('ResearchRunRepository', () => {
     expect(runs.listReports(run.id)[0]?.filePath).toBe('/reports/rep1.md');
     expect(runs.listReports(run.id)[0]?.productIds).toEqual(['product-1']);
   });
+
+  it('stores the report document snapshot for lossless re-export', () => {
+    const run = runs.create({
+      sessionId: 's1',
+      objective: 'x',
+      markets: [],
+      platforms: [],
+      constraints: {},
+      createdAt: '2026-12-10T00:00:00.000Z',
+    });
+    runs.saveReport({
+      id: 'rep2',
+      researchId: run.id,
+      format: 'markdown',
+      filePath: '/reports/rep2.md',
+      generatedAt: '2026-12-10T00:00:00.000Z',
+      evidenceIds: [],
+      document: { title: 'run report', profit: 'kept' },
+    });
+    expect(new ResearchRepository(handle.db).findReportDocument('rep2')).toEqual({
+      title: 'run report',
+      profit: 'kept',
+    });
+  });
 });

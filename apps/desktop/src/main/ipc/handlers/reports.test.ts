@@ -209,6 +209,40 @@ describe('reports.export IPC handler', () => {
     await expect(readFile(result.filePath, 'utf8')).resolves.toContain('Travel organizer');
   });
 
+  it('re-exports using the stored report document when present', async () => {
+    const storedDocument = {
+      title: 'Stored six-question report',
+      customers: 'pain-point-from-stored-document',
+      entryPlan: 'entry-plan-from-stored-document',
+    };
+    const handlers = createReportsIpcHandlers(
+      dependencies({
+        research: {
+          ...dependencies().research,
+          findReportDocument: () => storedDocument,
+        },
+      }),
+    );
+
+    const exported = await handlers['reports.export']({ reportId: report.id, format: 'markdown' });
+    const content = await readFile(exported.filePath, 'utf8');
+    expect(content).toContain('Stored six-question report');
+    expect(content).toContain('pain-point-from-stored-document');
+    expect(content).toContain('entry-plan-from-stored-document');
+    expect(exported.productIds).toEqual(['product-1']);
+  });
+
+  it('falls back to the rebuilt document when no stored document exists', async () => {
+    const handlers = createReportsIpcHandlers(
+      dependencies({
+        research: { ...dependencies().research, findReportDocument: () => undefined },
+      }),
+    );
+
+    const exported = await handlers['reports.export']({ reportId: report.id, format: 'markdown' });
+    await expect(readFile(exported.filePath, 'utf8')).resolves.toContain('Travel organizer');
+  });
+
   it('lets the caller override persisted product ids on re-export', async () => {
     const handlers = createReportsIpcHandlers(dependencies());
 
