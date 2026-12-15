@@ -582,6 +582,11 @@ export function createFakeServices(overrides: Partial<FakeMcpServices> = {}): Fa
         evidenceIds: [],
       }),
       listSources: () => [],
+      getDiscoveryInput: () => ({
+        keywordObservations: [],
+        trendObservations: [],
+        warnings: [],
+      }),
     },
     entry: {
       getEntryStrategy: async () => ({

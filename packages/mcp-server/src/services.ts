@@ -334,6 +334,26 @@ export interface TrendServicePort {
     sourceId?: string;
   }): SeasonalityReport;
   listSources(): TrendSourceDescriptor[];
+  /**
+   * Persisted keyword/trend observations scoped to an explicit market for
+   * niche discovery. Optional so trimmed deployments degrade with a warning
+   * instead of pretending trend direction is known.
+   */
+  getDiscoveryInput?: (input: { marketId: string; from?: string; to?: string }) => {
+    keywordObservations: Array<{
+      keyword: string;
+      observedAt: string;
+      value: number;
+      evidenceId?: string | undefined;
+    }>;
+    trendObservations: Array<{
+      keyword: string;
+      observedAt: string;
+      value: number;
+      evidenceId?: string | undefined;
+    }>;
+    warnings: string[];
+  };
 }
 
 export interface McpServices {

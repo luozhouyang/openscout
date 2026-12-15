@@ -161,7 +161,9 @@ export function trendTools(services: McpServices): McpToolDefinition[] {
               agreement: 'insufficient_data' as const,
               sourceCount: 0,
               signals: [],
-              warnings: ['keyword trend observation store is not exposed as an MCP application service'],
+              warnings: [
+                'keyword trend observation store is not exposed as an MCP application service',
+              ],
               evidenceIds: [],
             },
           };
@@ -220,6 +222,7 @@ export function trendTools(services: McpServices): McpToolDefinition[] {
         market: z.string().optional(),
         from: z.string().optional(),
         to: z.string().optional(),
+        sourceId: z.string().min(1).optional(),
         researchId: z.string().min(1).optional(),
       }),
       output: resultSchema({ result: analysisSchema.optional() }),
@@ -229,6 +232,7 @@ export function trendTools(services: McpServices): McpToolDefinition[] {
           ...(input.market === undefined ? {} : { market: input.market }),
           ...(input.from === undefined ? {} : { from: input.from }),
           ...(input.to === undefined ? {} : { to: input.to }),
+          ...(input.sourceId === undefined ? {} : { sourceId: input.sourceId }),
         };
         const trends = services.trends;
         if (trends === undefined) {
@@ -251,6 +255,7 @@ export function trendTools(services: McpServices): McpToolDefinition[] {
           ...(input.market === undefined ? {} : { marketId: input.market }),
           ...(input.from === undefined ? {} : { from: input.from }),
           ...(input.to === undefined ? {} : { to: input.to }),
+          ...(input.sourceId === undefined ? {} : { sourceId: input.sourceId }),
         });
         const output =
           report.status === 'ok' && report.result !== undefined
@@ -283,10 +288,11 @@ export function trendTools(services: McpServices): McpToolDefinition[] {
     defineTool({
       name: 'discover_emerging_niches',
       description:
-        'Cluster persisted listings by title similarity and surface candidate niches with their observed listing evidence. Trend direction stays unknown without keyword series.',
+        'Cluster persisted listings by title similarity and surface candidate niches with their observed listing evidence. When an explicit market is provided, injects persisted keyword and trend observations for that market to classify trend direction; without a market scope trend direction stays unknown.',
       mutates: false,
       input: z.object({
         query: z.string().min(1),
+        market: z.string().min(1).optional(),
         limit: z.number().int().positive().max(200).optional(),
         minClusterSize: z.number().int().min(2).max(20).optional(),
         researchId: z.string().min(1).optional(),
@@ -317,6 +323,42 @@ export function trendTools(services: McpServices): McpToolDefinition[] {
             niches: [],
           };
         }
+        const warnings: string[] = [];
+        let keywordObservations: Array<{
+          keyword: string;
+          observedAt: string;
+          value: number;
+          evidenceId?: string;
+        }> = [];
+        let trendObservations: Array<{
+          keyword: string;
+          observedAt: string;
+          value: number;
+          evidenceId?: string;
+        }> = [];
+        if (input.market === undefined) {
+          warnings.push('market_scope_required_for_trends');
+        } else if (services.trends?.getDiscoveryInput === undefined) {
+          warnings.push('keyword trend discovery input is not wired');
+        } else {
+          const discovered = services.trends.getDiscoveryInput({ marketId: input.market });
+          warnings.push(...discovered.warnings);
+          keywordObservations = discovered.keywordObservations.map((observation) => ({
+            keyword: observation.keyword,
+            observedAt: observation.observedAt,
+            value: observation.value,
+            ...(observation.evidenceId === undefined ? {} : { evidenceId: observation.evidenceId }),
+          }));
+          trendObservations = discovered.trendObservations.map((observation) => ({
+            keyword: observation.keyword,
+            observedAt: observation.observedAt,
+            value: observation.value,
+            ...(observation.evidenceId === undefined ? {} : { evidenceId: observation.evidenceId }),
+          }));
+          if (keywordObservations.length === 0 && trendObservations.length === 0) {
+            warnings.push(`no trend observations available for market ${input.market}`);
+          }
+        }
         const discoveryInput = {
           listings: listings.map((listing) => {
             const evidenceId = services.observations.latestForListing(listing.id)?.evidenceId;
@@ -326,14 +368,13 @@ export function trendTools(services: McpServices): McpToolDefinition[] {
               ...(evidenceId === undefined ? {} : { evidenceId }),
             };
           }),
+          keywordObservations,
+          trendObservations,
           ...(input.minClusterSize === undefined
             ? {}
             : { options: { minClusterSize: input.minClusterSize } }),
         };
         const results = services.intelligence.discoverProductOpportunities(discoveryInput);
-        const warnings: string[] = [
-          'trend direction is unknown because no keyword trend observations are wired',
-        ];
         const niches = results.map((result) => ({
           nicheId: result.nicheId,
           nicheName: result.nicheName,
@@ -357,7 +398,7 @@ export function trendTools(services: McpServices): McpToolDefinition[] {
         }
         const output = {
           status: niches.length > 0 ? ('ok' as const) : ('not_found' as const),
-          warnings,
+          warnings: uniqueStrings(warnings),
           evidenceIds,
           niches,
         };
@@ -368,6 +409,7 @@ export function trendTools(services: McpServices): McpToolDefinition[] {
           'trend',
           {
             query: input.query,
+            ...(input.market === undefined ? {} : { market: input.market }),
             ...(input.minClusterSize === undefined ? {} : { minClusterSize: input.minClusterSize }),
           },
           output,

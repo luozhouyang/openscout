@@ -3,7 +3,7 @@ import type { SeasonalityResult } from '@product-scout/intelligence';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { TrendServicePort } from '../services.ts';
-import { createFakeServices } from '../testing.ts';
+import { createFakeServices, testListing } from '../testing.ts';
 import { createToolRegistry } from './index.ts';
 
 const keyword: Keyword = {
@@ -259,7 +259,11 @@ describe('trend tools', () => {
       },
     });
     const registry = createToolRegistry(services);
-    const result = (await registry.call('get_keyword_trends', { keyword: 'mug', market: 'US' }, {})) as {
+    const result = (await registry.call(
+      'get_keyword_trends',
+      { keyword: 'mug', market: 'US' },
+      {},
+    )) as {
       status: string;
       evidenceIds: string[];
       observations: KeywordObservation[];
@@ -309,7 +313,11 @@ describe('trend tools', () => {
     });
     const registry = createToolRegistry(services);
 
-    const result = (await registry.call('get_keyword_trends', { keyword: 'mug', market: 'US' }, {})) as {
+    const result = (await registry.call(
+      'get_keyword_trends',
+      { keyword: 'mug', market: 'US' },
+      {},
+    )) as {
       status: string;
       warnings: string[];
       evidenceIds: string[];
@@ -426,6 +434,181 @@ describe('trend tools', () => {
       from: '2026-01-01T00:00:00.000Z',
       to: '2026-12-31T00:00:00.000Z',
     });
+  });
+
+  it('forwards sourceId to the seasonality reader', async () => {
+    const getSeasonality = vi.fn(() => ({
+      status: 'insufficient_data' as const,
+      warnings: ['seasonality unavailable: insufficient_months'],
+      evidenceIds: [],
+    }));
+    const services = createFakeServices({
+      trends: createFakeTrends({ getSeasonality }),
+    });
+    const registry = createToolRegistry(services);
+    await registry.call(
+      'analyze_seasonality',
+      { keyword: 'mug', market: 'US', sourceId: 'manual' },
+      {},
+    );
+    expect(getSeasonality).toHaveBeenCalledWith({
+      keyword: 'mug',
+      marketId: 'US',
+      sourceId: 'manual',
+    });
+  });
+
+  it('injects persisted keyword and trend observations for an explicit market', async () => {
+    const getDiscoveryInput = vi.fn(() => ({
+      keywordObservations: [
+        {
+          keyword: 'wall art print',
+          observedAt: '2026-01-01T00:00:00.000Z',
+          value: 120,
+          evidenceId: 'ev-keyword-1',
+        },
+      ],
+      trendObservations: [
+        {
+          keyword: 'wall art print',
+          observedAt: '2026-01-01T00:00:00.000Z',
+          value: 20,
+          evidenceId: 'ev-trend-1',
+        },
+        {
+          keyword: 'wall art print',
+          observedAt: '2026-02-01T00:00:00.000Z',
+          value: 45,
+          evidenceId: 'ev-trend-2',
+        },
+      ],
+      warnings: [],
+    }));
+    const services = createFakeServices({
+      trends: createFakeTrends({ getDiscoveryInput }),
+      listings: {
+        findById: (id) => (id === 'l1' ? { ...testListing, id: 'l1' } : undefined),
+        search: () => [
+          testListing,
+          {
+            ...testListing,
+            id: 'l2',
+            externalId: 'e2',
+            title: 'Botanical Wall Art Print Poster',
+          },
+        ],
+      },
+    });
+    const registry = createToolRegistry(services);
+
+    const result = (await registry.call(
+      'discover_emerging_niches',
+      { query: 'wall art', market: 'US', researchId: 'r1' },
+      {},
+    )) as {
+      status: string;
+      warnings: string[];
+      evidenceIds: string[];
+      niches: Array<{ trendDirection: string; demandSignals: Array<{ evidenceId: string }> }>;
+    };
+
+    expect(result.status).toBe('ok');
+    expect(getDiscoveryInput).toHaveBeenCalledWith({ marketId: 'US' });
+    expect(result.niches[0]?.trendDirection).toBe('rising');
+    expect(result.niches[0]?.demandSignals.map((signal) => signal.evidenceId)).toEqual(
+      expect.arrayContaining(['ev-keyword-1', 'ev-trend-1', 'ev-trend-2']),
+    );
+    expect(result.evidenceIds).toEqual(
+      expect.arrayContaining(['ev-keyword-1', 'ev-trend-1', 'ev-trend-2']),
+    );
+    expect(result.warnings).not.toContain(
+      'trend direction is unknown because no keyword trend observations are wired',
+    );
+    expect(services.runs.artifacts[0]?.scope).toMatchObject({ market: 'US' });
+  });
+
+  it('requires an explicit market before injecting trend observations', async () => {
+    const getDiscoveryInput = vi.fn(() => ({
+      keywordObservations: [],
+      trendObservations: [],
+      warnings: [],
+    }));
+    const services = createFakeServices({
+      trends: createFakeTrends({ getDiscoveryInput }),
+      listings: {
+        findById: (id) => (id === 'l1' ? { ...testListing, id: 'l1' } : undefined),
+        search: () => [
+          testListing,
+          { ...testListing, id: 'l2', externalId: 'e2', title: 'Botanical Wall Art Print Poster' },
+        ],
+      },
+    });
+    const registry = createToolRegistry(services);
+
+    const result = (await registry.call('discover_emerging_niches', { query: 'wall art' }, {})) as {
+      status: string;
+      warnings: string[];
+      niches: Array<{ trendDirection: string }>;
+    };
+
+    expect(result.status).toBe('ok');
+    expect(getDiscoveryInput).not.toHaveBeenCalled();
+    expect(result.warnings).toContain('market_scope_required_for_trends');
+    expect(result.niches[0]?.trendDirection).toBe('unknown');
+    expect(result.warnings).not.toContain(
+      'trend direction is unknown because no keyword trend observations are wired',
+    );
+  });
+
+  it('warns honestly when the trend service has no discovery input', async () => {
+    const legacyTrends: TrendServicePort = {
+      getKeywordTrends: () => ({
+        observations: [],
+        trendPoints: [],
+        sources: [],
+        directions: [],
+        consensus: {
+          keywordId: 'unknown',
+          keyword: '',
+          direction: 'unknown',
+          agreement: 'insufficient_data',
+          sourceCount: 0,
+          signals: [],
+          warnings: [],
+          evidenceIds: [],
+        },
+      }),
+      getSeasonality: () => ({
+        status: 'insufficient_data',
+        warnings: [],
+        evidenceIds: [],
+      }),
+      listSources: () => [],
+    };
+    const services = createFakeServices({
+      trends: legacyTrends,
+      listings: {
+        findById: (id) => (id === 'l1' ? { ...testListing, id: 'l1' } : undefined),
+        search: () => [
+          testListing,
+          { ...testListing, id: 'l2', externalId: 'e2', title: 'Botanical Wall Art Print Poster' },
+        ],
+      },
+    });
+    const registry = createToolRegistry(services);
+
+    const result = (await registry.call(
+      'discover_emerging_niches',
+      { query: 'wall art', market: 'US' },
+      {},
+    )) as { status: string; warnings: string[]; niches: Array<{ trendDirection: string }> };
+
+    expect(result.status).toBe('ok');
+    expect(result.warnings.some((warning) => warning.includes('trend'))).toBe(true);
+    expect(result.warnings).not.toContain(
+      'trend direction is unknown because no keyword trend observations are wired',
+    );
+    expect(result.niches[0]?.trendDirection).toBe('unknown');
   });
 
   it('uses the default fake trends service without throwing', async () => {
