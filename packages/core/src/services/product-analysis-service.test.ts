@@ -388,6 +388,8 @@ describe('ProductAnalysisService demand analysis', () => {
     expect(result.searchDemand).toBeUndefined();
     expect(result.observedTrend?.status).toBe('insufficient_data');
     expect(result.trendPoints).toEqual([]);
+    expect(result.scope).toEqual({ kind: 'product', productId: 'p1', marketId: 'US' });
+    expect(result.metricDefinitions?.['product.priceDistribution']?.basis).toBe('listing_price');
     expect(intelligence.validateMarket).not.toHaveBeenCalled();
   });
 
@@ -646,6 +648,10 @@ describe('ProductAnalysisService competition analysis', () => {
     expect(result.warnings).toContain('product.competitorsMissing');
     expect(result.competitorCount).toBe(0);
     expect(result.competitorSource).toBe('none');
+    expect(result.scope).toEqual({ kind: 'product', productId: 'p1', marketId: 'US' });
+    expect(result.metricDefinitions?.['product.reviewConcentration']?.basis).toBe(
+      'review_concentration',
+    );
     expect(intelligence.analyzeCompetition).not.toHaveBeenCalled();
   });
 
@@ -724,6 +730,7 @@ describe('ProductAnalysisService customer analysis', () => {
     expect(result.segments).toEqual([]);
     expect(result.evidenceSource).toBeUndefined();
     expect(result.confidence).toBe(0);
+    expect(result.scope).toEqual({ kind: 'product', productId: 'p1', marketId: 'US' });
   });
 
   it('falls back to grounded competitor reviews as a separate cohort when own reviews are empty', async () => {

@@ -378,6 +378,21 @@ describe('market.getTrends', () => {
 });
 
 describe('market.getCompetition', () => {
+  it('attaches scope and metric definitions to overview and competition outputs', async () => {
+    const overview = await handlersWith([
+      { id: 'l1', price: 10, currency: 'USD', sellerId: 's1', marketId: 'US', platformId: 'etsy' },
+    ])['market.getOverview']({ marketId: 'US' });
+    expect(overview.scope).toEqual({ kind: 'market', marketId: 'US' });
+    expect(overview.metricDefinitions?.['market.averagePrice']?.basis).toBe('listing_price');
+    const competition = await handlersWith([
+      { id: 'l1', price: 10, currency: 'USD', sellerId: 's1', marketId: 'US', platformId: 'etsy' },
+    ])['market.getCompetition']({ marketId: 'US' });
+    expect(competition.scope).toEqual({ kind: 'market', marketId: 'US' });
+    expect(competition.metricDefinitions?.['market.sellerConcentration']?.basis).toBe(
+      'listing_share',
+    );
+  });
+
   it('groups persisted listings by seller and reports listing-share concentration', async () => {
     const competition = await handlersWith(LISTINGS)['market.getCompetition']({ marketId: 'US' });
     expect(CompetitionAnalysisSchema.parse(competition)).toEqual(competition);
