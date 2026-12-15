@@ -5,10 +5,11 @@
  * fills safe defaults and then enforces the hard limits: at most 12 steps, only
  * registered tools, unique ids, resolvable dependencies and no cycles.
  *
- * `dependsOn` is ordering-only. Dependency outputs are persisted by the runtime
- * but are not merged into downstream step inputs; a plan that needs a value
- * from an earlier step must ask the model to place it in that step's `input`
- * (for example by splitting the work into independent tool calls).
+ * `dependsOn` is ordering-only. A step may declare `inputFrom` entries that
+ * map a target input key to `"<stepId>.<dot.path>"` in a dependency's output;
+ * the plan runner resolves those paths and injects the values into the step
+ * input before the tool is called. Paths referencing a non-dependency step or
+ * lacking a nested output path are rejected during normalization.
  */
 
 import {
@@ -29,6 +30,7 @@ const RawPlanStepSchema = z.object({
   tool: z.string().min(1),
   input: z.unknown().optional(),
   dependsOn: z.array(z.string().min(1)).optional(),
+  inputFrom: z.record(z.string().min(1), z.string().min(1)).optional(),
   estimatedStage: z.string().min(1).optional(),
 });
 
@@ -38,6 +40,7 @@ export type PlanStepInput = {
   tool: string;
   input?: unknown;
   dependsOn?: readonly string[] | undefined;
+  inputFrom?: Record<string, string> | undefined;
   estimatedStage?: string | undefined;
 };
 
@@ -130,12 +133,30 @@ export function normalizePlan(input: PlanInput, options: NormalizePlanOptions = 
         allowedTools: [...options.allowedTools],
       });
     }
+    const id = step.id ?? `step-${index + 1}`;
+    const dependsOn = step.dependsOn ?? [];
+    if (step.inputFrom !== undefined) {
+      for (const source of Object.values(step.inputFrom)) {
+        const [depId, ...pathParts] = source.split('.');
+        if (
+          depId === undefined ||
+          !dependsOn.includes(depId) ||
+          pathParts.length === 0 ||
+          pathParts.some((part) => part.length === 0)
+        ) {
+          throw planError(
+            `plan step ${id} inputFrom references non-dependency or invalid path: ${source}`,
+          );
+        }
+      }
+    }
     return AgentPlanStepSchema.parse({
-      id: step.id ?? `step-${index + 1}`,
+      id,
       name: step.name ?? step.tool,
       tool: step.tool,
       input: step.input ?? {},
-      dependsOn: step.dependsOn ?? [],
+      dependsOn,
+      ...(step.inputFrom === undefined ? {} : { inputFrom: step.inputFrom }),
       ...(step.estimatedStage === undefined ? {} : { estimatedStage: step.estimatedStage }),
     });
   });

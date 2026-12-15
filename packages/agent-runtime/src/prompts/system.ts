@@ -20,13 +20,13 @@ the research question yourself.
 
 Rules:
 - Reply with a single JSON object and nothing else. No prose, no markdown fences.
-- The object shape is: {"steps":[{"id":"string","name":"string","tool":"string","input":{},"dependsOn":["string"]}]}.
+- The object shape is: {"steps":[{"id":"string","name":"string","tool":"string","input":{},"dependsOn":["string"],"inputFrom":{"inputKey":"stepId.output.path"}}]}. "inputFrom" is optional.
 - Every step must use one of the registered tools listed below. Never invent a tool.
 - Steps contain between 1 and the maximum number of steps given below.
 - "id" is unique and stable, "name" is a short human label, "input" is a JSON object
   matching the tool's input schema, and "dependsOn" lists ids of earlier steps that
-  must run first. Dependencies are ordering-only: step outputs are persisted but are
-  not injected into later step inputs.
+  must run first. Dependencies are ordering-only unless "inputFrom" is present.
+- To pass a previous step output into a later step, add "inputFrom":{"inputKey":"stepId.output.path"}; the referenced step must be listed in dependsOn. The runner resolves these paths and rejects unknown paths.
 - Prefer independent steps where possible and keep the plan minimal. Never emit a
   dependency cycle.
 - Do not claim data exists. If a tool may lack data, plan to inspect it explicitly.`;

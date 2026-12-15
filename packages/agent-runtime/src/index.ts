@@ -17,6 +17,12 @@ export {
 export { FINAL_TOOL, researchFinalized, tokenBudgetStop } from './agent/stop-conditions.ts';
 export { createAgentTools, guardToolSet } from './agent/tools.ts';
 export {
+  resolveStepInput,
+  runPlanSteps,
+  type PlanStepExecution,
+  type RunPlanOptions,
+} from './executor/plan-runner.ts';
+export {
   AgentExecutor,
   DEFAULT_TOOL_TIMEOUT_MS,
   type AgentExecutorOptions,
