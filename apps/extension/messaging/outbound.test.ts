@@ -1,4 +1,5 @@
 import {
+  CollectionEventSchema,
   MessageEnvelopeSchema,
   SessionCollectPayloadSchema,
   SocialCaptureBatchPayloadSchema,
@@ -77,6 +78,84 @@ describe('OutboundMessenger', () => {
     expect(sent[3]?.payload).toMatchObject({
       taskId: 'task-1',
       errorCode: 'EXTRACTION_FAILED',
+    });
+  });
+
+  it('emits accepted metadata, heartbeats and structured failures', () => {
+    const sent: MessageEnvelope[] = [];
+    const client = {
+      send: (envelope: MessageEnvelope) => {
+        sent.push(envelope);
+      },
+    } as unknown as ChannelClient;
+    const messenger = new OutboundMessenger(client, () => TIMESTAMP);
+    const failure = {
+      code: 'RATE_LIMITED',
+      kind: 'rate_limited' as const,
+      message: 'slow down',
+      stage: 'pacing',
+      retryable: true,
+      retryAfterMs: 5_000,
+      attempt: 2,
+      platform: 'etsy',
+    };
+    const task = {
+      taskId: 'task-1',
+      status: 'running' as const,
+      platform: 'etsy',
+      recordsCollected: 3,
+      updatedAt: TIMESTAMP,
+      acceptedAt: TIMESTAMP,
+      attemptId: 'attempt-1',
+      checkpoint: 'page:2',
+      error: 'slow down',
+      errorCode: 'RATE_LIMITED',
+      failure,
+    };
+
+    messenger.taskAccepted(task);
+    messenger.taskHeartbeat(task, {
+      phase: 'extracting',
+      pageIndex: 2,
+      recordsCollected: 3,
+    });
+    messenger.taskFailed(task, 'slow down');
+
+    expect(sent.map((message) => message.type)).toEqual([
+      'task.accepted',
+      'task.heartbeat',
+      'task.failed',
+    ]);
+    for (const message of sent) {
+      expect(MessageEnvelopeSchema.safeParse(message).success).toBe(true);
+      expect(
+        CollectionEventSchema.safeParse({
+          ...(message.payload as Record<string, unknown>),
+          type: message.type,
+        }).success,
+      ).toBe(true);
+    }
+    expect(sent[0]?.payload).toMatchObject({
+      taskId: 'task-1',
+      attemptId: 'attempt-1',
+      acceptedAt: TIMESTAMP,
+    });
+    expect(sent[1]?.payload).toEqual({
+      taskId: 'task-1',
+      attemptId: 'attempt-1',
+      at: TIMESTAMP,
+      phase: 'extracting',
+      pageIndex: 2,
+      recordsCollected: 3,
+    });
+    expect(sent[2]?.payload).toMatchObject({
+      taskId: 'task-1',
+      error: 'slow down',
+      errorCode: 'RATE_LIMITED',
+      attemptId: 'attempt-1',
+      checkpoint: 'page:2',
+      retryAfterMs: 5_000,
+      failure,
     });
   });
 

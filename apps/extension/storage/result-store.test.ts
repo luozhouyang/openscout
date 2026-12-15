@@ -194,4 +194,46 @@ describe('ResultStore.ingest', () => {
     await results.deleteByTask(TASK_ID);
     expect(await results.listByTask(TASK_ID)).toEqual([]);
   });
+
+  it('marks results delivered and listUndeliveredByTask skips them', async () => {
+    await tasks.put(task());
+    await results.ingest(chunk(0, [{ id: 1 }]), { receivedAt: EXTRACTED_AT });
+    await results.ingest(chunk(1, [{ id: 2 }]), { receivedAt: EXTRACTED_AT });
+
+    expect(await results.listUndeliveredByTask(TASK_ID)).toHaveLength(2);
+    const marked = await results.markDelivered(`${TASK_ID}:0:0`, EXTRACTED_AT);
+
+    expect(marked).toMatchObject({
+      resultId: `${TASK_ID}:0:0`,
+      deliveredAt: EXTRACTED_AT,
+    });
+    expect((await results.get(`${TASK_ID}:0:0`))?.deliveredAt).toBe(EXTRACTED_AT);
+    expect(
+      (await results.listUndeliveredByTask(TASK_ID)).map((result) => result.resultId),
+    ).toEqual([`${TASK_ID}:0:1`]);
+
+    // Re-acking is idempotent and keeps the original delivery timestamp.
+    const again = await results.markDelivered(`${TASK_ID}:0:0`, '2026-12-08T00:00:00.000Z');
+    expect(again?.deliveredAt).toBe(EXTRACTED_AT);
+    expect(await results.markDelivered('missing-result', EXTRACTED_AT)).toBeUndefined();
+  });
+
+  it('keeps deliveredAt when a delivered chunk is replayed into ingest', async () => {
+    await tasks.put(task());
+    const input = chunk(0, [{ id: 1 }]);
+    await results.ingest(input, { receivedAt: EXTRACTED_AT });
+    await results.markDelivered(`${TASK_ID}:0:0`, EXTRACTED_AT);
+
+    const replay = await results.ingest(
+      { ...input, checkpoint: 'cursor-1' },
+      { receivedAt: '2026-12-08T00:00:00.000Z' },
+    );
+
+    expect(replay.created).toBe(false);
+    expect(replay.record).toMatchObject({
+      nextCheckpoint: 'cursor-1',
+      deliveredAt: EXTRACTED_AT,
+    });
+    expect(await results.listUndeliveredByTask(TASK_ID)).toEqual([]);
+  });
 });

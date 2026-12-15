@@ -2,7 +2,10 @@ import {
   CollectActionSchema,
   type AuthState,
   type CollectAction,
+  type CollectionFailure,
   type CollectPlatform,
+  type CollectionTaskHeartbeatPhase,
+  type CollectTaskMode,
   type MessageEnvelope,
 } from '@product-scout/contracts';
 import { AppError, newId } from '@product-scout/shared';
@@ -21,6 +24,7 @@ import {
   type PageDecision,
 } from './checkpoints';
 import { recordIdentity } from './page-runtime';
+import { buildCollectionFailure } from './task-failure';
 
 export interface AcceptTaskInput {
   /** Optional idempotency key supplied by the desktop host. */
@@ -47,6 +51,10 @@ export interface AcceptTaskInput {
    * state. Duplicate `collect.task` deliveries must never wipe a finished task.
    */
   rerun?: boolean | undefined;
+  /** Delivery semantic; only `rerun` may delete results/checkpoints. */
+  mode?: CollectTaskMode | undefined;
+  /** Stable per-delivery attempt id echoed on accepted/heartbeat/failed events. */
+  attemptId?: string | undefined;
 }
 
 /** One page handed to the platform extractor. */
@@ -86,6 +94,12 @@ export type PageExtractor = (input: ExtractPageInput) => Promise<ExtractPageResu
 export interface TaskRunOptions {
   /** Defaults to true when an extractor is configured. */
   execute?: boolean | undefined;
+}
+
+/** Current run phase/page position exposed for heartbeat emission. */
+export interface TaskRunSnapshot {
+  phase: CollectionTaskHeartbeatPhase;
+  pageIndex: number;
 }
 
 export interface TaskDispatcherOptions {
@@ -184,10 +198,6 @@ function defaultSleep(milliseconds: number): Promise<void> {
   });
 }
 
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
 function errorCode(error: unknown): string | undefined {
   if (typeof error !== 'object' || error === null) {
     return undefined;
@@ -283,6 +293,10 @@ export class TaskDispatcher {
     | undefined;
   private readonly shouldYield: ((task: TaskRecord) => Promise<boolean> | boolean) | undefined;
   private readonly running = new Set<string>();
+  private readonly runStates = new Map<
+    string,
+    { phase: CollectionTaskHeartbeatPhase; pageIndex: number; attempt?: number; stage?: string }
+  >();
 
   constructor(options: TaskDispatcherOptions) {
     this.store = options.store;
@@ -301,41 +315,104 @@ export class TaskDispatcher {
     this.shouldYield = options.shouldYield;
   }
 
-  /** Idempotent: re-accepting an existing `taskId` returns the stored task. */
+  /**
+   * Idempotent accept keyed by `taskId`.
+   *
+   * - duplicate active tasks are returned and re-broadcast (acknowledgement);
+   * - `rerun` is the only path that deletes persisted results/checkpoints;
+   * - `resume` resets a failed task to accepted while preserving checkpoint
+   *   and results, clearing the previous error/failure.
+   */
   async accept(input: AcceptTaskInput): Promise<TaskRecord> {
     const taskId = input.taskId ?? newId();
+    const mode = input.mode ?? (input.rerun === true ? 'rerun' : 'resume');
     const existing = await this.store.get(taskId);
     if (existing !== undefined) {
-      if (!TERMINAL.has(existing.status) || input.rerun !== true) {
-        return existing;
+      if (!TERMINAL.has(existing.status)) {
+        // Duplicate delivery of an active task: re-acknowledge without
+        // restarting or discarding progress. A fresh delivery attempt id is
+        // remembered so accepted/heartbeat/failed events echo the desktop's
+        // current attempt.
+        const updated: TaskRecord =
+          input.attemptId === undefined || input.attemptId === existing.attemptId
+            ? existing
+            : { ...existing, attemptId: input.attemptId, updatedAt: this.now() };
+        if (updated !== existing) {
+          await this.store.put(updated);
+        }
+        this.notify(updated);
+        return updated;
       }
 
-      // A terminal id is restarted only with an explicit `rerun` flag from
-      // desktop `research.rerunStep`. Plain duplicate `collect.task` deliveries
-      // return the finished task unchanged so a lost envelope cannot re-scrape
-      // a completed collection.
-      await this.results?.deleteByTask(taskId);
-      await this.checkpoints?.delete(taskId);
-      const {
-        error: _error,
-        errorCode: _errorCode,
-        checkpoint: _checkpoint,
-        resultCount: _count,
-        ...rest
-      } = existing;
       const timestamp = this.now();
-      const reset: TaskRecord = {
-        ...rest,
-        taskId,
-        status: 'accepted',
-        recordsCollected: 0,
-        resultCount: 0,
-        updatedAt: timestamp,
-        ...(input.checkpoint === undefined ? {} : { checkpoint: input.checkpoint }),
-      };
-      await this.store.put(reset);
-      this.notify(reset);
-      return reset;
+      if (mode === 'rerun') {
+        // A terminal id is restarted only with an explicit rerun semantic
+        // (new protocol `mode: 'rerun'` or legacy `rerun: true`). Plain
+        // duplicate `collect.task` deliveries return the finished task
+        // unchanged so a lost envelope cannot re-scrape a completed
+        // collection.
+        await this.results?.deleteByTask(taskId);
+        await this.checkpoints?.delete(taskId);
+        const {
+          error: _error,
+          errorCode: _errorCode,
+          failure: _failure,
+          checkpoint: _checkpoint,
+          resultCount: _count,
+          attemptId: _attemptId,
+          acceptedAt: _acceptedAt,
+          ...rest
+        } = existing;
+        const reset: TaskRecord = {
+          ...rest,
+          taskId,
+          status: 'accepted',
+          recordsCollected: 0,
+          resultCount: 0,
+          updatedAt: timestamp,
+          acceptedAt: timestamp,
+          ...(input.attemptId === undefined ? {} : { attemptId: input.attemptId }),
+          ...(input.checkpoint === undefined ? {} : { checkpoint: input.checkpoint }),
+        };
+        await this.store.put(reset);
+        this.notify(reset);
+        return reset;
+      }
+
+      if (mode === 'resume' && existing.status === 'failed') {
+        // Retry from the extension checkpoint: keep persisted results and
+        // checkpoint, clear the previous structured failure/error, and let the
+        // scheduler continue from where the failed pass stopped.
+        const {
+          error: _error,
+          errorCode: _errorCode,
+          failure: _failure,
+          acceptedAt: _acceptedAt,
+          ...rest
+        } = existing;
+        const reset: TaskRecord = {
+          ...rest,
+          taskId,
+          status: 'accepted',
+          updatedAt: timestamp,
+          acceptedAt: timestamp,
+          ...(input.attemptId !== undefined
+            ? { attemptId: input.attemptId }
+            : existing.attemptId === undefined
+              ? {}
+              : { attemptId: existing.attemptId }),
+          ...(existing.checkpoint !== undefined || input.checkpoint === undefined
+            ? {}
+            : { checkpoint: input.checkpoint }),
+        };
+        await this.store.put(reset);
+        this.notify(reset);
+        return reset;
+      }
+
+      // Duplicate delivery of a completed/cancelled task (or a failed task
+      // with `mode: 'start'`) never restarts or wipes it.
+      return existing;
     }
 
     const timestamp = this.now();
@@ -348,6 +425,8 @@ export class TaskDispatcher {
       recordsCollected: 0,
       createdAt: timestamp,
       updatedAt: timestamp,
+      acceptedAt: timestamp,
+      ...(input.attemptId === undefined ? {} : { attemptId: input.attemptId }),
       ...(input.query === undefined ? {} : { query: input.query }),
       url: input.url,
       ...(input.maxItems === undefined ? {} : { maxItems: input.maxItems }),
@@ -400,10 +479,17 @@ export class TaskDispatcher {
     return this.transition(taskId, 'completed', new Set<TaskStatus>(['accepted', 'running']));
   }
 
-  async fail(taskId: string, error: string, errorCode?: string): Promise<TaskRecord | undefined> {
+  async fail(
+    taskId: string,
+    error: string,
+    errorCode?: string,
+    failure?: CollectionFailure,
+  ): Promise<TaskRecord | undefined> {
+    const resolved = await this.resolveFailure(taskId, error, errorCode, failure);
     return this.transition(taskId, 'failed', new Set<TaskStatus>(['accepted', 'running']), {
       error,
-      ...(errorCode === undefined ? {} : { errorCode }),
+      errorCode: errorCode ?? resolved.code,
+      failure: resolved,
     });
   }
 
@@ -417,15 +503,18 @@ export class TaskDispatcher {
     return this.terminalOnce(taskId, 'completed');
   }
 
-  /** Atomic failure counterpart of `completeOnce`. */
+  /** Atomic failure counterpart of `completeOnce`, with structured failure. */
   async failOnce(
     taskId: string,
     error: string,
     errorCode?: string,
+    failure?: CollectionFailure,
   ): Promise<TerminalTransition | undefined> {
+    const resolved = await this.resolveFailure(taskId, error, errorCode, failure);
     return this.terminalOnce(taskId, 'failed', {
       error,
-      ...(errorCode === undefined ? {} : { errorCode }),
+      errorCode: errorCode ?? resolved.code,
+      failure: resolved,
     });
   }
 
@@ -462,13 +551,66 @@ export class TaskDispatcher {
         return current;
       }
 
-      const code = failureCode(error);
-      await this.failOnce(taskId, errorMessage(error), code);
+      const meta = this.runStates.get(taskId);
+      const failure = buildCollectionFailure(error, {
+        stage: meta?.stage ?? 'collection',
+        ...(meta?.attempt === undefined ? {} : { attempt: meta.attempt }),
+        ...(meta?.pageIndex === undefined ? {} : { pageIndex: meta.pageIndex }),
+        ...(current.platform === undefined ? {} : { platform: current.platform }),
+        taskId,
+      });
+      await this.failOnce(taskId, failure.message, failure.code, failure);
     } finally {
       this.running.delete(taskId);
+      this.runStates.delete(taskId);
     }
 
     return this.store.get(taskId);
+  }
+
+  /** Current phase/page position for one active run, if any. */
+  heartbeatSnapshot(taskId: string): TaskRunSnapshot | undefined {
+    const state = this.runStates.get(taskId);
+    if (state === undefined) {
+      return undefined;
+    }
+    return { phase: state.phase, pageIndex: state.pageIndex };
+  }
+
+  private updateRunState(
+    taskId: string,
+    patch: Partial<{
+      phase: CollectionTaskHeartbeatPhase;
+      pageIndex: number;
+      attempt: number;
+      stage: string;
+    }>,
+  ): void {
+    const current = this.runStates.get(taskId) ?? {
+      phase: 'opening_tab' as const,
+      pageIndex: 0,
+    };
+    this.runStates.set(taskId, { ...current, ...patch });
+  }
+
+  private async resolveFailure(
+    taskId: string,
+    error: string,
+    errorCode: string | undefined,
+    failure: CollectionFailure | undefined,
+  ): Promise<CollectionFailure> {
+    if (failure !== undefined) {
+      return failure;
+    }
+    const existing = await this.store.get(taskId);
+    return buildCollectionFailure(
+      { code: errorCode, message: error },
+      {
+        stage: 'background',
+        taskId,
+        ...(existing?.platform === undefined ? {} : { platform: existing.platform }),
+      },
+    );
   }
 
   /** Persists accumulated progress and the next resume checkpoint. */
@@ -518,6 +660,7 @@ export class TaskDispatcher {
     let pageIndex = resume?.pageIndex ?? parsePageCheckpoint(initial.checkpoint) ?? 0;
     let cursor = resume?.cursor ?? initial.checkpoint;
     let url = resume?.url ?? initial.url ?? '';
+    this.updateRunState(taskId, { phase: 'opening_tab', pageIndex });
     const stored = this.results === undefined ? [] : await this.results.listByTask(taskId);
     let collected = Math.max(
       initial.recordsCollected,
@@ -665,6 +808,7 @@ export class TaskDispatcher {
           ...(cursor === undefined ? {} : { cursor }),
         });
 
+        this.updateRunState(taskId, { phase: 'waiting_pacing', pageIndex });
         const result = await this.extractWithRetry(taskId, {
           task: current,
           taskId,
@@ -680,6 +824,7 @@ export class TaskDispatcher {
             ? {}
             : { expectedAuthState: current.expectedAuthState }),
         });
+        this.updateRunState(taskId, { phase: 'persisting', pageIndex });
 
         if ((result.chunkIndex ?? 0) > 0 || (result.totalChunks ?? 1) > 1) {
           throw new AppError(
@@ -806,6 +951,7 @@ export class TaskDispatcher {
         pageIndex = nextPage;
         cursor = result.nextCheckpoint ?? encodePageCheckpoint(nextPage);
         url = result.nextUrl ?? url;
+        this.updateRunState(taskId, { phase: 'navigating', pageIndex });
       }
 
       await this.finishRunnable(taskId);
@@ -836,10 +982,22 @@ export class TaskDispatcher {
     let attempt = 0;
     for (;;) {
       attempt += 1;
+      this.updateRunState(taskId, {
+        phase: 'waiting_pacing',
+        pageIndex: input.pageIndex,
+        attempt,
+        stage: 'pacing',
+      });
       // Budget/cooldown checks run before every attempt: a retry must not
       // bypass pacing. A rejection here is terminal for the page and is not
       // recorded as an extraction failure.
       await this.beforePage?.(input);
+      this.updateRunState(taskId, {
+        phase: 'extracting',
+        pageIndex: input.pageIndex,
+        attempt,
+        stage: 'extracting',
+      });
       try {
         return await extract(input);
       } catch (error) {
@@ -975,6 +1133,12 @@ export function taskFailedEnvelope(
       taskId: task.taskId,
       error,
       ...(task.errorCode === undefined ? {} : { errorCode: task.errorCode }),
+      ...(task.failure === undefined ? {} : { failure: task.failure }),
+      ...(task.attemptId === undefined ? {} : { attemptId: task.attemptId }),
+      ...(task.checkpoint === undefined ? {} : { checkpoint: task.checkpoint }),
+      ...(task.failure?.retryAfterMs === undefined
+        ? {}
+        : { retryAfterMs: task.failure.retryAfterMs }),
     },
   };
 }

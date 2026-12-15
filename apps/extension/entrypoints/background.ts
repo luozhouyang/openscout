@@ -1,4 +1,5 @@
 import {
+  CollectResultAckPayloadSchema,
   CollectTaskPayloadSchema,
   DESKTOP_FOCUS_ENVELOPE_TYPE,
   QuickCollectAckPayloadSchema,
@@ -7,6 +8,7 @@ import {
   SessionCollectAckPayloadSchema,
   parseMarketplaceListing,
   type AuthState,
+  type CollectionFailure,
   type MessageEnvelope,
   type SessionCollectPayload,
 } from '@product-scout/contracts';
@@ -82,8 +84,10 @@ import {
   type ExtractPageInput,
   type ExtractPageResult,
 } from '../task-engine/dispatcher';
+import { parsePageCheckpoint } from '../task-engine/checkpoints';
 import { isSameNavigationTarget, toPageResult } from '../task-engine/page-runtime';
 import { DEFAULT_PACING_POLICIES, PacingService } from '../task-engine/pacing';
+import { buildCollectionFailure } from '../task-engine/task-failure';
 import { PacingStore } from '../task-engine/pacing-store';
 import { recoverInterruptedTasks } from '../task-engine/recovery';
 import { Scheduler } from '../task-engine/scheduler';
@@ -98,6 +102,8 @@ const TERMINAL_TASK_STATUSES: ReadonlySet<string> = new Set(['completed', 'faile
 
 /** Gives a reload/navigation time to discard the previous content script. */
 const TAB_NAVIGATION_SETTLE_MS = 150;
+/** Liveness signal cadence while a collection task is running. */
+export const TASK_HEARTBEAT_INTERVAL_MS = 10_000;
 /** How long a launched desktop app may take to open its channel. */
 const DESKTOP_LAUNCH_TIMEOUT_MS = 8_000;
 
@@ -140,6 +146,8 @@ export class ExtensionRuntime {
   private readonly router = new EventRouter();
   private readonly announcedTasks = new Set<string>();
   private readonly announcedTerminal = new Set<string>();
+  private readonly heartbeatTimers = new Map<string, ReturnType<typeof setInterval>>();
+  private readonly taskLeaseMs = new Map<string, number>();
   private activeTabId: number | null = null;
   private activeTabTaskId: string | null = null;
   private tickQueue: Promise<void> = Promise.resolve();
@@ -869,7 +877,7 @@ export class ExtensionRuntime {
       if (!shouldReplayResults(task)) {
         continue;
       }
-      for (const result of await this.results.listByTask(task.taskId)) {
+      for (const result of await this.results.listUndeliveredByTask(task.taskId)) {
         this.messenger.collectResult(result);
       }
     }
@@ -910,6 +918,11 @@ export class ExtensionRuntime {
     }
 
     this.messenger.taskProgress(task);
+    if (task.status === 'running') {
+      // Emit a heartbeat after each committed page in addition to the 10s
+      // interval, so the desktop lease is refreshed at progress boundaries.
+      this.sendHeartbeat(task);
+    }
   }
 
   /**
@@ -945,35 +958,101 @@ export class ExtensionRuntime {
         task.platform !== undefined &&
         shouldRejectCollectionTask(await this.platformStatus.load(), task.platform)
       ) {
-        await this.failTask(
-          task.taskId,
-          `the ${task.platform} platform is disabled in the extension popup`,
-          PLATFORM_DISABLED_ERROR_CODE,
+        const message = `the ${task.platform} platform is disabled in the extension popup`;
+        const failure = buildCollectionFailure(
+          { code: PLATFORM_DISABLED_ERROR_CODE, message },
+          {
+            stage: 'platform_gate',
+            platform: task.platform,
+            taskId: task.taskId,
+          },
         );
+        await this.failTask(task.taskId, message, PLATFORM_DISABLED_ERROR_CODE, failure);
         await this.scheduler.release(task.taskId);
         return;
       }
 
-      await this.dispatcher
-        .run(task.taskId)
-        .catch(async (error: unknown) => {
+      this.startHeartbeat(task.taskId);
+      try {
+        await this.dispatcher.run(task.taskId).catch(async (error: unknown) => {
           console.error(`[background] task ${task.taskId} failed outside the runner`, error);
-          const code = errorCodeOf(error) || 'INTERNAL_ERROR';
-          await this.failTask(
-            task.taskId,
-            error instanceof Error ? error.message : String(error),
-            code,
-          );
-        })
-        .finally(async () => {
-          const latest = await this.store.get(task.taskId);
-          if (latest === undefined || TERMINAL_TASK_STATUSES.has(latest.status)) {
-            await this.closeActiveTab(task.taskId);
-          }
-          await this.scheduler.release(task.taskId);
+          const failure = buildCollectionFailure(error, {
+            stage: 'background',
+            ...(task.platform === undefined ? {} : { platform: task.platform }),
+            taskId: task.taskId,
+          });
+          await this.failTask(task.taskId, failure.message, failure.code, failure);
         });
+      } finally {
+        this.stopHeartbeat(task.taskId);
+        const latest = await this.store.get(task.taskId);
+        if (latest === undefined || TERMINAL_TASK_STATUSES.has(latest.status)) {
+          await this.closeActiveTab(task.taskId);
+        }
+        await this.scheduler.release(task.taskId);
+      }
     })().catch((error: unknown) => {
       console.error(`[background] task ${task.taskId} could not start`, error);
+    });
+  }
+
+  private heartbeatIntervalMs(taskId: string): number {
+    const leaseMs = this.taskLeaseMs.get(taskId);
+    if (leaseMs === undefined) {
+      return TASK_HEARTBEAT_INTERVAL_MS;
+    }
+    // Refresh comfortably inside the desktop lease while staying close to the
+    // protocol's 10s cadence.
+    return Math.min(TASK_HEARTBEAT_INTERVAL_MS, Math.max(1_000, Math.floor(leaseMs / 3)));
+  }
+
+  private startHeartbeat(taskId: string): void {
+    if (this.heartbeatTimers.has(taskId)) {
+      return;
+    }
+    const timer = setInterval(() => {
+      void this.emitHeartbeat(taskId);
+    }, this.heartbeatIntervalMs(taskId));
+    this.heartbeatTimers.set(taskId, timer);
+  }
+
+  private stopHeartbeat(taskId: string): void {
+    const timer = this.heartbeatTimers.get(taskId);
+    if (timer === undefined) {
+      return;
+    }
+    clearInterval(timer);
+    this.heartbeatTimers.delete(taskId);
+  }
+
+  private async emitHeartbeat(taskId: string): Promise<void> {
+    const task = await this.store.get(taskId);
+    if (
+      task === undefined ||
+      task.status !== 'running' ||
+      task.kind === 'quick' ||
+      task.kind === 'session' ||
+      !shouldSendTaskEnvelope(task) ||
+      this.messenger === null
+    ) {
+      return;
+    }
+    this.sendHeartbeat(task);
+  }
+
+  private sendHeartbeat(task: TaskRecord): void {
+    if (this.messenger === null || task.kind === 'quick' || task.kind === 'session') {
+      return;
+    }
+    const snapshot = this.dispatcher?.heartbeatSnapshot(task.taskId);
+    const pageIndex = snapshot?.pageIndex ?? parsePageCheckpoint(task.checkpoint) ?? 0;
+    const phase =
+      snapshot?.phase ?? (task.status === 'accepted' ? 'opening_tab' : 'extracting');
+    this.messenger.taskHeartbeat(task, {
+      phase,
+      pageIndex,
+      recordsCollected: task.recordsCollected,
+      ...(task.attemptId === undefined ? {} : { attemptId: task.attemptId }),
     });
   }
 
@@ -1160,8 +1239,15 @@ export class ExtensionRuntime {
             return;
           }
           const raw = envelope.payload as Record<string, unknown>;
-          const rerun = raw['rerun'] === true;
-          const clearAttention = raw['clearAttention'] === true;
+          const legacyRerun = raw['rerun'] === true;
+          const mode = payload.data.mode ?? (legacyRerun ? 'rerun' : undefined);
+          const attemptId = payload.data.attemptId;
+          const leaseMs = payload.data.leaseMs;
+          if (leaseMs !== undefined) {
+            this.taskLeaseMs.set(payload.data.taskId, leaseMs);
+          }
+          const rerun = mode === 'rerun' || legacyRerun;
+          const clearAttention = raw['clearAttention'] === true || payload.data.clearAttention === true;
           if (clearAttention) {
             // A desktop retry is an explicit "the user handled the block"
             // signal, so the persisted captcha/403 pause (and its cooldown)
@@ -1180,22 +1266,34 @@ export class ExtensionRuntime {
             existing,
             rerun,
           );
+          const acceptInput = {
+            ...payload.data,
+            ...(maxPages === undefined ? {} : { maxPages }),
+            ...(expectedAuthState === undefined ? {} : { expectedAuthState }),
+            ...(mode === undefined ? {} : { mode }),
+            ...(attemptId === undefined ? {} : { attemptId }),
+            ...(legacyRerun ? { rerun: true } : {}),
+          };
           if (gate !== undefined) {
             // Persist a failed row (or stop an active one) so the popup and
             // desktop both see the rejection instead of a task that never
             // starts. A terminal rerun is reset first, then failed.
             const message = `the ${payload.data.platform} platform is disabled in the extension popup`;
+            const failure = buildCollectionFailure(
+              { code: PLATFORM_DISABLED_ERROR_CODE, message },
+              {
+                stage: 'platform_gate',
+                platform: payload.data.platform,
+                taskId: payload.data.taskId,
+              },
+            );
             if (gate === 'start-and-fail') {
-              const rejected = await this.dispatcher.accept({
-                ...payload.data,
-                ...(maxPages === undefined ? {} : { maxPages }),
-                ...(expectedAuthState === undefined ? {} : { expectedAuthState }),
-                ...(rerun ? { rerun: true } : {}),
-              });
+              const rejected = await this.dispatcher.accept(acceptInput);
               const failed = await this.dispatcher.failOnce(
                 rejected.taskId,
                 message,
                 PLATFORM_DISABLED_ERROR_CODE,
+                failure,
               );
               if (failed?.changed === true) {
                 this.announceTerminal(failed.task, 'failed');
@@ -1210,6 +1308,8 @@ export class ExtensionRuntime {
                   status: 'failed',
                   error: message,
                   errorCode: PLATFORM_DISABLED_ERROR_CODE,
+                  failure,
+                  ...(attemptId === undefined ? {} : { attemptId }),
                   updatedAt: new Date().toISOString(),
                 },
                 'failed',
@@ -1220,6 +1320,7 @@ export class ExtensionRuntime {
                 existing.taskId,
                 message,
                 PLATFORM_DISABLED_ERROR_CODE,
+                failure,
               );
               if (failed?.changed === true) {
                 this.announceTerminal(failed.task, 'failed');
@@ -1228,17 +1329,28 @@ export class ExtensionRuntime {
             await this.publish();
             break;
           }
-          const accepted = await this.dispatcher.accept({
-            ...payload.data,
-            ...(maxPages === undefined ? {} : { maxPages }),
-            ...(expectedAuthState === undefined ? {} : { expectedAuthState }),
-            ...(rerun ? { rerun: true } : {}),
-          });
+          const accepted = await this.dispatcher.accept(acceptInput);
           if (accepted.status === 'completed' || accepted.status === 'failed') {
             // A duplicate collect.task for a finished task must settle the
             // gateway without re-collecting anything.
             this.announceTerminal(accepted, accepted.status, true);
             break;
+          }
+          if (
+            shouldSendTaskEnvelope(accepted) &&
+            this.messenger !== null &&
+            existing !== undefined &&
+            (existing.status === 'running' || existing.status === 'paused')
+          ) {
+            // Duplicate delivery of a task that is already running/paused does
+            // not traverse publishTaskChange's accepted branch, but every
+            // non-terminal collect.task must still re-acknowledge so the
+            // gateway's accept timeout cannot fire.
+            this.messenger.taskAccepted({
+              ...accepted,
+              ...(attemptId === undefined ? {} : { attemptId }),
+              acceptedAt: accepted.acceptedAt ?? accepted.updatedAt,
+            });
           }
           await this.scheduler.kick();
           break;
@@ -1307,6 +1419,16 @@ export class ExtensionRuntime {
           }
           break;
         }
+        case 'collect.result.ack': {
+          const parsed = CollectResultAckPayloadSchema.safeParse(envelope.payload);
+          if (!parsed.success) {
+            console.error('[background] dropped collect.result.ack with an invalid payload');
+            return;
+          }
+          const resultId = `${parsed.data.taskId}:${parsed.data.pageIndex}:${parsed.data.chunkIndex}`;
+          await this.results.markDelivered(resultId, parsed.data.processedAt);
+          break;
+        }
         case 'collect.result':
           // Results flow extension → desktop. Ingestion is driven by the
           // checkpointed runner, never by an inbound desktop message.
@@ -1347,9 +1469,14 @@ export class ExtensionRuntime {
   }
 
   /** Persists a failure and sends `task.failed` with the error code/message. */
-  async failTask(taskId: string, error: string, errorCode?: string): Promise<void> {
+  async failTask(
+    taskId: string,
+    error: string,
+    errorCode?: string,
+    failure?: CollectionFailure,
+  ): Promise<void> {
     await this.start();
-    const outcome = await this.dispatcher.failOnce(taskId, error, errorCode);
+    const outcome = await this.dispatcher.failOnce(taskId, error, errorCode, failure);
     if (outcome === undefined || !outcome.changed) {
       return;
     }

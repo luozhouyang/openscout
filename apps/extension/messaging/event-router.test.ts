@@ -44,6 +44,10 @@ describe('EventRouter', () => {
       ok: true,
       target: 'dispatcher',
     });
+    expect(router.route(envelope({ type: 'collect.result.ack' }))).toMatchObject({
+      ok: true,
+      target: 'dispatcher',
+    });
   });
 
   it('routes social capture task, cancel, ack and session request envelopes to the dispatcher', () => {

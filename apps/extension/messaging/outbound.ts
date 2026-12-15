@@ -2,6 +2,7 @@ import { newId } from '@product-scout/shared';
 import {
   QUICK_COLLECT_ENVELOPE_TYPE,
   SESSION_COLLECT_ENVELOPE_TYPE,
+  type CollectionTaskHeartbeatPhase,
   type MessageEnvelope,
   type QuickCollectPayload,
   type SessionCollectPayload,
@@ -20,6 +21,14 @@ import type { ChannelClient } from './channel-client';
  * need to care about connection state; ordering is preserved by the client's
  * outbox.
  */
+export interface TaskHeartbeatSnapshot {
+  phase: CollectionTaskHeartbeatPhase;
+  pageIndex: number;
+  recordsCollected?: number | undefined;
+  attemptId?: string | undefined;
+  at?: string | undefined;
+}
+
 export class OutboundMessenger {
   constructor(
     private readonly client: ChannelClient,
@@ -27,7 +36,33 @@ export class OutboundMessenger {
   ) {}
 
   taskAccepted(task: TaskRecord): void {
-    this.send('task.accepted', { taskId: task.taskId }, task.taskId);
+    const acceptedAt = task.acceptedAt ?? task.updatedAt;
+    this.send(
+      'task.accepted',
+      {
+        taskId: task.taskId,
+        ...(task.attemptId === undefined ? {} : { attemptId: task.attemptId }),
+        ...(acceptedAt === undefined ? {} : { acceptedAt }),
+      },
+      task.taskId,
+    );
+  }
+
+  /** Periodic and per-page liveness signal carrying the current run phase. */
+  taskHeartbeat(task: TaskRecord, snapshot: TaskHeartbeatSnapshot): void {
+    const attemptId = snapshot.attemptId ?? task.attemptId ?? task.taskId;
+    this.send(
+      'task.heartbeat',
+      {
+        taskId: task.taskId,
+        attemptId,
+        at: snapshot.at ?? this.now(),
+        phase: snapshot.phase,
+        pageIndex: snapshot.pageIndex,
+        recordsCollected: snapshot.recordsCollected ?? task.recordsCollected,
+      },
+      task.taskId,
+    );
   }
 
   taskProgress(task: TaskRecord): void {
@@ -91,12 +126,17 @@ export class OutboundMessenger {
   }
 
   taskFailed(task: TaskRecord, error: string): void {
+    const retryAfterMs = task.failure?.retryAfterMs;
     this.send(
       'task.failed',
       {
         taskId: task.taskId,
         error,
         ...(task.errorCode === undefined ? {} : { errorCode: task.errorCode }),
+        ...(task.failure === undefined ? {} : { failure: task.failure }),
+        ...(task.attemptId === undefined ? {} : { attemptId: task.attemptId }),
+        ...(task.checkpoint === undefined ? {} : { checkpoint: task.checkpoint }),
+        ...(retryAfterMs === undefined ? {} : { retryAfterMs }),
       },
       task.taskId,
     );

@@ -164,6 +164,38 @@ export class ResultStore {
     });
   }
 
+  /**
+   * Marks a chunk as acknowledged by the desktop. Unknown ids are ignored so
+   * a stale ack after a rerun cannot resurrect or fail the task.
+   */
+  async markDelivered(
+    resultId: string,
+    at: string = new Date().toISOString(),
+  ): Promise<ResultRecord | undefined> {
+    const transaction = this.db.transaction('results', 'readwrite');
+    const store = transaction.objectStore('results');
+    const existing = await store.get(resultId);
+    if (existing === undefined) {
+      await transaction.done;
+      return undefined;
+    }
+    if (existing.deliveredAt !== undefined) {
+      await transaction.done;
+      return existing;
+    }
+
+    const delivered: ResultRecord = { ...existing, deliveredAt: at };
+    await store.put(delivered);
+    await transaction.done;
+    return delivered;
+  }
+
+  /** Rows whose chunks have not been confirmed by the desktop yet. */
+  async listUndeliveredByTask(taskId: string): Promise<ResultRecord[]> {
+    const results = await this.listByTask(taskId);
+    return results.filter((result) => result.deliveredAt === undefined);
+  }
+
   async count(): Promise<number> {
     return this.db.count('results');
   }

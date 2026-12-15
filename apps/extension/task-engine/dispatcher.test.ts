@@ -46,8 +46,215 @@ describe('TaskDispatcher', () => {
 
     const again = await dispatcher.accept(input());
     expect(again.status).toBe('accepted');
-    expect(changes).toHaveLength(1);
+    // Duplicate active deliveries re-notify so the background can re-ack.
+    expect(changes).toHaveLength(2);
     expect(await store.count()).toBe(1);
+  });
+
+  it('re-notifies a duplicate running task without resetting progress', async () => {
+    await dispatcher.accept(input('active-running'));
+    await dispatcher.markRunning('active-running');
+    await dispatcher.recordProgress('active-running', {
+      recordsCollected: 4,
+      resultCount: 1,
+      checkpoint: 'page:1',
+    });
+    changes = [];
+
+    const again = await dispatcher.accept({ ...input('active-running'), mode: 'resume' });
+
+    expect(again).toMatchObject({
+      status: 'running',
+      recordsCollected: 4,
+      checkpoint: 'page:1',
+    });
+    expect(changes).toHaveLength(1);
+    expect(changes[0]?.updatedAt).toBe(again.updatedAt);
+  });
+
+  it('resumes a failed task preserving results/checkpoint and only rerun deletes them', async () => {
+    const results = await ResultStore.open('dispatcher-test');
+    const checkpoints = await CheckpointStore.open('dispatcher-test');
+    const taskId = 'resume-failed';
+    const failure = {
+      code: 'RATE_LIMITED',
+      kind: 'rate_limited' as const,
+      message: 'slow down',
+      stage: 'pacing',
+      retryable: true,
+      retryAfterMs: 5_000,
+      attempt: 1,
+    };
+    await store.put({
+      taskId,
+      status: 'failed',
+      platform: 'etsy',
+      action: 'search',
+      url: 'https://www.etsy.com/search?q=art',
+      checkpoint: 'page:2',
+      recordsCollected: 1,
+      resultCount: 1,
+      error: 'slow down',
+      errorCode: 'RATE_LIMITED',
+      failure,
+      attemptId: 'attempt-old',
+      updatedAt: NOW,
+    });
+    await results.ingest({
+      taskId,
+      platform: 'etsy',
+      pageUrl: 'https://www.etsy.com/search?q=art',
+      records: [{ platform: 'etsy', externalId: 'a' }],
+      extractedAt: NOW,
+      pageIndex: 0,
+      chunkIndex: 0,
+      warnings: [],
+    });
+    await checkpoints.save({ taskId, updatedAt: NOW, pageIndex: 2, cursor: 'page:2' });
+
+    const runner = new TaskDispatcher({ store, results, checkpoints, now: () => NOW });
+
+    const resumed = await runner.accept({
+      ...input(taskId),
+      mode: 'resume',
+      attemptId: 'attempt-new',
+      checkpoint: 'page:0',
+    });
+
+    expect(resumed).toMatchObject({
+      status: 'accepted',
+      recordsCollected: 1,
+      resultCount: 1,
+      checkpoint: 'page:2',
+      attemptId: 'attempt-new',
+      acceptedAt: NOW,
+    });
+    expect(resumed.error).toBeUndefined();
+    expect(resumed.errorCode).toBeUndefined();
+    expect(resumed.failure).toBeUndefined();
+    expect(await results.listByTask(taskId)).toHaveLength(1);
+    expect(await checkpoints.get(taskId)).toMatchObject({ pageIndex: 2 });
+
+    // Rerun is the only mode that clears persisted results and checkpoints.
+    await store.update(taskId, {
+      status: 'failed',
+      error: 'slow down',
+      errorCode: 'RATE_LIMITED',
+      failure,
+    });
+    const rerun = await runner.accept({
+      ...input(taskId),
+      mode: 'rerun',
+      attemptId: 'attempt-rerun',
+    });
+
+    expect(rerun).toMatchObject({
+      status: 'accepted',
+      recordsCollected: 0,
+      resultCount: 0,
+      attemptId: 'attempt-rerun',
+    });
+    expect(rerun.checkpoint).toBeUndefined();
+    expect(rerun.error).toBeUndefined();
+    expect(rerun.errorCode).toBeUndefined();
+    expect(rerun.failure).toBeUndefined();
+    expect(await results.listByTask(taskId)).toEqual([]);
+    expect(await checkpoints.get(taskId)).toBeUndefined();
+  });
+
+  it('stores a structured failure for extraction errors', async () => {
+    await store.put({
+      taskId: 'structured-fail',
+      status: 'running',
+      platform: 'etsy',
+      action: 'search',
+      url: 'https://www.etsy.com/search?q=art',
+      checkpoint: 'page:0',
+      recordsCollected: 0,
+      attemptId: 'attempt-fail',
+      updatedAt: NOW,
+    });
+    const extract = vi.fn().mockRejectedValue(
+      Object.assign(new Error('blocked'), {
+        code: 'EXTRACTION_FAILED',
+        retryable: true,
+        context: { reason: 'captcha', platform: 'etsy', pageIndex: 0 },
+      }),
+    );
+    const runner = new TaskDispatcher({ store, now: () => NOW, extract, maxAttempts: 1 });
+
+    await runner.run('structured-fail');
+
+    const failed = await store.get('structured-fail');
+    expect(failed?.errorCode).toBe('CAPTCHA');
+    expect(failed?.failure).toMatchObject({
+      code: 'CAPTCHA',
+      kind: 'needs_user',
+      message: 'blocked',
+      stage: 'extracting',
+      retryable: false,
+      attempt: 1,
+      pageIndex: 0,
+      platform: 'etsy',
+    });
+    expect(taskFailedEnvelope(failed!, 'blocked', NOW)).toMatchObject({
+      type: 'task.failed',
+      payload: {
+        taskId: 'structured-fail',
+        error: 'blocked',
+        errorCode: 'CAPTCHA',
+        attemptId: 'attempt-fail',
+        checkpoint: 'page:0',
+        failure: { code: 'CAPTCHA', kind: 'needs_user' },
+      },
+    });
+  });
+
+  it('records retryAfterMs and rate_limited kind for pacing failures', async () => {
+    await store.put({
+      taskId: 'rate-pacing',
+      status: 'accepted',
+      platform: 'etsy',
+      action: 'search',
+      url: 'https://www.etsy.com/search?q=art',
+      checkpoint: 'page:0',
+      recordsCollected: 0,
+      attemptId: 'attempt-rate',
+      updatedAt: NOW,
+    });
+    const extract = vi.fn();
+    const beforePage = vi.fn(async () => {
+      throw new AppError('RATE_LIMITED', 'Platform cooldown until later', {
+        retryable: true,
+        context: { platform: 'etsy', retryAfterMs: 60_000 },
+      });
+    });
+    const runner = new TaskDispatcher({ store, now: () => NOW, extract, beforePage });
+
+    await runner.run('rate-pacing');
+
+    expect(extract).not.toHaveBeenCalled();
+    const failed = await store.get('rate-pacing');
+    expect(failed?.errorCode).toBe('RATE_LIMITED');
+    expect(failed?.failure).toMatchObject({
+      code: 'RATE_LIMITED',
+      kind: 'rate_limited',
+      retryable: true,
+      retryAfterMs: 60_000,
+      stage: 'pacing',
+      attempt: 1,
+      pageIndex: 0,
+      platform: 'etsy',
+    });
+    expect(taskFailedEnvelope(failed!, 'Platform cooldown until later', NOW)).toMatchObject({
+      payload: {
+        errorCode: 'RATE_LIMITED',
+        attemptId: 'attempt-rate',
+        checkpoint: 'page:0',
+        retryAfterMs: 60_000,
+        failure: { kind: 'rate_limited', retryAfterMs: 60_000 },
+      },
+    });
   });
 
   it('transitions pause → resume → cancel and ignores invalid transitions', async () => {

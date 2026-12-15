@@ -28,6 +28,7 @@ export const MESSAGE_ROUTES: Readonly<Record<string, RouteTarget>> = {
   'collect.quick.ack': 'dispatcher',
   'collect.session.ack': 'dispatcher',
   'collect.result': 'dispatcher',
+  'collect.result.ack': 'dispatcher',
   'social.capture.task': 'dispatcher',
   'social.capture.cancel': 'dispatcher',
   'social.capture.ack': 'dispatcher',

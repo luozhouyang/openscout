@@ -1,19 +1,24 @@
-import type { SessionCollectPayload } from '@product-scout/contracts';
+import type { MessageEnvelope, SessionCollectPayload } from '@product-scout/contracts';
 import { AppError } from '@product-scout/shared';
 import { describe, expect, it, vi } from 'vitest';
 
 import { defaultPlatformStatusTable } from './platforms/status';
+import { CheckpointStore } from './storage/checkpoint-store';
 import type { TaskRecord } from './storage/db';
+import { ResultStore } from './storage/result-store';
+import { TaskStore } from './storage/task-store';
 import type { ChannelClient, ChannelClientStatus } from './messaging/channel-client';
+import { OutboundMessenger } from './messaging/outbound';
 import { INTERNAL_MESSAGE_TYPE, type ExtensionState } from './messaging/internal';
 import { toPageResult } from './task-engine/page-runtime';
-import type { ExtractPageInput } from './task-engine/dispatcher';
+import { TaskDispatcher, type ExtractPageInput } from './task-engine/dispatcher';
 import {
   canSendSessionEnvelopes,
   collectionTabPolicy,
   decideCollectTaskGate,
   deliverSessionPayload,
   ExtensionRuntime,
+  TASK_HEARTBEAT_INTERVAL_MS,
   pacingFailureCode,
   shouldRejectCollectionTask,
   shouldReplayResults,
@@ -444,3 +449,304 @@ describe('desktop.launch', () => {
     expect(channel.send).toHaveBeenCalledTimes(1);
   });
 });
+
+interface DesktopRuntimeSeams {
+  started: Promise<void> | null;
+  initialized: boolean;
+  channelClient: ChannelClient | null;
+  connection: ChannelClientStatus;
+  store: TaskStore;
+  results: ResultStore;
+  dispatcher: TaskDispatcher;
+  messenger: OutboundMessenger;
+  scheduler: { kick(): Promise<void>; release(taskId: string): Promise<void> };
+  platformStatus: { load(): Promise<ReturnType<typeof defaultPlatformStatusTable>> };
+  pacing: { clearRequiresUser(platform: string): Promise<void> };
+  scheduleRunner: { recordOutcome(task: TaskRecord): Promise<boolean> };
+  snapshot(): Promise<ExtensionState>;
+  publishTaskChange(task: TaskRecord): void;
+}
+
+const RUNTIME_TIMESTAMP = '2026-12-16T00:00:00.000Z';
+
+function desktopEnvelope(
+  type: string,
+  payload: Record<string, unknown>,
+  correlationId: string,
+): MessageEnvelope {
+  return {
+    id: `message-${type}`,
+    version: '1',
+    type,
+    timestamp: RUNTIME_TIMESTAMP,
+    source: 'desktop',
+    target: 'extension',
+    correlationId,
+    payload,
+  };
+}
+
+async function createDesktopRuntime() {
+  const runtime = new ExtensionRuntime({
+    createChannel: () => new FakeChannelClient() as unknown as ChannelClient,
+  });
+  const sent: MessageEnvelope[] = [];
+  const client = {
+    send: (envelope: MessageEnvelope) => {
+      sent.push(envelope);
+    },
+  } as unknown as ChannelClient;
+  const messenger = new OutboundMessenger(client, () => RUNTIME_TIMESTAMP);
+  const store = await TaskStore.open('background-runtime-test');
+  await store.clear();
+  const results = await ResultStore.open('background-runtime-test');
+  await results.clear();
+  const checkpoints = await CheckpointStore.open('background-runtime-test');
+  await checkpoints.clear();
+  const seams = runtime as unknown as DesktopRuntimeSeams;
+  seams.started = Promise.resolve();
+  seams.initialized = false;
+  seams.connection = { status: 'connected' };
+  seams.store = store;
+  seams.results = results;
+  seams.messenger = messenger;
+  seams.scheduler = { kick: async () => undefined, release: async () => undefined };
+  seams.platformStatus = { load: async () => defaultPlatformStatusTable() };
+  seams.pacing = { clearRequiresUser: async () => undefined };
+  seams.scheduleRunner = { recordOutcome: async () => false };
+  seams.snapshot = async () => emptyState(seams.connection.status);
+  const onChange = (task: TaskRecord): void => {
+    seams.publishTaskChange(task);
+  };
+  seams.dispatcher = new TaskDispatcher({
+    store,
+    results,
+    checkpoints,
+    now: () => RUNTIME_TIMESTAMP,
+    onChange,
+    onResult: (outcome) => {
+      if (outcome.task !== undefined) {
+        messenger.collectResult(outcome.record);
+      }
+    },
+  });
+  const internals = runtime as unknown as {
+    handleDesktopMessage(envelope: MessageEnvelope): Promise<void>;
+    replayPersistedResults(): Promise<void>;
+    startTask(task: TaskRecord): void;
+  };
+  return { runtime, seams, internals, sent, store, results, messenger };
+}
+
+describe('collection task protocol handling', () => {
+  it('re-acknowledges duplicate collect.task deliveries for active tasks', async () => {
+    const { internals, sent, store } = await createDesktopRuntime();
+
+    for (const status of ['accepted', 'running'] as const) {
+      const taskId = `task-dup-${status}`;
+      await store.put({
+        taskId,
+        status,
+        platform: 'etsy',
+        action: 'search',
+        url: 'https://www.etsy.com/search?q=mug',
+        recordsCollected: 0,
+        updatedAt: RUNTIME_TIMESTAMP,
+      });
+      sent.length = 0;
+
+      await internals.handleDesktopMessage(
+        desktopEnvelope(
+          'collect.task',
+          {
+            taskId,
+            platform: 'etsy',
+            action: 'search',
+            url: 'https://www.etsy.com/search?q=mug',
+            mode: 'resume',
+            attemptId: `attempt-${status}`,
+            leaseMs: 60_000,
+          },
+          taskId,
+        ),
+      );
+
+      const accepted = sent.filter((message) => message.type === 'task.accepted');
+      expect(accepted).toHaveLength(1);
+      expect(accepted[0]?.payload).toMatchObject({
+        taskId,
+        attemptId: `attempt-${status}`,
+        acceptedAt: RUNTIME_TIMESTAMP,
+      });
+    }
+  });
+
+  it('emits heartbeats while a task is running and stops on completion', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    let releaseExtract: (() => void) | undefined;
+    const extractGate = new Promise<void>((resolve) => {
+      releaseExtract = resolve;
+    });
+    try {
+      const { seams, internals, sent, store } = await createDesktopRuntime();
+      seams.dispatcher = new TaskDispatcher({
+        store,
+        now: () => RUNTIME_TIMESTAMP,
+        extract: async () => {
+          await extractGate;
+          return { records: [], warnings: [], done: true };
+        },
+        onChange: (task) => {
+          seams.publishTaskChange(task);
+        },
+      });
+      const task: TaskRecord = {
+        taskId: 'task-heartbeat',
+        status: 'accepted',
+        platform: 'etsy',
+        action: 'search',
+        url: 'https://www.etsy.com/search?q=mug',
+        recordsCollected: 0,
+        attemptId: 'attempt-heartbeat',
+        checkpoint: 'page:0',
+        createdAt: RUNTIME_TIMESTAMP,
+        updatedAt: RUNTIME_TIMESTAMP,
+      };
+      await store.put(task);
+
+      internals.startTask(task);
+      for (let index = 0; index < 20; index += 1) {
+        await vi.advanceTimersByTimeAsync(0);
+        if ((await store.get(task.taskId))?.status === 'running') {
+          break;
+        }
+      }
+      expect((await store.get(task.taskId))?.status).toBe('running');
+      sent.length = 0;
+
+      await vi.advanceTimersByTimeAsync(TASK_HEARTBEAT_INTERVAL_MS);
+      const heartbeats = sent.filter((message) => message.type === 'task.heartbeat');
+      expect(heartbeats.length).toBeGreaterThan(0);
+      expect(heartbeats[0]?.payload).toEqual({
+        taskId: 'task-heartbeat',
+        attemptId: 'attempt-heartbeat',
+        at: RUNTIME_TIMESTAMP,
+        phase: 'extracting',
+        pageIndex: 0,
+        recordsCollected: 0,
+      });
+
+      releaseExtract?.();
+      for (let index = 0; index < 20; index += 1) {
+        await vi.advanceTimersByTimeAsync(0);
+        if ((await store.get(task.taskId))?.status === 'completed') {
+          break;
+        }
+      }
+      expect((await store.get(task.taskId))?.status).toBe('completed');
+      const countAfterCompletion = sent.filter(
+        (message) => message.type === 'task.heartbeat',
+      ).length;
+      await vi.advanceTimersByTimeAsync(TASK_HEARTBEAT_INTERVAL_MS * 2);
+      expect(sent.filter((message) => message.type === 'task.heartbeat')).toHaveLength(
+        countAfterCompletion,
+      );
+    } finally {
+      releaseExtract?.();
+      vi.useRealTimers();
+    }
+  });
+
+  it('marks acknowledged results delivered and skips them on replay', async () => {
+    const { internals, sent, store, results } = await createDesktopRuntime();
+    const taskId = 'task-result-ack';
+    await store.put({
+      taskId,
+      status: 'completed',
+      platform: 'etsy',
+      action: 'search',
+      url: 'https://www.etsy.com/search?q=mug',
+      recordsCollected: 2,
+      updatedAt: RUNTIME_TIMESTAMP,
+    });
+    for (const chunkIndex of [0, 1]) {
+      await results.ingest({
+        taskId,
+        platform: 'etsy',
+        pageUrl: 'https://www.etsy.com/search?q=mug',
+        records: [{ id: chunkIndex + 1 }],
+        extractedAt: RUNTIME_TIMESTAMP,
+        pageIndex: 0,
+        chunkIndex,
+        warnings: [],
+      });
+    }
+
+    await internals.handleDesktopMessage(
+      desktopEnvelope(
+        'collect.result.ack',
+        {
+          taskId,
+          pageIndex: 0,
+          chunkIndex: 0,
+          processedAt: '2026-12-16T00:01:00.000Z',
+        },
+        taskId,
+      ),
+    );
+
+    expect((await results.get(`${taskId}:0:0`))?.deliveredAt).toBe(
+      '2026-12-16T00:01:00.000Z',
+    );
+    expect((await results.get(`${taskId}:0:1`))?.deliveredAt).toBeUndefined();
+
+    sent.length = 0;
+    await internals.replayPersistedResults();
+    const replayed = sent.filter((message) => message.type === 'collect.result');
+    expect(replayed).toHaveLength(1);
+    expect(replayed[0]?.payload).toMatchObject({
+      taskId,
+      pageIndex: 0,
+      chunkIndex: 1,
+    });
+  });
+
+  it('sends structured failures with attempt ids on terminal failures', async () => {
+    const { runtime, sent, store } = await createDesktopRuntime();
+    const failure = {
+      code: 'RATE_LIMITED',
+      kind: 'rate_limited' as const,
+      message: 'slow down',
+      stage: 'pacing',
+      retryable: true,
+      retryAfterMs: 5_000,
+      attempt: 1,
+      platform: 'etsy',
+    };
+    await store.put({
+      taskId: 'task-terminal-fail',
+      status: 'accepted',
+      platform: 'etsy',
+      action: 'search',
+      url: 'https://www.etsy.com/search?q=mug',
+      recordsCollected: 0,
+      attemptId: 'attempt-terminal',
+      checkpoint: 'page:1',
+      updatedAt: RUNTIME_TIMESTAMP,
+    });
+
+    await runtime.failTask('task-terminal-fail', 'slow down', 'RATE_LIMITED', failure);
+
+    const failed = sent.find((message) => message.type === 'task.failed');
+    expect(failed?.payload).toMatchObject({
+      taskId: 'task-terminal-fail',
+      error: 'slow down',
+      errorCode: 'RATE_LIMITED',
+      failure,
+      attemptId: 'attempt-terminal',
+      checkpoint: 'page:1',
+      retryAfterMs: 5_000,
+    });
+  });
+});
+

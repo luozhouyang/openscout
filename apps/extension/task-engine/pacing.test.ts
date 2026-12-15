@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import { DEFAULT_PACING_POLICIES, PacingService, type PacingState } from './pacing';
+import { DEFAULT_PACING_POLICIES, PacingService, type PacingPolicy, type PacingState } from './pacing';
+import { buildCollectionFailure } from './task-failure';
 
-function createService() {
+function createService(policyOverrides: Partial<PacingPolicy> = {}) {
   let current = new Date('2026-12-11T00:00:00.000Z');
   let state: Record<string, PacingState> = {};
   const sleeps: number[] = [];
@@ -27,6 +28,7 @@ function createService() {
         dailyBudget: 10,
         cooldownMs: 60_000,
         maxConcurrent: 1,
+        ...policyOverrides,
       },
     },
   });
@@ -84,6 +86,56 @@ describe('PacingService', () => {
     const { service } = createService();
     await service.recordFailure('etsy', 'FORBIDDEN');
     await expect(service.wait('etsy')).rejects.toMatchObject({ code: 'CAPTCHA' });
+  });
+
+  it('reports the remaining cooldown as retryAfterMs', async () => {
+    const { service, advanceTo } = createService();
+    await service.recordFailure('etsy', 'RATE_LIMITED');
+    advanceTo('2026-12-11T00:00:15.000Z');
+
+    await expect(service.wait('etsy')).rejects.toMatchObject({
+      code: 'RATE_LIMITED',
+      context: { platform: 'etsy', retryAfterMs: 45_000 },
+    });
+  });
+
+  it('reports next UTC hour/day retryAfterMs when a budget is exhausted', async () => {
+    const hourly = createService();
+    await hourly.service.wait('etsy');
+    hourly.advanceTo('2026-12-11T00:00:01.000Z');
+    await hourly.service.wait('etsy');
+    await expect(hourly.service.wait('etsy')).rejects.toMatchObject({
+      code: 'RATE_LIMITED',
+      context: { platform: 'etsy', budget: 'hourly', retryAfterMs: 3_597_000 },
+    });
+
+    const daily = createService({ dailyBudget: 1, hourlyBudget: 10 });
+    await daily.service.wait('etsy');
+    await expect(daily.service.wait('etsy')).rejects.toMatchObject({
+      code: 'RATE_LIMITED',
+      context: { platform: 'etsy', budget: 'daily', retryAfterMs: 86_400_000 },
+    });
+  });
+
+  it('builds a structured rate_limited failure with retryAfterMs', async () => {
+    const { service, advanceTo } = createService();
+    await service.recordFailure('etsy', 'RATE_LIMITED');
+    advanceTo('2026-12-11T00:00:15.000Z');
+
+    let error: unknown;
+    try {
+      await service.wait('etsy');
+    } catch (caught) {
+      error = caught;
+    }
+
+    expect(buildCollectionFailure(error, { stage: 'pacing' })).toMatchObject({
+      code: 'RATE_LIMITED',
+      kind: 'rate_limited',
+      retryable: true,
+      retryAfterMs: 45_000,
+      platform: 'etsy',
+    });
   });
 
   it('lists persisted state per platform', async () => {

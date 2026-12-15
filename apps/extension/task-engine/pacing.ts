@@ -151,15 +151,37 @@ export class PacingService {
       );
     }
     if (state.cooldownUntil !== undefined && Date.parse(state.cooldownUntil) > now) {
+      const retryAfterMs = Math.max(1, Math.ceil(Date.parse(state.cooldownUntil) - now));
       throw new AppError('RATE_LIMITED', `Platform cooldown until ${state.cooldownUntil}`, {
         retryable: true,
-        context: { platform },
+        context: { platform, retryAfterMs },
       });
     }
-    if (state.hourlyUsed >= policy.hourlyBudget || state.dailyUsed >= policy.dailyBudget) {
+    if (state.dailyUsed >= policy.dailyBudget) {
+      const date = new Date(now);
+      const nextDay = Date.UTC(
+        date.getUTCFullYear(),
+        date.getUTCMonth(),
+        date.getUTCDate() + 1,
+      );
+      const retryAfterMs = Math.max(0, nextDay - now);
       throw new AppError('RATE_LIMITED', `Request budget exhausted for ${platform}`, {
         retryable: true,
-        context: { platform },
+        context: { platform, budget: 'daily', retryAfterMs },
+      });
+    }
+    if (state.hourlyUsed >= policy.hourlyBudget) {
+      const date = new Date(now);
+      const nextHour = Date.UTC(
+        date.getUTCFullYear(),
+        date.getUTCMonth(),
+        date.getUTCDate(),
+        date.getUTCHours() + 1,
+      );
+      const retryAfterMs = Math.max(0, nextHour - now);
+      throw new AppError('RATE_LIMITED', `Request budget exhausted for ${platform}`, {
+        retryable: true,
+        context: { platform, budget: 'hourly', retryAfterMs },
       });
     }
 

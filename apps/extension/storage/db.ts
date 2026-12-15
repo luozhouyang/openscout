@@ -1,4 +1,4 @@
-import type { AuthState, CollectAction } from '@product-scout/contracts';
+import type { AuthState, CollectAction, CollectionFailure } from '@product-scout/contracts';
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
 
 /** IndexedDB database shared by every extension storage module. */
@@ -35,9 +35,15 @@ export interface TaskRecord {
   checkpoint?: string | undefined;
   recordsCollected: number;
   resultCount?: number | undefined;
+  /** Desktop delivery attempt id echoed on accepted/heartbeat/failed events. */
+  attemptId?: string | undefined;
+  /** Timestamp when the current accepted pass began. */
+  acceptedAt?: string | undefined;
   error?: string | undefined;
   /** Stable error classification for `task.failed` (e.g. EXTRACTION_FAILED). */
   errorCode?: string | undefined;
+  /** Structured failure retained for retry scheduling and diagnostics. */
+  failure?: CollectionFailure | undefined;
   createdAt?: string | undefined;
   updatedAt: string;
   /**
@@ -94,6 +100,8 @@ export interface ResultRecord {
   authState?: AuthState | undefined;
   warnings: string[];
   receivedAt: string;
+  /** Set once the desktop acknowledged chunk ingestion; confirmed rows skip replay. */
+  deliveredAt?: string | undefined;
 }
 
 /** Resume information for a task that may be interrupted by a restart. */
