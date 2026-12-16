@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 
 import { CompetitionAnalysis } from '../../features/market/competition-analysis';
 import { CustomerAnalysis } from '../../features/market/customer-analysis';
+import { ListingTrendSourcesCard } from '../../features/market/listing-trend-card';
 import { MarketOverview } from '../../features/market/market-overview';
 import { TrendAnalysis } from '../../features/market/trend-analysis';
 import {
@@ -86,16 +87,23 @@ function TrendAnalysisTab({ marketId }: { marketId: MarketCode }) {
   const query = useIpcQuery('trends.getMarketView', { marketId, limit: 200 });
   const sources = useIpcQuery('trends.listSources');
   return (
-    <TrendAnalysis
-      view={query.data}
-      sources={sources.data}
-      isLoading={query.isLoading}
-      error={normalizeMarketError(query.error, t('market.error.fallback'))}
-      onImported={() => {
-        void query.refetch();
-        void sources.refetch();
-      }}
-    />
+    <div className="flex flex-col gap-4">
+      <TrendAnalysis
+        view={query.data}
+        sources={sources.data}
+        isLoading={query.isLoading}
+        error={normalizeMarketError(query.error, t('market.error.fallback'))}
+        onImported={() => {
+          void query.refetch();
+          void sources.refetch();
+        }}
+      />
+      <ListingTrendSourcesCard
+        sources={sources.data}
+        isLoading={sources.isLoading}
+        error={sources.error?.message}
+      />
+    </div>
   );
 }
 

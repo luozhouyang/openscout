@@ -13,6 +13,7 @@ import { LoadingState } from '../../../components/loading-state';
 import { redactFailureReason } from '../../../components/task-diagnostics';
 import { useIpcQuery } from '../../../hooks/use-ipc-query';
 import { useI18n, useT } from '../../../i18n';
+import { ListingTrendCard } from '../../market/listing-trend-card';
 import {
   AnalysisEvidence,
   AnalysisMetricCard,
@@ -157,6 +158,8 @@ export function DemandTab({ productId, marketId, period }: DemandTabProps) {
                 </CardContent>
               </Card>
             )}
+
+            <ListingTrendCard productId={productId} />
 
             {data.priceDistribution === undefined ? null : (
               <Card size="sm">

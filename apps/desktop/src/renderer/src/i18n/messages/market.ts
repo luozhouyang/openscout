@@ -155,6 +155,32 @@ export const zh: Record<string, string> = {
   'trend.import.result': '状态 {status}：新增 {inserted}，未变 {unchanged}，错误 {errors}',
   'trend.unit.searchVolume': '搜索量（绝对）',
   'trend.unit.trendIndex': '相对趋势指数',
+
+  'listingTrend.title': 'Listing 观察趋势',
+  'listingTrend.loading': '正在加载 Listing 观察记录…',
+  'listingTrend.error': '无法加载 Listing 观察趋势',
+  'listingTrend.needsMore': '需要再次采集',
+  'listingTrend.needsMore.description':
+    '至少需要两条观察记录才能绘制趋势线；单次观察不绘制折线图，也不会用零填充。',
+  'listingTrend.empty.description': '尚无该 Listing 的本地观察记录。',
+  'listingTrend.localSample':
+    '本地观察：这些数据点来自本地数据库中的浏览器采集记录，而非平台全量数据。',
+  'listingTrend.catalogTitle': '浏览器采集来源状态',
+  'listingTrend.catalogNote': 'Listing 趋势仅使用本地已采集的观察记录；请前往追踪页更新采集。',
+  'listingTrend.catalogEmpty': '当前没有已启用的 Listing 浏览器采集来源。',
+  'listingTrend.waitingForBrowser': '等待浏览器采集',
+  'listingTrend.available': '可用',
+  'listingTrend.trackingLink': '前往追踪页查看采集任务',
+  'listingTrend.metric.price': '价格',
+  'listingTrend.metric.rating': '评分',
+  'listingTrend.metric.reviewCount': '评论数',
+  'listingTrend.metric.rank': '排名',
+  'listingTrend.warning.observationProxy': '观察值来自 Listing 字段代理，并非需求或销量预估。',
+  'listingTrend.warning.withoutEvidence': '未携带证据 ID 的观察记录已被排除，无法进入趋势。',
+  'listingTrend.warning.mixedCurrencies': '数据中同时存在多种币种，价格序列已按币种分开。',
+  'listingTrend.warning.needsTwoPoints': '至少需要两条观察记录才能绘制趋势，单点不会连线或补零。',
+  'listingTrend.warning.needsTwoPointsFor':
+    '{metric}（{sourceId}）还需要至少一条观察记录才能绘制趋势线。',
 };
 
 export const en: Record<string, string> = {
@@ -343,4 +369,36 @@ export const en: Record<string, string> = {
     'Status {status}: inserted {inserted}, unchanged {unchanged}, errors {errors}',
   'trend.unit.searchVolume': 'Search volume (absolute)',
   'trend.unit.trendIndex': 'Relative trend index',
+
+  'listingTrend.title': 'Listing observation trends',
+  'listingTrend.loading': 'Loading listing observations…',
+  'listingTrend.error': 'Could not load listing observations',
+  'listingTrend.needsMore': 'Needs another capture',
+  'listingTrend.needsMore.description':
+    'At least two observations are required to draw a trend line. One observation draws no line and is never zero-filled.',
+  'listingTrend.empty.description':
+    'No local observations have been captured for this listing yet.',
+  'listingTrend.localSample':
+    'Local observations: these points come from browser captures stored in the local database, not platform-wide totals.',
+  'listingTrend.catalogTitle': 'Browser capture source status',
+  'listingTrend.catalogNote':
+    'Listing trends use only locally captured observations; open Tracking to capture more.',
+  'listingTrend.catalogEmpty': 'No enabled listing browser-capture sources yet.',
+  'listingTrend.waitingForBrowser': 'Waiting for browser capture',
+  'listingTrend.available': 'Available',
+  'listingTrend.trackingLink': 'Open Tracking to manage capture tasks',
+  'listingTrend.metric.price': 'Price',
+  'listingTrend.metric.rating': 'Rating',
+  'listingTrend.metric.reviewCount': 'Review count',
+  'listingTrend.metric.rank': 'Rank',
+  'listingTrend.warning.observationProxy':
+    'Observed values are proxies from listing fields, not demand or sales estimates.',
+  'listingTrend.warning.withoutEvidence':
+    'Observations without an evidence id were excluded and cannot enter a trend.',
+  'listingTrend.warning.mixedCurrencies':
+    'Mixed currencies are present; price series are split by currency.',
+  'listingTrend.warning.needsTwoPoints':
+    'At least two observations are needed to draw a trend; a single point is not connected or zero-filled.',
+  'listingTrend.warning.needsTwoPointsFor':
+    '{metric} ({sourceId}) needs another observation before a trend line is drawn.',
 };
