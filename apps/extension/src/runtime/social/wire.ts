@@ -14,7 +14,39 @@ import {
   type SocialCaptureBatchPayload,
   type SocialCaptureStatus,
   type SocialCaptureTask,
+  type SocialObservationSource,
+  type SocialSignalSubjectType,
 } from '@product-scout/contracts';
+
+/** Runtime message types between the background runner and the content script. */
+export const SOCIAL_CAPTURE_ARM_MESSAGE = 'social.capture.arm';
+export const SOCIAL_CAPTURE_STOP_MESSAGE = 'social.capture.stop';
+export const SOCIAL_CAPTURE_READY_MESSAGE = 'social.capture.ready';
+
+/** Capture depth accepted by an arm message. */
+export type SocialCaptureDepth = 'posts' | 'posts_metrics' | 'posts_metrics_comments';
+
+/** Subject a capture run is anchored to. */
+export interface SocialCaptureSubject {
+  type: SocialSignalSubjectType;
+  id: string;
+}
+
+/** A hook message that passed every isolated-world check. */
+export interface SocialHookObservation {
+  /** Allowlisted response URL; HTTPS and parseable. */
+  url: URL;
+  /** HTTP status reported by the page hook. */
+  status: number;
+  /** Response content type reported by the page hook. */
+  contentType: string;
+  /** Parsed JSON body, still untrusted by the adapter. */
+  body: unknown;
+  /** Capture timestamp, ISO-8601 with an explicit offset or `Z`. */
+  capturedAt: string;
+  /** Network response (default), embedded page JSON, or a DOM snapshot. */
+  source: SocialObservationSource;
+}
 
 /** Cancel envelopes carry only the task id they stop. */
 const SocialCaptureCancelPayloadSchema = SocialCaptureTaskSchema.pick({ taskId: true });

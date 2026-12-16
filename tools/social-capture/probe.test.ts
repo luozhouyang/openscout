@@ -3,7 +3,7 @@ import type { SocialCaptureComment, SocialCaptureRecord } from '@product-scout/c
 import type { Response } from 'playwright';
 import { describe, expect, it } from 'vitest';
 
-import type { SocialPlatformAdapter } from '../../apps/extension/social/adapters/types.ts';
+import type { SocialPlatformAdapter } from '@product-scout/contracts';
 import {
   buildCoverage,
   buildProbeReport,

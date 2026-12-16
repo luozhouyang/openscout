@@ -1,12 +1,8 @@
 import type { IDBPDatabase } from 'idb';
 
-import {
-  DATABASE_NAME,
-  getDatabase,
-  type ExtensionDatabase,
-  type TaskRecord,
-  type TaskStatus,
-} from './db';
+import type { TaskRecord, TaskStatus } from '../../runtime/task/model.ts';
+import type { TaskStorePort } from '../../runtime/task/ports.ts';
+import { DATABASE_NAME, getDatabase, type ExtensionDatabase } from './db';
 
 export type { TaskRecord, TaskStatus } from './db';
 
@@ -21,7 +17,7 @@ export interface MutateResult {
  * Task state never lives in background memory: every transition is written
  * here first, then broadcast by the dispatcher.
  */
-export class TaskStore {
+export class TaskStore implements TaskStorePort {
   private constructor(private readonly db: IDBPDatabase<ExtensionDatabase>) {}
 
   static async open(name: string = DATABASE_NAME): Promise<TaskStore> {

@@ -1,11 +1,13 @@
 import type { IDBPDatabase } from 'idb';
 
-import { DATABASE_NAME, getDatabase, type CheckpointRecord, type ExtensionDatabase } from './db';
+import type { CheckpointRecord } from '../../runtime/task/model.ts';
+import type { CheckpointStorePort } from '../../runtime/task/ports.ts';
+import { DATABASE_NAME, getDatabase, type ExtensionDatabase } from './db';
 
 export type { CheckpointRecord } from './db';
 
 /** Persists one resumable checkpoint per task, keyed by `taskId`. */
-export class CheckpointStore {
+export class CheckpointStore implements CheckpointStorePort {
   private constructor(private readonly db: IDBPDatabase<ExtensionDatabase>) {}
 
   static async open(name: string = DATABASE_NAME): Promise<CheckpointStore> {

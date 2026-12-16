@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import type { PageType, PlatformAdapter } from '@product-scout/contracts';
-import { AdapterRegistry } from '../src/runtime/page/registry.ts';
-import { EtsyAdapter } from '../src/platforms/etsy/adapter.ts';
+import { AdapterRegistry } from './registry.ts';
+import { EtsyAdapter } from '../../platforms/etsy/adapter.ts';
 
 const DETECTED_AT = '2026-12-07T00:00:00.000Z';
 

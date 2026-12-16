@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { taskDefaults } from '../task/model.ts';
 
 import type { TaskRecord } from '../../host/storage/db.ts';
 
@@ -31,6 +32,7 @@ function schedule(overrides: Partial<CollectionSchedule> = {}): CollectionSchedu
 
 function task(overrides: Partial<TaskRecord> = {}): TaskRecord {
   return {
+    ...taskDefaults(),
     taskId: 'task-1',
     status: 'failed',
     recordsCollected: 0,

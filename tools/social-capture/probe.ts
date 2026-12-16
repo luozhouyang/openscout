@@ -5,15 +5,15 @@ import { pathToFileURL } from 'node:url';
 import type { SocialCaptureComment, SocialCaptureRecord } from '@product-scout/contracts';
 import { chromium, type Browser, type BrowserContext, type Page, type Response } from 'playwright';
 
-import { createPinterestAdapter } from '../../apps/extension/social/adapters/pinterest.ts';
-import { createTiktokAdapter } from '../../apps/extension/social/adapters/tiktok.ts';
+import { createPinterestAdapter } from '../../apps/extension/src/platforms/pinterest/adapter.ts';
+import { createTiktokAdapter } from '../../apps/extension/src/platforms/tiktok/adapter.ts';
 import type {
   SocialAdapterCapabilities,
   SocialPageKind,
   SocialPlatformAdapter,
-} from '../../apps/extension/social/adapters/types.ts';
-import { createXAdapter } from '../../apps/extension/social/adapters/x.ts';
-import { createYoutubeAdapter } from '../../apps/extension/social/adapters/youtube.ts';
+} from '@product-scout/contracts';
+import { createXAdapter } from '../../apps/extension/src/platforms/x/adapter.ts';
+import { createYoutubeAdapter } from '../../apps/extension/src/platforms/youtube/adapter.ts';
 
 /**
  * Playwright live probe for the social adapters.

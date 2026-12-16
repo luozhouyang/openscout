@@ -9,9 +9,8 @@ import {
 } from '@product-scout/contracts';
 import { AppError, canonicalizeUrl } from '@product-scout/shared';
 
-import type { TaskRecord } from '../../host/storage/db.ts';
-import type { ResultStore } from '../../host/storage/result-store.ts';
-import type { TaskStore } from '../../host/storage/task-store.ts';
+import { taskDefaults, type TaskRecord } from './model.ts';
+import type { ResultStorePort, TaskStorePort } from './ports.ts';
 import {
   applySessionAck,
   clearSessionSyncPause,
@@ -121,8 +120,8 @@ function authScopeChanged(
 }
 
 export interface CaptureSessionServiceOptions {
-  store: TaskStore;
-  results: ResultStore;
+  store: TaskStorePort;
+  results: ResultStorePort;
   /** Delivers one persisted batch; the background decides if the desktop is ready. */
   send: (payload: SessionCollectPayload) => void;
   now?: () => string;
@@ -205,6 +204,7 @@ export class CaptureSessionService {
     const timestamp = this.now();
     const query = input.query?.trim().slice(0, MAX_QUERY_LENGTH);
     const task: TaskRecord = {
+      ...taskDefaults(),
       taskId: input.sessionId,
       kind: 'session',
       status: 'running',

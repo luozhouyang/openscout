@@ -1,13 +1,9 @@
 import type { SocialCaptureTask } from '@product-scout/contracts';
 import { describe, expect, it } from 'vitest';
 
-import {
-  SocialTaskCapacityError,
-  SocialTaskStore,
-  isSocialTaskTerminal,
-  type SocialTaskPersistence,
-  type SocialTaskState,
-} from './social-task-store.ts';
+import type { TaskRecord } from '../../runtime/task/model.ts';
+import { SocialTaskStore, type SocialTaskPersistence } from './social-task-store.ts';
+import { TaskCapacityError, isTaskTerminal } from '../../runtime/task/ports.ts';
 
 const NOW = '2026-12-12T00:00:00.000Z';
 
@@ -22,13 +18,13 @@ function task(overrides: Partial<SocialCaptureTask> = {}): SocialCaptureTask {
 }
 
 class MemoryPersistence implements SocialTaskPersistence {
-  saved: SocialTaskState[] = [];
+  saved: TaskRecord[] = [];
 
-  async load(): Promise<SocialTaskState[]> {
+  async load(): Promise<TaskRecord[]> {
     return this.saved.map((state) => structuredClone(state));
   }
 
-  async save(tasks: readonly SocialTaskState[]): Promise<void> {
+  async save(tasks: readonly TaskRecord[]): Promise<void> {
     this.saved = tasks.map((state) => structuredClone(state));
   }
 }
@@ -51,7 +47,7 @@ describe('SocialTaskStore lifecycle', () => {
 
     const duplicate = store.create(task({ depth: 'posts_metrics_comments' }));
     expect(duplicate).toBe(created);
-    expect(store.get('task-1')?.task.depth).toBe('posts');
+    expect(store.get('task-1')?.socialTask?.depth).toBe('posts');
     expect(store.count()).toBe(1);
   });
 
@@ -86,7 +82,7 @@ describe('SocialTaskStore lifecycle', () => {
       message: 'could not open the target',
     });
     expect(failed.changed).toBe(true);
-    expect(isSocialTaskTerminal(failed.state!.status)).toBe(true);
+    expect(isTaskTerminal(failed.state!.status)).toBe(true);
     expect(store.get('fail-early')).toMatchObject({
       status: 'failed',
       errorCode: 'NAVIGATION_FAILED',
@@ -99,7 +95,7 @@ describe('SocialTaskStore lifecycle', () => {
     store.create(task({ taskId: 'running-1' }));
     store.transition('running-1', 'running');
 
-    expect(() => store.create(task({ taskId: 'running-2' }))).toThrow(SocialTaskCapacityError);
+    expect(() => store.create(task({ taskId: 'running-2' }))).toThrow(TaskCapacityError);
     expect(store.list().map((state) => state.taskId)).toEqual(['running-1']);
 
     store.finish('running-1', 'completed');
@@ -265,7 +261,7 @@ describe('SocialTaskStore persistence', () => {
       persistence: {
         async load() {
           return [
-            { taskId: 'broken' } as unknown as SocialTaskState,
+            { taskId: 'broken' } as unknown as TaskRecord,
             {
               ...structuredClone(store.get('task-1')!),
               taskId: 'mismatch',

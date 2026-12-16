@@ -1,5 +1,6 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { taskDefaults } from '../../runtime/task/model.ts';
 
 import { TaskStore } from './task-store';
 
@@ -12,6 +13,7 @@ beforeEach(async () => {
 describe('TaskStore', () => {
   it('persists a task across store instances', async () => {
     await store.put({
+      ...taskDefaults(),
       taskId: 'task-1',
       status: 'accepted',
       checkpoint: undefined,
@@ -25,6 +27,7 @@ describe('TaskStore', () => {
 
   it('does not rely on memory for task state', async () => {
     await store.put({
+      ...taskDefaults(),
       taskId: 'task-2',
       status: 'running',
       recordsCollected: 3,

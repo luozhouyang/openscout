@@ -17,8 +17,8 @@ import {
   SocialCaptureQueue,
 } from '../../../messaging/social-capture.ts';
 import { CONTENT_PING_MESSAGE, TabManager } from '../execution/tab-manager.ts';
-import { createSocialAdapterRegistry } from '../../runtime/social/adapters/registry.ts';
-import type { SocialPlatformAdapter } from '../../runtime/social/adapters/types.ts';
+import { createSocialAdapterRegistry } from '../../platforms/social-registry.ts';
+import type { SocialPlatformAdapter } from '@product-scout/contracts';
 import {
   createBackgroundSocial,
   isSocialRuntimeMessage,
@@ -30,7 +30,7 @@ import {
   SOCIAL_CAPTURE_DETAIL_COMPLETE_MESSAGE,
   SOCIAL_CAPTURE_SEARCH_COMPLETE_MESSAGE,
   type SocialTaskDispatcher,
-} from '../../runtime/social/task-dispatcher.ts';
+} from '../../runtime/task/social-dispatcher.ts';
 import {
   createSocialBatchSender,
   SOCIAL_CAPTURE_CONTENT_ACK_MESSAGE,

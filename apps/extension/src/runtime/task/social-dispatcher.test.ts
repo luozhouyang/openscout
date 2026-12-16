@@ -11,8 +11,10 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { SocialCaptureQueue } from '../../../messaging/social-capture.ts';
 import { CONTENT_PING_MESSAGE, TabManager } from '../../host/execution/tab-manager.ts';
-import { createSocialAdapterRegistry } from './adapters/registry.ts';
-import { createUnsupportedAdapter, type SocialPlatformAdapter } from './adapters/types.ts';
+import { SocialTaskStore } from '../../host/storage/social-task-store.ts';
+import { createSocialAdapterRegistry } from '../../platforms/social-registry.ts';
+import { createUnsupportedAdapter } from '../../platforms/social-registry.ts';
+import type { SocialPlatformAdapter } from '@product-scout/contracts';
 import { SOCIAL_CAPTURE_ARM_MESSAGE } from '../../host/social/bridge.ts';
 import {
   buildPhaseCompleteMessage,
@@ -24,7 +26,7 @@ import {
   SOCIAL_TASK_DEFAULT_CAPS,
   createSocialTaskDispatcher,
   type SocialTaskDispatcher,
-} from './task-dispatcher.ts';
+} from './social-dispatcher.ts';
 
 const NOW = '2026-12-12T00:00:00.000Z';
 const SEARCH_URL = 'https://www.reddit.com/search/?q=mug';
@@ -155,6 +157,7 @@ function harness(options: HarnessOptions = {}): Harness {
     tabs: manager,
     sendEnvelope: (envelope) => sent.push(envelope),
     registry: createSocialAdapterRegistry([options.adapter ?? redditAdapter()]),
+    store: new SocialTaskStore(),
     now: options.now ?? (() => NOW),
     random: options.random ?? (() => 0),
     sleep:

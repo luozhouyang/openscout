@@ -6,12 +6,9 @@ import {
   createSocialAdapterRegistry,
   SOCIAL_CAPTURE_PLATFORMS,
   socialAdapterRegistry,
-} from './registry.ts';
-import {
-  createUnsupportedAdapter,
-  type SocialNormalizeInput,
-  type SocialPlatformAdapter,
-} from './types.ts';
+} from './social-registry.ts';
+import { createUnsupportedAdapter } from './social-registry.ts';
+import type { SocialNormalizeInput, SocialPlatformAdapter } from '@product-scout/contracts';
 
 const PLATFORMS: readonly SocialPlatform[] = [
   'tiktok',

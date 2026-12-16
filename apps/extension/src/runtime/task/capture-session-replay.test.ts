@@ -1,5 +1,6 @@
 import type { SessionCollectPayload } from '@product-scout/contracts';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { taskDefaults } from './model.ts';
 
 import { ResultStore } from '../../host/storage/result-store.ts';
 import type { TaskRecord } from '../../host/storage/db.ts';
@@ -289,6 +290,7 @@ describe('CaptureSessionReplay', () => {
   it('does not starve a pending session behind 20 fully acked sessions', async () => {
     for (let index = 0; index < 20; index += 1) {
       const task: TaskRecord = {
+        ...taskDefaults(),
         taskId: sessionId(index),
         kind: 'session',
         status: 'completed',

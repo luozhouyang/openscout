@@ -1,4 +1,4 @@
-import type { TaskRecord } from '../../host/storage/db.ts';
+import type { TaskRecord } from './model.ts';
 
 export type TerminalTaskRecord = TaskRecord & { status: 'completed' | 'failed' };
 

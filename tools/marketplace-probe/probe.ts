@@ -11,10 +11,16 @@ import type { PageType, PlatformAdapter } from '@product-scout/contracts';
 import {
   AmazonAdapter,
   detectAmazonPageType,
-} from '../../apps/extension/src/platforms/amazon/page.ts';
-import { EtsyAdapter, detectEtsyPageType } from '../../apps/extension/src/platforms/etsy/page.ts';
-import { TemuAdapter, detectTemuPageType } from '../../apps/extension/src/platforms/temu/page.ts';
-import { readinessSelectors } from '../../apps/extension/platform-manifest.ts';
+} from '../../apps/extension/src/platforms/amazon/adapter.ts';
+import {
+  EtsyAdapter,
+  detectEtsyPageType,
+} from '../../apps/extension/src/platforms/etsy/adapter.ts';
+import {
+  TemuAdapter,
+  detectTemuPageType,
+} from '../../apps/extension/src/platforms/temu/adapter.ts';
+import { readinessSelectors } from '../../apps/extension/src/platforms/platform-manifest.ts';
 
 /**
  * Live marketplace probe.

@@ -6,9 +6,10 @@ import {
   type AuthState,
 } from '@product-scout/contracts';
 
-import type { SocialAdapterRegistry } from './adapters/registry.ts';
-import type { SocialPlatformAdapter } from './adapters/types.ts';
-import type { SocialHookObservation } from '../../host/social/bridge.ts';
+import type { SocialPlatformAdapter } from '@product-scout/contracts';
+
+import type { SocialAdapterRegistry } from '../task/ports.ts';
+import type { SocialHookObservation } from './wire.ts';
 
 /**
  * Per-page normalizer for validated hook observations.

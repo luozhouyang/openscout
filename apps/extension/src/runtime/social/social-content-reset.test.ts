@@ -11,7 +11,7 @@ import { SOCIAL_CAPTURE_CONTENT_BATCH_MESSAGE } from '../../host/social/session-
 import {
   SOCIAL_CAPTURE_CONTENT_STATUS_MESSAGE,
   SOCIAL_CAPTURE_SEARCH_COMPLETE_MESSAGE,
-} from './task-dispatcher.ts';
+} from '../task/social-dispatcher.ts';
 import { CONTENT_PING_MESSAGE } from '../../host/execution/tab-manager.ts';
 
 const NOW = '2026-12-12T00:00:00.000Z';
@@ -121,7 +121,7 @@ vi.mock('wxt/browser', () => ({
   },
 }));
 
-vi.mock('./adapters/registry', () => {
+vi.mock('../../platforms/social-registry.ts', () => {
   const adapter = {
     platform: 'reddit',
     version: 'test',
@@ -166,8 +166,8 @@ vi.mock('./normalizer', () => ({
   }),
 }));
 
-vi.mock('./session-controller', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('./session-controller.ts')>();
+vi.mock('./capture-engine', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./capture-engine.ts')>();
   return {
     ...actual,
     createSocialSessionController: (

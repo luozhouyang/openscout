@@ -10,11 +10,6 @@ import {
 } from '@product-scout/contracts';
 import { AppError, newId } from '@product-scout/shared';
 
-import type { CheckpointStore } from '../../host/storage/checkpoint-store.ts';
-import type { TaskRecord, TaskStatus } from '../../host/storage/db.ts';
-import type { IngestResult, ResultStore } from '../../host/storage/result-store.ts';
-import type { TaskStore } from '../../host/storage/task-store.ts';
-
 import {
   CheckpointManager,
   encodeDoneCheckpoint,
@@ -23,7 +18,10 @@ import {
   parsePageCheckpoint,
   type PageDecision,
 } from './checkpoints.ts';
+import { isRetryableTaskError as isRetryable } from './errors.ts';
+import { TERMINAL_TASK_STATUSES, taskDefaults, type TaskRecord, type TaskStatus } from './model.ts';
 import { recordIdentity } from './page-runtime.ts';
+import type { CheckpointStorePort, IngestResult, ResultStorePort, TaskStorePort } from './ports.ts';
 import { buildCollectionFailure } from './task-failure.ts';
 
 export interface AcceptTaskInput {
@@ -103,14 +101,14 @@ export interface TaskRunSnapshot {
 }
 
 export interface TaskDispatcherOptions {
-  store: TaskStore;
+  store: TaskStorePort;
   now?: () => string;
   /** Called after the new state is persisted, never before. */
   onChange?: (task: TaskRecord) => void;
   /** Optional page extractor. Without it, lifecycle transitions are passive. */
   extract?: PageExtractor;
-  results?: ResultStore;
-  checkpoints?: CheckpointStore;
+  results?: ResultStorePort;
+  checkpoints?: CheckpointStorePort;
   onResult?: (result: IngestResult) => void;
   sleep?: (milliseconds: number) => Promise<void>;
   /**
@@ -153,32 +151,8 @@ export interface TerminalTransition {
 const PAUSABLE: ReadonlySet<TaskStatus> = new Set(['accepted', 'running']);
 const RESUMABLE: ReadonlySet<TaskStatus> = new Set(['paused']);
 const CANCELLABLE: ReadonlySet<TaskStatus> = new Set(['accepted', 'running', 'paused']);
-const TERMINAL: ReadonlySet<TaskStatus> = new Set(['completed', 'failed', 'cancelled']);
-const STOPPED: ReadonlySet<TaskStatus> = new Set(['paused', 'cancelled', 'failed', 'completed']);
-
-/**
- * Failures that must stop immediately.
- *
- * 429/403/captcha are anti-bot signals: retrying the same page only makes the
- * block more likely, so they fail the task with their stable code.
- */
-const NON_RETRYABLE_CODES: ReadonlySet<string> = new Set([
-  'RATE_LIMITED',
-  'FORBIDDEN',
-  'CAPTCHA',
-  'BLOCKED',
-  'AUTH_STATE_MISMATCH',
-  'TASK_CANCELLED',
-  'INVALID_INPUT',
-  'NOT_IMPLEMENTED',
-]);
-const NON_RETRYABLE_REASONS: ReadonlySet<string> = new Set([
-  'captcha',
-  'access_denied',
-  'challenge',
-  'rate_limited',
-  'too_many_requests',
-]);
+const TERMINAL = TERMINAL_TASK_STATUSES;
+const STOPPED: ReadonlySet<TaskStatus> = new Set<TaskStatus>([...TERMINAL_TASK_STATUSES, 'paused']);
 
 const DEFAULT_MAX_PAGES = 10;
 const DEFAULT_MAX_ATTEMPTS = 3;
@@ -198,26 +172,6 @@ function defaultSleep(milliseconds: number): Promise<void> {
   });
 }
 
-function errorCode(error: unknown): string | undefined {
-  if (typeof error !== 'object' || error === null) {
-    return undefined;
-  }
-  const code = (error as Record<string, unknown>)['code'];
-  return typeof code === 'string' && code.length > 0 ? code : undefined;
-}
-
-function errorReason(error: unknown): string | undefined {
-  if (typeof error !== 'object' || error === null) {
-    return undefined;
-  }
-  const context = (error as Record<string, unknown>)['context'];
-  if (typeof context !== 'object' || context === null) {
-    return undefined;
-  }
-  const reason = (context as Record<string, unknown>)['reason'];
-  return typeof reason === 'string' ? reason : undefined;
-}
-
 /** Returns a validated collect action; legacy/invalid strings stay omitted. */
 function collectActionOf(value: string | undefined): CollectAction | undefined {
   if (value === undefined) {
@@ -225,45 +179,6 @@ function collectActionOf(value: string | undefined): CollectAction | undefined {
   }
   const parsed = CollectActionSchema.safeParse(value);
   return parsed.success ? parsed.data : undefined;
-}
-
-function failureCode(error: unknown): string {
-  const code = errorCode(error);
-  if (code !== undefined) {
-    return code;
-  }
-
-  const reason = errorReason(error);
-  if (reason === 'captcha' || reason === 'challenge') {
-    return 'CAPTCHA';
-  }
-  if (reason === 'access_denied' || reason === 'forbidden') {
-    return 'FORBIDDEN';
-  }
-  if (reason === 'rate_limited' || reason === 'too_many_requests') {
-    return 'RATE_LIMITED';
-  }
-  return 'EXTRACTION_FAILED';
-}
-
-function isRetryable(error: unknown): boolean {
-  const code = failureCode(error);
-  if (NON_RETRYABLE_CODES.has(code)) {
-    return false;
-  }
-  const reason = errorReason(error);
-  if (reason !== undefined && NON_RETRYABLE_REASONS.has(reason)) {
-    return false;
-  }
-
-  // Honour an explicit flag unless an anti-bot code/reason already won above.
-  if (typeof error === 'object' && error !== null) {
-    const flag = (error as Record<string, unknown>)['retryable'];
-    if (flag === false) {
-      return false;
-    }
-  }
-  return true;
 }
 
 /**
@@ -276,12 +191,12 @@ function isRetryable(error: unknown): boolean {
  * chunkIndex)`.
  */
 export class TaskDispatcher {
-  private readonly store: TaskStore;
+  private readonly store: TaskStorePort;
   private readonly now: () => string;
   private readonly onChange: ((task: TaskRecord) => void) | undefined;
   private readonly extract: PageExtractor | undefined;
-  private readonly results: ResultStore | undefined;
-  private readonly checkpoints: CheckpointStore | undefined;
+  private readonly results: ResultStorePort | undefined;
+  private readonly checkpoints: CheckpointStorePort | undefined;
   private readonly onResult: ((result: IngestResult) => void) | undefined;
   private readonly sleep: (milliseconds: number) => Promise<void>;
   private readonly maxPages: number;
@@ -484,6 +399,7 @@ export class TaskDispatcher {
 
     const timestamp = this.now();
     const task: TaskRecord = {
+      ...taskDefaults(),
       taskId,
       status: 'accepted',
       name: input.name ?? defaultTaskName(input),

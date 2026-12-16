@@ -16,7 +16,7 @@ import {
   type SocialSessionScroll,
   type SocialSessionScrollStep,
   type SocialSessionStepResult,
-} from './session-controller.ts';
+} from './capture-engine.ts';
 
 const NOW = '2026-12-12T10:00:00.000Z';
 const PAGE_URL = 'https://www.reddit.com/r/mugs/';

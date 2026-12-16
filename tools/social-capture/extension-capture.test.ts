@@ -480,7 +480,7 @@ describe('init script', () => {
 
   it('matches the extension hook channel', async () => {
     const source = await readFile(
-      new URL('../../apps/extension/social/hook.ts', import.meta.url),
+      new URL('../../apps/extension/src/host/social/hook.ts', import.meta.url),
       'utf8',
     );
     const match = /export const SOCIAL_HOOK_CHANNEL = '([^']+)'/.exec(source);

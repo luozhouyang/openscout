@@ -1,15 +1,22 @@
 import type { SocialPlatform } from '@product-scout/contracts';
+import {
+  UNSUPPORTED_ADAPTER_VERSION,
+  type SocialAdapterCapabilities,
+  type SocialCaptureComment,
+  type SocialCaptureRecord,
+  type SocialPlatformAdapter,
+} from '@product-scout/contracts';
 
-import { createInstagramAdapter } from '../../../platforms/instagram/adapter.ts';
-import { createPinterestAdapter } from '../../../platforms/pinterest/adapter.ts';
-import { createRedditAdapter } from '../../../platforms/reddit/adapter.ts';
-import { createTiktokAdapter } from '../../../platforms/tiktok/adapter.ts';
-import { createUnsupportedAdapter, type SocialPlatformAdapter } from './types.ts';
-import { createXAdapter } from '../../../platforms/x/adapter.ts';
-import { createYoutubeAdapter } from '../../../platforms/youtube/adapter.ts';
+import type { SocialAdapterRegistry } from '../runtime/task/ports.ts';
+import { createInstagramAdapter } from './instagram/adapter.ts';
+import { createPinterestAdapter } from './pinterest/adapter.ts';
+import { createRedditAdapter } from './reddit/adapter.ts';
+import { createTiktokAdapter } from './tiktok/adapter.ts';
+import { createXAdapter } from './x/adapter.ts';
+import { createYoutubeAdapter } from './youtube/adapter.ts';
 
 /**
- * Registry that resolves a URL or platform name to its adapter.
+ * Registry that resolves a URL or platform name to its social adapter.
  *
  * Resolution is by hostname, not by guessing a page shape: the content bridge
  * resolves the platform first, then asks the adapter's `matchesPage` whether
@@ -42,6 +49,32 @@ const SOCIAL_ADAPTER_FACTORIES = {
   x: createXAdapter,
 } as const satisfies Partial<Record<SocialPlatform, () => SocialPlatformAdapter>>;
 
+const NO_CAPABILITIES: SocialAdapterCapabilities = Object.freeze({
+  search: false,
+  detail: false,
+  comments: false,
+});
+
+export function createUnsupportedAdapter(
+  platform: SocialPlatform,
+  reason: string,
+): SocialPlatformAdapter {
+  const warning = 'Unsupported social platform "' + platform + '": ' + reason;
+  return {
+    platform,
+    version: UNSUPPORTED_ADAPTER_VERSION,
+    capabilities: { ...NO_CAPABILITIES },
+    matchesPage: () => 'unknown',
+    buildSearchUrl: () => undefined,
+    matchesResponse: () => false,
+    normalize: () => ({
+      posts: [] as SocialCaptureRecord[],
+      comments: [] as SocialCaptureComment[],
+      warnings: [warning],
+    }),
+  };
+}
+
 /** Resolves a hostname to its platform, accepting `www`/`m`/other subdomains. */
 function platformForHostname(hostname: string): SocialPlatform | undefined {
   // URL lowercases hostnames, but normalize defensively for callers that pass
@@ -58,14 +91,6 @@ function platformForHostname(hostname: string): SocialPlatform | undefined {
   }
 
   return undefined;
-}
-
-export interface SocialAdapterRegistry {
-  /** Adapter for the URL's host, or undefined for a host outside the six. */
-  forUrl(url: URL): SocialPlatformAdapter | undefined;
-  get(platform: SocialPlatform): SocialPlatformAdapter | undefined;
-  /** Every registered adapter, in registration order. */
-  all(): readonly SocialPlatformAdapter[];
 }
 
 /**

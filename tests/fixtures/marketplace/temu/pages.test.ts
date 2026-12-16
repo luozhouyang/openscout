@@ -10,11 +10,10 @@ import {
   type NormalizedListing,
   type NormalizedReview,
   type SellerDetail,
+  type ExtractionResult,
 } from '@product-scout/contracts';
 import { JSDOM } from 'jsdom';
 import { describe, expect, it } from 'vitest';
-
-import type { ExtractionResult } from '../../../../apps/extension/adapters/base/adapter.ts';
 import {
   TEMU_CAPABILITIES,
   TemuAdapter,

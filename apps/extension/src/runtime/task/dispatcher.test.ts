@@ -1,5 +1,6 @@
 import { AppError } from '@product-scout/shared';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { taskDefaults } from './model.ts';
 
 import { CheckpointStore } from '../../host/storage/checkpoint-store.ts';
 import type { TaskRecord } from '../../host/storage/db.ts';
@@ -86,6 +87,7 @@ describe('TaskDispatcher', () => {
       attempt: 1,
     };
     await store.put({
+      ...taskDefaults(),
       taskId,
       status: 'failed',
       platform: 'etsy',
@@ -176,6 +178,7 @@ describe('TaskDispatcher', () => {
       attempt: 1,
     };
     await store.put({
+      ...taskDefaults(),
       taskId,
       status: 'paused',
       platform: 'etsy',
@@ -260,6 +263,7 @@ describe('TaskDispatcher', () => {
         attempt: 1,
       };
       await store.put({
+        ...taskDefaults(),
         taskId,
         status,
         platform: 'etsy',
@@ -331,6 +335,7 @@ describe('TaskDispatcher', () => {
       };
     });
     await store.put({
+      ...taskDefaults(),
       taskId,
       status: 'accepted',
       platform: 'etsy',
@@ -390,6 +395,7 @@ describe('TaskDispatcher', () => {
 
   it('stores a structured failure for extraction errors', async () => {
     await store.put({
+      ...taskDefaults(),
       taskId: 'structured-fail',
       status: 'running',
       platform: 'etsy',
@@ -438,6 +444,7 @@ describe('TaskDispatcher', () => {
 
   it('records retryAfterMs and rate_limited kind for pacing failures', async () => {
     await store.put({
+      ...taskDefaults(),
       taskId: 'rate-pacing',
       status: 'accepted',
       platform: 'etsy',
@@ -606,6 +613,7 @@ describe('TaskDispatcher', () => {
 
   it('resumes from the stored checkpoint instead of restarting', async () => {
     await store.put({
+      ...taskDefaults(),
       taskId: 'resume-1',
       status: 'paused',
       checkpoint: 'page:3',
@@ -627,6 +635,7 @@ describe('TaskDispatcher', () => {
 
   it('stops on rate limit and persists the error code without retrying', async () => {
     await store.put({
+      ...taskDefaults(),
       taskId: 'rate-1',
       status: 'running',
       recordsCollected: 0,
@@ -650,6 +659,7 @@ describe('TaskDispatcher', () => {
     const results = await ResultStore.open('dispatcher-test');
     const checkpoints = await CheckpointStore.open('dispatcher-test');
     await store.put({
+      ...taskDefaults(),
       taskId: 'page-1',
       status: 'accepted',
       platform: 'etsy',
@@ -707,6 +717,7 @@ describe('TaskDispatcher', () => {
 
   it('retries transient failures with exponential backoff', async () => {
     await store.put({
+      ...taskDefaults(),
       taskId: 'retry-1',
       status: 'accepted',
       platform: 'etsy',
@@ -746,6 +757,7 @@ describe('TaskDispatcher', () => {
   it('finishes the current page before honouring a pause', async () => {
     const results = await ResultStore.open('dispatcher-test');
     await store.put({
+      ...taskDefaults(),
       taskId: 'pause-1',
       status: 'accepted',
       platform: 'etsy',
@@ -777,6 +789,7 @@ describe('TaskDispatcher', () => {
     const results = await ResultStore.open('dispatcher-test');
     const checkpoints = await CheckpointStore.open('dispatcher-test');
     await store.put({
+      ...taskDefaults(),
       taskId: 'last-pause',
       status: 'accepted',
       platform: 'etsy',
@@ -815,6 +828,7 @@ describe('TaskDispatcher', () => {
     const results = await ResultStore.open('dispatcher-test');
     const checkpoints = await CheckpointStore.open('dispatcher-test');
     await store.put({
+      ...taskDefaults(),
       taskId: 'opaque-1',
       status: 'accepted',
       platform: 'etsy',
@@ -877,6 +891,7 @@ describe('TaskDispatcher', () => {
     const results = await ResultStore.open('dispatcher-test');
     const checkpoints = await CheckpointStore.open('dispatcher-test');
     await store.put({
+      ...taskDefaults(),
       taskId: 'replay-1',
       status: 'accepted',
       platform: 'etsy',
@@ -930,6 +945,7 @@ describe('TaskDispatcher', () => {
 
   it('honours an explicit non-retryable flag', async () => {
     await store.put({
+      ...taskDefaults(),
       taskId: 'flag-1',
       status: 'running',
       recordsCollected: 0,
@@ -953,6 +969,7 @@ describe('TaskDispatcher', () => {
 
   it('rejects multi-chunk pages explicitly instead of dropping chunks', async () => {
     await store.put({
+      ...taskDefaults(),
       taskId: 'multi-1',
       status: 'accepted',
       platform: 'etsy',
@@ -979,6 +996,7 @@ describe('TaskDispatcher', () => {
   it('stops after cancel without deleting collected results', async () => {
     const results = await ResultStore.open('dispatcher-test');
     await store.put({
+      ...taskDefaults(),
       taskId: 'cancel-1',
       status: 'accepted',
       platform: 'etsy',
@@ -1005,6 +1023,7 @@ describe('TaskDispatcher', () => {
 
   it('stops paginating when maxItems is reached', async () => {
     await store.put({
+      ...taskDefaults(),
       taskId: 'max-1',
       status: 'accepted',
       platform: 'etsy',
@@ -1031,6 +1050,7 @@ describe('TaskDispatcher', () => {
 
   it('never runs beyond the configured per-task page cap', async () => {
     await store.put({
+      ...taskDefaults(),
       taskId: 'cap-1',
       status: 'accepted',
       platform: 'etsy',
@@ -1063,6 +1083,7 @@ describe('TaskDispatcher', () => {
 
   it('uses the per-task page cap instead of the dispatcher default', async () => {
     await store.put({
+      ...taskDefaults(),
       taskId: 'task-cap',
       status: 'accepted',
       platform: 'etsy',
@@ -1197,6 +1218,7 @@ describe('TaskDispatcher', () => {
   it('omits an action outside the contract from the ingested result', async () => {
     const results = await ResultStore.open('dispatcher-test');
     await store.put({
+      ...taskDefaults(),
       taskId: 'legacy-action',
       status: 'accepted',
       platform: 'etsy',
@@ -1223,6 +1245,7 @@ describe('TaskDispatcher', () => {
   it('records the task action and page auth state on the result row', async () => {
     const results = await ResultStore.open('dispatcher-test');
     await store.put({
+      ...taskDefaults(),
       taskId: 'reviews-action',
       status: 'accepted',
       platform: 'etsy',
@@ -1256,6 +1279,7 @@ describe('TaskDispatcher', () => {
 
   it('does not retry an auth state mismatch', async () => {
     await store.put({
+      ...taskDefaults(),
       taskId: 'auth-mismatch',
       status: 'running',
       recordsCollected: 0,
@@ -1366,6 +1390,7 @@ describe('TaskDispatcher', () => {
   it('caps cross-page records at the task maxItems budget', async () => {
     const results = await ResultStore.open('dispatcher-test');
     await store.put({
+      ...taskDefaults(),
       taskId: 'max-pages',
       status: 'accepted',
       platform: 'etsy',
@@ -1406,6 +1431,7 @@ describe('TaskDispatcher', () => {
     const results = await ResultStore.open('dispatcher-test');
     const checkpoints = await CheckpointStore.open('dispatcher-test');
     await store.put({
+      ...taskDefaults(),
       taskId: 'resume-dedupe',
       status: 'accepted',
       platform: 'etsy',
@@ -1455,6 +1481,7 @@ describe('TaskDispatcher', () => {
     const checkpoints = await CheckpointStore.open('dispatcher-test');
     const manager = new CheckpointManager(checkpoints, () => NOW);
     await store.put({
+      ...taskDefaults(),
       taskId: 'resume-url',
       status: 'accepted',
       platform: 'etsy',

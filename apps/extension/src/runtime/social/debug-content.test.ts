@@ -67,7 +67,7 @@ vi.mock('wxt/browser', () => ({
   },
 }));
 
-vi.mock('./adapters/registry', () => {
+vi.mock('../../platforms/social-registry.ts', () => {
   const adapter = {
     platform: 'reddit',
     version: 'test',

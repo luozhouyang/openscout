@@ -19,20 +19,17 @@ import { newId } from '@product-scout/shared';
 import { browser, type Browser } from 'wxt/browser';
 
 import { CONTENT_PING_MESSAGE, type TabManager } from '../execution/tab-manager.ts';
-import {
-  socialAdapterRegistry,
-  type SocialAdapterRegistry,
-} from '../../runtime/social/adapters/registry.ts';
-import { UNSUPPORTED_ADAPTER_VERSION } from '../../runtime/social/adapters/types.ts';
+import { UNSUPPORTED_ADAPTER_VERSION } from '@product-scout/contracts';
+import { socialAdapterRegistry } from '../../platforms/social-registry.ts';
+import type { SocialAdapterRegistry } from '../../runtime/task/ports.ts';
 import { SOCIAL_CAPTURE_ARM_MESSAGE, SOCIAL_CAPTURE_READY_MESSAGE } from './bridge.ts';
 import {
-  createSocialTaskDispatcher,
   SOCIAL_CAPTURE_CONTENT_BATCH_MESSAGE,
   SOCIAL_CAPTURE_CONTENT_STATUS_MESSAGE,
   SOCIAL_CAPTURE_DETAIL_COMPLETE_MESSAGE,
   SOCIAL_CAPTURE_SEARCH_COMPLETE_MESSAGE,
   type SocialTaskDispatcher,
-} from '../../runtime/social/task-dispatcher.ts';
+} from '../../runtime/task/social-dispatcher.ts';
 import { SOCIAL_CAPTURE_CONTENT_ACK_MESSAGE, type SocialArmCaps } from './session-wiring.ts';
 
 /**
@@ -67,8 +64,8 @@ export interface BackgroundSocialOptions {
   sendStatus: (status: SocialCaptureStatus) => void;
   /** Injected for tests; defaults to `browser.tabs.sendMessage`. */
   sendToTab?: (tabId: number, message: unknown) => Promise<unknown>;
-  /** Injected for tests; otherwise built on `tabs`/`sendEnvelope`. */
-  dispatcher?: SocialTaskDispatcher;
+  /** Task engine dispatcher injected by the background worker. */
+  dispatcher: SocialTaskDispatcher;
   /** Social adapters used to validate hosts and build search URLs. */
   registry?: SocialAdapterRegistry;
   /** Injected for tests; defaults to the active tab of the last focused window. */
@@ -339,12 +336,7 @@ export function createBackgroundSocial(options: BackgroundSocialOptions): Backgr
       }
     });
 
-  const dispatcher =
-    options.dispatcher ??
-    createSocialTaskDispatcher({
-      tabs: options.tabs,
-      sendEnvelope: options.sendEnvelope,
-    });
+  const { dispatcher } = options;
 
   /** sessionId → last tab that sent a batch for it. */
   const sessionTabs = new Map<string, SessionBinding>();

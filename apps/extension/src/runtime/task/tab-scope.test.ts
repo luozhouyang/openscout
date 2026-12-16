@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { taskDefaults } from './model.ts';
 
 import type { TaskRecord } from '../../host/storage/db.ts';
 import { shouldCloseTaskTab } from './tab-scope.ts';
@@ -6,6 +7,7 @@ import { terminalEnvelopeTasks } from './terminal-replay.ts';
 
 function task(taskId: string, status: TaskRecord['status']): TaskRecord {
   return {
+    ...taskDefaults(),
     taskId,
     status,
     recordsCollected: 0,

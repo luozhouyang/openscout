@@ -15,7 +15,7 @@ import {
   PlatformStatusStore,
 } from '../src/platforms/status.ts';
 import { sendRuntimeMessageQuietly } from '../src/extension-context';
-import { socialAdapterRegistry } from '../src/runtime/social/adapters/registry.ts';
+import { socialAdapterRegistry } from '../src/platforms/social-registry.ts';
 import { SOCIAL_CAPTURE_MATCHES } from '../src/runtime/social/allowlists.ts';
 import {
   SOCIAL_SNAPSHOT_REQUEST_ACTION,
@@ -48,7 +48,7 @@ import {
   type SocialSessionScroll,
   type SocialSessionStepResult,
   type SocialSessionStopReason,
-} from '../src/runtime/social/session-controller.ts';
+} from '../src/runtime/social/capture-engine.ts';
 import {
   buildPhaseCompleteMessage,
   createPageBookkeeping,
@@ -70,7 +70,7 @@ import {
   SOCIAL_CAPTURE_CONTENT_STATUS_MESSAGE,
   SOCIAL_CAPTURE_DETAIL_COMPLETE_MESSAGE,
   SOCIAL_CAPTURE_SEARCH_COMPLETE_MESSAGE,
-} from '../src/runtime/social/task-dispatcher.ts';
+} from '../src/runtime/task/social-dispatcher.ts';
 import { isPageVisible, waitForPageVisible } from '../src/runtime/social/visibility.ts';
 
 /**

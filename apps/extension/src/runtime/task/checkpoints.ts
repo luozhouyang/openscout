@@ -1,5 +1,5 @@
-import type { CheckpointRecord } from '../../host/storage/db.ts';
-import type { CheckpointStore } from '../../host/storage/checkpoint-store.ts';
+import type { CheckpointRecord } from './model.ts';
+import type { CheckpointStorePort } from './ports.ts';
 
 /** Prefix used by the built-in page cursor: `page:3`. */
 export const PAGE_CHECKPOINT_PREFIX = 'page:';
@@ -125,7 +125,7 @@ function parseDecision(data: Record<string, unknown> | undefined): PageDecision 
  */
 export class CheckpointManager {
   constructor(
-    private readonly store: CheckpointStore,
+    private readonly store: CheckpointStorePort,
     private readonly now: () => string = () => new Date().toISOString(),
   ) {}
 

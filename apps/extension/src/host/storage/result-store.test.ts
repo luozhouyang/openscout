@@ -5,12 +5,14 @@ import { OutboundMessenger } from '../../../messaging/outbound';
 import type { ChannelClient } from '../../../messaging/channel-client';
 import { ResultStore, deriveResultId } from './result-store';
 import { TaskStore } from './task-store';
+import { taskDefaults } from '../../runtime/task/model.ts';
 
 const TASK_ID = 'task-results';
 const EXTRACTED_AT = '2026-12-07T00:00:00.000Z';
 
 function task() {
   return {
+    ...taskDefaults(),
     taskId: TASK_ID,
     status: 'running' as const,
     recordsCollected: 0,

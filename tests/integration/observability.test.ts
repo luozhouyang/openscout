@@ -2,7 +2,7 @@ import { type IpcChannel } from '@product-scout/contracts';
 import { AppError } from '@product-scout/shared';
 import { describe, expect, it } from 'vitest';
 
-import { taskFailedEnvelope } from '../../apps/extension/execution/dispatcher.ts';
+import { taskFailedEnvelope } from '../../apps/extension/src/runtime/task/dispatcher.ts';
 import {
   IPC_ERROR_PREFIX,
   createIpcRouter,

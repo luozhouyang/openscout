@@ -142,6 +142,11 @@ export class TabManager {
    * Scheduled runs pass `{ active: false }` so they never steal the user's
    * focus; manual tasks keep the historical foreground behavior.
    */
+  /** Sends one runtime message into a tab; the public transport for task runners. */
+  sendToTab(tabId: number, message: unknown): Promise<unknown> {
+    return this.sendMessage(tabId, message);
+  }
+
   async openTaskTab(url: string, options: { active?: boolean } = {}): Promise<number> {
     const tabId = await this.createTab(url, options.active ?? true);
     if (tabId === undefined) {

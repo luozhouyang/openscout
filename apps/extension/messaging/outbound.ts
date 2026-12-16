@@ -13,7 +13,11 @@ import {
 } from '@product-scout/contracts';
 
 import { socialBatchEnvelope, socialStatusEnvelope } from '../src/runtime/social/wire.ts';
-import type { ResultRecord, TaskRecord } from '../src/host/storage/db.ts';
+import type { ResultRecord } from '../src/host/storage/db.ts';
+import type { TaskRecord } from '../src/runtime/task/model.ts';
+
+type TaskEnvelopeInput = Partial<TaskRecord> &
+  Pick<TaskRecord, 'taskId' | 'status' | 'recordsCollected' | 'updatedAt'>;
 import type { ChannelClient } from './channel-client';
 
 /**
@@ -37,7 +41,7 @@ export class OutboundMessenger {
     private readonly now: () => string = () => new Date().toISOString(),
   ) {}
 
-  taskAccepted(task: TaskRecord): void {
+  taskAccepted(task: TaskEnvelopeInput): void {
     const acceptedAt = task.acceptedAt ?? task.updatedAt;
     this.send(
       'task.accepted',
@@ -51,7 +55,7 @@ export class OutboundMessenger {
   }
 
   /** Periodic and per-page liveness signal carrying the current run phase. */
-  taskHeartbeat(task: TaskRecord, snapshot: TaskHeartbeatSnapshot): void {
+  taskHeartbeat(task: TaskEnvelopeInput, snapshot: TaskHeartbeatSnapshot): void {
     const attemptId = snapshot.attemptId ?? task.attemptId ?? task.taskId;
     this.send(
       'task.heartbeat',
@@ -67,7 +71,7 @@ export class OutboundMessenger {
     );
   }
 
-  taskProgress(task: TaskRecord): void {
+  taskProgress(task: TaskEnvelopeInput): void {
     const progress =
       task.maxItems === undefined || task.maxItems === 0
         ? 0
@@ -132,7 +136,7 @@ export class OutboundMessenger {
     this.client.send(socialStatusEnvelope(status));
   }
 
-  taskFailed(task: TaskRecord, error: string): void {
+  taskFailed(task: TaskEnvelopeInput, error: string): void {
     const retryAfterMs = task.failure?.retryAfterMs;
     this.send(
       'task.failed',

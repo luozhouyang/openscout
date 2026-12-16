@@ -1,5 +1,6 @@
 import { QuickCaptureRequestSchema, type QuickCaptureRequest } from '@product-scout/contracts';
 import { beforeEach, expect, it } from 'vitest';
+import { taskDefaults } from '../src/runtime/task/model.ts';
 
 import type { TaskRecord } from '../src/host/storage/db.ts';
 import { TaskStore } from '../src/host/storage/task-store.ts';
@@ -33,6 +34,7 @@ async function seedUnsynced(count: number, withRequest = false): Promise<void> {
   for (let index = 0; index < count; index += 1) {
     const createdAt = new Date(Date.UTC(2026, 10, 1, 0, 0, index)).toISOString();
     const task: TaskRecord = {
+      ...taskDefaults(),
       taskId: quickId(index),
       kind: 'quick',
       status: 'accepted',
@@ -277,6 +279,7 @@ it('prunes synced quick rows older than seven days', async () => {
   await instance.handleAck({ quickId: QUICK_ID, status: 'accepted', retryable: false });
   const task = await store.get(QUICK_ID);
   await store.put({
+    ...taskDefaults(),
     ...task!,
     createdAt: '2026-11-01T00:00:00.000Z',
     syncedAt: '2026-11-01T00:00:00.000Z',

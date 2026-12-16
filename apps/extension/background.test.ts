@@ -1,6 +1,7 @@
 import type { MessageEnvelope, SessionCollectPayload } from '@product-scout/contracts';
 import { AppError } from '@product-scout/shared';
 import { describe, expect, it, vi } from 'vitest';
+import { taskDefaults } from './src/runtime/task/model.ts';
 
 import { defaultPlatformStatusTable } from './src/platforms/status.ts';
 import { CheckpointStore } from './src/host/storage/checkpoint-store.ts';
@@ -172,6 +173,7 @@ describe('pacingFailureCode', () => {
 
 function task(overrides: Partial<TaskRecord> = {}): TaskRecord {
   return {
+    ...taskDefaults(),
     taskId: 'task-1',
     status: 'completed',
     recordsCollected: 1,
@@ -505,7 +507,7 @@ interface DesktopRuntimeSeams {
   connection: ChannelClientStatus;
   store: TaskStore;
   results: ResultStore;
-  dispatcher: TaskDispatcher;
+  tasks: TaskDispatcher;
   messenger: OutboundMessenger;
   scheduler: { kick(): Promise<void>; release(taskId: string): Promise<void> };
   platformStatus: { load(): Promise<ReturnType<typeof defaultPlatformStatusTable>> };
@@ -567,7 +569,7 @@ async function createDesktopRuntime() {
   const onChange = (task: TaskRecord): void => {
     seams.publishTaskChange(task);
   };
-  seams.dispatcher = new TaskDispatcher({
+  seams.tasks = new TaskDispatcher({
     store,
     results,
     checkpoints,
@@ -594,6 +596,7 @@ describe('collection task protocol handling', () => {
     for (const status of ['accepted', 'running'] as const) {
       const taskId = `task-dup-${status}`;
       await store.put({
+        ...taskDefaults(),
         taskId,
         status,
         platform: 'etsy',
@@ -638,7 +641,7 @@ describe('collection task protocol handling', () => {
     });
     try {
       const { seams, internals, sent, store } = await createDesktopRuntime();
-      seams.dispatcher = new TaskDispatcher({
+      seams.tasks = new TaskDispatcher({
         store,
         now: () => RUNTIME_TIMESTAMP,
         extract: async () => {
@@ -650,6 +653,7 @@ describe('collection task protocol handling', () => {
         },
       });
       const task: TaskRecord = {
+        ...taskDefaults(),
         taskId: 'task-heartbeat',
         status: 'accepted',
         platform: 'etsy',
@@ -783,6 +787,7 @@ describe('collection task protocol handling', () => {
     seams.scheduler = { kick, release: async () => undefined };
     const taskId = 'task-resume-paused';
     await store.put({
+      ...taskDefaults(),
       taskId,
       status: 'paused',
       platform: 'etsy',
@@ -865,6 +870,7 @@ describe('collection task protocol handling', () => {
     seams.scheduler = { kick, release: async () => undefined };
     const taskId = 'task-rerun-paused';
     await store.put({
+      ...taskDefaults(),
       taskId,
       status: 'paused',
       platform: 'etsy',
@@ -945,6 +951,7 @@ describe('collection task protocol handling', () => {
     seams.scheduler = { kick, release: async () => undefined };
     const taskId = 'task-resume-completed';
     await store.put({
+      ...taskDefaults(),
       taskId,
       status: 'completed',
       platform: 'etsy',
@@ -969,6 +976,7 @@ describe('collection task protocol handling', () => {
     const { internals, sent, store } = await createDesktopRuntime();
     const taskId = 'task-resume-failed';
     await store.put({
+      ...taskDefaults(),
       taskId,
       status: 'failed',
       platform: 'etsy',
@@ -1002,6 +1010,7 @@ describe('collection task protocol handling', () => {
     seams.scheduler = { kick, release: async () => undefined };
     const taskId = 'task-resume-paused-envelope';
     await store.put({
+      ...taskDefaults(),
       taskId,
       status: 'paused',
       platform: 'etsy',
@@ -1028,6 +1037,7 @@ describe('collection task protocol handling', () => {
     const { internals, sent, store } = await createDesktopRuntime();
     const tasks: TaskRecord[] = [
       {
+        ...taskDefaults(),
         taskId: 'task-resume-local',
         status: 'completed',
         platform: 'etsy',
@@ -1039,6 +1049,7 @@ describe('collection task protocol handling', () => {
         updatedAt: RUNTIME_TIMESTAMP,
       },
       {
+        ...taskDefaults(),
         taskId: 'task-resume-quick',
         status: 'failed',
         kind: 'quick',
@@ -1047,6 +1058,7 @@ describe('collection task protocol handling', () => {
         updatedAt: RUNTIME_TIMESTAMP,
       },
       {
+        ...taskDefaults(),
         taskId: 'task-resume-session',
         status: 'completed',
         kind: 'session',
@@ -1057,6 +1069,7 @@ describe('collection task protocol handling', () => {
         updatedAt: RUNTIME_TIMESTAMP,
       },
       {
+        ...taskDefaults(),
         taskId: 'task-resume-cancelled',
         status: 'cancelled',
         platform: 'etsy',
@@ -1084,6 +1097,7 @@ describe('collection task protocol handling', () => {
     const { internals, sent, store, results } = await createDesktopRuntime();
     const taskId = 'task-result-ack';
     await store.put({
+      ...taskDefaults(),
       taskId,
       status: 'completed',
       platform: 'etsy',
@@ -1145,6 +1159,7 @@ describe('collection task protocol handling', () => {
       platform: 'etsy',
     };
     await store.put({
+      ...taskDefaults(),
       taskId: 'task-terminal-fail',
       status: 'accepted',
       platform: 'etsy',
@@ -1177,6 +1192,7 @@ describe('startup replay', () => {
     const store = await TaskStore.open();
     const results = await ResultStore.open();
     await store.put({
+      ...taskDefaults(),
       taskId,
       status: 'completed',
       platform: 'etsy',

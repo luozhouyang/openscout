@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { taskDefaults } from './model.ts';
 
 import type { TaskRecord } from '../../host/storage/db.ts';
 import { terminalEnvelopeTasks } from './terminal-replay.ts';
@@ -7,6 +8,7 @@ const NOW = '2026-12-09T00:00:00.000Z';
 
 function task(overrides: Partial<TaskRecord>): TaskRecord {
   return {
+    ...taskDefaults(),
     taskId: 'task-1',
     status: 'completed',
     recordsCollected: 1,

@@ -52,6 +52,7 @@ const STATUS_LABEL_KEY: Record<TaskStatus, string> = {
   accepted: 'status.accepted',
   running: 'status.running',
   paused: 'status.paused',
+  partial: 'status.partial',
   completed: 'status.completed',
   failed: 'status.failed',
   cancelled: 'status.cancelled',

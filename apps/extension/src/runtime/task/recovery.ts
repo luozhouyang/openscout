@@ -1,6 +1,5 @@
-import type { TaskRecord } from '../../host/storage/db.ts';
-import type { CheckpointStore } from '../../host/storage/checkpoint-store.ts';
-import type { TaskStore } from '../../host/storage/task-store.ts';
+import type { TaskRecord } from './model.ts';
+import type { CheckpointStorePort, TaskStorePort } from './ports.ts';
 
 import {
   CheckpointManager,
@@ -10,8 +9,8 @@ import {
 } from './checkpoints.ts';
 
 export interface RecoverInterruptedTasksOptions {
-  store: TaskStore;
-  checkpoints?: CheckpointStore;
+  store: TaskStorePort;
+  checkpoints?: CheckpointStorePort;
   now?: () => string;
 }
 

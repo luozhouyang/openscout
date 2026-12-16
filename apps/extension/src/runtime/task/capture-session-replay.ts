@@ -6,9 +6,8 @@ import {
   type SessionCollectPayload,
 } from '@product-scout/contracts';
 
-import type { ResultRecord, TaskRecord, TaskStatus } from '../../host/storage/db.ts';
-import type { ResultStore } from '../../host/storage/result-store.ts';
-import type { TaskStore } from '../../host/storage/task-store.ts';
+import { isTaskTerminal, type ResultRecord, type TaskRecord } from './model.ts';
+import type { ResultStorePort, TaskStorePort } from './ports.ts';
 
 /** Hard cap from the session envelope contract. */
 export const MAX_SESSION_BATCH_RECORDS = 100;
@@ -20,7 +19,6 @@ export const SESSION_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 export const SESSION_REPLAY_PASS_LIMIT = 10;
 
 const PLATFORM_SET: ReadonlySet<string> = new Set(COLLECT_PLATFORMS);
-const TERMINAL_STATUSES: ReadonlySet<TaskStatus> = new Set(['completed', 'failed', 'cancelled']);
 
 export function sessionPlatform(value: string | undefined): CollectPlatform | undefined {
   return typeof value === 'string' && PLATFORM_SET.has(value)
@@ -44,7 +42,7 @@ function lastBatchIndex(results: readonly ResultRecord[]): number {
 }
 
 export function isSessionTerminal(task: Pick<TaskRecord, 'status'>): boolean {
-  return TERMINAL_STATUSES.has(task.status);
+  return isTaskTerminal(task.status);
 }
 
 /** Batch indexes acknowledged out of order above the contiguous prefix. */
@@ -229,7 +227,7 @@ function pauseForBatch(task: TaskRecord, batchIndex: number): TaskRecord {
  * explicitly retries.
  */
 export async function applySessionAck(
-  store: TaskStore,
+  store: TaskStorePort,
   ack: SessionCollectAckPayload,
   now: () => string,
 ): Promise<TaskRecord | undefined> {
@@ -317,7 +315,7 @@ export async function applySessionAck(
 
 /** Clears a permanent replay pause and all per-batch attempt bookkeeping. */
 export async function clearSessionSyncPause(
-  store: TaskStore,
+  store: TaskStorePort,
   sessionId: string,
   now: () => string,
 ): Promise<TaskRecord | undefined> {
@@ -340,8 +338,8 @@ export async function clearSessionSyncPause(
 }
 
 export interface CaptureSessionReplayOptions {
-  store: TaskStore;
-  results: ResultStore;
+  store: TaskStorePort;
+  results: ResultStorePort;
   send: (payload: SessionCollectPayload) => void;
   now?: () => string;
   retentionMs?: number;

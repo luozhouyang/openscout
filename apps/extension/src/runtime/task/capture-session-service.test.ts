@@ -1,5 +1,6 @@
 import type { SessionCollectPayload } from '@product-scout/contracts';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { taskDefaults } from './model.ts';
 
 import { ResultStore } from '../../host/storage/result-store.ts';
 import { TaskStore } from '../../host/storage/task-store.ts';
@@ -81,6 +82,7 @@ async function append(
 describe('CaptureSessionService', () => {
   it('never enters the dispatcher queue, even when marked accepted', async () => {
     await store.put({
+      ...taskDefaults(),
       taskId: SESSION_ID,
       kind: 'session',
       status: 'accepted',

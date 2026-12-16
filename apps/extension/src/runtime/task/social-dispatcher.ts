@@ -15,20 +15,33 @@ import {
   type SocialCaptureTask,
   type SocialPlatform,
 } from '@product-scout/contracts';
+import { UNSUPPORTED_ADAPTER_VERSION } from '@product-scout/contracts';
 import { AppError, newId } from '@product-scout/shared';
-import { browser } from 'wxt/browser';
 
-import type { TabManager } from '../../host/execution/tab-manager.ts';
-import { SOCIAL_CAPTURE_ARM_MESSAGE, type SocialCaptureDepth } from '../../host/social/bridge.ts';
-import { socialAdapterRegistry, type SocialAdapterRegistry } from './adapters/registry.ts';
-import { UNSUPPORTED_ADAPTER_VERSION } from './adapters/types.ts';
 import {
-  SocialTaskCapacityError,
-  SocialTaskStore,
-  isSocialTaskTerminal,
-  type SocialTaskState,
-} from '../../host/storage/social-task-store.ts';
-import { socialBatchEnvelope, socialStatusEnvelope } from './wire.ts';
+  boundedString,
+  errorCodeOf,
+  errorMessageOf,
+  isFatalCaptureCode as isFatalCode,
+  isRecord,
+  stableContentErrorCode,
+} from './errors.ts';
+import {
+  TaskCapacityError,
+  isTaskTerminal,
+  type SocialAdapterRegistry,
+  type TaskStateStorePort,
+  type SocialTaskTabsPort,
+} from './ports.ts';
+import type { TaskRecord } from './model.ts';
+import {
+  SOCIAL_CAPTURE_ARM_MESSAGE,
+  socialBatchEnvelope,
+  socialStatusEnvelope,
+  type SocialCaptureDepth,
+} from '../social/wire.ts';
+
+export { stableContentErrorCode };
 
 /** Content → background message carrying one `SocialCaptureBatchPayload`. */
 export const SOCIAL_CAPTURE_CONTENT_BATCH_MESSAGE = SOCIAL_CAPTURE_BATCH_ENVELOPE_TYPE;
@@ -93,13 +106,13 @@ export interface SocialCaptureArmRequest {
 }
 
 export interface SocialTaskDispatcherOptions {
-  tabs: TabManager;
+  tabs: SocialTaskTabsPort;
   /** Sends a validated extension → desktop envelope. */
   sendEnvelope: (envelope: MessageEnvelope) => void;
   /** Adapter registry used to build search URLs and cross-check detail hosts. */
-  registry?: SocialAdapterRegistry;
-  /** Injected so tests and the background can share one store. */
-  store?: SocialTaskStore;
+  registry: SocialAdapterRegistry;
+  /** Task state store injected by the host. */
+  store: TaskStateStorePort;
   now?: () => string;
   random?: () => number;
   sleep?: (milliseconds: number) => Promise<void>;
@@ -140,7 +153,7 @@ export interface SocialTaskDispatcher {
    */
   handleBatchFromContent(payload: unknown): Promise<void>;
   /** Current in-memory task state, or undefined for an unknown id. */
-  status(taskId: string): SocialTaskState | undefined;
+  status(taskId: string): TaskRecord | undefined;
   /** Finalizes a task whose owned search/detail tab the user closed. */
   handleTabClosed(tabId: number): void;
 }
@@ -162,106 +175,10 @@ type DetailOutcome =
   | { status: 'timed-out' }
   | { status: 'fatal'; errorCode: string; message: string };
 
-const FATAL_ERROR_CODES: ReadonlySet<string> = new Set([
-  'RATE_LIMITED',
-  'FORBIDDEN',
-  'CAPTCHA',
-  'BLOCKED',
-  'AUTH_STATE_MISMATCH',
-  'UNAUTHORIZED',
-]);
-
-const FATAL_REASON_FRAGMENTS: readonly [RegExp, string][] = [
-  [/429|RATE_LIMIT|TOO_MANY/i, 'RATE_LIMITED'],
-  [/403|FORBIDDEN|ACCESS_DENIED/i, 'FORBIDDEN'],
-  [/CAPTCHA|CHALLENGE/i, 'CAPTCHA'],
-  [/AUTH|UNAUTHORIZED/i, 'AUTH_STATE_MISMATCH'],
-];
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function boundedString(value: string, max: number): string {
-  return value.length <= max ? value : value.slice(0, max);
-}
-
-function errorMessageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
-function errorCodeOf(error: unknown): string | undefined {
-  if (!isRecord(error)) {
-    return undefined;
-  }
-  const code = error['code'];
-  return typeof code === 'string' && code.length > 0 ? code : undefined;
-}
-
-/**
- * Maps an arbitrary content/HTTP code onto a stable, bounded code.
- *
- * Anti-bot and auth failures are fatal by contract: the dispatcher stops and
- * never retries them. Other codes are retained so the desktop can explain a
- * partial capture.
- */
-export function stableContentErrorCode(raw: string | undefined): {
-  code: string;
-  fatal: boolean;
-} {
-  if (raw === undefined || raw.trim() === '') {
-    return { code: 'CAPTURE_FAILED', fatal: false };
-  }
-
-  const upper = raw.trim().toUpperCase();
-  if (FATAL_ERROR_CODES.has(upper)) {
-    return { code: upper, fatal: true };
-  }
-  for (const [pattern, code] of FATAL_REASON_FRAGMENTS) {
-    if (pattern.test(upper)) {
-      return { code, fatal: true };
-    }
-  }
-
-  const normalized = upper.replace(/[^A-Z0-9]+/g, '_').replace(/^_+|_+$/g, '');
-  return {
-    code: boundedString(normalized.length === 0 ? 'CAPTURE_FAILED' : normalized, 64),
-    fatal: false,
-  };
-}
-
-function isFatalCode(code: string | undefined): boolean {
-  if (code === undefined) {
-    return false;
-  }
-  return stableContentErrorCode(code).fatal;
-}
-
 function defaultSleep(milliseconds: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, milliseconds);
   });
-}
-
-/**
- * Sends one runtime message into an owned tab.
- *
- * TabManager currently keeps its transport private; accept any public
- * `send`/`sendMessage` it exposes (which also keeps fakes simple) and fall
- * back to the browser API.
- */
-function defaultSendToTab(tabs: TabManager, tabId: number, message: unknown): Promise<unknown> {
-  const candidate = tabs as unknown as {
-    send?: (id: number, payload: unknown) => Promise<unknown>;
-    sendMessage?: (id: number, payload: unknown) => Promise<unknown>;
-  };
-  if (typeof candidate.send === 'function') {
-    return candidate.send(tabId, message);
-  }
-  if (typeof candidate.sendMessage === 'function') {
-    return candidate.sendMessage(tabId, message);
-  }
-  return browser.tabs.sendMessage(tabId, message) as Promise<unknown>;
 }
 
 /** Reads the contract payload from either a bare payload or `{ type, payload }`. */
@@ -357,7 +274,18 @@ function requiresDetailNavigation(
   }
 }
 
-function statusProgress(state: SocialTaskState): {
+function socialTaskOf(state: TaskRecord): SocialCaptureTask {
+  if (state.socialTask === undefined) {
+    throw new Error('Task ' + state.taskId + ' is not a social capture task');
+  }
+  return state.socialTask;
+}
+
+function socialPlatformOf(state: TaskRecord): SocialPlatform {
+  return socialTaskOf(state).platform;
+}
+
+function statusProgress(state: TaskRecord): {
   posts: number;
   comments: number;
   pages: number;
@@ -369,11 +297,12 @@ function statusProgress(state: SocialTaskState): {
   };
 }
 
-function wireStatus(state: SocialTaskState): SocialCaptureStatus {
+function wireStatus(state: TaskRecord): SocialCaptureStatus {
   // The contract has no `partial` status. A partial capture still finished,
   // so it is reported as completed with the reason in `message`; the desktop
   // computes its own partial run status from ingestion outcomes.
-  const status = state.status === 'partial' ? 'completed' : state.status;
+  const status: SocialCaptureStatus['status'] =
+    state.status === 'partial' ? 'completed' : state.status === 'paused' ? 'running' : state.status;
   const message =
     state.status === 'partial'
       ? boundedString(
@@ -414,15 +343,13 @@ export function createSocialTaskDispatcher(
   options: SocialTaskDispatcherOptions,
 ): SocialTaskDispatcher {
   const tabs = options.tabs;
-  const registry = options.registry ?? socialAdapterRegistry;
-  const store =
-    options.store ?? new SocialTaskStore(options.now === undefined ? {} : { now: options.now });
+  const { registry } = options;
+  const store = options.store;
   const now = options.now ?? (() => new Date().toISOString());
   const random = options.random ?? (() => Math.random());
   const sleep = options.sleep ?? defaultSleep;
   const sendToTab =
-    options.sendToTab ??
-    ((tabId: number, message: unknown) => defaultSendToTab(tabs, tabId, message));
+    options.sendToTab ?? ((tabId: number, message: unknown) => tabs.sendToTab(tabId, message));
   const ackTimeoutMs = Math.max(1, options.ackTimeoutMs ?? SOCIAL_TASK_DEFAULT_ACK_TIMEOUT_MS);
   const maxAckAttempts = Math.max(
     1,
@@ -498,16 +425,16 @@ export function createSocialTaskDispatcher(
   function startSearchTimer(taskId: string): void {
     clearSearchTimer(taskId);
     const state = store.get(taskId);
-    if (state === undefined || isSocialTaskTerminal(state.status)) {
+    if (state === undefined || isTaskTerminal(state.status)) {
       return;
     }
     const timer = setTimeout(() => {
       searchTimers.delete(taskId);
       const current = store.get(taskId);
-      if (current === undefined || isSocialTaskTerminal(current.status)) {
+      if (current === undefined || isTaskTerminal(current.status)) {
         return;
       }
-      const searchTarget = current.task.target.kind === 'search';
+      const searchTarget = socialTaskOf(current).target.kind === 'search';
       if (searchTarget ? current.searchComplete : phasesComplete.has(taskId)) {
         return;
       }
@@ -617,7 +544,7 @@ export function createSocialTaskDispatcher(
     return false;
   }
 
-  function emitStatus(state: SocialTaskState): void {
+  function emitStatus(state: TaskRecord): void {
     let status: SocialCaptureStatus;
     try {
       status = wireStatus(state);
@@ -634,7 +561,7 @@ export function createSocialTaskDispatcher(
 
   function recordError(taskId: string, code: string, message: string): void {
     const state = store.get(taskId);
-    if (state === undefined || isSocialTaskTerminal(state.status)) {
+    if (state === undefined || isTaskTerminal(state.status)) {
       return;
     }
     store.addError(taskId, { code, message });
@@ -816,7 +743,7 @@ export function createSocialTaskDispatcher(
       return;
     }
     const state = store.get(pending.taskId);
-    if (state === undefined || isSocialTaskTerminal(state.status)) {
+    if (state === undefined || isTaskTerminal(state.status)) {
       removePendingAck(batchId);
       return;
     }
@@ -850,7 +777,7 @@ export function createSocialTaskDispatcher(
       return;
     }
     const state = store.get(pending.taskId);
-    if (state === undefined || isSocialTaskTerminal(state.status)) {
+    if (state === undefined || isTaskTerminal(state.status)) {
       removePendingAck(parsed.data.batchId);
       return;
     }
@@ -943,7 +870,7 @@ export function createSocialTaskDispatcher(
     const state = store.get(taskId);
     if (
       state === undefined ||
-      isSocialTaskTerminal(state.status) ||
+      isTaskTerminal(state.status) ||
       doneMarkers.has(taskId) ||
       pendingAcksForTask(taskId) > 0
     ) {
@@ -953,7 +880,7 @@ export function createSocialTaskDispatcher(
     const payload: SocialCaptureBatchPayload = {
       batchId: `social-batch:done:${newId()}`,
       taskId,
-      platform: state.platform,
+      platform: socialPlatformOf(state),
       mode: 'task',
       batchIndex: Math.max(0, state.progress.pages),
       records: [],
@@ -1009,7 +936,7 @@ export function createSocialTaskDispatcher(
    */
   async function finalizeOutcome(taskId: string): Promise<void> {
     const state = store.get(taskId);
-    if (state === undefined || isSocialTaskTerminal(state.status)) {
+    if (state === undefined || isTaskTerminal(state.status)) {
       return;
     }
 
@@ -1035,7 +962,7 @@ export function createSocialTaskDispatcher(
   async function maybeFinalize(taskId: string): Promise<void> {
     sweepExpiredAcks(taskId, false);
     const state = store.get(taskId);
-    if (state === undefined || isSocialTaskTerminal(state.status)) {
+    if (state === undefined || isTaskTerminal(state.status)) {
       return;
     }
 
@@ -1049,7 +976,7 @@ export function createSocialTaskDispatcher(
       return;
     }
 
-    if (requiresDetailNavigation(state.task, registry)) {
+    if (requiresDetailNavigation(socialTaskOf(state), registry)) {
       if (!state.searchComplete) {
         return;
       }
@@ -1077,13 +1004,13 @@ export function createSocialTaskDispatcher(
     try {
       for (const url of urls) {
         const before = store.get(taskId);
-        if (before === undefined || isSocialTaskTerminal(before.status)) {
+        if (before === undefined || isTaskTerminal(before.status)) {
           return;
         }
 
         await paceDetailNavigation();
         const current = store.get(taskId);
-        if (current === undefined || isSocialTaskTerminal(current.status)) {
+        if (current === undefined || isTaskTerminal(current.status)) {
           return;
         }
 
@@ -1094,12 +1021,12 @@ export function createSocialTaskDispatcher(
           tabId = await tabs.openTaskTab(url, { active: true });
           addOwnedTab(taskId, tabId);
           activeDetailTabs.set(taskId, tabId);
-          if (store.get(taskId) === undefined || isSocialTaskTerminal(store.get(taskId)!.status)) {
+          if (store.get(taskId) === undefined || isTaskTerminal(store.get(taskId)!.status)) {
             return;
           }
 
           await tabs.waitForContentReady(tabId);
-          if (store.get(taskId) === undefined || isSocialTaskTerminal(store.get(taskId)!.status)) {
+          if (store.get(taskId) === undefined || isTaskTerminal(store.get(taskId)!.status)) {
             return;
           }
 
@@ -1128,11 +1055,11 @@ export function createSocialTaskDispatcher(
             resolveSendFailure = () => resolve({ status: 'send-failed' });
           });
           const latest = store.get(taskId);
-          if (latest === undefined || isSocialTaskTerminal(latest.status)) {
+          if (latest === undefined || isTaskTerminal(latest.status)) {
             settleDetail(taskId, { status: 'cancelled' });
             return;
           }
-          const baseCaps = armCaps(latest.task);
+          const baseCaps = armCaps(socialTaskOf(latest));
           const remaining = {
             // Detail enrichment is capped by maxDetailPosts, not by the search
             // item budget: the focal post was already counted once and its
@@ -1145,8 +1072,8 @@ export function createSocialTaskDispatcher(
               sendToTab(
                 armTabId,
                 armRequest(
-                  latest.task,
-                  detailDepth(latest.task),
+                  socialTaskOf(latest),
+                  detailDepth(socialTaskOf(latest)),
                   remaining,
                   {
                     postIds: seenPostKeys.get(taskId) ?? [],
@@ -1178,7 +1105,7 @@ export function createSocialTaskDispatcher(
           }
         } catch (error) {
           const state = store.get(taskId);
-          if (state === undefined || isSocialTaskTerminal(state.status)) {
+          if (state === undefined || isTaskTerminal(state.status)) {
             return;
           }
           recordError(
@@ -1209,10 +1136,10 @@ export function createSocialTaskDispatcher(
 
   async function beginDetailNavigation(taskId: string): Promise<void> {
     const state = store.get(taskId);
-    if (state === undefined || isSocialTaskTerminal(state.status)) {
+    if (state === undefined || isTaskTerminal(state.status)) {
       return;
     }
-    if (!requiresDetailNavigation(state.task, registry)) {
+    if (!requiresDetailNavigation(socialTaskOf(state), registry)) {
       phasesComplete.add(taskId);
       await maybeFinalize(taskId);
       return;
@@ -1222,7 +1149,7 @@ export function createSocialTaskDispatcher(
     }
 
     const cap = Math.min(
-      state.task.maxDetailPosts ?? SOCIAL_TASK_DEFAULT_CAPS.maxDetailPosts,
+      socialTaskOf(state).maxDetailPosts ?? SOCIAL_TASK_DEFAULT_CAPS.maxDetailPosts,
       SOCIAL_TASK_MAX_DETAIL_POSTS,
     );
     const urls = state.detailUrls.slice(0, Math.max(0, cap));
@@ -1245,7 +1172,7 @@ export function createSocialTaskDispatcher(
 
   async function handleBatchMessage(taskId: string, payload: unknown): Promise<void> {
     const state = store.get(taskId);
-    if (state === undefined || isSocialTaskTerminal(state.status)) {
+    if (state === undefined || isTaskTerminal(state.status)) {
       return;
     }
 
@@ -1272,11 +1199,12 @@ export function createSocialTaskDispatcher(
       );
       return;
     }
-    if (batch.platform !== state.platform) {
+    const platform = socialPlatformOf(state);
+    if (batch.platform !== platform) {
       recordError(
         taskId,
         'PLATFORM_MISMATCH',
-        `content batch platform ${batch.platform} does not match task platform ${state.platform}`,
+        `content batch platform ${batch.platform} does not match task platform ${platform}`,
       );
       return;
     }
@@ -1293,9 +1221,7 @@ export function createSocialTaskDispatcher(
     // after `search-complete` are detail pages for posts already known.
     const postUrls = state.searchComplete
       ? []
-      : batch.records
-          .map((record) => record.url)
-          .filter((url) => isPlatformUrl(state.platform, url));
+      : batch.records.map((record) => record.url).filter((url) => isPlatformUrl(platform, url));
     const mutation = store.recordBatch(taskId, {
       batchId: batch.batchId,
       batchIndex: batch.batchIndex,
@@ -1356,7 +1282,7 @@ export function createSocialTaskDispatcher(
 
   async function handleStatusMessage(taskId: string, payload: unknown): Promise<void> {
     const state = store.get(taskId);
-    if (state === undefined || isSocialTaskTerminal(state.status)) {
+    if (state === undefined || isTaskTerminal(state.status)) {
       return;
     }
 
@@ -1402,7 +1328,7 @@ export function createSocialTaskDispatcher(
       const current = store.get(taskId);
       if (
         current !== undefined &&
-        requiresDetailNavigation(current.task, registry) &&
+        requiresDetailNavigation(socialTaskOf(current), registry) &&
         !current.searchComplete &&
         !detailLoops.has(taskId)
       ) {
@@ -1435,7 +1361,7 @@ export function createSocialTaskDispatcher(
 
   async function handleSearchComplete(taskId: string, payload: unknown): Promise<void> {
     const state = store.get(taskId);
-    if (state === undefined || isSocialTaskTerminal(state.status)) {
+    if (state === undefined || isTaskTerminal(state.status)) {
       return;
     }
     if (state.searchComplete) {
@@ -1452,7 +1378,7 @@ export function createSocialTaskDispatcher(
       }
     }
 
-    const urls = isRecord(payload) ? readDetailUrls(payload, state.platform) : [];
+    const urls = isRecord(payload) ? readDetailUrls(payload, socialPlatformOf(state)) : [];
     if (urls.length > 0) {
       store.addDetailUrls(taskId, urls);
     }
@@ -1466,7 +1392,7 @@ export function createSocialTaskDispatcher(
     senderTabId?: number,
   ): Promise<void> {
     const state = store.get(taskId);
-    if (state === undefined || isSocialTaskTerminal(state.status)) {
+    if (state === undefined || isTaskTerminal(state.status)) {
       return;
     }
     if (isRecord(payload) && payload['taskId'] !== undefined && payload['taskId'] !== taskId) {
@@ -1487,7 +1413,7 @@ export function createSocialTaskDispatcher(
     }
     // A detail-complete from a search-target page before search-complete must
     // not clear the only phase timer; expiry will finalize partial.
-    if (state.task.target.kind !== 'search' || state.searchComplete) {
+    if (socialTaskOf(state).target.kind !== 'search' || state.searchComplete) {
       clearSearchTimer(taskId);
     }
     if (isRecord(payload)) {
@@ -1545,14 +1471,15 @@ export function createSocialTaskDispatcher(
       return;
     }
     const state = store.get(taskId);
-    if (state === undefined || isSocialTaskTerminal(state.status)) {
+    if (state === undefined || isTaskTerminal(state.status)) {
       return;
     }
 
     removeOwnedTab(taskId, tabId);
     const primary = primaryTabs.get(taskId) === tabId;
-    const waitingForSearch = state.task.target.kind === 'search' && !state.searchComplete;
-    const waitingForUrlCapture = state.task.target.kind === 'url' && !phasesComplete.has(taskId);
+    const waitingForSearch = socialTaskOf(state).target.kind === 'search' && !state.searchComplete;
+    const waitingForUrlCapture =
+      socialTaskOf(state).target.kind === 'url' && !phasesComplete.has(taskId);
     if (primary && (waitingForSearch || waitingForUrlCapture)) {
       primaryTabs.delete(taskId);
       clearSearchTimer(taskId);
@@ -1646,7 +1573,7 @@ export function createSocialTaskDispatcher(
       try {
         store.create(accepted);
       } catch (error) {
-        if (error instanceof SocialTaskCapacityError) {
+        if (error instanceof TaskCapacityError) {
           throw new AppError('RATE_LIMITED', error.message, { retryable: true });
         }
         throw error;
@@ -1674,10 +1601,7 @@ export function createSocialTaskDispatcher(
       try {
         tabId = await tabs.openTaskTab(target.url, { active: true });
       } catch (error) {
-        if (
-          !store.get(accepted.taskId) ||
-          isSocialTaskTerminal(store.get(accepted.taskId)!.status)
-        ) {
+        if (!store.get(accepted.taskId) || isTaskTerminal(store.get(accepted.taskId)!.status)) {
           return;
         }
         await finalize(accepted.taskId, 'failed', {
@@ -1689,7 +1613,7 @@ export function createSocialTaskDispatcher(
       addOwnedTab(accepted.taskId, tabId);
 
       const afterOpen = store.get(accepted.taskId);
-      if (afterOpen === undefined || isSocialTaskTerminal(afterOpen.status)) {
+      if (afterOpen === undefined || isTaskTerminal(afterOpen.status)) {
         await closeOwnedTabs(accepted.taskId);
         return;
       }
@@ -1698,7 +1622,7 @@ export function createSocialTaskDispatcher(
         await tabs.waitForContentReady(tabId);
       } catch (error) {
         const afterReady = store.get(accepted.taskId);
-        if (afterReady === undefined || isSocialTaskTerminal(afterReady.status)) {
+        if (afterReady === undefined || isTaskTerminal(afterReady.status)) {
           return;
         }
         await finalize(accepted.taskId, 'failed', {
@@ -1709,7 +1633,7 @@ export function createSocialTaskDispatcher(
       }
 
       const afterReady = store.get(accepted.taskId);
-      if (afterReady === undefined || isSocialTaskTerminal(afterReady.status)) {
+      if (afterReady === undefined || isTaskTerminal(afterReady.status)) {
         return;
       }
 
@@ -1726,10 +1650,7 @@ export function createSocialTaskDispatcher(
           ),
         );
       } catch (error) {
-        if (
-          !store.get(accepted.taskId) ||
-          isSocialTaskTerminal(store.get(accepted.taskId)!.status)
-        ) {
+        if (!store.get(accepted.taskId) || isTaskTerminal(store.get(accepted.taskId)!.status)) {
           return;
         }
         await finalize(accepted.taskId, 'failed', {
@@ -1742,7 +1663,7 @@ export function createSocialTaskDispatcher(
       // Arming can race a cancellation/finalization; never leak primary maps
       // or a timer for a task that already ended.
       const afterArm = store.get(accepted.taskId);
-      if (afterArm === undefined || isSocialTaskTerminal(afterArm.status)) {
+      if (afterArm === undefined || isTaskTerminal(afterArm.status)) {
         return;
       }
 
@@ -1840,7 +1761,7 @@ export function createSocialTaskDispatcher(
     return { ok: true, url };
   }
 
-  function status(taskId: string): SocialTaskState | undefined {
+  function status(taskId: string): TaskRecord | undefined {
     sweepExpiredAcks(taskId);
     // A timed-out ack can be the last thing keeping a done task from
     // finalizing; the timeout is recorded as an error, so this can only end in
@@ -1851,7 +1772,7 @@ export function createSocialTaskDispatcher(
 
   async function cancel(taskId: string): Promise<void> {
     const state = store.get(taskId);
-    if (state === undefined || isSocialTaskTerminal(state.status)) {
+    if (state === undefined || isTaskTerminal(state.status)) {
       return;
     }
     await finalize(taskId, 'cancelled', { message: 'capture was cancelled' });

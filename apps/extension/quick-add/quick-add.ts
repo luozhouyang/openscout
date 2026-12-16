@@ -7,7 +7,7 @@ import {
   type QuickCollectAckPayload,
 } from '@product-scout/contracts';
 
-import type { TaskRecord } from '../src/host/storage/db.ts';
+import { taskDefaults, type TaskRecord } from '../src/runtime/task/model.ts';
 import type { TaskStore } from '../src/host/storage/task-store.ts';
 import type { QuickToastTone } from './toast';
 import { resolveQuickTarget, type CachedTarget } from './target';
@@ -122,6 +122,7 @@ export class QuickAddService {
 
     const createdAt = this.now();
     const task: TaskRecord = {
+      ...taskDefaults(),
       taskId: request.quickId,
       kind: 'quick',
       status: 'accepted',
@@ -131,7 +132,6 @@ export class QuickAddService {
       ...(request.title === undefined ? {} : { title: request.title }),
       targetKind: request.targetKind,
       quickRequest: request,
-      recordsCollected: 0,
       sourceTabId: input.tabId,
       createdAt,
       updatedAt: createdAt,

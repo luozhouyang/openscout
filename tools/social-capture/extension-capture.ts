@@ -39,17 +39,17 @@ import {
  * The init script sets `globalThis.__SOCIAL_CAPTURE_DEV__ = '1'`, the
  * documented development allowlist token. It only belongs in this local
  * fixture-recording tool; production capture must replace host-only matching
- * with endpoint patterns (see `apps/extension/social/allowlists.ts`).
+ * with endpoint patterns (see `apps/extension/src/runtime/social/allowlists.ts`).
  *
  * Run: vpx tools/social-capture/extension-capture.ts --platform youtube \
  *   --url 'https://www.youtube.com/results?search_query=ceramic+mug'
  */
 
-/** Hook channel from `apps/extension/social/hook.ts` (duplicated to keep the
+/** Hook channel from `apps/extension/src/host/social/hook.ts` (duplicated to keep the
  * tools tsconfig free of DOM typings). */
 export const SOCIAL_HOOK_CHANNEL = 'product-scout.social.v1';
 
-/** Development allowlist token read by `apps/extension/social/allowlists.ts`. */
+/** Development allowlist token read by `apps/extension/src/runtime/social/allowlists.ts`. */
 export const SOCIAL_CAPTURE_DEV_TOKEN = '1';
 
 /** Maximum hook messages kept in the page between reads. */

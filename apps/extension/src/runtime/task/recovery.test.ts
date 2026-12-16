@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { taskDefaults } from './model.ts';
 
 import { CheckpointStore } from '../../host/storage/checkpoint-store.ts';
 import { TaskStore } from '../../host/storage/task-store.ts';
@@ -18,6 +19,7 @@ beforeEach(async () => {
 describe('recoverInterruptedTasks', () => {
   it('requeues running tasks and materializes the checkpoint cursor', async () => {
     await store.put({
+      ...taskDefaults(),
       taskId: 'task-1',
       status: 'running',
       recordsCollected: 4,
@@ -48,6 +50,7 @@ describe('recoverInterruptedTasks', () => {
 
   it('leaves running user-assisted sessions for the session reconciler', async () => {
     await store.put({
+      ...taskDefaults(),
       taskId: 'session:00000000-0000-4000-8000-000000000000',
       kind: 'session',
       status: 'running',
@@ -67,9 +70,22 @@ describe('recoverInterruptedTasks', () => {
   });
 
   it('is idempotent and leaves paused/completed tasks alone', async () => {
-    await store.put({ taskId: 'running', status: 'running', recordsCollected: 0, updatedAt: NOW });
-    await store.put({ taskId: 'paused', status: 'paused', recordsCollected: 0, updatedAt: NOW });
     await store.put({
+      ...taskDefaults(),
+      taskId: 'running',
+      status: 'running',
+      recordsCollected: 0,
+      updatedAt: NOW,
+    });
+    await store.put({
+      ...taskDefaults(),
+      taskId: 'paused',
+      status: 'paused',
+      recordsCollected: 0,
+      updatedAt: NOW,
+    });
+    await store.put({
+      ...taskDefaults(),
       taskId: 'completed',
       status: 'completed',
       recordsCollected: 0,
@@ -87,6 +103,7 @@ describe('recoverInterruptedTasks', () => {
 
   it('resumes at the furthest committed page, never a stale cursor', async () => {
     await store.put({
+      ...taskDefaults(),
       taskId: 'behind',
       status: 'running',
       checkpoint: 'page:2',
@@ -96,6 +113,7 @@ describe('recoverInterruptedTasks', () => {
     await checkpoints.save({ taskId: 'behind', updatedAt: NOW, cursor: 'page:5', pageIndex: 5 });
 
     await store.put({
+      ...taskDefaults(),
       taskId: 'ahead',
       status: 'running',
       checkpoint: 'page:7',
@@ -113,6 +131,7 @@ describe('recoverInterruptedTasks', () => {
 
   it('keeps a done checkpoint so a last-page crash completes instead of restarting', async () => {
     await store.put({
+      ...taskDefaults(),
       taskId: 'done',
       status: 'running',
       recordsCollected: 12,

@@ -1,10 +1,18 @@
-import type {
-  AuthState,
-  CollectAction,
-  CollectionFailure,
-  QuickCaptureRequest,
-} from '@product-scout/contracts';
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
+
+import type {
+  CheckpointRecord,
+  ResultRecord,
+  TaskRecord,
+  TaskStatus,
+} from '../../runtime/task/model.ts';
+
+export type {
+  CheckpointRecord,
+  ResultRecord,
+  TaskRecord,
+  TaskStatus,
+} from '../../runtime/task/model.ts';
 
 /** IndexedDB database shared by every extension storage module. */
 export const DATABASE_NAME = 'product-intelligence';
@@ -14,112 +22,6 @@ export const DATABASE_NAME = 'product-intelligence';
  * without the property. Bump this only when object stores or indexes change.
  */
 export const DATABASE_VERSION = 1;
-
-export type TaskStatus = 'accepted' | 'running' | 'paused' | 'completed' | 'failed' | 'cancelled';
-
-/** Lifecycle state persisted for a single collection task. */
-export interface TaskRecord {
-  taskId: string;
-  status: TaskStatus;
-  name?: string | undefined;
-  platform?: string | undefined;
-  action?: string | undefined;
-  query?: string | undefined;
-  url?: string | undefined;
-  maxItems?: number | undefined;
-  /** Per-task page cap; overrides the dispatcher default when present. */
-  maxPages?: number | undefined;
-  /** Expected page login state; a mismatch fails the task without retrying. */
-  expectedAuthState?: AuthState | undefined;
-  /** Login state observed when the task last ran. Not a credential. */
-  authState?: AuthState | undefined;
-  /** Scheduled plan that produced the task; empty for manual tasks. */
-  scheduleId?: string | undefined;
-  /** When true results stay local and are never sent as desktop envelopes. */
-  localOnly?: boolean | undefined;
-  checkpoint?: string | undefined;
-  recordsCollected: number;
-  resultCount?: number | undefined;
-  /** Desktop delivery attempt id echoed on accepted/heartbeat/failed events. */
-  attemptId?: string | undefined;
-  /** Timestamp when the current accepted pass began. */
-  acceptedAt?: string | undefined;
-  error?: string | undefined;
-  /** Stable error classification for `task.failed` (e.g. EXTRACTION_FAILED). */
-  errorCode?: string | undefined;
-  /** Structured failure retained for retry scheduling and diagnostics. */
-  failure?: CollectionFailure | undefined;
-  createdAt?: string | undefined;
-  updatedAt: string;
-  /**
-   * `session` rows are driven by `CaptureSessionService`, never by the task
-   * dispatcher queue, and sync through `collect.session` batches.
-   */
-  kind?: 'task' | 'quick' | 'session' | undefined;
-  /**
-   * Highest *contiguous* session batch index acknowledged by the desktop.
-   * Out-of-order acknowledgements live in `ackedBatchIndexes` until the gap
-   * before them is filled.
-   */
-  syncedBatchIndex?: number | undefined;
-  /** Session batch indexes acknowledged out of order (holes above the prefix). */
-  ackedBatchIndexes?: number[] | undefined;
-  /** Stable batch index of the empty done marker emitted by `stop()`. */
-  doneBatchIndex?: number | undefined;
-  /** True once the desktop accepted the session's done marker. */
-  doneAcked?: boolean | undefined;
-  /** Consecutive non-rate-limit failures per batch index (string keys). */
-  batchAttempts?: Record<string, number> | undefined;
-  /** Stops session replay after a batch is permanently rejected or exhausted. */
-  syncPaused?: boolean | undefined;
-  /** Batch index that caused the pause, for the retry action message. */
-  syncPausedBatchIndex?: number | undefined;
-  title?: string | undefined;
-  targetKind?: 'listing' | 'card' | undefined;
-  completeness?: number | undefined;
-  quickRequest?: QuickCaptureRequest | undefined;
-  /** Legacy pre-request quick payload; retained only to read old rows. */
-  quickPayload?: unknown;
-  syncedAt?: string | undefined;
-  ackErrorCode?: string | undefined;
-  ackMessage?: string | undefined;
-  replayAttempts?: number | undefined;
-  /** Browsing tab that initiated the quick add, used for ack feedback. */
-  sourceTabId?: number | undefined;
-}
-
-/** One batch of records produced by a collection task. */
-export interface ResultRecord {
-  resultId: string;
-  taskId: string;
-  platform: string;
-  pageUrl: string;
-  records: unknown[];
-  extractedAt: string;
-  pageIndex?: number | undefined;
-  chunkIndex?: number | undefined;
-  totalChunks?: number | undefined;
-  /** Adapter cursor for the page after this chunk, when pagination continues. */
-  nextCheckpoint?: string | undefined;
-  /** Action that produced the records; `reviews` routes them to the review table. */
-  action?: CollectAction | undefined;
-  /** Page-level login state at extraction time. Not a credential. */
-  authState?: AuthState | undefined;
-  warnings: string[];
-  receivedAt: string;
-  /** Set once the desktop acknowledged chunk ingestion; confirmed rows skip replay. */
-  deliveredAt?: string | undefined;
-}
-
-/** Resume information for a task that may be interrupted by a restart. */
-export interface CheckpointRecord {
-  taskId: string;
-  updatedAt: string;
-  pageIndex?: number | undefined;
-  cursor?: string | undefined;
-  url?: string | undefined;
-  data?: unknown;
-}
 
 export interface ExtensionDatabase extends DBSchema {
   tasks: {

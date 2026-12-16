@@ -2,7 +2,7 @@ import { SocialCaptureRecordSchema } from '@product-scout/contracts';
 import { describe, expect, it } from 'vitest';
 
 import { loadSocialFixture } from '../../../../../tests/setup/social-fixtures.ts';
-import { createDefaultSocialAdapterRegistry } from './adapters/registry.ts';
+import { createDefaultSocialAdapterRegistry } from '../../platforms/social-registry.ts';
 import { parseHookMessage, type HookMessageEvent } from '../../host/social/bridge.ts';
 import { SOCIAL_HOOK_CHANNEL } from '../../host/social/hook.ts';
 import { createPageNormalizer, type SocialCaptureEnqueuePort } from './normalizer.ts';

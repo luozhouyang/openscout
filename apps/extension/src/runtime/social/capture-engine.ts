@@ -26,7 +26,15 @@ import {
 } from '@product-scout/contracts';
 import { newId } from '@product-scout/shared';
 
-import type { SocialPageKind } from './adapters/types.ts';
+import type { SocialPageKind } from '@product-scout/contracts';
+
+import {
+  antiBotFromError,
+  errorCodeOf,
+  errorMessageOf,
+  isRecord,
+  type AntiBotDetails,
+} from '../task/errors.ts';
 import type { ScrollOutcome } from './scroll.ts';
 
 /** Live status of one session controller. */
@@ -176,59 +184,6 @@ export interface SocialSessionController {
 
 const MAX_WARNINGS = 50;
 const MAX_WARNING_LENGTH = 500;
-
-const ANTI_BOT_CODES: ReadonlySet<string> = new Set([
-  'RATE_LIMITED',
-  'FORBIDDEN',
-  'CAPTCHA',
-  'BLOCKED',
-  'AUTH_STATE_MISMATCH',
-  'ACCESS_DENIED',
-  'ANTI_BOT',
-]);
-const ANTI_BOT_REASONS: ReadonlySet<string> = new Set(['captcha', 'challenge', 'access_denied']);
-
-type AntiBotDetails = { code?: string; message?: string };
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function errorCodeOf(error: unknown): string | undefined {
-  if (!isRecord(error)) {
-    return undefined;
-  }
-  const code = error['code'];
-  return typeof code === 'string' && code.length > 0 ? code : undefined;
-}
-
-function errorMessageOf(error: unknown): string | undefined {
-  if (error instanceof Error) {
-    return error.message;
-  }
-  return typeof error === 'string' && error.length > 0 ? error : undefined;
-}
-
-/** Maps the extension's anti-bot error codes/reasons to one stop signal. */
-function antiBotFromError(error: unknown): AntiBotDetails | undefined {
-  if (!isRecord(error)) {
-    return undefined;
-  }
-  const code = errorCodeOf(error);
-  const context = isRecord(error['context']) ? error['context'] : undefined;
-  const reason = context === undefined ? undefined : context['reason'];
-  const antiBot =
-    (code !== undefined && ANTI_BOT_CODES.has(code)) ||
-    (typeof reason === 'string' && ANTI_BOT_REASONS.has(reason));
-  if (!antiBot) {
-    return undefined;
-  }
-  const message = errorMessageOf(error);
-  return {
-    ...(code === undefined ? {} : { code }),
-    ...(message === undefined ? {} : { message }),
-  };
-}
 
 function normalizeAntiBot(
   signal: SocialSessionAntiBotSignal | undefined,

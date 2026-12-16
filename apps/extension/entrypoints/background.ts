@@ -67,15 +67,17 @@ import { ScheduleService } from '../src/runtime/schedules/schedule-service.ts';
 import { CheckpointStore } from '../src/host/storage/checkpoint-store.ts';
 import type { TaskRecord } from '../src/host/storage/db.ts';
 import { ResultStore } from '../src/host/storage/result-store.ts';
+import { SocialTaskStore } from '../src/host/storage/social-task-store.ts';
 import { TaskStore } from '../src/host/storage/task-store.ts';
+import { socialAdapterRegistry } from '../src/platforms/social-registry.ts';
 import { CaptureSessionReplay } from '../src/runtime/task/capture-session-replay.ts';
 import { CaptureSessionService } from '../src/runtime/task/capture-session-service.ts';
 import {
-  TaskDispatcher,
   taskCompletedEnvelope,
   type ExtractPageInput,
   type ExtractPageResult,
 } from '../src/runtime/task/dispatcher.ts';
+import { TaskEngine } from '../src/runtime/task/engine.ts';
 import { parsePageCheckpoint } from '../src/runtime/task/checkpoints.ts';
 import { isSameNavigationTarget, toPageResult } from '../src/runtime/task/page-runtime.ts';
 import { DEFAULT_PACING_POLICIES, PacingService } from '../src/runtime/task/pacing.ts';
@@ -114,7 +116,7 @@ export class ExtensionRuntime {
   private store!: TaskStore;
   private results!: ResultStore;
   private checkpoints!: CheckpointStore;
-  private dispatcher!: TaskDispatcher;
+  private tasks!: TaskEngine;
   private scheduler!: Scheduler;
   private tabs!: TabManager;
   private channelClient: ChannelClient | null = null;
@@ -183,14 +185,14 @@ export class ExtensionRuntime {
           // The active runner observes the paused state at the next page
           // boundary and releases the scheduler slot itself, so no second task
           // can start while this page is still being persisted.
-          await this.dispatcher.pause(request.taskId);
+          await this.tasks.pause(request.taskId);
           return { ok: true, state: await this.snapshot() };
         case 'task.resume':
-          await this.dispatcher.resume(request.taskId, { execute: false });
+          await this.tasks.resume(request.taskId, { execute: false });
           await this.scheduler.kick();
           return { ok: true, state: await this.snapshot() };
         case 'task.cancel':
-          await this.dispatcher.cancel(request.taskId);
+          await this.tasks.cancel(request.taskId);
           // Only the task that owns the active tab may close it. Cancelling a
           // queued/paused sibling must not abort the running collection.
           await this.closeActiveTab(request.taskId);
@@ -530,41 +532,51 @@ export class ExtensionRuntime {
       await this.tabs.closeTaskTab(tabId);
     }
 
+    this.tasks = new TaskEngine({
+      collection: {
+        store: this.store,
+        results: this.results,
+        checkpoints: this.checkpoints,
+        extract: (input) => this.extractPage(input),
+        maxPages: 10,
+        beforePage: async (input) => this.pacing.wait(input.platform),
+        afterPageFailure: async (input, error) => {
+          await this.pacing.recordFailure(input.platform, pacingFailureCode(error));
+        },
+        shouldYield: async (task) =>
+          task.action === 'reviews' && (await this.store.hasHigherPriorityAccepted(task)),
+        onChange: (task) => {
+          this.publishTaskChange(task);
+          void this.publish();
+        },
+        onResult: (outcome) => {
+          // Local scheduled runs are never addressed to the desktop; trusting
+          // their random taskId would make the desktop drop the envelope.
+          if (outcome.task !== undefined && !shouldSendTaskEnvelope(outcome.task)) {
+            return;
+          }
+          // Results are persisted before this callback runs; the channel client
+          // queues while disconnected and replays on reconnect. Progress is
+          // emitted by `recordProgress` right after the chunk is committed.
+          this.messenger?.collectResult(outcome.record);
+        },
+      },
+      social: {
+        tabs: this.tabs,
+        sendEnvelope: (envelope) => this.channelClient?.send(envelope),
+        registry: socialAdapterRegistry,
+        store: new SocialTaskStore(),
+      },
+    });
+
     this.social = createBackgroundSocial({
       tabs: this.tabs,
       sendEnvelope: (envelope) => this.channelClient?.send(envelope),
       sendBatch: (payload) => this.messenger?.socialBatch(payload),
       sendStatus: (status) => this.messenger?.socialStatus(status),
       isPlatformEnabled: (platform) => this.platformStatus.isEnabled(platform),
-    });
-
-    this.dispatcher = new TaskDispatcher({
-      store: this.store,
-      results: this.results,
-      checkpoints: this.checkpoints,
-      extract: (input) => this.extractPage(input),
-      maxPages: 10,
-      beforePage: async (input) => this.pacing.wait(input.platform),
-      afterPageFailure: async (input, error) => {
-        await this.pacing.recordFailure(input.platform, pacingFailureCode(error));
-      },
-      shouldYield: async (task) =>
-        task.action === 'reviews' && (await this.store.hasHigherPriorityAccepted(task)),
-      onChange: (task) => {
-        this.publishTaskChange(task);
-        void this.publish();
-      },
-      onResult: (outcome) => {
-        // Local scheduled runs are never addressed to the desktop; trusting
-        // their random taskId would make the desktop drop the envelope.
-        if (outcome.task !== undefined && !shouldSendTaskEnvelope(outcome.task)) {
-          return;
-        }
-        // Results are persisted before this callback runs; the channel client
-        // queues while disconnected and replays on reconnect. Progress is
-        // emitted by `recordProgress` right after the chunk is committed.
-        this.messenger?.collectResult(outcome.record);
-      },
+      dispatcher: this.tasks.social,
+      registry: socialAdapterRegistry,
     });
 
     this.scheduler = new Scheduler({
@@ -599,7 +611,7 @@ export class ExtensionRuntime {
     this.scheduleRunner = new ScheduleRunner({
       schedules: this.schedules,
       scheduler: this.scheduler,
-      dispatcher: this.dispatcher,
+      dispatcher: this.tasks,
       pacing: this.pacing,
       isPlatformEnabled: (platform) => this.platformStatus.isEnabled(platform),
       onReminderCount: (count) => this.updateReminderBadge(count),
@@ -994,7 +1006,7 @@ export class ExtensionRuntime {
 
       this.startHeartbeat(task.taskId);
       try {
-        await this.dispatcher.run(task.taskId).catch(async (error: unknown) => {
+        await this.tasks.run(task.taskId).catch(async (error: unknown) => {
           console.error(`[background] task ${task.taskId} failed outside the runner`, error);
           const failure = buildCollectionFailure(error, {
             stage: 'background',
@@ -1080,7 +1092,7 @@ export class ExtensionRuntime {
     if (this.messenger === null || task.kind === 'quick' || task.kind === 'session') {
       return;
     }
-    const snapshot = this.dispatcher?.heartbeatSnapshot(task.taskId);
+    const snapshot = this.tasks?.heartbeatSnapshot(task.taskId);
     const pageIndex = snapshot?.pageIndex ?? parsePageCheckpoint(task.checkpoint) ?? 0;
     const phase = snapshot?.phase ?? (task.status === 'accepted' ? 'opening_tab' : 'extracting');
     this.messenger.taskHeartbeat(task, {
@@ -1324,8 +1336,8 @@ export class ExtensionRuntime {
               },
             );
             if (gate === 'start-and-fail') {
-              const rejected = await this.dispatcher.accept(acceptInput);
-              const failed = await this.dispatcher.failOnce(
+              const rejected = await this.tasks.accept(acceptInput);
+              const failed = await this.tasks.failOnce(
                 rejected.taskId,
                 message,
                 PLATFORM_DISABLED_ERROR_CODE,
@@ -1352,7 +1364,7 @@ export class ExtensionRuntime {
                 true,
               );
             } else if (gate === 'fail-active' && existing !== undefined) {
-              const failed = await this.dispatcher.failOnce(
+              const failed = await this.tasks.failOnce(
                 existing.taskId,
                 message,
                 PLATFORM_DISABLED_ERROR_CODE,
@@ -1365,7 +1377,7 @@ export class ExtensionRuntime {
             await this.publish();
             break;
           }
-          const accepted = await this.dispatcher.accept(acceptInput);
+          const accepted = await this.tasks.accept(acceptInput);
           if (accepted.status === 'completed' || accepted.status === 'failed') {
             // A duplicate collect.task for a finished task must settle the
             // gateway without re-collecting anything.
@@ -1435,7 +1447,7 @@ export class ExtensionRuntime {
         case 'collect.pause': {
           const taskId = readTaskId(envelope);
           if (taskId !== undefined) {
-            await this.dispatcher.pause(taskId);
+            await this.tasks.pause(taskId);
           }
           break;
         }
@@ -1460,7 +1472,7 @@ export class ExtensionRuntime {
             // Any desktop-supplied checkpoint is deliberately ignored: the
             // extension commits a checkpoint before/after every page, so its
             // stored cursor is authoritative and newer than the desktop's copy.
-            await this.dispatcher.resume(taskId, { execute: false });
+            await this.tasks.resume(taskId, { execute: false });
             await this.scheduler.kick();
           }
           break;
@@ -1468,7 +1480,7 @@ export class ExtensionRuntime {
         case 'collect.cancel': {
           const taskId = readTaskId(envelope);
           if (taskId !== undefined) {
-            await this.dispatcher.cancel(taskId);
+            await this.tasks.cancel(taskId);
             await this.closeActiveTab(taskId);
           }
           break;
@@ -1511,7 +1523,7 @@ export class ExtensionRuntime {
    */
   async completeTask(taskId: string): Promise<void> {
     await this.start();
-    const outcome = await this.dispatcher.completeOnce(taskId);
+    const outcome = await this.tasks.completeOnce(taskId);
     if (outcome === undefined || !outcome.changed) {
       return;
     }
@@ -1530,7 +1542,7 @@ export class ExtensionRuntime {
     failure?: CollectionFailure,
   ): Promise<void> {
     await this.start();
-    const outcome = await this.dispatcher.failOnce(taskId, error, errorCode, failure);
+    const outcome = await this.tasks.failOnce(taskId, error, errorCode, failure);
     if (outcome === undefined || !outcome.changed) {
       return;
     }

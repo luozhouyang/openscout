@@ -1,3 +1,4 @@
+import { codeFromReason, isRecord } from './errors.ts';
 import {
   CollectionFailureSchema,
   type CollectionFailure,
@@ -44,26 +45,9 @@ const PERMANENT_CODES: ReadonlySet<string> = new Set([
   'TASK_CANCELLED',
 ]);
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 function nonNegativeInt(value: unknown): number | undefined {
   if (typeof value === 'number' && Number.isFinite(value) && value >= 0) {
     return Math.floor(value);
-  }
-  return undefined;
-}
-
-function codeFromReason(reason: string | undefined): string | undefined {
-  if (reason === 'captcha' || reason === 'challenge') {
-    return 'CAPTCHA';
-  }
-  if (reason === 'access_denied' || reason === 'forbidden') {
-    return 'FORBIDDEN';
-  }
-  if (reason === 'rate_limited' || reason === 'too_many_requests') {
-    return 'RATE_LIMITED';
   }
   return undefined;
 }

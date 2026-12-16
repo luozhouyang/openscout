@@ -1,7 +1,7 @@
 import { browser } from 'wxt/browser';
 
-import type { TaskRecord } from '../../host/storage/db.ts';
-import type { TaskStore } from '../../host/storage/task-store.ts';
+import type { TaskRecord } from './model.ts';
+import type { TaskStorePort } from './ports.ts';
 
 export const TASK_RECOVERY_ALARM = 'task-recovery';
 export const CHANNEL_RECONNECT_ALARM = 'channel-reconnect';
@@ -21,7 +21,7 @@ export interface AlarmApi {
 }
 
 export interface SchedulerOptions {
-  store: TaskStore;
+  store: TaskStorePort;
   /** Starts one task. Rejections are reported through `onTaskError`. */
   startTask?: (task: TaskRecord) => Promise<void> | void;
   onTaskError?: (task: TaskRecord, error: unknown) => void;
@@ -48,7 +48,7 @@ function defaultAlarmApi(): AlarmApi {
  * driven by the `task-recovery` alarm so a suspended MV3 worker resumes work.
  */
 export class Scheduler {
-  private readonly store: TaskStore;
+  private readonly store: TaskStorePort;
   private readonly startTask: ((task: TaskRecord) => Promise<void> | void) | undefined;
   private readonly onTaskError: ((task: TaskRecord, error: unknown) => void) | undefined;
   private readonly onRecovery: (() => Promise<void> | void) | undefined;

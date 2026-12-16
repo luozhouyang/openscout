@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import { taskDefaults } from './model.ts';
 
 import type { ExtractPageInput } from './dispatcher.ts';
 import { isSameNavigationTarget, recordIdentity, toPageResult } from './page-runtime.ts';
 
 const INPUT: ExtractPageInput = {
   task: {
+    ...taskDefaults(),
     taskId: 'task-1',
     status: 'running',
     recordsCollected: 0,

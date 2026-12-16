@@ -1,10 +1,28 @@
 import {
   IsoDateSchema,
   SocialSignalSubjectTypeSchema,
-  type SocialSignalSubjectType,
+  type SocialObservationSource,
 } from '@product-scout/contracts';
 
+import {
+  SOCIAL_CAPTURE_ARM_MESSAGE,
+  SOCIAL_CAPTURE_READY_MESSAGE,
+  SOCIAL_CAPTURE_STOP_MESSAGE,
+  type SocialCaptureDepth,
+  type SocialCaptureSubject,
+  type SocialHookObservation,
+} from '../../runtime/social/wire.ts';
 import { SOCIAL_HOOK_CHANNEL } from './hook.ts';
+
+export {
+  SOCIAL_CAPTURE_ARM_MESSAGE,
+  SOCIAL_CAPTURE_READY_MESSAGE,
+  SOCIAL_CAPTURE_STOP_MESSAGE,
+  type SocialCaptureDepth,
+  type SocialCaptureSubject,
+  type SocialHookObservation,
+};
+export type { SocialObservationSource } from '@product-scout/contracts';
 
 /**
  * Isolated-world bridge for MAIN-world capture messages.
@@ -19,25 +37,6 @@ import { SOCIAL_HOOK_CHANNEL } from './hook.ts';
 
 /** Maximum serialized body size accepted from the page (design §5.2). */
 export const SOCIAL_HOOK_MAX_BODY_BYTES = 5 * 1024 * 1024;
-
-/** How a captured body reached the isolated world. */
-export type SocialObservationSource = 'network' | 'embedded' | 'dom';
-
-/** A hook message that passed every isolated-world check. */
-export interface SocialHookObservation {
-  /** Allowlisted response URL; HTTPS and parseable. */
-  url: URL;
-  /** HTTP status reported by the page hook. */
-  status: number;
-  /** Response content type reported by the page hook. */
-  contentType: string;
-  /** Parsed JSON body, still untrusted by the adapter. */
-  body: unknown;
-  /** Capture timestamp, ISO-8601 with an explicit offset or `Z`. */
-  capturedAt: string;
-  /** Network response (default), embedded page JSON, or a DOM snapshot. */
-  source: SocialObservationSource;
-}
 
 function isObservationSource(value: unknown): value is SocialObservationSource {
   return value === 'network' || value === 'embedded' || value === 'dom';
@@ -144,24 +143,6 @@ export function parseHookMessage(
     // Hostile getters, a broken proxy or an invalid page URL are all rejects.
     return undefined;
   }
-}
-
-/**
- * Runtime message types between the background runner and this content script
- * (design §5.4). They are plain objects, not wire envelopes: both sides live
- * inside the extension and the background still validates the task payload.
- */
-export const SOCIAL_CAPTURE_ARM_MESSAGE = 'social.capture.arm';
-export const SOCIAL_CAPTURE_STOP_MESSAGE = 'social.capture.stop';
-export const SOCIAL_CAPTURE_READY_MESSAGE = 'social.capture.ready';
-
-/** Capture depth accepted by an arm message. */
-export type SocialCaptureDepth = 'posts' | 'posts_metrics' | 'posts_metrics_comments';
-
-/** Subject a capture run is anchored to. */
-export interface SocialCaptureSubject {
-  type: SocialSignalSubjectType;
-  id: string;
 }
 
 /**

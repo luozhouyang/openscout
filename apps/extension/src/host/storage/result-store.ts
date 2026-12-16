@@ -1,44 +1,11 @@
-import type { AuthState, CollectAction } from '@product-scout/contracts';
 import { newId } from '@product-scout/shared';
 import type { IDBPDatabase } from 'idb';
 
-import {
-  DATABASE_NAME,
-  getDatabase,
-  type ExtensionDatabase,
-  type ResultRecord,
-  type TaskRecord,
-} from './db';
+import type { ResultRecord, TaskRecord } from '../../runtime/task/model.ts';
+import type { IngestResult, ResultInput, ResultStorePort } from '../../runtime/task/ports.ts';
+import { DATABASE_NAME, getDatabase, type ExtensionDatabase } from './db';
 
-export type { ResultRecord } from './db';
-
-export interface ResultInput {
-  /** Explicit id, normally the originating envelope id when indexes are absent. */
-  resultId?: string | undefined;
-  taskId: string;
-  platform: string;
-  pageUrl: string;
-  records: unknown[];
-  extractedAt: string;
-  pageIndex?: number | undefined;
-  chunkIndex?: number | undefined;
-  totalChunks?: number | undefined;
-  warnings?: string[] | undefined;
-  /** Resume cursor produced alongside this chunk. */
-  checkpoint?: string | undefined;
-  /** Action that produced the records; `reviews` routes them to the review table. */
-  action?: CollectAction | undefined;
-  /** Page-level login state at extraction time. */
-  authState?: AuthState | undefined;
-}
-
-export interface IngestResult {
-  record: ResultRecord;
-  created: boolean;
-  task: TaskRecord | undefined;
-  recordsCollected: number;
-  resultCount: number;
-}
+export type { IngestResult, ResultInput, ResultRecord };
 
 /**
  * Builds the spec's deterministic chunk key: `${taskId}:${pageIndex}:${chunkIndex}`.
@@ -63,7 +30,7 @@ export function deriveResultId(input: ResultInput, fallbackId?: string): string 
  * store inside a single `readwrite` transaction. Replaying the same chunk is a
  * no-op for both the row and the counters.
  */
-export class ResultStore {
+export class ResultStore implements ResultStorePort {
   private constructor(private readonly db: IDBPDatabase<ExtensionDatabase>) {}
 
   static async open(name: string = DATABASE_NAME): Promise<ResultStore> {

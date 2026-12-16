@@ -4,16 +4,14 @@ import {
   type AuthState,
   type SocialCaptureComment,
   type SocialCaptureRecord,
+  type SocialNormalizationResult,
+  type SocialNormalizeInput,
+  type SocialPlatformAdapter,
 } from '@product-scout/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
 import { SocialCaptureQueue } from '../../../messaging/social-capture.ts';
-import { createSocialAdapterRegistry } from './adapters/registry.ts';
-import type {
-  SocialNormalizationResult,
-  SocialNormalizeInput,
-  SocialPlatformAdapter,
-} from './adapters/types.ts';
+import { createSocialAdapterRegistry } from '../../platforms/social-registry.ts';
 import type { SocialHookObservation } from '../../host/social/bridge.ts';
 import { createPageNormalizer, type SocialCaptureEnqueuePort } from './normalizer.ts';
 

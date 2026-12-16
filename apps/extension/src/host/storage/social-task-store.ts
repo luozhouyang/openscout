@@ -1,73 +1,30 @@
+import { SocialCaptureTaskSchema, type SocialCaptureTask } from '@product-scout/contracts';
+
 import {
-  SocialCaptureTaskSchema,
-  type SocialCaptureTask,
-  type SocialPlatform,
-} from '@product-scout/contracts';
+  taskDefaults,
+  type TaskDiagnostic,
+  type TaskProgress,
+  type TaskRecord,
+  type TaskStatus,
+} from '../../runtime/task/model.ts';
+import {
+  TaskCapacityError,
+  isTaskTerminal,
+  type TaskBatchInput,
+  type TaskMutation,
+  type TaskStateStorePort,
+} from '../../runtime/task/ports.ts';
+
+export { TaskCapacityError, isTaskTerminal };
 
 /**
- * Extension-side state for one dispatched social capture task.
+ * In-memory state for one dispatched social capture task.
  *
  * The background worker can be suspended at any moment, so the dispatcher only
- * ever mutates state through this store. The default store is in-memory; an
- * optional persistence boundary snapshots the same values for a durable
- * implementation without changing task semantics.
- *
- * States are replaced, never mutated in place, so a caller holding an earlier
- * snapshot sees a consistent value and a persistence write can serialize the
- * value it captured.
+ * ever mutates state through this store. An optional persistence boundary
+ * snapshots the same values for a durable implementation without changing task
+ * semantics.
  */
-
-/** Lifecycle of one dispatched task. */
-export type SocialTaskStatus =
-  | 'accepted'
-  | 'running'
-  | 'completed'
-  | 'partial'
-  | 'failed'
-  | 'cancelled';
-
-/** Counters accumulated from accepted content batches. */
-export interface SocialTaskProgress {
-  posts: number;
-  comments: number;
-  pages: number;
-  batches: number;
-  /** Detail pages that finished, whether they succeeded or not. */
-  details: number;
-}
-
-/** One bounded task error, carrying a stable code. */
-export interface SocialTaskError {
-  code: string;
-  message: string;
-  at: string;
-}
-
-/** Full in-memory state for one task. */
-export interface SocialTaskState {
-  taskId: string;
-  task: SocialCaptureTask;
-  platform: SocialPlatform;
-  status: SocialTaskStatus;
-  createdAt: string;
-  updatedAt: string;
-  completedAt?: string;
-  progress: SocialTaskProgress;
-  /** Accepted batch ids, oldest first; the ack/idempotency key set. */
-  batchIds: string[];
-  /** Search-result post URLs, in capture order, bounded. */
-  detailUrls: string[];
-  /** True once the content script reported the search phase finished. */
-  searchComplete: boolean;
-  /** Detail pages planned after the search phase. */
-  detailsPlanned: number;
-  /** True once a done batch or a completed content status arrived. */
-  doneReceived: boolean;
-  errors: SocialTaskError[];
-  warnings: string[];
-  errorCode?: string;
-  message?: string;
-}
 
 export interface SocialTaskStoreOptions {
   now?: () => string;
@@ -86,11 +43,11 @@ export interface SocialTaskStoreOptions {
 
 /** Optional durable boundary for the in-memory store. */
 export interface SocialTaskPersistence {
-  load(): Promise<SocialTaskState[]>;
-  save(tasks: readonly SocialTaskState[]): Promise<void>;
+  load(): Promise<TaskRecord[]>;
+  save(tasks: readonly TaskRecord[]): Promise<void>;
 }
 
-const SOCIAL_TASK_STATUSES: ReadonlySet<SocialTaskStatus> = new Set([
+const SOCIAL_TASK_STATUSES: ReadonlySet<TaskStatus> = new Set([
   'accepted',
   'running',
   'completed',
@@ -99,16 +56,10 @@ const SOCIAL_TASK_STATUSES: ReadonlySet<SocialTaskStatus> = new Set([
   'cancelled',
 ]);
 
-const TERMINAL_STATUSES: ReadonlySet<SocialTaskStatus> = new Set([
-  'completed',
-  'partial',
-  'failed',
-  'cancelled',
-]);
-
-const ALLOWED_TRANSITIONS: Readonly<Record<SocialTaskStatus, ReadonlySet<SocialTaskStatus>>> = {
+const ALLOWED_TRANSITIONS: Readonly<Record<TaskStatus, ReadonlySet<TaskStatus>>> = {
   accepted: new Set(['running', 'failed', 'cancelled']),
   running: new Set(['completed', 'partial', 'failed', 'cancelled']),
+  paused: new Set(['accepted', 'running', 'failed', 'cancelled']),
   completed: new Set(),
   partial: new Set(),
   failed: new Set(),
@@ -120,10 +71,6 @@ export const SOCIAL_TASK_DEFAULT_MAX_ERRORS = 50;
 export const SOCIAL_TASK_DEFAULT_MAX_WARNINGS = 50;
 export const SOCIAL_TASK_DEFAULT_MAX_DETAIL_URLS = 30;
 export const SOCIAL_TASK_DEFAULT_MAX_TASKS = 100;
-
-export function isSocialTaskTerminal(status: SocialTaskStatus): boolean {
-  return TERMINAL_STATUSES.has(status);
-}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -150,39 +97,8 @@ function uniqueStrings(values: readonly string[]): string[] {
   return unique;
 }
 
-function zeroProgress(): SocialTaskProgress {
-  return { posts: 0, comments: 0, pages: 0, batches: 0, details: 0 };
-}
-
 function maxCount(left: number, right: number): number {
   return Math.max(left, right);
-}
-
-export interface SocialTaskBatchInput {
-  batchId: string;
-  batchIndex: number;
-  records: number;
-  comments: number;
-  done?: boolean;
-  warnings?: readonly string[];
-  /** Search-result URLs carried by this batch, in record order. */
-  postUrls?: readonly string[];
-}
-
-export interface SocialTaskMutation {
-  state: SocialTaskState | undefined;
-  changed: boolean;
-}
-
-/** Thrown when the task store is full of non-terminal tasks. */
-export class SocialTaskCapacityError extends Error {
-  readonly maxTasks: number;
-
-  constructor(maxTasks: number) {
-    super(`social task store is full (${maxTasks} tasks)`);
-    this.name = 'SocialTaskCapacityError';
-    this.maxTasks = maxTasks;
-  }
 }
 
 /**
@@ -193,7 +109,7 @@ export class SocialTaskCapacityError extends Error {
  * boundary receives serialized snapshots after every mutation and can be
  * flushed explicitly; a failed write never fails a task transition.
  */
-export class SocialTaskStore {
+export class SocialTaskStore implements TaskStateStorePort {
   private readonly now: () => string;
   private readonly persistence: SocialTaskPersistence | undefined;
   private readonly maxBatchIds: number;
@@ -201,7 +117,7 @@ export class SocialTaskStore {
   private readonly maxWarnings: number;
   private readonly maxDetailUrls: number;
   private readonly maxTasks: number;
-  private readonly tasks = new Map<string, SocialTaskState>();
+  private readonly tasks = new Map<string, TaskRecord>();
   private persistenceQueue: Promise<void> = Promise.resolve();
 
   constructor(options: SocialTaskStoreOptions = {}) {
@@ -215,12 +131,12 @@ export class SocialTaskStore {
   }
 
   /** Loads persisted tasks; invalid entries are skipped instead of trusted. */
-  async restore(): Promise<SocialTaskState[]> {
+  async restore(): Promise<TaskRecord[]> {
     if (this.persistence === undefined) {
       return this.list();
     }
 
-    let stored: SocialTaskState[];
+    let stored: TaskRecord[];
     try {
       stored = await this.persistence.load();
     } catch {
@@ -236,7 +152,7 @@ export class SocialTaskStore {
     return this.list();
   }
 
-  get(taskId: string): SocialTaskState | undefined {
+  get(taskId: string): TaskRecord | undefined {
     return this.tasks.get(taskId);
   }
 
@@ -244,12 +160,12 @@ export class SocialTaskStore {
     return this.tasks.has(taskId);
   }
 
-  list(): SocialTaskState[] {
+  list(): TaskRecord[] {
     return [...this.tasks.values()];
   }
 
   /** Inserts a validated task; an existing id is never reset. */
-  create(task: SocialCaptureTask): SocialTaskState {
+  create(task: SocialCaptureTask): TaskRecord {
     const existing = this.tasks.get(task.taskId);
     if (existing !== undefined) {
       return existing;
@@ -259,24 +175,18 @@ export class SocialTaskStore {
     if (this.tasks.size >= this.maxTasks) {
       // Every slot is still running: reject instead of silently evicting work
       // that still owns tabs, batches and a desktop run.
-      throw new SocialTaskCapacityError(this.maxTasks);
+      throw new TaskCapacityError(this.maxTasks);
     }
     const timestamp = this.now();
-    const state: SocialTaskState = {
+    const state: TaskRecord = {
+      ...taskDefaults(),
       taskId: task.taskId,
-      task,
+      kind: 'social',
+      socialTask: task,
       platform: task.platform,
       status: 'accepted',
       createdAt: timestamp,
       updatedAt: timestamp,
-      progress: zeroProgress(),
-      batchIds: [],
-      detailUrls: [],
-      searchComplete: false,
-      detailsPlanned: 0,
-      doneReceived: false,
-      errors: [],
-      warnings: [],
     };
     this.tasks.set(state.taskId, state);
     this.queuePersist();
@@ -286,9 +196,9 @@ export class SocialTaskStore {
   /** Applies an allowed lifecycle transition. Terminal states never change. */
   transition(
     taskId: string,
-    status: SocialTaskStatus,
-    patch: Partial<Omit<SocialTaskState, 'taskId' | 'status' | 'task' | 'platform'>> = {},
-  ): SocialTaskMutation {
+    status: TaskStatus,
+    patch: Partial<Omit<TaskRecord, 'taskId' | 'status' | 'socialTask' | 'platform'>> = {},
+  ): TaskMutation {
     return this.mutate(taskId, (current) => {
       if (current.status === status) {
         return null;
@@ -304,7 +214,7 @@ export class SocialTaskStore {
         taskId,
         status,
         updatedAt: timestamp,
-        ...(isSocialTaskTerminal(status) ? { completedAt: timestamp } : {}),
+        ...(isTaskTerminal(status) ? { completedAt: timestamp } : {}),
       };
     });
   }
@@ -313,8 +223,8 @@ export class SocialTaskStore {
   finish(
     taskId: string,
     status: 'completed' | 'partial' | 'failed' | 'cancelled',
-    patch: Partial<Omit<SocialTaskState, 'taskId' | 'status' | 'task' | 'platform'>> = {},
-  ): SocialTaskMutation {
+    patch: Partial<Omit<TaskRecord, 'taskId' | 'status' | 'socialTask' | 'platform'>> = {},
+  ): TaskMutation {
     return this.transition(taskId, status, patch);
   }
 
@@ -323,10 +233,7 @@ export class SocialTaskStore {
    * untouched; the returned `changed` flag distinguishes that from a no-op
    * write of the same content.
    */
-  mutate(
-    taskId: string,
-    mutator: (current: SocialTaskState) => SocialTaskState | null,
-  ): SocialTaskMutation {
+  mutate(taskId: string, mutator: (current: TaskRecord) => TaskRecord | null): TaskMutation {
     const current = this.tasks.get(taskId);
     if (current === undefined) {
       return { state: undefined, changed: false };
@@ -351,11 +258,11 @@ export class SocialTaskStore {
    */
   recordBatch(
     taskId: string,
-    input: SocialTaskBatchInput,
-  ): { state: SocialTaskState | undefined; added: boolean } {
+    input: TaskBatchInput,
+  ): { state: TaskRecord | undefined; added: boolean } {
     let added = false;
     const mutation = this.mutate(taskId, (current) => {
-      if (isSocialTaskTerminal(current.status) || current.batchIds.includes(input.batchId)) {
+      if (isTaskTerminal(current.status) || current.batchIds.includes(input.batchId)) {
         return null;
       }
 
@@ -367,15 +274,18 @@ export class SocialTaskStore {
         (url) => typeof url === 'string' && url.length > 0,
       );
       const timestamp = this.now();
+      const posts = current.progress.posts + Math.max(0, input.records);
+      const comments = current.progress.comments + Math.max(0, input.comments);
       return {
         ...current,
         progress: {
-          posts: current.progress.posts + Math.max(0, input.records),
-          comments: current.progress.comments + Math.max(0, input.comments),
+          posts,
+          comments,
           pages: Math.max(current.progress.pages, Math.max(0, input.batchIndex) + 1),
           batches: current.progress.batches + 1,
           details: current.progress.details,
         },
+        recordsCollected: posts + comments,
         batchIds: pushBounded(current.batchIds, input.batchId, this.maxBatchIds),
         detailUrls: this.appendDetailUrls(current.detailUrls, postUrls),
         warnings: this.appendWarnings(current.warnings, warnings),
@@ -388,9 +298,9 @@ export class SocialTaskStore {
   }
 
   /** Marks the search phase complete without changing counters twice. */
-  markSearchComplete(taskId: string): SocialTaskMutation {
+  markSearchComplete(taskId: string): TaskMutation {
     return this.mutate(taskId, (current) => {
-      if (current.searchComplete || isSocialTaskTerminal(current.status)) {
+      if (current.searchComplete || isTaskTerminal(current.status)) {
         return null;
       }
       return { ...current, searchComplete: true, updatedAt: this.now() };
@@ -398,9 +308,9 @@ export class SocialTaskStore {
   }
 
   /** Records how many detail pages the dispatcher plans to visit. */
-  planDetails(taskId: string, planned: number): SocialTaskMutation {
+  planDetails(taskId: string, planned: number): TaskMutation {
     return this.mutate(taskId, (current) => {
-      if (isSocialTaskTerminal(current.status)) {
+      if (isTaskTerminal(current.status)) {
         return null;
       }
       const detailsPlanned = Math.max(0, Math.trunc(planned));
@@ -412,9 +322,9 @@ export class SocialTaskStore {
   }
 
   /** Counts one finished detail page, success or failure. */
-  recordDetail(taskId: string): SocialTaskMutation {
+  recordDetail(taskId: string): TaskMutation {
     return this.mutate(taskId, (current) => {
-      if (isSocialTaskTerminal(current.status)) {
+      if (isTaskTerminal(current.status)) {
         return null;
       }
       return {
@@ -432,9 +342,9 @@ export class SocialTaskStore {
   }
 
   /** Adds unique search-result URLs, oldest first, bounded. */
-  addDetailUrls(taskId: string, urls: readonly string[]): SocialTaskMutation {
+  addDetailUrls(taskId: string, urls: readonly string[]): TaskMutation {
     return this.mutate(taskId, (current) => {
-      if (isSocialTaskTerminal(current.status)) {
+      if (isTaskTerminal(current.status)) {
         return null;
       }
       const next = this.appendDetailUrls(current.detailUrls, urls);
@@ -446,9 +356,9 @@ export class SocialTaskStore {
   }
 
   /** Marks the whole task done (a done batch or a completed content status). */
-  markDone(taskId: string): SocialTaskMutation {
+  markDone(taskId: string): TaskMutation {
     return this.mutate(taskId, (current) => {
-      if (current.doneReceived || isSocialTaskTerminal(current.status)) {
+      if (current.doneReceived || isTaskTerminal(current.status)) {
         return null;
       }
       return { ...current, doneReceived: true, updatedAt: this.now() };
@@ -464,13 +374,13 @@ export class SocialTaskStore {
    */
   mergeProgress(
     taskId: string,
-    progress: Partial<Pick<SocialTaskProgress, 'posts' | 'comments' | 'pages'>>,
-  ): SocialTaskMutation {
+    progress: Partial<Pick<TaskProgress, 'posts' | 'comments' | 'pages'>>,
+  ): TaskMutation {
     return this.mutate(taskId, (current) => {
-      if (isSocialTaskTerminal(current.status)) {
+      if (isTaskTerminal(current.status)) {
         return null;
       }
-      const next: SocialTaskProgress = {
+      const next: TaskProgress = {
         ...current.progress,
         pages: maxCount(current.progress.pages, progress.pages ?? current.progress.pages),
       };
@@ -481,12 +391,12 @@ export class SocialTaskStore {
     });
   }
 
-  addError(taskId: string, error: { code: string; message: string }): SocialTaskMutation {
+  addError(taskId: string, error: { code: string; message: string }): TaskMutation {
     return this.mutate(taskId, (current) => {
-      if (isSocialTaskTerminal(current.status)) {
+      if (isTaskTerminal(current.status)) {
         return null;
       }
-      const entry: SocialTaskError = {
+      const entry: TaskDiagnostic = {
         code: boundedString(error.code, 64),
         message: boundedString(error.message, 500),
         at: this.now(),
@@ -499,9 +409,9 @@ export class SocialTaskStore {
     });
   }
 
-  addWarning(taskId: string, warning: string): SocialTaskMutation {
+  addWarning(taskId: string, warning: string): TaskMutation {
     return this.mutate(taskId, (current) => {
-      if (isSocialTaskTerminal(current.status)) {
+      if (isTaskTerminal(current.status)) {
         return null;
       }
       return {
@@ -548,9 +458,9 @@ export class SocialTaskStore {
       return;
     }
 
-    let oldest: SocialTaskState | undefined;
+    let oldest: TaskRecord | undefined;
     for (const state of this.tasks.values()) {
-      if (!isSocialTaskTerminal(state.status)) {
+      if (!isTaskTerminal(state.status)) {
         continue;
       }
       if (oldest === undefined || state.updatedAt < oldest.updatedAt) {
@@ -574,17 +484,17 @@ export class SocialTaskStore {
       .catch(() => undefined);
   }
 
-  private normalizePersisted(value: unknown): SocialTaskState | undefined {
+  private normalizePersisted(value: unknown): TaskRecord | undefined {
     if (!isRecord(value)) {
       return undefined;
     }
 
-    const parsedTask = SocialCaptureTaskSchema.safeParse(value['task']);
+    const parsedTask = SocialCaptureTaskSchema.safeParse(value['socialTask'] ?? value['task']);
     const status = value['status'];
     if (!parsedTask.success || typeof status !== 'string') {
       return undefined;
     }
-    if (!SOCIAL_TASK_STATUSES.has(status as SocialTaskStatus)) {
+    if (!SOCIAL_TASK_STATUSES.has(status as TaskStatus)) {
       return undefined;
     }
     const task = parsedTask.data;
@@ -594,7 +504,7 @@ export class SocialTaskStore {
 
     const progress = isRecord(value['progress']) ? value['progress'] : {};
     const errors = Array.isArray(value['errors'])
-      ? value['errors'].flatMap((entry): SocialTaskError[] => {
+      ? value['errors'].flatMap((entry): TaskDiagnostic[] => {
           if (!isRecord(entry)) {
             return [];
           }
@@ -627,13 +537,19 @@ export class SocialTaskStore {
     const updatedAt = typeof value['updatedAt'] === 'string' ? value['updatedAt'] : createdAt;
     const completedAt = typeof value['completedAt'] === 'string' ? value['completedAt'] : undefined;
 
+    const posts = typeof progress['posts'] === 'number' ? progress['posts'] : 0;
+    const comments = typeof progress['comments'] === 'number' ? progress['comments'] : 0;
+
     return {
+      ...taskDefaults(),
       taskId: task.taskId,
-      task,
+      kind: 'social',
+      socialTask: task,
       platform: task.platform,
-      status: status as SocialTaskStatus,
+      status: status as TaskStatus,
       createdAt,
       updatedAt,
+      recordsCollected: posts + comments,
       ...(completedAt === undefined ? {} : { completedAt }),
       progress: {
         posts: typeof progress['posts'] === 'number' ? progress['posts'] : 0,

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { taskDefaults } from './model.ts';
 
 import type { TaskRecord } from '../../host/storage/db.ts';
 import { TaskStore } from '../../host/storage/task-store.ts';
@@ -8,6 +9,7 @@ const NOW = '2026-12-07T00:00:00.000Z';
 
 function task(taskId: string, updatedAt: string): TaskRecord {
   return {
+    ...taskDefaults(),
     taskId,
     status: 'accepted',
     platform: 'etsy',
@@ -37,6 +39,7 @@ beforeEach(async () => {
 describe('Scheduler', () => {
   it('never claims a quick add task', async () => {
     await store.put({
+      ...taskDefaults(),
       taskId: 'quick:1',
       kind: 'quick',
       status: 'accepted',
@@ -84,6 +87,7 @@ describe('Scheduler', () => {
 
   it('starts a queued product task before an older review task', async () => {
     await store.put({
+      ...taskDefaults(),
       ...task('review', '2026-12-07T00:00:00.000Z'),
       action: 'reviews',
     });
