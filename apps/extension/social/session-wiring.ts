@@ -10,7 +10,7 @@ import {
 } from '@product-scout/contracts';
 import { newId } from '@product-scout/shared';
 
-import { CONTENT_PING_MESSAGE } from '../task-engine/tab-manager.ts';
+import { CONTENT_PING_MESSAGE } from '../execution/tab-manager.ts';
 import {
   parseSocialCaptureArm,
   type SocialCaptureArmState,

@@ -195,6 +195,6 @@ export class Scheduler {
   /** Number of tasks waiting behind the active one. */
   async queuedCount(): Promise<number> {
     const accepted = await this.store.listByStatus('accepted');
-    return accepted.length;
+    return accepted.filter((task) => task.kind !== 'quick' && task.kind !== 'session').length;
   }
 }

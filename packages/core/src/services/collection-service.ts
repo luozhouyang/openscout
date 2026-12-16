@@ -6,6 +6,7 @@ import type {
   CollectionEvent,
   CollectionFailure,
   JsonObject,
+  QuickCaptureRequest,
   QuickCollectPayload,
   ResearchTask,
   ResearchTaskInput,
@@ -35,7 +36,7 @@ import {
   ListingRepository,
   MatchRepository,
   ObservationRepository,
-  ResearchTaskEventRepository,
+  TaskJobEventRepository,
   SellerRepository,
   reviews,
   type DatabaseHandle,
@@ -210,8 +211,8 @@ export interface CollectionServiceOptions {
   database: DatabaseHandle;
   /** Defaults to a `SqliteResearchTaskStore` over `database`. */
   taskStore?: ResearchTaskStore;
-  /** Defaults to a `ResearchTaskEventRepository` over `database`. */
-  taskEvents?: ResearchTaskEventRepository;
+  /** Defaults to a `TaskJobEventRepository` over `database`. */
+  taskEvents?: TaskJobEventRepository;
   /** Defaults to a reporter wired to the store/event repository above. */
   reporter?: CollectionTaskReporter;
   events?: EventBus;
@@ -646,7 +647,7 @@ export class CollectionService {
     this.now = options.now ?? (() => new Date());
     this.createId = options.createId ?? newId;
     this.chunks = new CollectionChunkRepository(options.database.db);
-    const taskEvents = options.taskEvents ?? new ResearchTaskEventRepository(options.database.db);
+    const taskEvents = options.taskEvents ?? new TaskJobEventRepository(options.database.db);
     this.reporter =
       options.reporter ??
       new CollectionTaskReporter({
@@ -944,7 +945,7 @@ export class CollectionService {
           // task state machine has no such edge for steps.
           this.database.sqlite
             .prepare(
-              `UPDATE research_task_steps
+              `UPDATE task_job_steps
                   SET status = 'pending',
                       started_at = NULL,
                       completed_at = NULL,
@@ -1284,11 +1285,11 @@ export class CollectionService {
     if (TERMINAL_STATUSES.has(task.status)) {
       this.database.sqlite
         .prepare(
-          `UPDATE research_tasks
+          `UPDATE task_jobs
               SET status = 'running',
                   completed_at = NULL,
                   started_at = COALESCE(started_at, ?)
-            WHERE id = ?`,
+            WHERE id = ? AND kind = 'research.collection'`,
         )
         .run(now, taskId);
     }
@@ -1297,7 +1298,7 @@ export class CollectionService {
 
     this.database.sqlite
       .prepare(
-        `UPDATE research_task_steps
+        `UPDATE task_job_steps
             SET status = 'pending',
                 started_at = NULL,
                 completed_at = NULL,
@@ -1416,11 +1417,11 @@ export class CollectionService {
     if (task.status === 'failed' || task.status === 'partial') {
       this.database.sqlite
         .prepare(
-          `UPDATE research_tasks
+          `UPDATE task_jobs
               SET status = 'running',
                   completed_at = NULL,
                   started_at = COALESCE(started_at, ?)
-            WHERE id = ?`,
+            WHERE id = ? AND kind = 'research.collection'`,
         )
         .run(now, taskId);
     }
@@ -1441,7 +1442,7 @@ export class CollectionService {
     for (const step of dispatchSteps) {
       this.database.sqlite
         .prepare(
-          `UPDATE research_task_steps
+          `UPDATE task_job_steps
               SET status = 'pending',
                   started_at = NULL,
                   completed_at = NULL,
@@ -1504,6 +1505,97 @@ export class CollectionService {
   }
 
   /**
+   * Schedules a lightweight Quick Add capture request as a deterministic
+   * research task. The task id is the request's `quickId`, so replayed
+   * requests address the same `task_jobs` row. Deliveries share the Quick Add
+   * serialization queue so concurrent requests for the same id cannot race.
+   */
+  async scheduleQuickAdd(request: QuickCaptureRequest): Promise<QuickCollectOutcome> {
+    return this.serializeQuickIngest(() => this.scheduleQuickAddSerialized(request));
+  }
+
+  private async scheduleQuickAddSerialized(
+    request: QuickCaptureRequest,
+  ): Promise<QuickCollectOutcome> {
+    const taskId = request.quickId;
+    const existing = this.taskStore.getTask(taskId);
+
+    if (existing !== undefined) {
+      if (existing.status === 'completed' || existing.status === 'partial') {
+        return { status: 'already_completed', taskId };
+      }
+      if (existing.status === 'failed' || existing.status === 'cancelled') {
+        return {
+          status: 'rejected',
+          taskId,
+          message: this.quickRejectionMessage(taskId, existing.status),
+        };
+      }
+      this.requireCollectionTransport();
+      this.ensureQuickSteps(taskId, request.platform);
+      await this.start(taskId);
+      return { status: 'accepted', taskId };
+    }
+
+    this.requireCollectionTransport();
+    this.createScheduledQuickTask(request);
+    await this.start(taskId);
+    return { status: 'accepted', taskId };
+  }
+
+  private requireCollectionTransport(): CollectionTransport {
+    if (this.transport === undefined) {
+      throw new AppError(
+        'NOT_IMPLEMENTED',
+        'Collection transport is not configured; connect the browser extension channel',
+      );
+    }
+    return this.transport;
+  }
+
+  private createScheduledQuickTask(request: QuickCaptureRequest): void {
+    const taskId = request.quickId;
+    const createdAt = this.timestamp();
+    const name = request.title ?? request.url;
+    const platforms = [request.platform];
+    const task = this.taskStore.createTaskWithSteps(
+      {
+        id: taskId,
+        name,
+        status: 'pending',
+        input: {
+          goal: name,
+          platforms,
+          mode: 'link',
+          url: request.url,
+        },
+        platforms,
+        progress: 0,
+        createdAt,
+      },
+      [
+        {
+          id: this.createId(),
+          taskId,
+          name: `${COLLECT_STEP_PREFIX}${request.platform}`,
+          createdAt,
+        },
+        { id: this.createId(), taskId, name: NORMALIZE_STEP, createdAt },
+        { id: this.createId(), taskId, name: PERSIST_STEP, createdAt },
+      ],
+    );
+    this.reporter.append(taskId, {
+      at: createdAt,
+      level: 'info',
+      type: 'created',
+      message: 'Task created',
+      stage: 'created',
+      data: { platforms },
+    });
+    this.emitTaskUpdated(task);
+  }
+
+  /**
    * Turns a Quick Add delivery into a deterministic research task.
    *
    * The research task id is the payload's `quickId`, so a replayed delivery
@@ -1544,7 +1636,7 @@ export class CollectionService {
         });
         this.emitTaskUpdated(promoted);
       }
-      this.ensureQuickSteps(payload);
+      this.ensureQuickSteps(taskId, payload.platform);
     } else {
       this.createQuickTask(payload);
     }
@@ -1707,10 +1799,9 @@ export class CollectionService {
     }
   }
 
-  private ensureQuickSteps(payload: QuickCollectPayload): void {
-    const taskId = payload.quickId;
+  private ensureQuickSteps(taskId: string, platform: string): void {
     const existing = new Set(this.taskStore.listSteps(taskId).map((step) => step.name));
-    const required = [`${COLLECT_STEP_PREFIX}${payload.platform}`, NORMALIZE_STEP, PERSIST_STEP];
+    const required = [`${COLLECT_STEP_PREFIX}${platform}`, NORMALIZE_STEP, PERSIST_STEP];
     for (const name of required) {
       if (!existing.has(name)) {
         this.taskStore.createStep({ id: this.createId(), taskId, name });
@@ -3108,12 +3199,12 @@ export class CollectionService {
 
   private findStepById(stepId: string): ResearchTaskStep | undefined {
     const row = this.database.sqlite
-      .prepare('SELECT task_id FROM research_task_steps WHERE id = ? LIMIT 1')
-      .get(stepId) as { task_id: string } | undefined;
+      .prepare('SELECT job_id FROM task_job_steps WHERE id = ? LIMIT 1')
+      .get(stepId) as { job_id: string } | undefined;
     if (row === undefined) {
       return undefined;
     }
-    return this.taskStore.listSteps(row.task_id).find((step) => step.id === stepId);
+    return this.taskStore.listSteps(row.job_id).find((step) => step.id === stepId);
   }
 
   private async sendPauseForExtensionTask(
@@ -3614,7 +3705,7 @@ export class CollectionService {
    */
   private resetRetryableStepsForResume(taskId: string): void {
     const update = this.database.sqlite.prepare(
-      `UPDATE research_task_steps
+      `UPDATE task_job_steps
           SET status = 'pending',
               started_at = NULL,
               completed_at = NULL,
@@ -3648,7 +3739,7 @@ export class CollectionService {
   private clearStepFailureFields(stepId: string): void {
     this.database.sqlite
       .prepare(
-        `UPDATE research_task_steps
+        `UPDATE task_job_steps
             SET error = NULL,
                 error_code = NULL,
                 failure_json = NULL,

@@ -1182,6 +1182,7 @@ export class EtsyAdapter implements PlatformAdapter {
         url,
         searchPosition: index + 1,
         searchResultType: isSponsoredSearchCard(card) ? 'sponsored' : 'unknown',
+        rankKind: 'search_position',
         ...(price === undefined ? {} : { price }),
         ...(rating === undefined ? {} : { rating }),
         ...(reviewCount === undefined ? {} : { reviewCount }),

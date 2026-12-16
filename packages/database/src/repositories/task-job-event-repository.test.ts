@@ -117,9 +117,7 @@ describe('TaskJobEventRepository', () => {
     expect(task?.attemptCount).toBe(2);
 
     const runtimeColumns = handle.sqlite
-      .prepare(
-        'SELECT lease_owner, lease_expires_at, heartbeat_at FROM task_jobs WHERE id = ?',
-      )
+      .prepare('SELECT lease_owner, lease_expires_at, heartbeat_at FROM task_jobs WHERE id = ?')
       .get('task-runtime') as {
       lease_owner: string | null;
       lease_expires_at: string | null;

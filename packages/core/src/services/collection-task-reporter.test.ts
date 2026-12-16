@@ -1,5 +1,5 @@
 import type { CollectionFailure, ResearchTaskInput } from '@product-scout/contracts';
-import { ResearchTaskEventRepository, type DatabaseHandle } from '@product-scout/database';
+import { TaskJobEventRepository, type DatabaseHandle } from '@product-scout/database';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createTestDatabase } from '../../../../tests/fixtures/database/seed.ts';
@@ -30,14 +30,14 @@ function failure(overrides: Partial<CollectionFailure> = {}): CollectionFailure 
 
 let handle: DatabaseHandle;
 let tasks: SqliteResearchTaskStore;
-let taskEvents: ResearchTaskEventRepository;
+let taskEvents: TaskJobEventRepository;
 let events: EventBus;
 let reporter: CollectionTaskReporter;
 
 beforeEach(() => {
   handle = createTestDatabase();
   tasks = new SqliteResearchTaskStore(handle.db);
-  taskEvents = new ResearchTaskEventRepository(handle.db);
+  taskEvents = new TaskJobEventRepository(handle.db);
   events = new EventBus();
   reporter = new CollectionTaskReporter({
     tasks,

@@ -1,100 +1,57 @@
-import type { QuickCollectPayload } from '@product-scout/contracts';
-import { beforeEach, expect, it, vi } from 'vitest';
+import { QuickCaptureRequestSchema, type QuickCaptureRequest } from '@product-scout/contracts';
+import { beforeEach, expect, it } from 'vitest';
 
-import type { ExtractionOutcome } from '../extractors/extraction-runtime';
 import type { TaskRecord } from '../storage/db';
-import { ResultStore } from '../storage/result-store';
 import { TaskStore } from '../storage/task-store';
-import { buildQuickCollectPayload } from './payload.ts';
 import { QuickAddService } from './quick-add.ts';
 
 const NOW = '2026-12-09T00:00:00.000Z';
 const QUICK_ID = 'quick:9f4c1a2b-3d4e-4f50-8a9b-0c1d2e3f4a5b';
 
-function record() {
-  return {
-    platform: 'etsy',
-    externalId: '123',
-    title: 'Wall art',
-    url: 'https://www.etsy.com/listing/123',
-    images: [],
-  };
-}
-
-function outcome(): ExtractionOutcome {
-  return {
-    ok: true as const,
-    page: {
-      platform: 'etsy',
-      url: 'https://www.etsy.com/listing/123',
-      pageType: 'listing',
-      detectedAt: NOW,
-    },
-    action: 'listing_detail' as const,
-    pageUrl: 'https://www.etsy.com/listing/123?ref=share',
-    durationMs: 10,
-    result: {
-      data: [record()],
-      sourceUrl: 'https://www.etsy.com/listing/123?ref=share',
-      extractedAt: NOW,
-      completeness: 0.9,
-      warnings: [],
-    },
-  } as unknown as ExtractionOutcome;
-}
-
 function quickId(index: number): string {
   return `quick:9f4c1a2b-3d4e-4f50-8a9b-${String(index).padStart(12, '0')}`;
 }
 
-function payloadFor(index: number) {
-  return buildQuickCollectPayload({
+function requestFor(index: number): QuickCaptureRequest {
+  return QuickCaptureRequestSchema.parse({
     quickId: quickId(index),
-    target: { platform: 'etsy', url: 'https://www.etsy.com/listing/123', externalId: '123' },
-    action: 'listing_detail',
-    targetKind: 'listing',
+    platform: 'etsy',
+    url: 'https://www.etsy.com/listing/123',
     pageUrl: 'https://www.etsy.com/listing/123',
-    records: [record()],
-    extractedAt: NOW,
-    warnings: [],
-    completeness: 0.9,
+    targetKind: 'listing',
   });
 }
 
 let store: TaskStore;
-let results: ResultStore;
 
 beforeEach(async () => {
   store = await TaskStore.open('quick-add-test');
-  results = await ResultStore.open('quick-add-test');
   await store.clear();
 });
 
-async function seedUnsynced(count: number, withPayload = false): Promise<void> {
+async function seedUnsynced(count: number, withRequest = false): Promise<void> {
   for (let index = 0; index < count; index += 1) {
     const createdAt = new Date(Date.UTC(2026, 10, 1, 0, 0, index)).toISOString();
     const task: TaskRecord = {
       taskId: quickId(index),
       kind: 'quick',
-      status: 'completed',
+      status: 'accepted',
       recordsCollected: 0,
       createdAt,
       updatedAt: createdAt,
-      ...(withPayload ? { quickPayload: payloadFor(index) } : {}),
+      ...(withRequest ? { quickRequest: requestFor(index) } : {}),
     };
     await store.put(task);
   }
 }
 
 function service(overrides: Partial<ConstructorParameters<typeof QuickAddService>[0]> = {}) {
-  const sent: QuickCollectPayload[] = [];
+  const sent: QuickCaptureRequest[] = [];
   const toasts: string[] = [];
   const instance = new QuickAddService({
     store,
-    results,
-    send: (payload) => sent.push(payload),
+    send: (request) => sent.push(request),
     capability: () => ({ featuresSeen: true, features: ['collect.quick'] }),
-    extract: async () => outcome(),
     toast: async (_tabId, message) => {
       toasts.push(message);
     },
@@ -105,50 +62,100 @@ function service(overrides: Partial<ConstructorParameters<typeof QuickAddService
   return { instance, sent, toasts };
 }
 
-it('persists before sending and reports a local save', async () => {
+it('persists a pending row before sending the desktop request', async () => {
   const { instance, sent, toasts } = service();
-  await instance.add({ tabId: 1, documentUrl: 'https://www.etsy.com/listing/123' });
+  await instance.add({
+    tabId: 1,
+    documentUrl: 'https://www.etsy.com/listing/123',
+    pageTitle: 'Wall art',
+  });
 
-  expect(sent).toHaveLength(1);
-  expect(toasts.at(-1)).toBe('已保存，正在同步');
+  expect(sent).toEqual([
+    {
+      quickId: QUICK_ID,
+      platform: 'etsy',
+      url: 'https://www.etsy.com/listing/123',
+      pageUrl: 'https://www.etsy.com/listing/123',
+      targetKind: 'listing',
+      title: 'Wall art',
+    },
+  ]);
+  expect(toasts.at(-1)).toBe('已提交桌面任务队列');
   const task = await store.get(QUICK_ID);
   expect(task).toMatchObject({
     kind: 'quick',
-    status: 'completed',
+    status: 'accepted',
     syncedAt: undefined,
     sourceTabId: 1,
+    recordsCollected: 0,
+    quickRequest: sent[0],
   });
-  expect(await results.listByTask(QUICK_ID)).toHaveLength(1);
+  expect(task?.quickPayload).toBeUndefined();
+});
+
+it('uses the cached card target and title on a search page', async () => {
+  const { instance, sent } = service();
+  await instance.add({
+    tabId: 1,
+    documentUrl: 'https://www.etsy.com/search?q=wall+art',
+    cached: {
+      url: 'https://www.etsy.com/listing/123?ref=share',
+      capturedAt: Date.now(),
+      title: 'Card title',
+    },
+    pageTitle: 'Search results',
+  });
+
+  expect(sent[0]).toMatchObject({
+    platform: 'etsy',
+    url: 'https://www.etsy.com/listing/123',
+    pageUrl: 'https://www.etsy.com/search?q=wall+art',
+    targetKind: 'card',
+    title: 'Card title',
+  });
+});
+
+it('resolves a right-clicked link target and trims the optional title', async () => {
+  const { instance, sent } = service();
+  await instance.add({
+    tabId: 1,
+    documentUrl: 'https://www.etsy.com/search?q=wall+art',
+    linkUrl: 'https://www.etsy.com/listing/123?ref=card',
+    pageTitle: '  Wall   art  ',
+  });
+
+  expect(sent[0]).toMatchObject({
+    url: 'https://www.etsy.com/listing/123',
+    targetKind: 'card',
+    title: 'Wall art',
+  });
+});
+
+it('does not send a request when the page URL is not a marketplace URL', async () => {
+  const { instance, sent, toasts } = service();
+  const tasksBefore = await store.count();
+
+  await instance.add({
+    tabId: 1,
+    documentUrl: 'https://example.com/page',
+    linkUrl: 'https://www.etsy.com/listing/123',
+  });
+
+  expect(sent).toHaveLength(0);
+  expect(await store.count()).toBe(tasksBefore);
+  expect(toasts.at(-1)).toBe('未识别到商品，请在商品卡片或详情页右键');
 });
 
 it('does not capture a quick add when the platform is disabled', async () => {
-  const extract = vi.fn(async () => outcome());
-  const isPlatformEnabled = vi.fn(async () => false);
-  const { instance, sent, toasts } = service({ extract, isPlatformEnabled });
+  const isPlatformEnabled = async () => false;
+  const { instance, sent, toasts } = service({ isPlatformEnabled });
   const tasksBefore = await store.count();
 
   await instance.add({ tabId: 1, documentUrl: 'https://www.etsy.com/listing/123' });
 
-  expect(isPlatformEnabled).toHaveBeenCalledWith('etsy');
-  expect(extract).not.toHaveBeenCalled();
   expect(sent).toHaveLength(0);
   expect(toasts.at(-1)).toBe('该平台未启用，请先在扩展面板中启用');
   expect(await store.count()).toBe(tasksBefore);
-  expect(await results.count()).toBe(0);
-});
-
-it('uses a listing-specific message when a detail extraction returns no record', async () => {
-  const { instance, sent, toasts } = service({
-    extract: async () => {
-      const base = outcome();
-      return { ...base, result: { ...base.result, data: [] } } as ExtractionOutcome;
-    },
-  });
-
-  await instance.add({ tabId: 1, documentUrl: 'https://www.etsy.com/listing/123' });
-
-  expect(toasts.at(-1)).toBe('未找到该商品详情，请刷新后重试');
-  expect(sent).toHaveLength(0);
 });
 
 it('does nothing when capability is unknown', async () => {
@@ -170,18 +177,15 @@ it('does nothing when the desktop is known incapable', async () => {
 });
 
 it('blocks new adds once 500 quick rows are unsynced', async () => {
-  await seedUnsynced(500);
-  const extract = vi.fn(async () => outcome());
-  const { instance, sent, toasts } = service({ extract });
+  await seedUnsynced(500, true);
+  const { instance, sent, toasts } = service();
   const tasksBefore = await store.count();
 
   await instance.add({ tabId: 1, documentUrl: 'https://www.etsy.com/listing/123' });
 
   expect(toasts.at(-1)).toBe('待同步记录过多，请先连接桌面应用');
   expect(sent).toHaveLength(0);
-  expect(extract).not.toHaveBeenCalled();
   expect(await store.count()).toBe(tasksBefore);
-  expect(await results.count()).toBe(0);
 });
 
 it('settles on an accepted ack and updates the toast', async () => {
@@ -244,12 +248,19 @@ it('clears a transient ack error when a later ack is accepted', async () => {
   expect(task?.ackMessage).toBeUndefined();
 });
 
-it('replays only unsynced quick payloads in batches', async () => {
+it('replays only unsynced quick requests in batches', async () => {
   const { instance, sent } = service();
   await instance.add({ tabId: 1, documentUrl: 'https://www.etsy.com/listing/123' });
   await instance.replay(20);
   expect(sent).toHaveLength(2);
   expect(sent[1]?.quickId).toBe(QUICK_ID);
+});
+
+it('skips legacy rows without a quick request during replay', async () => {
+  await seedUnsynced(1);
+  const { instance, sent } = service();
+  expect(await instance.replay(20)).toBe(0);
+  expect(sent).toHaveLength(0);
 });
 
 it('sends at most limit rows on replay', async () => {

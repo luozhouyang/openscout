@@ -1,4 +1,4 @@
-import type { CollectResultPayload } from '@product-scout/contracts';
+import type { CollectResultPayload, QuickCaptureRequest } from '@product-scout/contracts';
 import { QuickCollectPayloadSchema } from '@product-scout/contracts';
 import { runDataPipeline } from '@product-scout/data-engine';
 import {
@@ -10,7 +10,7 @@ import {
   ListingRepository,
   ProductLinkRepository,
   ProductRepository,
-  ResearchTaskEventRepository,
+  TaskJobEventRepository,
   SellerRepository,
   type DatabaseHandle,
 } from '@product-scout/database';
@@ -54,6 +54,18 @@ function payload(overrides: Partial<CollectResultPayload> = {}): CollectResultPa
 }
 
 const QUICK_ID = 'quick:9f4c1a2b-3d4e-4f50-8a9b-0c1d2e3f4a5b';
+
+function quickCaptureRequest(overrides: Partial<QuickCaptureRequest> = {}): QuickCaptureRequest {
+  return {
+    quickId: QUICK_ID,
+    platform: 'etsy',
+    url: 'https://www.etsy.com/listing/123',
+    pageUrl: 'https://www.etsy.com/listing/123',
+    targetKind: 'listing',
+    title: 'Wall art',
+    ...overrides,
+  };
+}
 
 function quickPayload(overrides: Record<string, unknown> = {}) {
   return QuickCollectPayloadSchema.parse({
@@ -207,7 +219,7 @@ describe('CollectionService', () => {
       service.createTask({ goal: 'wall art', platforms: ['walmart'] }),
     ).rejects.toMatchObject({ code: 'CONNECTOR_UNSUPPORTED' });
 
-    const count = handle.sqlite.prepare('SELECT COUNT(*) AS count FROM research_tasks').get() as {
+    const count = handle.sqlite.prepare('SELECT COUNT(*) AS count FROM task_jobs').get() as {
       count: number;
     };
     expect(count.count).toBe(0);
@@ -1067,7 +1079,7 @@ describe('CollectionService', () => {
       flaky.steps(task.id).find((candidate) => candidate.name === 'collect_marketplace:etsy'),
     ).toMatchObject({ status: 'retry_scheduled', errorCode: 'INGESTION_FAILED' });
 
-    const taskEvents = new ResearchTaskEventRepository(handle.db);
+    const taskEvents = new TaskJobEventRepository(handle.db);
     const timeline = taskEvents.listByTask(task.id);
     expect(timeline.map((event) => event.type)).toEqual(
       expect.arrayContaining(['ingestion_failed', 'retry_scheduled']),
@@ -1133,7 +1145,7 @@ describe('CollectionService', () => {
         .steps(task.id)
         .find((candidate) => candidate.name === 'collect_marketplace:etsy'),
     ).toMatchObject({ status: 'failed', errorCode: 'INGESTION_FAILED' });
-    const timeline = new ResearchTaskEventRepository(handle.db).listByTask(task.id);
+    const timeline = new TaskJobEventRepository(handle.db).listByTask(task.id);
     expect(timeline.filter((event) => event.type === 'ingestion_failed')).toHaveLength(5);
     expect(timeline.at(-1)).toMatchObject({
       type: 'failed',
@@ -1840,10 +1852,156 @@ describe('CollectionService', () => {
 
       expect(outcome.status).toBe('rejected');
       expect(service.getTask(QUICK_ID)).toBeUndefined();
-      const rows = handle.sqlite.prepare('SELECT COUNT(*) AS count FROM research_tasks').get() as {
+      const rows = handle.sqlite.prepare('SELECT COUNT(*) AS count FROM task_jobs').get() as {
         count: number;
       };
       expect(rows.count).toBe(0);
+    });
+  });
+
+  describe('scheduleQuickAdd', () => {
+    function createTransport() {
+      const dispatched: CollectionTransportRequest[] = [];
+      const dispatchTask = vi.fn(async (request: CollectionTransportRequest) => {
+        dispatched.push(request);
+        return {
+          taskId: request.taskId ?? 'ext',
+          attemptId: request.attemptId ?? 'attempt-1',
+          acceptedAt: NOW,
+        };
+      });
+      const sendTask = vi.fn(async () => ({ taskId: 'legacy', chunkCount: 0 }));
+      const scheduled = new CollectionService({
+        database: handle,
+        transport: { sendTask, dispatchTask },
+        now: () => new Date(NOW),
+        createId: createIds('quick-schedule'),
+      });
+      return { scheduled, dispatched, dispatchTask, sendTask };
+    }
+
+    it('stores a research task_jobs row with the link payload and dispatches listing_detail', async () => {
+      const { scheduled, dispatched, dispatchTask } = createTransport();
+      const request = quickCaptureRequest();
+
+      const outcome = await scheduled.scheduleQuickAdd(request);
+      await scheduled.whenIdle(QUICK_ID);
+
+      expect(outcome).toEqual({ status: 'accepted', taskId: QUICK_ID });
+      const row = handle.sqlite
+        .prepare('SELECT kind, name, payload_json FROM task_jobs WHERE id = ?')
+        .get(QUICK_ID) as { kind: string; name: string; payload_json: string } | undefined;
+      expect(row).toBeDefined();
+      expect(row?.kind).toBe('research.collection');
+      expect(row?.name).toBe('Wall art');
+      expect(JSON.parse(row?.payload_json ?? '{}')).toEqual({
+        input: {
+          goal: 'Wall art',
+          platforms: ['etsy'],
+          mode: 'link',
+          url: 'https://www.etsy.com/listing/123',
+        },
+        platforms: ['etsy'],
+      });
+      expect(scheduled.steps(QUICK_ID).map((step) => step.name)).toEqual([
+        'collect_marketplace:etsy',
+        'normalize',
+        'persist',
+      ]);
+      expect(dispatchTask).toHaveBeenCalledTimes(1);
+      expect(dispatched[0]).toMatchObject({
+        platform: 'etsy',
+        action: 'listing_detail',
+        url: 'https://www.etsy.com/listing/123',
+      });
+      expect(dispatched[0]?.query).toBeUndefined();
+    });
+
+    it('is idempotent for replayed requests while the task is still running', async () => {
+      const { scheduled, dispatchTask } = createTransport();
+      const request = quickCaptureRequest();
+
+      const first = await scheduled.scheduleQuickAdd(request);
+      await scheduled.whenIdle(QUICK_ID);
+      const second = await scheduled.scheduleQuickAdd(request);
+      await scheduled.whenIdle(QUICK_ID);
+
+      expect(first).toEqual({ status: 'accepted', taskId: QUICK_ID });
+      expect(second).toEqual({ status: 'accepted', taskId: QUICK_ID });
+      expect(dispatchTask).toHaveBeenCalledTimes(1);
+      const count = handle.sqlite
+        .prepare('SELECT COUNT(*) AS count FROM task_jobs WHERE id = ?')
+        .get(QUICK_ID) as { count: number };
+      expect(count.count).toBe(1);
+    });
+
+    it('returns already_completed when the quick task already succeeded', async () => {
+      const store = new SqliteResearchTaskStore(handle.db);
+      store.createTaskWithSteps(
+        {
+          id: QUICK_ID,
+          name: 'Wall art',
+          status: 'completed',
+          input: {
+            goal: 'Wall art',
+            platforms: ['etsy'],
+            mode: 'link',
+            url: 'https://www.etsy.com/listing/123',
+          },
+          platforms: ['etsy'],
+        },
+        [],
+      );
+      const { scheduled, dispatchTask } = createTransport();
+
+      await expect(scheduled.scheduleQuickAdd(quickCaptureRequest())).resolves.toEqual({
+        status: 'already_completed',
+        taskId: QUICK_ID,
+      });
+      expect(dispatchTask).not.toHaveBeenCalled();
+    });
+
+    it.each(['failed', 'cancelled'] as const)(
+      'rejects when the quick task already ended as %s',
+      async (status) => {
+        const store = new SqliteResearchTaskStore(handle.db);
+        store.createTaskWithSteps(
+          {
+            id: QUICK_ID,
+            name: 'Wall art',
+            status,
+            input: {
+              goal: 'Wall art',
+              platforms: ['etsy'],
+              mode: 'link',
+              url: 'https://www.etsy.com/listing/123',
+            },
+            platforms: ['etsy'],
+          },
+          [
+            {
+              id: 'failed-step',
+              taskId: QUICK_ID,
+              name: 'collect_marketplace:etsy',
+              error: 'listing unavailable',
+            },
+          ],
+        );
+        const { scheduled } = createTransport();
+
+        await expect(scheduled.scheduleQuickAdd(quickCaptureRequest())).resolves.toEqual({
+          status: 'rejected',
+          taskId: QUICK_ID,
+          message: 'listing unavailable',
+        });
+      },
+    );
+
+    it('requires a collection transport without creating a task', async () => {
+      await expect(service.scheduleQuickAdd(quickCaptureRequest())).rejects.toMatchObject({
+        code: 'NOT_IMPLEMENTED',
+      });
+      expect(service.getTask(QUICK_ID)).toBeUndefined();
     });
   });
 
@@ -2639,7 +2797,7 @@ describe('CollectionService', () => {
       status: 'retry_scheduled',
       lastFailure: { code: 'INGESTION_FAILED', kind: 'ingestion', attempt: 2 },
     });
-    const events = new ResearchTaskEventRepository(handle.db).listByTask(task.id);
+    const events = new TaskJobEventRepository(handle.db).listByTask(task.id);
     expect(events.filter((event) => event.type === 'ingestion_failed')).toHaveLength(2);
     expect(events.filter((event) => event.type === 'retry_scheduled')).toHaveLength(2);
     await failing.cancel(task.id);
@@ -2702,7 +2860,7 @@ describe('CollectionService', () => {
     await service.handleIngestionFailure(`${task.id}::etsy`, new Error('pipeline exploded'));
 
     expect(updates.at(-1)).toMatchObject({ id: task.id, status: 'paused' });
-    const timeline = new ResearchTaskEventRepository(handle.db).listByTask(task.id);
+    const timeline = new TaskJobEventRepository(handle.db).listByTask(task.id);
     expect(timeline.at(-1)).toMatchObject({
       type: 'ingestion_failed',
       code: 'INGESTION_FAILED',

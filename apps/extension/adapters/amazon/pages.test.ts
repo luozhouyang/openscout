@@ -403,6 +403,11 @@ describe('Amazon search extraction', () => {
       'sponsored',
       'unknown',
     ]);
+    expect(result.data.map((item) => item.rankKind)).toEqual([
+      'search_position',
+      'search_position',
+      'search_position',
+    ]);
     expect(result.nextUrl).toBe(
       'https://www.amazon.com/s?k=ceramic+mug&page=2&xpid=oiYs3NNbTtL7E&qid=1797090586&ref=sr_pg_1',
     );

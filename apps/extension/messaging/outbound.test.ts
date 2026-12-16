@@ -287,7 +287,43 @@ describe('OutboundMessenger', () => {
     expect(MessageEnvelopeSchema.safeParse(sent[0]).success).toBe(true);
   });
 
-  it('emits a collect.quick envelope with source extension and target desktop', () => {
+  it('emits a collect.quick.request envelope for desktop scheduling', () => {
+    const sent: MessageEnvelope[] = [];
+    const client = {
+      send: (envelope: MessageEnvelope) => {
+        sent.push(envelope);
+      },
+    } as unknown as ChannelClient;
+    const messenger = new OutboundMessenger(client, () => TIMESTAMP);
+
+    messenger.quickCaptureRequest({
+      quickId: 'quick:9f4c1a2b-3d4e-4f50-8a9b-0c1d2e3f4a5b',
+      platform: 'etsy',
+      url: 'https://www.etsy.com/listing/123',
+      pageUrl: 'https://www.etsy.com/listing/123',
+      targetKind: 'listing',
+      title: 'Wall art',
+    });
+
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({
+      type: 'collect.quick.request',
+      source: 'extension',
+      target: 'desktop',
+      correlationId: 'quick:9f4c1a2b-3d4e-4f50-8a9b-0c1d2e3f4a5b',
+      payload: {
+        quickId: 'quick:9f4c1a2b-3d4e-4f50-8a9b-0c1d2e3f4a5b',
+        platform: 'etsy',
+        url: 'https://www.etsy.com/listing/123',
+        pageUrl: 'https://www.etsy.com/listing/123',
+        targetKind: 'listing',
+        title: 'Wall art',
+      },
+    });
+    expect(MessageEnvelopeSchema.safeParse(sent[0]).success).toBe(true);
+  });
+
+  it('emits a legacy collect.quick envelope with source extension and target desktop', () => {
     const sent: MessageEnvelope[] = [];
     const client = {
       send: (envelope: MessageEnvelope) => {

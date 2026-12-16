@@ -157,6 +157,7 @@ export const ListingUrlSchema = MarketplaceUrlSchema.superRefine((value, ctx) =>
 export const QUICK_ADD_FEATURE = 'collect.quick';
 export const QUICK_COLLECT_ENVELOPE_TYPE = 'collect.quick';
 export const QUICK_COLLECT_ACK_ENVELOPE_TYPE = 'collect.quick.ack';
+export const QUICK_CAPTURE_REQUEST_ENVELOPE_TYPE = 'collect.quick.request';
 
 const BLOCKED_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
@@ -242,13 +243,26 @@ export const QuickRecordSchema = z
     }
   });
 
+const QuickIdSchema = z
+  .string()
+  .regex(
+    /^quick:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u,
+    'Expected quick:<uuid>',
+  );
+
+export const QuickCaptureRequestSchema = z.object({
+  quickId: QuickIdSchema,
+  platform: CollectPlatformSchema,
+  url: ListingUrlSchema,
+  pageUrl: MarketplaceUrlSchema,
+  targetKind: z.enum(['listing', 'card']),
+  title: z.string().max(500).optional(),
+});
+
+export type QuickCaptureRequest = z.infer<typeof QuickCaptureRequestSchema>;
+
 export const QuickCollectPayloadSchema = z.object({
-  quickId: z
-    .string()
-    .regex(
-      /^quick:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u,
-      'Expected quick:<uuid>',
-    ),
+  quickId: QuickIdSchema,
   platform: CollectPlatformSchema,
   action: z.enum(['listing_detail', 'search']),
   targetKind: z.enum(['listing', 'card']),

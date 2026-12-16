@@ -10,7 +10,7 @@ import {
 import { describe, expect, it, vi } from 'vitest';
 
 import { SocialCaptureQueue } from '../messaging/social-capture.ts';
-import { CONTENT_PING_MESSAGE, TabManager } from '../task-engine/tab-manager.ts';
+import { CONTENT_PING_MESSAGE, TabManager } from '../execution/tab-manager.ts';
 import { createSocialAdapterRegistry } from './adapters/registry.ts';
 import { createUnsupportedAdapter, type SocialPlatformAdapter } from './adapters/types.ts';
 import { SOCIAL_CAPTURE_ARM_MESSAGE } from './bridge.ts';

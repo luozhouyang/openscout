@@ -11,12 +11,7 @@ import type {
 } from '@product-scout/contracts';
 
 import type { DatabaseClient } from '../client.ts';
-import {
-  researchReports,
-  taskJobEvents,
-  taskJobSteps,
-  taskJobs,
-} from '../schema/index.ts';
+import { researchReports, taskJobEvents, taskJobSteps, taskJobs } from '../schema/index.ts';
 import { nowIso, parseJson, stringifyJson } from './json.ts';
 
 export const RESEARCH_COLLECTION_KIND = 'research.collection';

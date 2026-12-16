@@ -9,7 +9,7 @@ import {
   SOCIAL_CAPTURE_CONTENT_STATUS_MESSAGE,
   SOCIAL_CAPTURE_SEARCH_COMPLETE_MESSAGE,
 } from '../social/task-dispatcher.ts';
-import { CONTENT_PING_MESSAGE } from '../task-engine/tab-manager.ts';
+import { CONTENT_PING_MESSAGE } from '../execution/tab-manager.ts';
 
 const NOW = '2026-12-12T00:00:00.000Z';
 

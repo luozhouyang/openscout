@@ -18,7 +18,7 @@ import {
 import { newId } from '@product-scout/shared';
 import { browser, type Browser } from 'wxt/browser';
 
-import { CONTENT_PING_MESSAGE, type TabManager } from '../task-engine/tab-manager.ts';
+import { CONTENT_PING_MESSAGE, type TabManager } from '../execution/tab-manager.ts';
 import { socialAdapterRegistry, type SocialAdapterRegistry } from './adapters/registry.ts';
 import { UNSUPPORTED_ADAPTER_VERSION } from './adapters/types.ts';
 import { SOCIAL_CAPTURE_ARM_MESSAGE, SOCIAL_CAPTURE_READY_MESSAGE } from './bridge.ts';

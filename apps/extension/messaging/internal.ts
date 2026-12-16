@@ -18,7 +18,7 @@ import {
 } from '../social/debug-capture';
 import type { PlatformStatusTable } from '../platforms/status';
 import type { CollectionSchedule } from '../schedules/schedule';
-import type { PacingState } from '../task-engine/pacing';
+import type { PacingState } from '../execution/pacing';
 import type { ConnectionStatus } from './channel-client';
 import type { TaskRecord } from '../storage/db';
 

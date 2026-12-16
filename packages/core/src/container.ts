@@ -27,7 +27,7 @@ import {
   ProfitRepository,
   ResearchRepository,
   ResearchRunRepository,
-  ResearchTaskEventRepository,
+  TaskJobEventRepository,
   ReviewAspectRepository,
   ReviewRepository,
   SellerRepository,
@@ -322,7 +322,7 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
     let productServiceRef: ProductService | undefined;
     let keywordServiceRef: KeywordService | undefined;
     let reviewAnalysisServiceRef: ReviewAnalysisService | undefined;
-    const taskEvents = new ResearchTaskEventRepository(database.db);
+    const taskEvents = new TaskJobEventRepository(database.db);
     const taskReporter = new CollectionTaskReporter({
       tasks: taskStore,
       taskEvents,

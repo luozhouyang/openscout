@@ -18,7 +18,7 @@ import {
 import { AppError, newId } from '@product-scout/shared';
 import { browser } from 'wxt/browser';
 
-import type { TabManager } from '../task-engine/tab-manager.ts';
+import type { TabManager } from '../execution/tab-manager.ts';
 import { SOCIAL_CAPTURE_ARM_MESSAGE, type SocialCaptureDepth } from './bridge.ts';
 import { socialAdapterRegistry, type SocialAdapterRegistry } from './adapters/registry.ts';
 import { UNSUPPORTED_ADAPTER_VERSION } from './adapters/types.ts';

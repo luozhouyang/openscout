@@ -13,7 +13,7 @@ import type { Browser } from 'wxt/browser';
 import { describe, expect, it } from 'vitest';
 
 import { InMemorySocialCaptureStore, SocialCaptureQueue } from '../messaging/social-capture.ts';
-import { CONTENT_PING_MESSAGE, TabManager } from '../task-engine/tab-manager.ts';
+import { CONTENT_PING_MESSAGE, TabManager } from '../execution/tab-manager.ts';
 import { createSocialAdapterRegistry } from './adapters/registry.ts';
 import type { SocialPlatformAdapter } from './adapters/types.ts';
 import {

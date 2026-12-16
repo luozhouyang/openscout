@@ -8,7 +8,7 @@ import type {
   ResearchTaskStep,
   TaskStatus,
 } from '@product-scout/contracts';
-import type { ResearchTaskEventRepository } from '@product-scout/database';
+import type { TaskJobEventRepository } from '@product-scout/database';
 import { REDACTED, newId } from '@product-scout/shared';
 import { canTransition, type UpdateTaskInput } from '@product-scout/task-engine';
 
@@ -141,7 +141,7 @@ export interface NoteCollectionFailureOptions {
 
 export interface CollectionTaskReporterDeps {
   tasks: ResearchTaskStore;
-  taskEvents: ResearchTaskEventRepository;
+  taskEvents: TaskJobEventRepository;
   events?: EventBus | undefined;
   now?: (() => Date) | undefined;
   createId?: (() => string) | undefined;
@@ -157,7 +157,7 @@ export interface CollectionTaskReporterDeps {
  */
 export class CollectionTaskReporter {
   private readonly tasks: ResearchTaskStore;
-  private readonly taskEvents: ResearchTaskEventRepository;
+  private readonly taskEvents: TaskJobEventRepository;
   private readonly events: EventBus | undefined;
   private readonly now: () => Date;
   private readonly createId: () => string;

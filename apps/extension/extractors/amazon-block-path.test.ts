@@ -10,8 +10,8 @@ import { describe, expect, it } from 'vitest';
 
 import { AmazonAdapter } from '../adapters/amazon/index';
 import { AdapterRegistry } from '../adapters/base/registry';
-import type { ExtractPageInput } from '../task-engine/dispatcher';
-import { toPageResult } from '../task-engine/page-runtime';
+import type { ExtractPageInput } from '../execution/dispatcher';
+import { toPageResult } from '../execution/page-runtime';
 import { runExtraction } from './extraction-runtime';
 import { probeCurrentPage } from './page-probe';
 

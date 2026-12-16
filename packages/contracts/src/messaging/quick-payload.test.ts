@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { ChannelPairedSchema, ChannelReadySchema } from './channel.ts';
 import { CollectMessageTypeSchema } from './collect.ts';
 import {
+  QUICK_CAPTURE_REQUEST_ENVELOPE_TYPE,
+  QuickCaptureRequestSchema,
   QuickCollectAckPayloadSchema,
   QuickCollectPayloadSchema,
   QuickRecordSchema,
@@ -39,6 +41,46 @@ export function payload(overrides: Record<string, unknown> = {}) {
     ...overrides,
   };
 }
+
+describe('QuickCaptureRequestSchema', () => {
+  const request = (overrides: Record<string, unknown> = {}) => ({
+    quickId: QUICK_ID,
+    platform: 'etsy',
+    url: 'https://www.etsy.com/listing/123',
+    pageUrl: 'https://www.etsy.com/listing/123',
+    targetKind: 'listing',
+    ...overrides,
+  });
+
+  it('accepts a minimal request and an optional title', () => {
+    expect(QuickCaptureRequestSchema.safeParse(request()).success).toBe(true);
+    expect(
+      QuickCaptureRequestSchema.parse(request({ title: 'Wall art', targetKind: 'card' })),
+    ).toMatchObject({ quickId: QUICK_ID, targetKind: 'card', title: 'Wall art' });
+    expect(QUICK_CAPTURE_REQUEST_ENVELOPE_TYPE).toBe('collect.quick.request');
+  });
+
+  it('rejects a bad id, title, platform, listing URL and page URL', () => {
+    expect(QuickCaptureRequestSchema.safeParse(request({ quickId: 'task-1' })).success).toBe(false);
+    expect(QuickCaptureRequestSchema.safeParse(request({ title: 'x'.repeat(501) })).success).toBe(
+      false,
+    );
+    expect(QuickCaptureRequestSchema.safeParse(request({ platform: 'walmart' })).success).toBe(
+      false,
+    );
+    expect(
+      QuickCaptureRequestSchema.safeParse(request({ url: 'https://www.etsy.com/search?q=x' }))
+        .success,
+    ).toBe(false);
+    expect(
+      QuickCaptureRequestSchema.safeParse(request({ pageUrl: 'https://example.com/listing/1' }))
+        .success,
+    ).toBe(false);
+    expect(QuickCaptureRequestSchema.safeParse(request({ targetKind: 'search' })).success).toBe(
+      false,
+    );
+  });
+});
 
 describe('QuickCollectPayloadSchema', () => {
   it('accepts a detail payload', () => {

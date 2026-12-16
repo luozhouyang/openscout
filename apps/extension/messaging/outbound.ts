@@ -1,9 +1,11 @@
 import { newId } from '@product-scout/shared';
 import {
+  QUICK_CAPTURE_REQUEST_ENVELOPE_TYPE,
   QUICK_COLLECT_ENVELOPE_TYPE,
   SESSION_COLLECT_ENVELOPE_TYPE,
   type CollectionTaskHeartbeatPhase,
   type MessageEnvelope,
+  type QuickCaptureRequest,
   type QuickCollectPayload,
   type SessionCollectPayload,
   type SocialCaptureBatchPayload,
@@ -105,7 +107,12 @@ export class OutboundMessenger {
     );
   }
 
-  /** Sends a captured quick add record to the desktop for review. */
+  /** Asks the desktop to schedule a Quick Add collection task. */
+  quickCaptureRequest(request: QuickCaptureRequest): void {
+    this.send(QUICK_CAPTURE_REQUEST_ENVELOPE_TYPE, { ...request }, request.quickId);
+  }
+
+  /** Sends a legacy captured quick add record to the desktop for review. */
   quickCollect(payload: QuickCollectPayload): void {
     this.send(QUICK_COLLECT_ENVELOPE_TYPE, { ...payload }, payload.quickId);
   }

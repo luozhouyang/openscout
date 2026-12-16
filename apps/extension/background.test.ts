@@ -10,8 +10,8 @@ import { TaskStore } from './storage/task-store';
 import type { ChannelClient, ChannelClientStatus } from './messaging/channel-client';
 import { OutboundMessenger } from './messaging/outbound';
 import { INTERNAL_MESSAGE_TYPE, type ExtensionState } from './messaging/internal';
-import { toPageResult } from './task-engine/page-runtime';
-import { TaskDispatcher, type ExtractPageInput } from './task-engine/dispatcher';
+import { toPageResult } from './execution/page-runtime';
+import { TaskDispatcher, type ExtractPageInput } from './execution/dispatcher';
 import {
   canSendSessionEnvelopes,
   collectionTabPolicy,

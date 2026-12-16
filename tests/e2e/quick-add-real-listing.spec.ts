@@ -4,13 +4,11 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import { parseMarketplaceListing, type QuickCollectPayload } from '@product-scout/contracts';
+import { parseMarketplaceListing, type QuickCaptureRequest } from '@product-scout/contracts';
 
-import type { ExtractionOutcome } from '../../apps/extension/extractors/extraction-runtime.ts';
 import { buildQuickCollectPayload } from '../../apps/extension/quick-add/payload.ts';
 import { QuickAddService } from '../../apps/extension/quick-add/quick-add.ts';
 import type { TaskRecord } from '../../apps/extension/storage/db.ts';
-import type { ResultStore } from '../../apps/extension/storage/result-store.ts';
 import type { TaskStore } from '../../apps/extension/storage/task-store.ts';
 
 /**
@@ -20,8 +18,9 @@ import type { TaskStore } from '../../apps/extension/storage/task-store.ts';
  * protection returns 403 to a fresh automated profile, so the test serves a
  * real DOM capture from the user's logged-in Chrome instead of hand-written
  * markup. Everything after the document response is the shipped extension:
- * a real Chromium content script extracts, and the same payload builder and
- * QuickAddService that the context menu uses persist the record.
+ * a real Chromium content script extracts the record, and the same
+ * QuickAddService the context menu uses submits a desktop-scheduled capture
+ * request for that listing.
  */
 
 const EXTENSION_DIR = path.resolve(process.cwd(), 'apps/extension/dist/chrome-mv3');
@@ -194,9 +193,11 @@ test('right-click quick add persists the real Etsy listing', async () => {
     expect(payload.records[0].images).toHaveLength(11);
 
     // Exercise the exact service the context menu calls. Ports are in-memory;
-    // the extraction outcome comes from the real content script above.
+    // the extraction outcome comes from the real content script above, while
+    // QuickAddService only resolves the target and asks the desktop to schedule
+    // the standard collection task.
     const tasks = new Map<string, TaskRecord>();
-    const sent: QuickCollectPayload[] = [];
+    const sent: QuickCaptureRequest[] = [];
     const toasts: Array<{ message: string; tone: string }> = [];
     const service = new QuickAddService({
       store: {
@@ -210,10 +211,8 @@ test('right-click quick add persists the real Etsy listing', async () => {
         },
         list: async () => [...tasks.values()],
       } as unknown as TaskStore,
-      results: { ingest: async () => undefined } as unknown as ResultStore,
-      send: (quickPayload) => sent.push(quickPayload),
+      send: (request) => sent.push(request),
       capability: () => ({ featuresSeen: true, features: ['collect.quick'] }),
-      extract: async () => extracted as unknown as ExtractionOutcome,
       toast: async (_tabId, message, tone = 'success') => {
         toasts.push({ message, tone });
       },
@@ -228,10 +227,19 @@ test('right-click quick add persists the real Etsy listing', async () => {
       pageTitle: 'Handmade Ceramic Sponge Holder, Soap Dish With Drain Holes - Etsy Singapore',
     });
 
-    expect(toasts).toEqual([{ message: '已保存，正在同步', tone: 'success' }]);
-    expect(sent).toHaveLength(1);
-    expect(sent[0]?.records[0].images).toHaveLength(11);
+    expect(toasts).toEqual([{ message: '已提交桌面任务队列', tone: 'success' }]);
+    expect(sent).toEqual([
+      {
+        quickId: 'quick:00000000-0000-4000-8000-000000000000',
+        platform: 'etsy',
+        url: 'https://www.etsy.com/listing/4365102303',
+        pageUrl: LISTING_URL,
+        targetKind: 'listing',
+        title: 'Handmade Ceramic Sponge Holder, Soap Dish With Drain Holes - Etsy Singapore',
+      },
+    ]);
     expect([...tasks.values()]).toHaveLength(1);
+    expect(tasks.get(sent[0]!.quickId)?.status).toBe('accepted');
     expect(errors).toEqual([]);
   } finally {
     await context.close().catch(() => undefined);

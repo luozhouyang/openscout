@@ -6,7 +6,7 @@ import type {
 import { describe, expect, it, vi } from 'vitest';
 
 import { InMemorySocialCaptureStore, SocialCaptureQueue } from '../messaging/social-capture.ts';
-import { CONTENT_PING_MESSAGE } from '../task-engine/tab-manager.ts';
+import { CONTENT_PING_MESSAGE } from '../execution/tab-manager.ts';
 import { SOCIAL_CAPTURE_ARM_MESSAGE } from './bridge.ts';
 import {
   buildPhaseCompleteMessage,

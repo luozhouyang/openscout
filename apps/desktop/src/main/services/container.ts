@@ -16,6 +16,7 @@ import {
 import { createExtensionCollectionGateway } from '@product-scout/connectors';
 import {
   QUICK_ADD_FEATURE,
+  QUICK_CAPTURE_REQUEST_ENVELOPE_TYPE,
   QUICK_COLLECT_ACK_ENVELOPE_TYPE,
   QUICK_COLLECT_ENVELOPE_TYPE,
   SESSION_CAPTURE_FEATURE,
@@ -192,6 +193,7 @@ export class DesktopContainer {
     // handler per envelope would reset the sliding window on each delivery.
     this.quickHandler = createQuickHandler({
       ingest: (payload) => this.core.collectionService.ingestQuickCollect(payload),
+      schedule: (request) => this.core.collectionService.scheduleQuickAdd(request),
       sendAck: (payload) => {
         this.server?.send({
           id: randomUUID(),
@@ -363,7 +365,10 @@ export class DesktopContainer {
     }
 
     try {
-      if (envelope.type === QUICK_COLLECT_ENVELOPE_TYPE) {
+      if (
+        envelope.type === QUICK_COLLECT_ENVELOPE_TYPE ||
+        envelope.type === QUICK_CAPTURE_REQUEST_ENVELOPE_TYPE
+      ) {
         await this.quickHandler.handle(envelope);
         return;
       }

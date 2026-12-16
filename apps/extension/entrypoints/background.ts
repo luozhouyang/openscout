@@ -6,7 +6,6 @@ import {
   SESSION_CAPTURE_FEATURE,
   SOCIAL_CAPTURE_SESSION_REQUEST_ENVELOPE_TYPE,
   SessionCollectAckPayloadSchema,
-  parseMarketplaceListing,
   type AuthState,
   type CollectionFailure,
   type MessageEnvelope,
@@ -16,8 +15,6 @@ import { AppError } from '@product-scout/shared';
 import { browser, type Browser } from 'wxt/browser';
 import { defineBackground } from 'wxt/utils/define-background';
 
-import type { PlatformAdapter } from '../adapters/base/adapter';
-import type { ExtractionOutcome } from '../extractors/extraction-runtime';
 import { EventRouter } from '../messaging/event-router';
 import {
   broadcastState,
@@ -44,12 +41,7 @@ import {
   isPlatformEnabled,
   type PlatformStatusTable,
 } from '../platforms/status';
-import {
-  QUICK_EXTRACT_MESSAGE,
-  QUICK_TARGET_MESSAGE,
-  QUICK_TOAST_MESSAGE,
-} from '../quick-add/messages';
-import { buildFallbackQuickRecord } from '../quick-add/fallback';
+import { QUICK_TARGET_MESSAGE, QUICK_TOAST_MESSAGE } from '../quick-add/messages';
 import {
   createQuickAddMenu,
   ensureQuickAddMenu,
@@ -58,7 +50,7 @@ import {
   updateQuickAddMenu,
 } from '../quick-add/menu';
 import { QuickAddService } from '../quick-add/quick-add';
-import type { QuickTarget } from '../quick-add/target';
+import type { CachedTarget } from '../quick-add/target';
 import { shouldAutoReconnect } from '../messaging/reconnect-policy';
 import {
   createBackgroundSocial,
@@ -76,24 +68,24 @@ import { CheckpointStore } from '../storage/checkpoint-store';
 import type { TaskRecord } from '../storage/db';
 import { ResultStore } from '../storage/result-store';
 import { TaskStore } from '../storage/task-store';
-import { CaptureSessionReplay } from '../task-engine/capture-session-replay';
-import { CaptureSessionService } from '../task-engine/capture-session-service';
+import { CaptureSessionReplay } from '../execution/capture-session-replay';
+import { CaptureSessionService } from '../execution/capture-session-service';
 import {
   TaskDispatcher,
   taskCompletedEnvelope,
   type ExtractPageInput,
   type ExtractPageResult,
-} from '../task-engine/dispatcher';
-import { parsePageCheckpoint } from '../task-engine/checkpoints';
-import { isSameNavigationTarget, toPageResult } from '../task-engine/page-runtime';
-import { DEFAULT_PACING_POLICIES, PacingService } from '../task-engine/pacing';
-import { buildCollectionFailure } from '../task-engine/task-failure';
-import { PacingStore } from '../task-engine/pacing-store';
-import { recoverInterruptedTasks } from '../task-engine/recovery';
-import { Scheduler } from '../task-engine/scheduler';
-import { shouldCloseTaskTab } from '../task-engine/tab-scope';
-import { TabManager } from '../task-engine/tab-manager';
-import { terminalEnvelopeTasks } from '../task-engine/terminal-replay';
+} from '../execution/dispatcher';
+import { parsePageCheckpoint } from '../execution/checkpoints';
+import { isSameNavigationTarget, toPageResult } from '../execution/page-runtime';
+import { DEFAULT_PACING_POLICIES, PacingService } from '../execution/pacing';
+import { buildCollectionFailure } from '../execution/task-failure';
+import { PacingStore } from '../execution/pacing-store';
+import { recoverInterruptedTasks } from '../execution/recovery';
+import { Scheduler } from '../execution/scheduler';
+import { shouldCloseTaskTab } from '../execution/tab-scope';
+import { TabManager } from '../execution/tab-manager';
+import { terminalEnvelopeTasks } from '../execution/terminal-replay';
 
 /** Content-script message that asks the page runtime for one extraction pass. */
 export const COLLECT_PAGE_MESSAGE = 'pi.collect';
@@ -504,13 +496,11 @@ export class ExtensionRuntime {
 
     this.quickAdd = new QuickAddService({
       store: this.store,
-      results: this.results,
-      send: (payload) => this.messenger?.quickCollect(payload),
+      send: (request) => this.messenger?.quickCaptureRequest(request),
       capability: () => ({
         featuresSeen: this.connection.featuresSeen,
         features: this.connection.features,
       }),
-      extract: (input) => this.extractQuick(input),
       toast: (tabId, message, tone) => this.toast(tabId, message, tone),
       isPlatformEnabled: (platform) => this.platformStatus.isEnabled(platform),
     });
@@ -1674,121 +1664,27 @@ export class ExtensionRuntime {
     });
   }
 
-  private async readQuickTarget(
-    tabId: number,
-  ): Promise<{ url: string; capturedAt: number } | undefined> {
+  private async readQuickTarget(tabId: number): Promise<CachedTarget | undefined> {
     try {
       const response = (await browser.tabs.sendMessage(tabId, {
         type: QUICK_TARGET_MESSAGE,
-      })) as { target?: { url?: unknown; capturedAt?: unknown } } | undefined;
+      })) as
+        | {
+            target?: { url?: unknown; capturedAt?: unknown; title?: unknown } | null;
+          }
+        | undefined;
       const url = response?.target?.url;
       const capturedAt = response?.target?.capturedAt;
+      const title = response?.target?.title;
       return typeof url === 'string' && typeof capturedAt === 'number'
-        ? { url, capturedAt }
+        ? {
+            url,
+            capturedAt,
+            ...(typeof title === 'string' && title.length > 0 ? { title } : {}),
+          }
         : undefined;
     } catch {
       return undefined;
-    }
-  }
-
-  private quickFallbackOutcome(input: {
-    target: QuickTarget;
-    documentUrl?: string | undefined;
-    pageTitle?: string | undefined;
-  }): ExtractionOutcome | undefined {
-    const documentUrl = input.documentUrl;
-    if (documentUrl === undefined) {
-      return undefined;
-    }
-    const page = parseMarketplaceListing(documentUrl);
-    if (page === undefined || page.externalId !== input.target.externalId) {
-      return undefined;
-    }
-    const { record, warning } = buildFallbackQuickRecord({
-      platform: input.target.platform,
-      externalId: input.target.externalId,
-      url: input.target.url,
-      candidates: [{ title: input.pageTitle }],
-    });
-    const extractedAt = new Date().toISOString();
-    return {
-      ok: true,
-      // The URL fallback has no adapter instance; quick add only reads the
-      // result and page fields, never the adapter.
-      adapter: { platform: input.target.platform } as unknown as PlatformAdapter,
-      page: {
-        platform: input.target.platform,
-        url: documentUrl,
-        pageType: 'listing',
-        detectedAt: extractedAt,
-      },
-      action: 'listing_detail',
-      pageUrl: documentUrl,
-      durationMs: 0,
-      result: {
-        data: [record],
-        sourceUrl: documentUrl,
-        extractedAt,
-        completeness: 0.25,
-        warnings: [warning],
-      },
-    };
-  }
-
-  private async extractQuick(input: {
-    tabId: number;
-    target: QuickTarget;
-    targetKind: 'listing' | 'card';
-    documentUrl?: string | undefined;
-    pageTitle?: string | undefined;
-  }): Promise<ExtractionOutcome> {
-    const failure = (message: string): ExtractionOutcome => ({
-      ok: false,
-      errorCode: 'EXTRACTION_FAILED',
-      message,
-      retryable: true,
-      pageUrl: input.target.url,
-      result: {
-        data: [],
-        records: [],
-        warnings: [],
-        sourceUrl: input.target.url,
-        extractedAt: new Date().toISOString(),
-        completeness: 0,
-      },
-    });
-
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try {
-      // A tab whose content script never answers (missing after an extension
-      // reload, or stuck on a slow document) must fail visibly instead of
-      // leaving the context-menu click pending forever.
-      return await Promise.race([
-        browser.tabs.sendMessage(input.tabId, {
-          type: QUICK_EXTRACT_MESSAGE,
-          targetUrl: input.target.url,
-          targetKind: input.targetKind,
-        }) as Promise<ExtractionOutcome>,
-        new Promise<ExtractionOutcome>((resolve) => {
-          timer = setTimeout(() => {
-            resolve(
-              this.quickFallbackOutcome(input) ?? failure('页面脚本未响应，请刷新页面后重试'),
-            );
-          }, 15_000);
-        }),
-      ]);
-    } catch (error) {
-      const detail = error instanceof Error ? error.message : '';
-      return (
-        this.quickFallbackOutcome(input) ??
-        failure(
-          /Receiving end does not exist|Could not establish connection/i.test(detail)
-            ? '页面里没有采集脚本，请刷新页面后重试'
-            : '无法读取当前页面，请刷新后重试',
-        )
-      );
-    } finally {
-      if (timer !== undefined) clearTimeout(timer);
     }
   }
 
@@ -1829,9 +1725,15 @@ export class ExtensionRuntime {
     const tasks = await this.store.list();
     tasks.sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
     const activeTask =
-      tasks.find((task) => task.kind !== 'session' && task.status === 'running') ??
-      tasks.find((task) => task.kind !== 'session' && task.status === 'accepted') ??
-      tasks.find((task) => task.kind !== 'session' && task.status === 'paused') ??
+      tasks.find(
+        (task) => task.kind !== 'session' && task.kind !== 'quick' && task.status === 'running',
+      ) ??
+      tasks.find(
+        (task) => task.kind !== 'session' && task.kind !== 'quick' && task.status === 'accepted',
+      ) ??
+      tasks.find(
+        (task) => task.kind !== 'session' && task.kind !== 'quick' && task.status === 'paused',
+      ) ??
       null;
     const activeSession =
       tasks.find((task) => task.kind === 'session' && task.status === 'running') ?? null;

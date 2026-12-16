@@ -177,7 +177,7 @@ describe('CollectionService session ingestion', () => {
     expect(task.status).toBe('running');
     expect(task.id).toBe(SESSION_ID);
     expect(
-      handle.sqlite.prepare('SELECT COUNT(*) AS count FROM research_tasks').get() as {
+      handle.sqlite.prepare('SELECT COUNT(*) AS count FROM task_jobs').get() as {
         count: number;
       },
     ).toMatchObject({ count: 1 });

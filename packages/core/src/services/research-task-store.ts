@@ -1,341 +1,224 @@
-import type {
-  ResearchTask,
-  ResearchTaskInput,
-  ResearchTaskStep,
-  TaskStatus,
-} from '@product-scout/contracts';
+import type { ResearchTask, ResearchTaskInput, ResearchTaskStep } from '@product-scout/contracts';
+import { RESEARCH_COLLECTION_KIND } from '@product-scout/database';
 import {
-  type CreateResearchTaskInput,
-  type CreateResearchTaskStepInput,
-  type DatabaseClient,
-  ResearchRepository,
-  type UpdateResearchTaskInput,
-  type UpdateResearchTaskStepInput,
-  researchTaskSteps,
-  researchTasks,
-} from '@product-scout/database';
-import {
-  decideTaskRetry,
-  transition,
+  SqliteTaskStore,
   type CreateStepInput,
   type CreateTaskInput,
   type RecoverTaskOptions,
   type RecoverTaskResult,
-  type TaskFailure,
+  type TaskJob,
+  type TaskJobStep,
+  type TaskRuntimeFields,
   type TaskStore,
   type UpdateStepInput,
   type UpdateTaskInput,
 } from '@product-scout/task-engine';
-import { and, asc, eq, inArray, isNotNull, lte, or } from 'drizzle-orm';
 
 /** Domain-specialized task store for research/collection tasks. */
 export type ResearchTaskStore = TaskStore<ResearchTask, ResearchTaskStep, ResearchTaskInput>;
 
-/** Statuses that are not terminal; recovery and scheduling may still touch them. */
-const NON_TERMINAL_STATUSES: TaskStatus[] = [
-  'pending',
-  'running',
-  'waiting_for_browser',
-  'paused',
-  'retry_scheduled',
-  'blocked',
-];
-
-/**
- * Task statuses whose pending steps can be claimed. `blocked` always waits for
- * a human action, and `retry_scheduled` is only claimable once its
- * `nextAttemptAt` is due (see `claimNextStep`).
- */
-const CLAIMABLE_TASK_STATUSES: TaskStatus[] = [
-  'pending',
-  'running',
-  'waiting_for_browser',
-  'paused',
-];
-
 export interface SqliteResearchTaskStoreOptions {
-  /** Clock used for due-time checks; defaults to the system clock. */
+  /** Clock used for due-time checks and claim timestamps; defaults to the system clock. */
   now?: () => Date;
 }
 
+interface ResearchTaskPayload {
+  input: ResearchTaskInput;
+  platforms: string[];
+  runId?: string | null | undefined;
+}
+
 /**
- * SQLite-backed research task store. The research repository already owns the
- * JSON.stringify/parse boundary, so callers only see contracts types.
+ * SQLite-backed research task store over the generic task engine tables.
+ *
+ * Research tasks are stored in `task_jobs` with kind
+ * `research.collection`; their domain input, platforms and optional run link
+ * live in `payload_json`. Lifecycle transitions, leases, runtime fields and
+ * recovery are delegated to the generic `SqliteTaskStore`.
  */
 export class SqliteResearchTaskStore implements ResearchTaskStore {
-  private readonly repository: ResearchRepository;
-  private readonly now: () => Date;
+  private readonly tasks: SqliteTaskStore;
 
   constructor(
-    private readonly db: DatabaseClient,
+    db: ConstructorParameters<typeof SqliteTaskStore>[0],
     options: SqliteResearchTaskStoreOptions = {},
   ) {
-    this.repository = new ResearchRepository(db);
-    this.now = options.now ?? (() => new Date());
+    this.tasks = new SqliteTaskStore(db, options);
   }
 
   createTask(input: CreateTaskInput<ResearchTaskInput>): ResearchTask {
-    return this.repository.createTask({
-      id: input.id,
-      name: input.name,
-      input: input.input,
-      status: input.status,
-      platforms: readPlatforms(input),
-      progress: input.progress,
-      startedAt: input.startedAt,
-      completedAt: input.completedAt,
-      createdAt: input.createdAt,
-      ...taskRuntimeFields(input),
-    } as CreateResearchTaskInput);
+    return toResearchTask(this.tasks.createTask(this.createInput(input)));
   }
 
   createTaskWithSteps(
     input: CreateTaskInput<ResearchTaskInput>,
     steps: CreateStepInput[],
   ): ResearchTask {
-    return this.repository.createTaskWithSteps(
-      {
-        id: input.id,
-        name: input.name,
-        input: input.input,
-        status: input.status,
-        platforms: readPlatforms(input),
-        progress: input.progress,
-        startedAt: input.startedAt,
-        completedAt: input.completedAt,
-        createdAt: input.createdAt,
-        ...taskRuntimeFields(input),
-      } as CreateResearchTaskInput,
-      steps.map((step) => ({
-        id: step.id,
-        taskId: step.taskId,
-        name: step.name,
-        status: step.status,
-        input: step.input,
-        output: step.output,
-        startedAt: step.startedAt,
-        completedAt: step.completedAt,
-        error: step.error,
-        retryCount: step.retryCount,
-        createdAt: step.createdAt,
-        ...stepRuntimeFields(step),
-      })) as CreateResearchTaskStepInput[],
-    );
+    return toResearchTask(this.tasks.createTaskWithSteps(this.createInput(input), steps));
   }
 
   getTask(id: string): ResearchTask | undefined {
-    return this.repository.findTask(id);
+    const job = this.tasks.getTask(id);
+    return job !== undefined && job.kind === RESEARCH_COLLECTION_KIND
+      ? toResearchTask(job)
+      : undefined;
   }
 
   updateTask(id: string, patch: UpdateTaskInput<ResearchTaskInput>): void {
-    if (patch.status !== undefined) {
-      const current = this.repository.findTask(id);
-      if (current !== undefined) {
-        transition(current.status, patch.status);
-      }
+    const next: UpdateTaskInput<unknown> = {
+      ...(patch.kind === undefined ? {} : { kind: patch.kind }),
+      ...(patch.name === undefined ? {} : { name: patch.name }),
+      ...(patch.status === undefined ? {} : { status: patch.status }),
+      ...(patch.progress === undefined ? {} : { progress: patch.progress }),
+      ...(patch.startedAt === undefined ? {} : { startedAt: patch.startedAt }),
+      ...(patch.completedAt === undefined ? {} : { completedAt: patch.completedAt }),
+      ...taskRuntimeFields(patch),
+    };
+
+    if (patch.input !== undefined || patch.platforms !== undefined) {
+      const existing = this.tasks.getTask(id);
+      const existingPayload = decodePayload(existing?.input);
+      const nextInput = patch.input ?? existingPayload.input;
+      const nextPlatforms =
+        readPlatforms(patch) ?? existingPayload.platforms ?? nextInput.platforms ?? [];
+      next.input = encodePayload(nextInput, nextPlatforms, existingPayload.runId);
     }
 
-    this.repository.updateTask(id, {
-      name: patch.name,
-      status: patch.status,
-      input: patch.input,
-      platforms: readPlatforms(patch),
-      progress: patch.progress,
-      startedAt: patch.startedAt,
-      completedAt: patch.completedAt,
-      ...taskRuntimeFields(patch),
-    } as UpdateResearchTaskInput);
+    this.tasks.updateTask(id, next);
   }
 
   createStep(input: CreateStepInput): ResearchTaskStep {
-    return this.repository.createStep({
-      id: input.id,
-      taskId: input.taskId,
-      name: input.name,
-      status: input.status,
-      input: input.input,
-      output: input.output,
-      startedAt: input.startedAt,
-      completedAt: input.completedAt,
-      error: input.error,
-      retryCount: input.retryCount,
-      createdAt: input.createdAt,
-      ...stepRuntimeFields(input),
-    } as CreateResearchTaskStepInput);
+    return toResearchStep(this.tasks.createStep(input));
   }
 
   updateStep(id: string, patch: UpdateStepInput): void {
-    if (patch.status !== undefined) {
-      const current = this.repository.findStep(id);
-      if (current !== undefined) {
-        transition(current.status, patch.status);
-      }
-    }
-
-    this.repository.updateStep(id, {
-      status: patch.status,
-      name: patch.name,
-      input: patch.input,
-      output: patch.output,
-      startedAt: patch.startedAt,
-      completedAt: patch.completedAt,
-      error: patch.error,
-      retryCount: patch.retryCount,
-      ...stepRuntimeFields(patch),
-    } as UpdateResearchTaskStepInput);
+    this.tasks.updateStep(id, patch);
   }
 
   listSteps(taskId: string): ResearchTaskStep[] {
-    return this.repository.listSteps(taskId);
+    return this.tasks.listSteps(taskId).map(toResearchStep);
   }
 
   claimNextStep(taskId?: string): ResearchTaskStep | undefined {
-    const now = this.now().toISOString();
-    const claimedId = this.db.transaction((tx) => {
-      const claimableTask = or(
-        inArray(researchTasks.status, CLAIMABLE_TASK_STATUSES),
-        and(
-          eq(researchTasks.status, 'retry_scheduled'),
-          isNotNull(researchTasks.nextAttemptAt),
-          lte(researchTasks.nextAttemptAt, now),
-        ),
-      );
-      const conditions = [eq(researchTaskSteps.status, 'pending'), claimableTask!];
-      if (taskId !== undefined) {
-        conditions.push(eq(researchTaskSteps.taskId, taskId));
-      }
-
-      const candidate = tx
-        .select({ id: researchTaskSteps.id })
-        .from(researchTaskSteps)
-        .innerJoin(researchTasks, eq(researchTaskSteps.taskId, researchTasks.id))
-        .where(and(...conditions))
-        .orderBy(asc(researchTaskSteps.createdAt), asc(researchTaskSteps.id))
-        .get();
-
-      if (candidate === undefined) {
-        return undefined;
-      }
-
-      // Conditional update: the row must still be pending inside this
-      // transaction, so a claim can never hand out the same step twice.
-      const claimed = tx
-        .update(researchTaskSteps)
-        .set({ status: 'running', startedAt: nowIso() })
-        .where(and(eq(researchTaskSteps.id, candidate.id), eq(researchTaskSteps.status, 'pending')))
-        .returning({ id: researchTaskSteps.id })
-        .get();
-
-      return claimed?.id;
-    });
-
-    return claimedId === undefined ? undefined : this.repository.findStep(claimedId);
+    const step = this.tasks.claimNextStep(taskId);
+    return step === undefined ? undefined : toResearchStep(step);
   }
 
   listRunnableTasks(limit = 100, offset = 0): ResearchTask[] {
-    const rows = this.db
-      .select({ id: researchTasks.id })
-      .from(researchTasks)
-      .where(inArray(researchTasks.status, NON_TERMINAL_STATUSES))
-      .orderBy(asc(researchTasks.createdAt), asc(researchTasks.id))
-      .limit(toNonNegativeInteger(limit, 100))
-      .offset(toNonNegativeInteger(offset, 0))
-      .all();
-
-    return rows
-      .map((row) => this.repository.findTask(row.id))
-      .filter((task): task is ResearchTask => task !== undefined);
+    const safeLimit = toNonNegativeInteger(limit, 100);
+    const safeOffset = toNonNegativeInteger(offset, 0);
+    return this.tasks
+      .listRunnableTasks(2_147_483_647, 0)
+      .filter((job) => job.kind === RESEARCH_COLLECTION_KIND)
+      .slice(safeOffset, safeOffset + safeLimit)
+      .map(toResearchTask);
   }
 
   recoverTask(taskId: string, options: RecoverTaskOptions = {}): RecoverTaskResult {
-    const existing = this.repository.findTask(taskId);
+    return this.tasks.recoverTask(taskId, options);
+  }
 
-    return this.db.transaction((tx) => {
-      const task = tx
-        .select({ status: researchTasks.status })
-        .from(researchTasks)
-        .where(eq(researchTasks.id, taskId))
-        .get();
+  private createInput(input: CreateTaskInput<ResearchTaskInput>): CreateTaskInput<unknown> {
+    const platforms = readPlatforms(input) ?? input.input.platforms ?? [];
+    const payload = encodePayload(input.input, platforms, readRunId(input));
 
-      if (task === undefined) {
-        return { paused: false, requeuedStepIds: [] };
-      }
-
-      // Requeue first, then update the task, inside the same transaction. A
-      // crash rolls both writes back instead of leaving a paused task with
-      // running steps.
-      const requeued = tx
-        .update(researchTaskSteps)
-        .set({ status: 'pending' })
-        .where(and(eq(researchTaskSteps.taskId, taskId), eq(researchTaskSteps.status, 'running')))
-        .returning({ id: researchTaskSteps.id })
-        .all();
-
-      let paused = false;
-      if (task.status === 'running') {
-        const now = normalizeNow(options.now);
-        const recordedFailure = existing?.lastFailure;
-        let failure: TaskFailure | undefined =
-          recordedFailure === undefined
-            ? undefined
-            : normalizeRecoveryFailure(recordedFailure, existing?.attemptCount ?? 0);
-        if (failure === undefined && options.scheduleRetry === true) {
-          failure = {
-            code: 'BROWSER_DISCONNECTED',
-            kind: 'transient',
-            message: 'Collection task was interrupted while running',
-            stage: 'recovery',
-            retryable: true,
-            attempt: (existing?.attemptCount ?? 0) + 1,
-          };
-        }
-
-        const decision =
-          failure === undefined
-            ? undefined
-            : decideTaskRetry(failure, {
-                now,
-                ...(options.random === undefined ? {} : { random: options.random }),
-                ...(options.maxAttempts === undefined ? {} : { maxAttempts: options.maxAttempts }),
-              });
-
-        if (decision?.action === 'retry') {
-          const nextAttemptAt = options.nextAttemptAt ?? decision.nextAttemptAt;
-          transition(task.status, 'retry_scheduled');
-          tx.update(researchTasks)
-            .set({ status: 'retry_scheduled', nextAttemptAt })
-            .where(eq(researchTasks.id, taskId))
-            .run();
-        } else {
-          transition(task.status, 'paused');
-          tx.update(researchTasks)
-            .set({ status: 'paused' })
-            .where(eq(researchTasks.id, taskId))
-            .run();
-          paused = true;
-        }
-      }
-
-      return {
-        paused,
-        requeuedStepIds: requeued.map((row) => row.id),
-      };
-    });
+    return {
+      ...input,
+      kind: RESEARCH_COLLECTION_KIND,
+      input: payload,
+      ...taskRuntimeFields(input),
+    };
   }
 }
 
-function readPlatforms(
-  input: CreateTaskInput<ResearchTaskInput> | UpdateTaskInput<ResearchTaskInput>,
-): string[] | undefined {
-  const platforms = input['platforms'];
+function toResearchTask(job: TaskJob): ResearchTask {
+  const payload = decodePayload(job.input);
+
+  return {
+    id: job.id,
+    name: job.name,
+    status: job.status,
+    input: payload.input,
+    platforms: payload.platforms,
+    progress: job.progress ?? 0,
+    startedAt: job.startedAt ?? undefined,
+    completedAt: job.completedAt ?? undefined,
+    createdAt: job.createdAt ?? new Date().toISOString(),
+    lastFailure: job.lastFailure as ResearchTask['lastFailure'] | undefined,
+    lastStage: job.lastStage ?? undefined,
+    lastProgressMessage: job.lastProgressMessage ?? undefined,
+    lastActivityAt: job.lastActivityAt ?? undefined,
+    nextAttemptAt: job.nextAttemptAt ?? undefined,
+    attemptCount: job.attemptCount,
+  };
+}
+
+function toResearchStep(step: TaskJobStep): ResearchTaskStep {
+  return {
+    id: step.id,
+    taskId: step.taskId,
+    name: step.name,
+    status: step.status,
+    input: step.input,
+    output: step.output,
+    startedAt: step.startedAt ?? undefined,
+    completedAt: step.completedAt ?? undefined,
+    error: step.error ?? undefined,
+    errorCode: step.errorCode ?? undefined,
+    failure: step.failure as ResearchTaskStep['failure'] | undefined,
+    retryCount: step.retryCount ?? 0,
+  };
+}
+
+function encodePayload(
+  input: ResearchTaskInput,
+  platforms: string[],
+  runId?: string | null,
+): ResearchTaskPayload {
+  return {
+    input,
+    platforms,
+    ...(runId === undefined ? {} : { runId }),
+  };
+}
+
+function decodePayload(value: unknown): ResearchTaskPayload {
+  const record =
+    typeof value === 'object' && value !== null && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : {};
+  const rawInput = record['input'];
+  const input = (
+    rawInput !== undefined && rawInput !== null ? rawInput : { goal: '', platforms: [] }
+  ) as ResearchTaskInput;
+  const rawPlatforms = record['platforms'];
+  const platforms = Array.isArray(rawPlatforms)
+    ? rawPlatforms.filter((platform): platform is string => typeof platform === 'string')
+    : Array.isArray(input.platforms)
+      ? input.platforms.filter((platform): platform is string => typeof platform === 'string')
+      : [];
+  const rawRunId = record['runId'];
+  const runId =
+    typeof rawRunId === 'string' || rawRunId === null ? (rawRunId as string | null) : undefined;
+
+  return encodePayload(input, platforms, runId);
+}
+
+function readPlatforms(input: unknown): string[] | undefined {
+  const platforms = (input as Record<string, unknown>)['platforms'];
   return Array.isArray(platforms)
     ? platforms.filter((value): value is string => typeof value === 'string')
     : undefined;
 }
 
+function readRunId(input: unknown): string | null | undefined {
+  const runId = (input as Record<string, unknown>)['runId'];
+  return typeof runId === 'string' || runId === null ? (runId as string | null) : undefined;
+}
+
 function taskRuntimeFields(
-  input: UpdateTaskInput<ResearchTaskInput> | CreateTaskInput<ResearchTaskInput>,
-) {
+  input: CreateTaskInput<ResearchTaskInput> | UpdateTaskInput<ResearchTaskInput>,
+): TaskRuntimeFields {
   return {
     lastFailure: input.lastFailure,
     lastStage: input.lastStage,
@@ -347,40 +230,6 @@ function taskRuntimeFields(
     leaseExpiresAt: input.leaseExpiresAt,
     heartbeatAt: input.heartbeatAt,
   };
-}
-
-function stepRuntimeFields(input: UpdateStepInput | CreateStepInput) {
-  return {
-    errorCode: input.errorCode,
-    failure: input.failure,
-  };
-}
-
-function normalizeRecoveryFailure(failure: TaskFailure, attemptCount: number): TaskFailure {
-  // Honor the failure's own attempt so maxAttempts/backoff are stable across
-  // restarts, but never ignore a higher persisted attemptCount.
-  const recordedAttempt = Number.isFinite(failure.attempt)
-    ? Math.max(1, Math.floor(failure.attempt))
-    : 1;
-  const persistedAttempt = Number.isFinite(attemptCount)
-    ? Math.max(0, Math.floor(attemptCount))
-    : 0;
-  const attempt = Math.max(1, recordedAttempt, persistedAttempt);
-  // Retryability is derived from the failure kind by decideTaskRetry, keeping
-  // recovery consistent with the shared retry policy even for legacy rows.
-  return attempt === failure.attempt ? failure : { ...failure, attempt };
-}
-
-function normalizeNow(value: Date | string | undefined): Date {
-  const date = value === undefined ? new Date() : value instanceof Date ? value : new Date(value);
-  if (Number.isNaN(date.getTime())) {
-    throw new TypeError('recoverTask received an invalid timestamp');
-  }
-  return date;
-}
-
-function nowIso(): string {
-  return new Date().toISOString();
 }
 
 function toNonNegativeInteger(value: number, fallback: number): number {

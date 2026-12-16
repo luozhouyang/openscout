@@ -1351,6 +1351,7 @@ function buildSearchListing(
     url,
     searchPosition: index + 1,
     searchResultType: isSponsoredSearchCard(card) ? 'sponsored' : 'unknown',
+    rankKind: 'search_position',
     images,
     attributes,
     ...(priceRead.price === undefined ? {} : { price: priceRead.price }),

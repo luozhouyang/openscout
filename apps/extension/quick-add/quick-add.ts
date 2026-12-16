@@ -1,33 +1,21 @@
 import {
   QUICK_ADD_FEATURE,
-  QuickCollectPayloadSchema,
+  QuickCaptureRequestSchema,
   parseMarketplaceListing,
   type CollectPlatform,
+  type QuickCaptureRequest,
   type QuickCollectAckPayload,
-  type QuickCollectPayload,
 } from '@product-scout/contracts';
 
-import type { ExtractionOutcome } from '../extractors/extraction-runtime';
 import type { TaskRecord } from '../storage/db';
-import type { ResultStore } from '../storage/result-store';
 import type { TaskStore } from '../storage/task-store';
-import { buildQuickCollectPayload, selectCardRecord } from './payload';
 import type { QuickToastTone } from './toast';
-import { resolveQuickTarget, type CachedTarget, type QuickTarget } from './target';
+import { resolveQuickTarget, type CachedTarget } from './target';
 
 export interface QuickAddPorts {
   store: TaskStore;
-  results: ResultStore;
-  send(payload: QuickCollectPayload): void;
+  send(request: QuickCaptureRequest): void;
   capability(): { featuresSeen?: boolean | undefined; features?: string[] | undefined };
-  extract(input: {
-    tabId: number;
-    target: QuickTarget;
-    targetKind: 'listing' | 'card';
-    /** Page URL/title from the tab, used if the content script is unreachable. */
-    documentUrl?: string | undefined;
-    pageTitle?: string | undefined;
-  }): Promise<ExtractionOutcome>;
   toast(tabId: number, message: string, tone?: QuickToastTone): Promise<void>;
   /** Capture gate from the popup platform status list; absent means enabled. */
   isPlatformEnabled?: (platform: CollectPlatform) => Promise<boolean>;
@@ -108,91 +96,50 @@ export class QuickAddService {
       parseMarketplaceListing(input.documentUrl)?.externalId === target.externalId
         ? 'listing'
         : 'card';
-    const outcome = await this.ports.extract({
-      tabId: input.tabId,
-      target,
-      targetKind,
-      documentUrl: input.documentUrl,
-      ...(input.pageTitle === undefined ? {} : { pageTitle: input.pageTitle }),
-    });
-    if (!outcome.ok) {
-      await this.ports.toast(input.tabId, outcome.message, 'error');
-      return;
-    }
+    const rawTitle = input.cached?.title ?? input.pageTitle;
+    const normalizedTitle =
+      rawTitle === undefined ? undefined : rawTitle.replace(/\s+/gu, ' ').trim().slice(0, 500);
+    const title =
+      normalizedTitle === undefined || normalizedTitle.length === 0 ? undefined : normalizedTitle;
 
-    const records =
-      targetKind === 'card'
-        ? [selectCardRecord(outcome.result.data, target.externalId)].filter(
-            (value) => value !== undefined,
-          )
-        : outcome.result.data;
-
-    if (records.length !== 1) {
-      await this.ports.toast(
-        input.tabId,
-        targetKind === 'card'
-          ? '未找到该商品卡片，请打开详情页再添加'
-          : '未找到该商品详情，请刷新后重试',
-        'error',
-      );
-      return;
-    }
-
-    let payload: QuickCollectPayload;
+    let request: QuickCaptureRequest;
     try {
-      const first = records[0] as { title?: unknown };
-      payload = buildQuickCollectPayload({
+      request = QuickCaptureRequestSchema.parse({
         quickId: `quick:${this.createId()}`,
-        target,
-        action: targetKind === 'card' ? 'search' : 'listing_detail',
+        platform: target.platform,
+        url: target.url,
+        pageUrl: input.documentUrl,
         targetKind,
-        pageUrl: outcome.pageUrl,
-        records,
-        extractedAt: outcome.result.extractedAt,
-        warnings: outcome.result.warnings,
-        completeness: outcome.result.completeness,
-        ...(typeof first.title === 'string' ? { title: first.title } : {}),
+        ...(title === undefined ? {} : { title }),
       });
     } catch (error) {
       // The toast stays human-readable; the worker console keeps the exact
       // schema issue so a future contract drift is diagnosable.
-      console.warn('[quick-add] invalid payload', error);
-      await this.ports.toast(input.tabId, '采集数据不完整，请重试', 'error');
+      console.warn('[quick-add] invalid request', error);
+      await this.ports.toast(input.tabId, '未识别到商品，请在商品卡片或详情页右键', 'error');
       return;
     }
 
     const createdAt = this.now();
     const task: TaskRecord = {
-      taskId: payload.quickId,
+      taskId: request.quickId,
       kind: 'quick',
-      status: 'completed',
-      platform: payload.platform,
-      action: payload.action,
-      url: payload.url,
-      ...(payload.title === undefined ? {} : { title: payload.title }),
-      targetKind: payload.targetKind,
-      completeness: payload.completeness,
-      quickPayload: payload,
-      recordsCollected: 1,
-      resultCount: 1,
+      status: 'accepted',
+      platform: request.platform,
+      action: request.targetKind === 'card' ? 'search' : 'listing_detail',
+      url: request.url,
+      ...(request.title === undefined ? {} : { title: request.title }),
+      targetKind: request.targetKind,
+      quickRequest: request,
+      recordsCollected: 0,
       sourceTabId: input.tabId,
       createdAt,
       updatedAt: createdAt,
       syncedAt: undefined,
     };
     await this.ports.store.put(task);
-    await this.ports.results.ingest({
-      taskId: payload.quickId,
-      platform: payload.platform,
-      pageUrl: payload.pageUrl,
-      records: payload.records,
-      extractedAt: payload.extractedAt,
-      pageIndex: 0,
-      chunkIndex: 0,
-      warnings: payload.warnings,
-    });
-    this.ports.send(payload);
-    await this.ports.toast(input.tabId, '已保存，正在同步', 'success');
+    this.ports.send(request);
+    await this.ports.toast(input.tabId, '已提交桌面任务队列', 'success');
   }
 
   async handleAck(payload: QuickCollectAckPayload): Promise<void> {
@@ -251,11 +198,11 @@ export class QuickAddService {
 
     let sent = 0;
     for (const task of tasks) {
-      const payload = QuickCollectPayloadSchema.safeParse(task.quickPayload);
-      if (!payload.success) {
+      const request = QuickCaptureRequestSchema.safeParse(task.quickRequest);
+      if (!request.success) {
         continue;
       }
-      this.ports.send(payload.data);
+      this.ports.send(request.data);
       sent += 1;
     }
     return sent;
@@ -268,7 +215,6 @@ export class QuickAddService {
     );
 
     for (const task of tasks) {
-      await this.ports.results.deleteByTask(task.taskId);
       await this.ports.store.delete(task.taskId);
     }
     return tasks.length;

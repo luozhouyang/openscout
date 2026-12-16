@@ -9,7 +9,7 @@ import type {
   ListingRepository,
   ProductRepository,
   ResearchRepository,
-  ResearchTaskEventRepository,
+  TaskJobEventRepository,
 } from '@product-scout/database';
 import { AppError } from '@product-scout/shared';
 import { isTerminalTaskStatus } from '@product-scout/task-engine';
@@ -25,7 +25,7 @@ export interface ResearchServiceOptions {
   listings?: Pick<ListingRepository, 'findById'> | undefined;
   products?: Pick<ProductRepository, 'findById'> | undefined;
   /** Persisted collection task timeline; omitted in focused tests. */
-  taskEvents?: Pick<ResearchTaskEventRepository, 'listByTask'> | undefined;
+  taskEvents?: Pick<TaskJobEventRepository, 'listByTask'> | undefined;
 }
 
 export interface ResearchDeleteResult {
@@ -58,7 +58,7 @@ export class ResearchService {
   private readonly collection: CollectionService;
   private readonly listings: Pick<ListingRepository, 'findById'> | undefined;
   private readonly products: Pick<ProductRepository, 'findById'> | undefined;
-  private readonly taskEvents: Pick<ResearchTaskEventRepository, 'listByTask'> | undefined;
+  private readonly taskEvents: Pick<TaskJobEventRepository, 'listByTask'> | undefined;
 
   constructor(options: ResearchServiceOptions) {
     this.tasks = options.tasks;

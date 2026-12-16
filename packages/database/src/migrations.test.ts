@@ -354,9 +354,9 @@ describe('migration journal', () => {
       try {
         expect(migrationCount(upgraded)).toBe(journal.entries.length);
 
-        const jobs = upgraded.sqlite
-          .prepare('SELECT * FROM task_jobs ORDER BY id')
-          .all() as Array<Record<string, unknown>>;
+        const jobs = upgraded.sqlite.prepare('SELECT * FROM task_jobs ORDER BY id').all() as Array<
+          Record<string, unknown>
+        >;
         expect(jobs).toHaveLength(2);
 
         const legacyJob = jobs[0] as Record<string, unknown>;

@@ -1,4 +1,9 @@
-import type { AuthState, CollectAction, CollectionFailure } from '@product-scout/contracts';
+import type {
+  AuthState,
+  CollectAction,
+  CollectionFailure,
+  QuickCaptureRequest,
+} from '@product-scout/contracts';
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
 
 /** IndexedDB database shared by every extension storage module. */
@@ -72,6 +77,8 @@ export interface TaskRecord {
   title?: string | undefined;
   targetKind?: 'listing' | 'card' | undefined;
   completeness?: number | undefined;
+  quickRequest?: QuickCaptureRequest | undefined;
+  /** Legacy pre-request quick payload; retained only to read old rows. */
   quickPayload?: unknown;
   syncedAt?: string | undefined;
   ackErrorCode?: string | undefined;

@@ -9,6 +9,7 @@ export interface QuickTarget {
 export interface CachedTarget {
   url: string;
   capturedAt: number;
+  title?: string | undefined;
 }
 
 export interface ResolveInput {

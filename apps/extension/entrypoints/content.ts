@@ -56,8 +56,8 @@ import {
   isPlatformStatusCheckMessage,
   type PlatformStatusReportMessage,
 } from '../platforms/reporting';
-import { recordIdentity } from '../task-engine/page-runtime';
-import { CONTENT_PING_MESSAGE, type ContentPingResponse } from '../task-engine/tab-manager';
+import { recordIdentity } from '../execution/page-runtime';
+import { CONTENT_PING_MESSAGE, type ContentPingResponse } from '../execution/tab-manager';
 import {
   mountOverlay,
   type OverlayController,

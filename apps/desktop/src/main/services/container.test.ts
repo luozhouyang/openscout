@@ -5,6 +5,7 @@ import path from 'node:path';
 import type { CoreContainer } from '@product-scout/core/container';
 import { EventBus } from '@product-scout/core';
 import {
+  QUICK_CAPTURE_REQUEST_ENVELOPE_TYPE,
   QUICK_COLLECT_ENVELOPE_TYPE,
   SOCIAL_CAPTURE_BATCH_ENVELOPE_TYPE,
   SOCIAL_CAPTURE_CANCEL_ENVELOPE_TYPE,
@@ -55,6 +56,7 @@ interface CollectionStub {
   handleFailure: ReturnType<typeof vi.fn>;
   handleIngestionFailure: ReturnType<typeof vi.fn>;
   ingestQuickCollect: ReturnType<typeof vi.fn>;
+  scheduleQuickAdd: ReturnType<typeof vi.fn>;
   ingestSessionBatch: ReturnType<typeof vi.fn>;
   whenAllIdle: ReturnType<typeof vi.fn>;
   retryWaitingTasks: ReturnType<typeof vi.fn>;
@@ -84,6 +86,7 @@ function createHarness(
     handleFailure: vi.fn(),
     handleIngestionFailure: vi.fn(async () => undefined),
     ingestQuickCollect: vi.fn(async () => ({ status: 'accepted', taskId: QUICK_ID })),
+    scheduleQuickAdd: vi.fn(async () => ({ status: 'accepted', taskId: QUICK_ID })),
     ingestSessionBatch: vi.fn(async () => ({ status: 'accepted' })),
     whenAllIdle: vi.fn(async () => {
       order.push('idle');
@@ -157,6 +160,18 @@ function quickEnvelope(overrides: Record<string, unknown> = {}): MessageEnvelope
     extractedAt: NOW,
     warnings: [],
     completeness: 0.9,
+    ...overrides,
+  });
+}
+
+function quickRequestEnvelope(overrides: Record<string, unknown> = {}): MessageEnvelope {
+  return envelope(QUICK_CAPTURE_REQUEST_ENVELOPE_TYPE, {
+    quickId: QUICK_ID,
+    platform: 'etsy',
+    url: 'https://www.etsy.com/listing/123',
+    pageUrl: 'https://www.etsy.com/listing/123',
+    targetKind: 'listing',
+    title: 'Wall art',
     ...overrides,
   });
 }
@@ -491,19 +506,46 @@ describe('DesktopContainer', () => {
   });
 
   describe('quick add', () => {
-    it('routes quick add envelopes to the quick ingestion path', async () => {
+    it('routes legacy quick add envelopes to the quick ingestion path', async () => {
       await harness.container.handleEnvelope(quickEnvelope());
 
       expect(harness.collection.ingestQuickCollect).toHaveBeenCalledTimes(1);
       expect(harness.collection.ingestQuickCollect).toHaveBeenCalledWith(
         expect.objectContaining({ quickId: QUICK_ID, platform: 'etsy' }),
       );
+      expect(harness.collection.scheduleQuickAdd).not.toHaveBeenCalled();
+      expect(harness.collection.handleResult).not.toHaveBeenCalled();
+    });
+
+    it('routes quick capture requests to desktop scheduling', async () => {
+      await harness.container.handleEnvelope(quickRequestEnvelope());
+
+      expect(harness.collection.scheduleQuickAdd).toHaveBeenCalledTimes(1);
+      expect(harness.collection.scheduleQuickAdd).toHaveBeenCalledWith(
+        expect.objectContaining({
+          quickId: QUICK_ID,
+          platform: 'etsy',
+          url: 'https://www.etsy.com/listing/123',
+          pageUrl: 'https://www.etsy.com/listing/123',
+          targetKind: 'listing',
+          title: 'Wall art',
+        }),
+      );
+      expect(harness.collection.ingestQuickCollect).not.toHaveBeenCalled();
       expect(harness.collection.handleResult).not.toHaveBeenCalled();
     });
 
     it('rejects an invalid quick add without ingesting', async () => {
       await harness.container.handleEnvelope(quickEnvelope({ platform: 'walmart' }));
 
+      expect(harness.collection.ingestQuickCollect).not.toHaveBeenCalled();
+      expect(harness.collection.scheduleQuickAdd).not.toHaveBeenCalled();
+    });
+
+    it('rejects an invalid quick capture request without scheduling', async () => {
+      await harness.container.handleEnvelope(quickRequestEnvelope({ platform: 'walmart' }));
+
+      expect(harness.collection.scheduleQuickAdd).not.toHaveBeenCalled();
       expect(harness.collection.ingestQuickCollect).not.toHaveBeenCalled();
     });
 
@@ -515,6 +557,18 @@ describe('DesktopContainer', () => {
 
       await harness.container.handleEnvelope(quickEnvelope());
       expect(harness.collection.ingestQuickCollect).toHaveBeenCalledTimes(60);
+    });
+
+    it('shares the quota window between legacy payloads and capture requests', async () => {
+      for (let index = 0; index < 30; index += 1) {
+        await harness.container.handleEnvelope(quickEnvelope());
+        await harness.container.handleEnvelope(quickRequestEnvelope());
+      }
+      expect(harness.collection.ingestQuickCollect).toHaveBeenCalledTimes(30);
+      expect(harness.collection.scheduleQuickAdd).toHaveBeenCalledTimes(30);
+
+      await harness.container.handleEnvelope(quickRequestEnvelope());
+      expect(harness.collection.scheduleQuickAdd).toHaveBeenCalledTimes(30);
     });
 
     it('sends a collect.quick.ack to the paired extension', async () => {
@@ -543,12 +597,33 @@ describe('DesktopContainer', () => {
         await pairing.respondToPairing(pending!.requestId, true);
         await expect(nextMessage(socket)).resolves.toMatchObject({ type: 'channel.paired' });
 
-        const ack = nextMessage(socket);
-        socket.send(JSON.stringify(quickEnvelope()));
+        let ack = nextMessage(socket);
+        socket.send(JSON.stringify(quickRequestEnvelope()));
         await expect(ack).resolves.toMatchObject({
           type: 'collect.quick.ack',
           source: 'desktop',
           target: 'extension',
+          correlationId: QUICK_ID,
+          payload: { quickId: QUICK_ID, status: 'accepted', retryable: false },
+        });
+        expect(local.collection.scheduleQuickAdd).toHaveBeenCalledTimes(1);
+
+        local.collection.scheduleQuickAdd.mockResolvedValueOnce({
+          status: 'already_completed',
+          taskId: QUICK_ID,
+        });
+        ack = nextMessage(socket);
+        socket.send(JSON.stringify(quickRequestEnvelope()));
+        await expect(ack).resolves.toMatchObject({
+          type: 'collect.quick.ack',
+          payload: { quickId: QUICK_ID, status: 'accepted', retryable: false },
+        });
+        expect(local.collection.scheduleQuickAdd).toHaveBeenCalledTimes(2);
+
+        ack = nextMessage(socket);
+        socket.send(JSON.stringify(quickEnvelope()));
+        await expect(ack).resolves.toMatchObject({
+          type: 'collect.quick.ack',
           correlationId: QUICK_ID,
           payload: { quickId: QUICK_ID, status: 'accepted', retryable: false },
         });

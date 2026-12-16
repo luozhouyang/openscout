@@ -75,9 +75,11 @@ describe('ResearchRepository task job projection', () => {
     expect(repo.listTasks().map((task) => task.id)).toEqual(['task-payload']);
     repo.updateTask('other-job', { status: 'running' });
     expect(
-      (handle.sqlite.prepare('SELECT status FROM task_jobs WHERE id = ?').get('other-job') as {
-        status: string;
-      }).status,
+      (
+        handle.sqlite.prepare('SELECT status FROM task_jobs WHERE id = ?').get('other-job') as {
+          status: string;
+        }
+      ).status,
     ).toBe('pending');
   });
 
@@ -89,7 +91,9 @@ describe('ResearchRepository task job projection', () => {
       createdAt: '2026-12-16T00:00:00.000Z',
     });
     handle.sqlite
-      .prepare(`UPDATE task_jobs SET payload_json = json_set(payload_json, '$.runId', 'run-1') WHERE id = ?`)
+      .prepare(
+        `UPDATE task_jobs SET payload_json = json_set(payload_json, '$.runId', 'run-1') WHERE id = ?`,
+      )
       .run('task-update');
 
     repo.updateTask('task-update', {
@@ -160,8 +164,8 @@ describe('ResearchRepository task job projection', () => {
     expect(repo.deleteTask('task-delete')).toBe(true);
     expect(repo.findTask('task-delete')).toBeUndefined();
     expect(repo.findStep('step-delete')).toBeUndefined();
-    expect(
-      handle.sqlite.prepare('SELECT count(*) AS count FROM task_job_events').get(),
-    ).toEqual({ count: 0 });
+    expect(handle.sqlite.prepare('SELECT count(*) AS count FROM task_job_events').get()).toEqual({
+      count: 0,
+    });
   });
 });

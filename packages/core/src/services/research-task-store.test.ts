@@ -83,6 +83,50 @@ describe('SqliteResearchTaskStore', () => {
     expect(store.getTask('missing')).toBeUndefined();
   });
 
+  it('stores research.task payloads under kind research.collection and merges updates', () => {
+    store.createTask({
+      id: 'task-1',
+      name: 'Research',
+      input: { goal: 'goal', platforms: ['etsy'] },
+    });
+    handle.sqlite
+      .prepare(
+        "UPDATE task_jobs SET payload_json = json_set(payload_json, '$.runId', ?) WHERE id = ?",
+      )
+      .run('run-1', 'task-1');
+
+    store.updateTask('task-1', {
+      input: { goal: 'new goal', platforms: ['etsy', 'temu'] },
+      platforms: ['etsy', 'temu'],
+    });
+
+    const row = handle.sqlite
+      .prepare('SELECT kind, payload_json FROM task_jobs WHERE id = ?')
+      .get('task-1') as { kind: string; payload_json: string };
+    expect(row.kind).toBe('research.collection');
+    expect(JSON.parse(row.payload_json)).toEqual({
+      input: { goal: 'new goal', platforms: ['etsy', 'temu'] },
+      platforms: ['etsy', 'temu'],
+      runId: 'run-1',
+    });
+  });
+
+  it('does not leak other task kinds through listRunnableTasks', () => {
+    store.createTask({
+      id: 'research-1',
+      name: 'Research',
+      input: { goal: 'goal', platforms: ['etsy'] },
+      createdAt: '2026-12-07T00:00:01.000Z',
+    });
+    handle.sqlite
+      .prepare(
+        'INSERT INTO task_jobs (id, kind, name, status, payload_json, progress, created_at, attempt_count) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      )
+      .run('other-1', 'social.capture', 'Other', 'pending', '{}', 0, '2026-12-07T00:00:00.000Z', 0);
+
+    expect(store.listRunnableTasks().map((task) => task.id)).toEqual(['research-1']);
+  });
+
   it('claims pending steps exactly once, oldest first', () => {
     store.createTask({
       id: 'task-1',

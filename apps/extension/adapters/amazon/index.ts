@@ -1193,6 +1193,7 @@ function buildSearchListing(
       url: url as string,
       searchPosition: index + 1,
       searchResultType,
+      rankKind: 'search_position',
       ...(price === undefined ? {} : { price }),
       ...(rating === undefined ? {} : { rating }),
       ...(reviewCount === undefined ? {} : { reviewCount }),
