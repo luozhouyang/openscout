@@ -32,6 +32,14 @@ describe('trends IPC handlers', () => {
             warnings: [],
           };
         },
+        getListingView: (input) => {
+          calls.push(input.listingId ?? input.productId ?? '');
+          return {
+            status: 'insufficient_data',
+            listings: [],
+            warnings: ['local_observations'],
+          };
+        },
         listSources: () => [],
       },
     });
@@ -43,6 +51,13 @@ describe('trends IPC handlers', () => {
     expect(result.status).toBe('ok');
     expect(calls).toEqual(['json']);
     expect((await handlers['trends.getMarketView']({ marketId: 'US' })).marketId).toBe('US');
+    const listingView = await handlers['trends.getListingView']({ listingId: 'listing-1' });
+    expect(listingView).toEqual({
+      status: 'insufficient_data',
+      listings: [],
+      warnings: ['local_observations'],
+    });
+    expect(calls).toEqual(['json', 'US', 'listing-1']);
     expect(await handlers['trends.listSources'](undefined)).toEqual([]);
   });
 });

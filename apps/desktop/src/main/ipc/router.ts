@@ -558,6 +558,9 @@ function buildHandlers(services: IpcServices): Record<IpcChannel, IpcHandler> {
     handlers['trends.getMarketView'] = fromMap('trends.getMarketView', (input) =>
       trends['trends.getMarketView'](input),
     );
+    handlers['trends.getListingView'] = fromMap('trends.getListingView', (input) =>
+      trends['trends.getListingView'](input),
+    );
     handlers['trends.listSources'] = fromMap('trends.listSources', (input) =>
       trends['trends.listSources'](input),
     );

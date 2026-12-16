@@ -66,6 +66,7 @@ import { installNavigationGuard } from './security/navigation';
 import { installPermissionHandlers } from './security/permissions';
 import { acquireSingleInstanceLock } from './single-instance';
 import { createDesktopContainer, type DesktopContainer } from './services/container';
+import { listBrowserTrendSources } from '@product-scout/core';
 import type { ReviewAspectLlmClient } from '@product-scout/core/container';
 import { ReportService, createReportWriter } from './services/report-service';
 import { TrackingScheduler } from './services/tracking-scheduler';
@@ -690,7 +691,17 @@ async function bootstrap(): Promise<void> {
         trends: {
           importDocument: (input) => container.core.keywordTrendService.importDocument(input),
           getMarketView: (input) => container.core.keywordTrendService.getMarketView(input),
-          listSources: () => container.core.keywordTrendService.listSources(),
+          getListingView: (input) => container.core.listingTrendService.getListingView(input),
+          listSources: () => [
+            ...container.core.keywordTrendService.listSources(),
+            ...listBrowserTrendSources({
+              platforms: container.core.repositories.platforms
+                .list()
+                .filter((row) => row.enabled)
+                .map((row) => row.id),
+              connected: container.channelStatus.connected,
+            }),
+          ],
         },
       }),
       listings: createListingsIpcHandlers({

@@ -3,6 +3,7 @@ import type {
   IpcOutput,
   TrendImportRequest,
   TrendImportResult,
+  TrendListingViewResult,
   TrendMarketView,
   TrendSourceDescriptor,
 } from '@product-scout/contracts';
@@ -10,6 +11,7 @@ import type {
 export interface TrendsService {
   importDocument(input: TrendImportRequest): TrendImportResult;
   getMarketView(input: IpcInput<'trends.getMarketView'>): TrendMarketView;
+  getListingView(input: IpcInput<'trends.getListingView'>): TrendListingViewResult;
   listSources(): TrendSourceDescriptor[];
 }
 
@@ -26,6 +28,9 @@ export function createTrendsIpcHandlers(dependencies: TrendsIpcDependencies) {
     'trends.getMarketView': async (
       input: IpcInput<'trends.getMarketView'>,
     ): Promise<IpcOutput<'trends.getMarketView'>> => trends.getMarketView(input),
+    'trends.getListingView': async (
+      input: IpcInput<'trends.getListingView'>,
+    ): Promise<IpcOutput<'trends.getListingView'>> => trends.getListingView(input),
     'trends.listSources': async (
       _input: IpcInput<'trends.listSources'>,
     ): Promise<IpcOutput<'trends.listSources'>> => trends.listSources(),
