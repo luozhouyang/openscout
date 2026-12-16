@@ -132,4 +132,17 @@ describe('normalizeListing', () => {
     });
     expect(listing.price).toEqual({ amount: 24, currency: 'USD' });
   });
+
+  it('preserves allowed rankKind values and omits missing or unknown ones', () => {
+    const search = normalizeListing({
+      ...raw,
+      searchPosition: 2,
+      rankKind: 'search_position',
+    });
+
+    expect(search.rankKind).toBe('search_position');
+    expect(normalizeListing({ ...raw, rankKind: '   ' }).rankKind).toBeUndefined();
+    expect(normalizeListing({ ...raw, rankKind: 'guessed_rank' }).rankKind).toBeUndefined();
+    expect(normalizeListing(raw).rankKind).toBeUndefined();
+  });
 });

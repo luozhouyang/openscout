@@ -47,4 +47,28 @@ describe('generateEvidence auth state', () => {
     expect(evidence.length).toBeGreaterThan(0);
     expect(evidence.every((entry) => !('authState' in entry.metadata))).toBe(true);
   });
+
+  it('preserves rankKind metadata on every listing evidence entry', () => {
+    const listing = normalizeListing({
+      ...RAW,
+      price: { amount: 12, currency: 'USD' },
+    });
+
+    const evidence = generateEvidence({
+      listing,
+      metadata: { rankKind: 'search_position' },
+    });
+
+    expect(evidence.length).toBeGreaterThan(0);
+    expect(evidence.every((entry) => entry.metadata.rankKind === 'search_position')).toBe(true);
+  });
+
+  it('does not invent rankKind when metadata omits it', () => {
+    const listing = normalizeListing(RAW);
+
+    const evidence = generateEvidence({ listing });
+
+    expect(evidence.length).toBeGreaterThan(0);
+    expect(evidence.every((entry) => !('rankKind' in entry.metadata))).toBe(true);
+  });
 });

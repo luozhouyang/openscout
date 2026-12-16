@@ -40,6 +40,7 @@ const DEFAULT_FIELDS = [
   'price',
   'rating',
   'reviewCount',
+  'rank',
   'seller',
   'images',
   'category',
@@ -51,6 +52,7 @@ const METHODOLOGY: Record<string, string> = {
   price: 'price parsed with locale-aware normalization and ISO-4217 currency upper-casing',
   rating: 'direct numeric observation within 0..5',
   reviewCount: 'direct non-negative integer observation',
+  rank: 'direct positive integer rank observation',
   seller: 'seller reference trimmed and normalized',
   images: 'image URLs canonicalized and de-duplicated',
   category: 'category label trimmed',
@@ -63,6 +65,9 @@ function rawField(raw: EvidenceGenerationInput['raw'], field: string): unknown {
   const record = raw as Record<string, unknown>;
   if (field === 'images' && record.images === undefined && record.imageUrls !== undefined) {
     return record.imageUrls;
+  }
+  if (field === 'rank' && record.rank === undefined && record.searchPosition !== undefined) {
+    return record.searchPosition;
   }
   return record[field];
 }
@@ -98,6 +103,8 @@ function normalizedValue(listing: NormalizedListing, field: string): string | un
       return listing.rating === undefined ? undefined : String(listing.rating);
     case 'reviewCount':
       return listing.reviewCount === undefined ? undefined : String(listing.reviewCount);
+    case 'rank':
+      return listing.searchPosition === undefined ? undefined : String(listing.searchPosition);
     case 'seller':
       return listing.seller === undefined
         ? undefined

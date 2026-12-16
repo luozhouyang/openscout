@@ -5,7 +5,12 @@ import { deduplicateListings } from './deduplication/deduplicator.ts';
 import { matchProducts } from './entity-resolution/product-matcher.ts';
 import { generateEvidence } from './evidence/evidence-generator.ts';
 import { normalizeListing, type AdapterListing } from './normalization/listing-normalizer.ts';
-import { runDataPipeline, type PipelineDeps, type PipelineSellerUpsert } from './pipeline.ts';
+import {
+  runDataPipeline,
+  type PipelineDeps,
+  type PipelineObservationInsert,
+  type PipelineSellerUpsert,
+} from './pipeline.ts';
 
 const baseRaw: AdapterListing = {
   platform: 'etsy',
@@ -438,5 +443,112 @@ describe('runDataPipeline', () => {
     expect(matches).toHaveLength(1);
     expect(result.counts.matches).toBe(1);
     expect(result.matches[0]).toMatchObject({ matchType: 'similar_product' });
+  });
+
+  it('links a rating-only observation to its rating evidence', async () => {
+    const observations: PipelineObservationInsert[] = [];
+    const evidence: Evidence[] = [];
+    const ratingOnly: AdapterListing = {
+      platform: 'etsy',
+      externalId: 'rating-only',
+      title: 'Rated listing without price',
+      url: 'https://www.etsy.com/listing/rating-only',
+      rating: 4.6,
+      source: {
+        sourceUrl: 'https://www.etsy.com/listing/rating-only',
+        collectedAt: '2026-12-07T00:00:00.000Z',
+        extractionMethod: 'dom',
+      },
+    };
+    const deps: PipelineDeps = {
+      listings: { upsert: (input) => ({ id: input.id }) },
+      observations: { insert: (input) => observations.push(input) },
+      evidence: { insertMany: (inputs) => evidence.push(...inputs) },
+      now: '2026-12-07T00:00:00.000Z',
+    };
+
+    const result = await runDataPipeline(
+      {
+        chunkId: 'chunk-rating-only',
+        sourceId: 'etsy',
+        collectedAt: '2026-12-07T00:00:00.000Z',
+        items: [ratingOnly],
+      },
+      deps,
+    );
+
+    const ratingEvidence = evidence.find((entry) => entry.fieldPath === 'rating');
+    expect(result.counts.observations).toBe(1);
+    expect(observations).toHaveLength(1);
+    expect(observations[0]?.price).toBeUndefined();
+    expect(ratingEvidence).toBeDefined();
+    expect(observations[0]?.evidenceId).toBe(ratingEvidence?.id);
+    expect(observations[0]?.evidenceId).toMatch(/^evidence-/);
+    expect(evidence.every((entry) => !('rankKind' in entry.metadata))).toBe(true);
+  });
+
+  it('persists rankKind metadata, rank and stable ids for search observations on replay', async () => {
+    const stored = new Map<string, PipelineObservationInsert>();
+    const evidence: Evidence[] = [];
+    let duplicateInserts = 0;
+    let listingRecord: { id: string } | undefined;
+    const ranked: AdapterListing = {
+      ...baseRaw,
+      externalId: 'search-ranked',
+      title: 'Ranked search listing',
+      url: 'https://www.etsy.com/listing/search-ranked',
+      searchPosition: 2,
+      searchResultType: 'organic',
+      rankKind: 'search_position',
+    };
+    const deps: PipelineDeps = {
+      listings: {
+        upsert: (input) => {
+          listingRecord ??= { id: input.id };
+          return listingRecord;
+        },
+        findByPlatformExternalId: () => listingRecord,
+      },
+      observations: {
+        insert: (input) => {
+          stored.set(input.id, input);
+          return input;
+        },
+        insertOrIgnore: (input) => {
+          if (stored.has(input.id)) {
+            duplicateInserts += 1;
+            return undefined;
+          }
+          stored.set(input.id, input);
+          return input;
+        },
+      },
+      evidence: { insertMany: (inputs) => evidence.push(...inputs) },
+      now: '2026-12-07T00:00:00.000Z',
+    };
+    const raw = {
+      sourceId: 'etsy',
+      collectedAt: '2026-12-07T00:00:00.000Z',
+      items: [ranked],
+    };
+
+    const first = await runDataPipeline(raw, deps);
+    const firstEvidenceIds = evidence.map((entry) => entry.id);
+    const second = await runDataPipeline(raw, deps);
+
+    expect(first.counts.observations).toBe(1);
+    expect(second.counts.observations).toBe(0);
+    expect(duplicateInserts).toBe(1);
+    expect(stored.size).toBe(1);
+    expect(evidence.length).toBeGreaterThan(0);
+    expect(evidence.every((entry) => entry.metadata.rankKind === 'search_position')).toBe(true);
+    expect(evidence.slice(firstEvidenceIds.length).map((entry) => entry.id)).toEqual(
+      firstEvidenceIds,
+    );
+    const observation = [...stored.values()][0];
+    expect(observation).toMatchObject({ rank: 2 });
+    expect(observation?.evidenceId).toMatch(/^evidence-/);
+    const priceEvidence = evidence.find((entry) => entry.fieldPath === 'price');
+    expect(observation?.evidenceId).toBe(priceEvidence?.id);
   });
 });

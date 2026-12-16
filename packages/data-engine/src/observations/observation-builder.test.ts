@@ -163,6 +163,20 @@ describe('buildListingObservation', () => {
     ).toThrow(ObservationBuildError);
   });
 
+  it('omits a blank evidenceId so unlinked observations stay excluded from trends', () => {
+    const observation = buildListingObservation({
+      listingId: 'listing-1',
+      observedAt: '2026-12-07T00:00:00.000Z',
+      rating: 4.2,
+      rank: 3,
+      sourceId: 'etsy',
+      evidenceId: '   ',
+    });
+
+    expect(observation).not.toHaveProperty('evidenceId');
+    expect(observation).toMatchObject({ rating: 4.2, rank: 3 });
+  });
+
   it('rejects date-only timestamps instead of accepting loose dates', () => {
     const result = tryBuildListingObservation({
       listingId: 'listing-1',

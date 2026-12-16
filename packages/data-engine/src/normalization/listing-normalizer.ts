@@ -34,6 +34,8 @@ export interface AdapterListing {
   searchPosition?: number;
   /** Whether the position was an organic or sponsored slot. */
   searchResultType?: KeywordSerpResultType;
+  /** Explicit rank semantics (search_position / bestseller_rank / category_rank). */
+  rankKind?: string;
   attributes?: Record<string, unknown>;
   /** Platform-specific fields that do not have a normalized slot. */
   platformFields?: Record<string, unknown>;
@@ -90,6 +92,16 @@ function normalizeImages(raw: AdapterListing): string[] {
   }
 
   return images;
+}
+
+const RANK_KINDS = new Set(['search_position', 'bestseller_rank', 'category_rank']);
+
+function normalizeRankKind(raw: AdapterListing): string | undefined {
+  if (typeof raw.rankKind !== 'string') {
+    return undefined;
+  }
+  const value = collapseWhitespace(raw.rankKind);
+  return RANK_KINDS.has(value) ? value : undefined;
 }
 
 function isCurrency(value: string | undefined): value is string {
@@ -212,6 +224,7 @@ export function normalizeListing(
     raw.searchResultType === 'unknown'
       ? raw.searchResultType
       : undefined;
+  const rankKind = normalizeRankKind(raw);
 
   const sourceUrl = canonicalizeUrl(raw.source?.sourceUrl ?? raw.url);
   const collectedAt = raw.source?.collectedAt ?? options.now ?? new Date().toISOString();
@@ -231,6 +244,7 @@ export function normalizeListing(
     ...(category === undefined ? {} : { category }),
     ...(searchPosition === undefined ? {} : { searchPosition }),
     ...(searchResultType === undefined ? {} : { searchResultType }),
+    ...(rankKind === undefined ? {} : { rankKind }),
     attributes: normalizeAttributes(raw),
     source: {
       sourceUrl,

@@ -211,6 +211,14 @@ describe('TemuAdapter search extraction', () => {
     expect(result.data.map((listing: NormalizedListing) => listing.searchPosition)).toEqual([
       1, 2, 3, 4, 5, 6,
     ]);
+    expect(result.data.map((listing: NormalizedListing) => listing.rankKind)).toEqual([
+      'search_position',
+      'search_position',
+      'search_position',
+      'search_position',
+      'search_position',
+      'search_position',
+    ]);
     expect(
       result.data.every((listing: NormalizedListing) => listing.searchResultType === 'unknown'),
     ).toBe(true);

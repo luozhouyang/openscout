@@ -141,6 +141,8 @@ export const NormalizedListingSchema = z.object({
   searchPosition: z.number().int().positive().optional(),
   /** Slot type the position refers to (organic or sponsored). */
   searchResultType: KeywordSerpResultTypeSchema.optional(),
+  /** Semantics of the rank when captured (search position, BSR, category). */
+  rankKind: z.string().min(1).optional(),
   attributes: JsonObjectSchema,
   source: z.object({
     sourceUrl: UrlSchema,

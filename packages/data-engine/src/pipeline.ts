@@ -615,6 +615,7 @@ function executePipeline(raw: PipelineRawInput, deps: PipelineDeps): PipelineRes
       ...(deps.sourceType === undefined ? {} : { sourceType: deps.sourceType }),
       observedAt: collectedAt,
       collectedAt,
+      ...(listing.rankKind === undefined ? {} : { metadata: { rankKind: listing.rankKind } }),
     });
 
     const seller = resolveSeller(listing, deps.sellers);
@@ -698,7 +699,9 @@ function executePipeline(raw: PipelineRawInput, deps: PipelineDeps): PipelineRes
     });
 
     if (deps.observations !== undefined) {
-      const priceEvidence = listingEvidence.find((entry) => entry.fieldPath === 'price');
+      const observationEvidence = (['price', 'rating', 'reviewCount', 'rank'] as const)
+        .map((field) => listingEvidence.find((entry) => entry.fieldPath === field))
+        .find((entry) => entry !== undefined);
       const built = tryBuildListingObservation({
         listingId: record.id,
         observedAt: collectedAt,
@@ -708,7 +711,8 @@ function executePipeline(raw: PipelineRawInput, deps: PipelineDeps): PipelineRes
           : { price: listing.price.amount, currency: listing.price.currency }),
         ...(listing.reviewCount === undefined ? {} : { reviewCount: listing.reviewCount }),
         ...(listing.rating === undefined ? {} : { rating: listing.rating }),
-        ...(priceEvidence === undefined ? {} : { evidenceId: priceEvidence.id }),
+        ...(listing.searchPosition === undefined ? {} : { rank: listing.searchPosition }),
+        ...(observationEvidence === undefined ? {} : { evidenceId: observationEvidence.id }),
       });
 
       if (built.observation === undefined) {

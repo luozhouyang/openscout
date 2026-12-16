@@ -277,6 +277,7 @@ export function buildListingObservationFromNormalized(
       : { price: listing.price.amount, currency: listing.price.currency }),
     ...(listing.reviewCount === undefined ? {} : { reviewCount: listing.reviewCount }),
     ...(listing.rating === undefined ? {} : { rating: listing.rating }),
+    ...(listing.searchPosition === undefined ? {} : { rank: listing.searchPosition }),
     ...(evidenceId === undefined ? {} : { evidenceId }),
   });
 }
