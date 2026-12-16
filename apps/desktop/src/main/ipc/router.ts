@@ -53,10 +53,13 @@ import {
 import {
   getSettings,
   getToolset,
+  getWindowSettings,
   updateSettings,
   updateToolset,
+  updateWindowSettings,
   type SettingsService,
   type ToolsetSettingsService,
+  type WindowSettingsService,
 } from './handlers/settings';
 import {
   checkForUpdates,
@@ -161,6 +164,8 @@ export interface IpcServices {
   settings?: SettingsService;
   /** `settings.getToolset` / `settings.updateToolset` (core vs full budget). */
   toolsetSettings?: ToolsetSettingsService;
+  /** `settings.getWindow` / `settings.updateWindow` (close-to-tray preference). */
+  windowSettings?: WindowSettingsService;
   channel?: ChannelService;
   database?: DatabaseService;
   platforms?: PlatformsService;
@@ -393,6 +398,12 @@ function buildHandlers(services: IpcServices): Record<IpcChannel, IpcHandler> {
   );
   handlers['settings.updateToolset'] = fromMap('settings.updateToolset', (input) =>
     updateToolset(services.toolsetSettings, input),
+  );
+  handlers['settings.getWindow'] = fromMap('settings.getWindow', () =>
+    getWindowSettings(services.windowSettings),
+  );
+  handlers['settings.updateWindow'] = fromMap('settings.updateWindow', (input) =>
+    updateWindowSettings(services.windowSettings, input),
   );
 
   handlers['extension.getStatus'] = fromMap('extension.getStatus', () =>

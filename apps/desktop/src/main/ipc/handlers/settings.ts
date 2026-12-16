@@ -1,4 +1,10 @@
-import type { AppSettings, AppSettingsUpdate, ToolsetSetting } from '@product-scout/contracts';
+import type {
+  AppSettings,
+  AppSettingsUpdate,
+  ToolsetSetting,
+  WindowSettings,
+  WindowSettingsUpdate,
+} from '@product-scout/contracts';
 import { AppError } from '@product-scout/shared';
 
 /**
@@ -53,6 +59,34 @@ export async function updateToolset(
 ): Promise<ToolsetSetting> {
   if (service === undefined) {
     throw new AppError('NOT_IMPLEMENTED', 'Toolset settings storage is not available yet');
+  }
+  return service.update(input);
+}
+
+/**
+ * Window behaviour (close-to-tray). Separate from `AppSettings` because that
+ * contract is still unwired and must not gain invented defaults.
+ */
+export interface WindowSettingsService {
+  get(): WindowSettings | Promise<WindowSettings>;
+  update(input: WindowSettingsUpdate): WindowSettings | Promise<WindowSettings>;
+}
+
+export async function getWindowSettings(
+  service: WindowSettingsService | undefined,
+): Promise<WindowSettings> {
+  if (service === undefined) {
+    throw new AppError('NOT_IMPLEMENTED', 'Window settings storage is not available yet');
+  }
+  return service.get();
+}
+
+export async function updateWindowSettings(
+  service: WindowSettingsService | undefined,
+  input: WindowSettingsUpdate,
+): Promise<WindowSettings> {
+  if (service === undefined) {
+    throw new AppError('NOT_IMPLEMENTED', 'Window settings storage is not available yet');
   }
   return service.update(input);
 }

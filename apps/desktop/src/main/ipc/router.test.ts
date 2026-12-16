@@ -427,6 +427,35 @@ describe('createIpcRouter', () => {
     expect(setEnabled).toHaveBeenCalledWith('etsy', false);
   });
 
+  it('reads and updates window settings through the contract channels', async () => {
+    const updateWindow = vi.fn((input: { closeToTray?: boolean }) => ({
+      closeToTray: input.closeToTray ?? true,
+    }));
+    const router = trustedRouter({
+      windowSettings: {
+        get: () => ({ closeToTray: true }),
+        update: updateWindow,
+      },
+    });
+
+    await expect(router.invoke('settings.getWindow', FILE_EVENT, undefined)).resolves.toEqual({
+      closeToTray: true,
+    });
+
+    await expect(
+      router.invoke('settings.updateWindow', FILE_EVENT, { closeToTray: false }),
+    ).resolves.toEqual({ closeToTray: false });
+    expect(updateWindow).toHaveBeenCalledWith({ closeToTray: false });
+  });
+
+  it('reports settings.getWindow as NOT_IMPLEMENTED without a window settings service', async () => {
+    const router = trustedRouter({});
+
+    await expect(router.invoke('settings.getWindow', FILE_EVENT, undefined)).rejects.toMatchObject({
+      code: 'NOT_IMPLEMENTED',
+    });
+  });
+
   it('forwards agent chat calls and the IPC sender to start', async () => {
     const start = vi.fn(async () => ({ runId: 'r1' }));
     const cancel = vi.fn(async () => ({ cancelled: true }));

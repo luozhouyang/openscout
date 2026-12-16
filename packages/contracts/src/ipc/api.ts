@@ -229,6 +229,15 @@ export const ToolsetSettingSchema = z.object({ toolset: ToolsetSchema });
 
 export type ToolsetSetting = z.infer<typeof ToolsetSettingSchema>;
 
+/** Desktop window behaviour. Kept out of `AppSettings` while that stays unwired. */
+export const WindowSettingsSchema = z.object({ closeToTray: z.boolean() });
+
+export type WindowSettings = z.infer<typeof WindowSettingsSchema>;
+
+export const WindowSettingsUpdateSchema = WindowSettingsSchema.partial();
+
+export type WindowSettingsUpdate = z.infer<typeof WindowSettingsUpdateSchema>;
+
 export const PendingPairingRequestSchema = z.object({
   requestId: z.string().min(1),
   extensionId: z.string().min(1),
@@ -800,6 +809,8 @@ export const IpcMap = {
   'settings.update': { input: AppSettingsUpdateSchema, output: AppSettingsSchema },
   'settings.getToolset': { input: z.undefined(), output: ToolsetSettingSchema },
   'settings.updateToolset': { input: ToolsetSettingSchema, output: ToolsetSettingSchema },
+  'settings.getWindow': { input: z.undefined(), output: WindowSettingsSchema },
+  'settings.updateWindow': { input: WindowSettingsUpdateSchema, output: WindowSettingsSchema },
   'extension.getStatus': { input: z.undefined(), output: ExtensionStatusSchema },
   'extension.revokePairing': { input: z.undefined(), output: RevokePairingResultSchema },
   'extension.respondPairing': {
