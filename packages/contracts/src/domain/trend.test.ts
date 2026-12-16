@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import {
   TrendImportDocumentSchema,
   TrendImportRequestSchema,
+  TrendListingViewInputSchema,
+  TrendListingViewResultSchema,
   TrendMarketViewInputSchema,
   TrendMarketViewSchema,
   TrendSourceDescriptorSchema,
@@ -69,5 +71,27 @@ describe('trend contracts', () => {
       warnings: ['no keyword trend data'],
     });
     expect(view.series).toEqual([]);
+  });
+
+  it('validates listing trend view and input requiring exactly one subject', () => {
+    expect(TrendListingViewInputSchema.safeParse({ listingId: 'l1' }).success).toBe(true);
+    expect(TrendListingViewInputSchema.safeParse({ productId: 'p1' }).success).toBe(true);
+    expect(
+      TrendListingViewInputSchema.safeParse({ listingId: 'l1', productId: 'p1' }).success,
+    ).toBe(false);
+    const result = TrendListingViewResultSchema.parse({
+      status: 'insufficient_data',
+      listings: [
+        {
+          status: 'insufficient_data',
+          listing: { id: 'l1', platform: 'etsy', externalId: '123' },
+          series: [],
+          coverage: { observationCount: 0 },
+          warnings: ['needs_at_least_two_observations'],
+        },
+      ],
+      warnings: ['local_observations'],
+    });
+    expect(result.status).toBe('insufficient_data');
   });
 });

@@ -105,6 +105,8 @@ import {
 import {
   TrendImportRequestSchema,
   TrendImportResultSchema,
+  TrendListingViewInputSchema,
+  TrendListingViewResultSchema,
   TrendMarketViewInputSchema,
   TrendMarketViewSchema,
   TrendSourceDescriptorSchema,
@@ -1018,6 +1020,10 @@ export const IpcMap = {
   },
   'trends.import': { input: TrendImportRequestSchema, output: TrendImportResultSchema },
   'trends.getMarketView': { input: TrendMarketViewInputSchema, output: TrendMarketViewSchema },
+  'trends.getListingView': {
+    input: TrendListingViewInputSchema,
+    output: TrendListingViewResultSchema,
+  },
   'trends.listSources': { input: z.undefined(), output: z.array(TrendSourceDescriptorSchema) },
   'market.getCompetition': {
     input: CompetitionAnalysisInputSchema,

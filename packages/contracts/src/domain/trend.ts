@@ -190,3 +190,54 @@ export const TrendMarketViewSchema = z.object({
   warnings: z.array(z.string()),
 });
 export type TrendMarketView = z.infer<typeof TrendMarketViewSchema>;
+
+export const TrendListingViewInputSchema = z
+  .object({
+    listingId: IdSchema.optional(),
+    productId: IdSchema.optional(),
+    from: IsoDateSchema.optional(),
+    to: IsoDateSchema.optional(),
+  })
+  .refine((value) => (value.listingId === undefined) !== (value.productId === undefined), {
+    message: 'exactly one of listingId or productId is required',
+  });
+
+export const ListingTrendSeriesSchema = z.object({
+  metric: z.enum(['price', 'rating', 'reviewCount', 'rank']),
+  sourceId: z.string(),
+  rankKind: z.string().optional(),
+  unit: z.string(),
+  points: z.array(
+    z.object({
+      at: IsoDateSchema,
+      value: NonNegativeNumberSchema,
+      currency: z.string().optional(),
+      evidenceId: IdSchema.optional(),
+    }),
+  ),
+});
+
+export const ListingTrendViewSchema = z.object({
+  status: z.enum(['ok', 'insufficient_data']),
+  listing: z.object({
+    id: IdSchema,
+    platform: z.string(),
+    externalId: z.string(),
+    title: z.string().optional(),
+  }),
+  series: z.array(ListingTrendSeriesSchema),
+  coverage: z.object({
+    observationCount: NonNegativeIntSchema,
+    earliestAt: IsoDateSchema.optional(),
+    latestAt: IsoDateSchema.optional(),
+  }),
+  warnings: z.array(z.string()),
+});
+
+export const TrendListingViewResultSchema = z.object({
+  status: z.enum(['ok', 'insufficient_data']),
+  listings: z.array(ListingTrendViewSchema),
+  warnings: z.array(z.string()),
+});
+export type TrendListingViewInput = z.infer<typeof TrendListingViewInputSchema>;
+export type TrendListingViewResult = z.infer<typeof TrendListingViewResultSchema>;
