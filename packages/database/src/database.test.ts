@@ -15,8 +15,7 @@ import { OpportunityRepository } from './repositories/opportunity-repository.ts'
 import { PlatformRepository } from './repositories/platform-repository.ts';
 import { ProfitRepository } from './repositories/profit-repository.ts';
 import { ResearchReportRepository } from './repositories/research-report-repository.ts';
-import { TaskJobRepository } from './repositories/task-job-repository.ts';
-import { TaskJobStepRepository } from './repositories/task-job-step-repository.ts';
+import { TaskRepository } from './repositories/task-repository.ts';
 import { RESEARCH_COLLECTION_KIND } from './repositories/research-report-repository.ts';
 
 let handle: ReturnType<typeof createDatabase>;
@@ -152,30 +151,27 @@ describe('database', () => {
 
   it('manages research tasks, steps and reports', () => {
     const research = new ResearchReportRepository(handle.db);
-    const jobs = new TaskJobRepository(handle.db);
-    const steps = new TaskJobStepRepository(handle.db);
-    jobs.createJob({
+    const jobs = new TaskRepository(handle.db);
+    jobs.createTask({
       id: 'task-1',
       kind: RESEARCH_COLLECTION_KIND,
       name: 'Find wall art niches',
-      payload: {
-        input: { goal: 'Find low competition wall art', platforms: ['etsy'] },
-        platforms: ['etsy'],
-      },
+      input: { goal: 'Find low competition wall art', platforms: ['etsy'] },
     });
-    jobs.updateJob('task-1', { status: 'running', progress: 0.5 });
-    steps.createStep({
+    jobs.updateTask('task-1', { status: 'running', progress: 0.5 });
+    jobs.createStep({
       id: 'step-1',
-      jobId: 'task-1',
+      taskId: 'task-1',
       name: 'collect',
+      status: 'running',
       input: { query: 'wall art' },
     });
-    steps.updateStep('step-1', { status: 'completed', output: { count: 12 } });
+    jobs.updateStep('step-1', { status: 'completed', output: { count: 12 } });
 
     expect(jobs.findJob('task-1')?.status).toBe('running');
     expect(jobs.findJob('task-1')?.progress).toBe(0.5);
-    expect(steps.listSteps('task-1')).toHaveLength(1);
-    expect(steps.findStep('step-1')?.output).toEqual({ count: 12 });
+    expect(jobs.listSteps('task-1')).toHaveLength(1);
+    expect(jobs.findStep('step-1')?.output).toEqual({ count: 12 });
 
     research.saveReport({
       id: 'report-1',
@@ -268,20 +264,19 @@ describe('database', () => {
 
   it('deletes a research task with its steps and reports', () => {
     const research = new ResearchReportRepository(handle.db);
-    const jobs = new TaskJobRepository(handle.db);
-    const steps = new TaskJobStepRepository(handle.db);
+    const jobs = new TaskRepository(handle.db);
     for (const [id, name] of [
       ['task-1', 'Find wall art niches'],
       ['task-2', 'Keep me'],
     ] as const) {
-      jobs.createJob({
+      jobs.createTask({
         id,
         kind: RESEARCH_COLLECTION_KIND,
         name,
-        payload: { input: { goal: name, platforms: ['etsy'] }, platforms: ['etsy'] },
+        input: { goal: name, platforms: ['etsy'] },
       });
     }
-    steps.createStep({ id: 'step-1', jobId: 'task-1', name: 'collect' });
+    jobs.createStep({ id: 'step-1', taskId: 'task-1', name: 'collect' });
     research.saveReport({
       id: 'report-1',
       taskId: 'task-1',
@@ -304,7 +299,7 @@ describe('database', () => {
     expect(research.deleteReportsForTask('task-1')).toBe(1);
     expect(jobs.deleteJob('task-1')).toBe(true);
     expect(jobs.findJob('task-1')).toBeUndefined();
-    expect(steps.listSteps('task-1')).toEqual([]);
+    expect(jobs.listSteps('task-1')).toEqual([]);
     expect(research.listReportRecords().map((record) => record.id)).toEqual(['report-2']);
     expect(jobs.findJob('task-2')).toBeDefined();
     expect(jobs.deleteJob('task-1')).toBe(false);

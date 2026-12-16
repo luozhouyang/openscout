@@ -1,21 +1,21 @@
 import { createDatabase } from '../client.ts';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { SqliteTaskStore } from './sqlite-task-store.ts';
+import { TaskRepository } from './task-repository.ts';
 
 let handle: ReturnType<typeof createDatabase>;
-let store: SqliteTaskStore;
+let store: TaskRepository;
 
 beforeEach(() => {
   handle = createDatabase({ path: ':memory:', runMigrations: true });
-  store = new SqliteTaskStore(handle.db);
+  store = new TaskRepository(handle.db);
 });
 
 afterEach(() => {
   handle.close();
 });
 
-describe('SqliteTaskStore', () => {
+describe('TaskRepository', () => {
   it('round-trips generic task kind, name and JSON input', () => {
     const task = store.createTask({
       id: 'job-1',
@@ -423,7 +423,7 @@ describe('SqliteTaskStore', () => {
     });
     store.createStep({ id: 'retry-due-step', taskId: 'retry-due', name: 'collect' });
 
-    const timedStore = new SqliteTaskStore(handle.db, {
+    const timedStore = new TaskRepository(handle.db, {
       now: () => new Date('2026-12-16T01:00:00.000Z'),
     });
 
@@ -634,5 +634,34 @@ describe('SqliteTaskStore', () => {
     expect(() => store.recoverTask('job-invalid-now', { now: 'not-a-date' })).toThrow(
       'invalid timestamp',
     );
+  });
+  it('queries jobs by kind with paging and deletes them with steps/events', () => {
+    store.createTask({
+      id: 'q-1',
+      kind: 'demo',
+      name: 'One',
+      input: { x: 1 },
+      createdAt: '2026-12-16T00:00:00.000Z',
+    });
+    store.createTask({
+      id: 'q-2',
+      kind: 'other',
+      name: 'Two',
+      input: { x: 2 },
+      createdAt: '2026-12-16T00:00:01.000Z',
+    });
+    store.createStep({ id: 'q-step', taskId: 'q-1', name: 'collect' });
+
+    expect(store.findJob('q-1')).toMatchObject({ id: 'q-1', kind: 'demo', input: { x: 1 } });
+    expect(store.findJob('q-1', { kind: 'other' })).toBeUndefined();
+    expect(store.listJobs().map((job) => job.id)).toEqual(['q-2', 'q-1']);
+    expect(store.listJobs({ kind: 'demo' }).map((job) => job.id)).toEqual(['q-1']);
+    expect(store.listJobs({ kind: 'demo', limit: 1, offset: 1 })).toEqual([]);
+    expect(store.findStep('q-step')).toMatchObject({ id: 'q-step', taskId: 'q-1' });
+
+    expect(store.deleteJob('q-1')).toBe(true);
+    expect(store.findJob('q-1')).toBeUndefined();
+    expect(store.findStep('q-step')).toBeUndefined();
+    expect(store.deleteJob('q-1')).toBe(false);
   });
 });

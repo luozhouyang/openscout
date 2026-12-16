@@ -1,8 +1,5 @@
 export * from './backup.ts';
-export {
-  SqliteTaskStore as TaskRepository,
-  type SqliteTaskStoreOptions,
-} from './persistence/sqlite-task-store.ts';
+export * from './repositories/task-repository.ts';
 export * from './client.ts';
 export * from './schema/index.ts';
 
@@ -38,6 +35,4 @@ export * from './repositories/social-post-repository.ts';
 export * from './repositories/social-signal-repository.ts';
 export * from './repositories/social-trend-repository.ts';
 export * from './repositories/task-job-event-repository.ts';
-export * from './repositories/task-job-repository.ts';
-export * from './repositories/task-job-step-repository.ts';
 export * from './repositories/tracking-repository.ts';

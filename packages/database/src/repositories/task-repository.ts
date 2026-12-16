@@ -13,10 +13,10 @@ import {
   type UpdateStepInput,
   type UpdateTaskInput,
 } from '@product-scout/task-engine';
-import { and, asc, eq, inArray, isNotNull, lte, or } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, lte, or } from 'drizzle-orm';
 
 import type { DatabaseClient } from '../client.ts';
-import { taskJobSteps, taskJobs } from '../schema/index.ts';
+import { taskJobEvents, taskJobSteps, taskJobs } from '../schema/index.ts';
 
 /** Statuses that are not terminal; recovery and scheduling may still touch them. */
 const NON_TERMINAL_STATUSES: TaskStatus[] = [
@@ -40,7 +40,7 @@ const CLAIMABLE_TASK_STATUSES: TaskStatus[] = [
   'paused',
 ];
 
-export interface SqliteTaskStoreOptions {
+export interface TaskRepositoryOptions {
   /** Clock used for due-time checks and claim timestamps; defaults to the system clock. */
   now?: () => Date;
 }
@@ -53,12 +53,12 @@ type TaskJobStepRow = typeof taskJobSteps.$inferSelect;
  * Domain adapters store their request payload as `TaskJob.input` JSON and map
  * it to their own contract types; this store stays domain agnostic.
  */
-export class SqliteTaskStore implements TaskStore<TaskJob, TaskJobStep, unknown> {
+export class TaskRepository implements TaskStore<TaskJob, TaskJobStep, unknown> {
   private readonly now: () => Date;
 
   constructor(
     private readonly db: DatabaseClient,
-    options: SqliteTaskStoreOptions = {},
+    options: TaskRepositoryOptions = {},
   ) {
     this.now = options.now ?? (() => new Date());
   }
@@ -84,6 +84,63 @@ export class SqliteTaskStore implements TaskStore<TaskJob, TaskJobStep, unknown>
   getTask(id: string): TaskJob | undefined {
     const row = this.db.select().from(taskJobs).where(eq(taskJobs.id, id)).get();
     return row ? toJob(row) : undefined;
+  }
+
+  /** Finds a job by id, optionally scoped to one job kind. */
+  findJob(id: string, options: { kind?: string | undefined } = {}): TaskJob | undefined {
+    const condition =
+      options.kind === undefined
+        ? eq(taskJobs.id, id)
+        : and(eq(taskJobs.id, id), eq(taskJobs.kind, options.kind));
+    const row = this.db.select().from(taskJobs).where(condition).get();
+    return row === undefined ? undefined : toJob(row);
+  }
+
+  /** Generic job queries for adapters and diagnostics; newest first. */
+  listJobs(options: { kind?: string | undefined; limit?: number | undefined; offset?: number | undefined } = {}): TaskJob[] {
+    const conditions = [];
+    if (options.kind !== undefined) {
+      conditions.push(eq(taskJobs.kind, options.kind));
+    }
+    const query = this.db
+      .select()
+      .from(taskJobs)
+      .where(conditions.length === 0 ? undefined : and(...conditions))
+      .orderBy(desc(taskJobs.createdAt), asc(taskJobs.id));
+    const rows =
+      options.limit === undefined
+        ? query.all()
+        : query
+            .limit(toNonNegativeInteger(options.limit, 100))
+            .offset(toNonNegativeInteger(options.offset ?? 0, 0))
+            .all();
+    return rows.map(toJob);
+  }
+
+  /**
+   * Deletes a job and its steps/events in one transaction. Domain-owned rows
+   * such as research reports are the caller's responsibility.
+   */
+  deleteJob(id: string): boolean {
+    return this.db.transaction((tx) => {
+      const existing = tx
+        .select({ id: taskJobs.id })
+        .from(taskJobs)
+        .where(eq(taskJobs.id, id))
+        .get();
+      if (existing === undefined) {
+        return false;
+      }
+
+      tx.delete(taskJobEvents).where(eq(taskJobEvents.jobId, id)).run();
+      tx.delete(taskJobSteps).where(eq(taskJobSteps.jobId, id)).run();
+      return tx.delete(taskJobs).where(eq(taskJobs.id, id)).run().changes > 0;
+    });
+  }
+
+  findStep(id: string): TaskJobStep | undefined {
+    const row = this.findStepRow(id);
+    return row === undefined ? undefined : toStep(row);
   }
 
   updateTask(id: string, patch: UpdateTaskInput<unknown>): void {

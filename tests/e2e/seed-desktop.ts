@@ -11,8 +11,7 @@ import {
   ProfitRepository,
   ResearchReportRepository,
   RESEARCH_COLLECTION_KIND,
-  TaskJobRepository,
-  TaskJobStepRepository,
+  TaskRepository,
   type DatabaseHandle,
 } from '@product-scout/database';
 import { calculateProfit } from '@product-scout/profit-engine';
@@ -217,8 +216,7 @@ function seedDatabase(handle: DatabaseHandle, reportPath: string): void {
   const listings = new ListingRepository(handle.db);
   const opportunities = new OpportunityRepository(handle.db);
   const research = new ResearchReportRepository(handle.db);
-  const jobs = new TaskJobRepository(handle.db);
-  const steps = new TaskJobStepRepository(handle.db);
+  const jobs = new TaskRepository(handle.db);
   const profit = new ProfitRepository(handle.db);
   const evidence = new EvidenceRepository(handle.db);
   const agents = new AgentRepository(handle.db);
@@ -307,28 +305,25 @@ function seedDatabase(handle: DatabaseHandle, reportPath: string): void {
       weight: 0.9,
     });
 
-    jobs.createJob({
+    jobs.createTask({
       id: SEED_DESKTOP_IDS.task,
       kind: RESEARCH_COLLECTION_KIND,
       name: 'Botanical wall art validation',
       status: 'completed',
-      payload: {
-        input: {
-          goal: 'Validate botanical wall art demand on Etsy and Temu',
-          platforms: ['etsy', 'temu'],
-          targetProfitMargin: 0.35,
-          competitionPreference: 'medium',
-        },
+      input: {
+        goal: 'Validate botanical wall art demand on Etsy and Temu',
         platforms: ['etsy', 'temu'],
+        targetProfitMargin: 0.35,
+        competitionPreference: 'medium',
       },
       progress: 1,
       startedAt: fixedDaysAgo(1),
       completedAt: SEED_NOW,
       createdAt: fixedDaysAgo(2),
     });
-    steps.createStep({
+    jobs.createStep({
       id: 'step-e2e-collect',
-      jobId: SEED_DESKTOP_IDS.task,
+      taskId: SEED_DESKTOP_IDS.task,
       name: 'Collect marketplace listings',
       status: 'completed',
       output: { listings: 1, platform: 'etsy' },
@@ -336,9 +331,9 @@ function seedDatabase(handle: DatabaseHandle, reportPath: string): void {
       completedAt: fixedDaysAgo(1),
       createdAt: fixedDaysAgo(2),
     });
-    steps.createStep({
+    jobs.createStep({
       id: 'step-e2e-score',
-      jobId: SEED_DESKTOP_IDS.task,
+      taskId: SEED_DESKTOP_IDS.task,
       name: 'Score opportunity',
       status: 'completed',
       output: { totalScore: 78, confidence: 0.82 },

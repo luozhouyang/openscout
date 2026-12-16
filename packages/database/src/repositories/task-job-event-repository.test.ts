@@ -5,19 +5,16 @@ import type { CollectionFailure } from '@product-scout/contracts';
 import { createDatabase } from '../client.ts';
 import { CollectionChunkRepository } from './collection-chunk-repository.ts';
 import { RESEARCH_COLLECTION_KIND } from './research-report-repository.ts';
-import { TaskJobRepository } from './task-job-repository.ts';
-import { TaskJobStepRepository } from './task-job-step-repository.ts';
+import { TaskRepository } from './task-repository.ts';
 import { TaskJobEventRepository } from './task-job-event-repository.ts';
 
 let handle: ReturnType<typeof createDatabase>;
-let jobs: TaskJobRepository;
-let steps: TaskJobStepRepository;
+let jobs: TaskRepository;
 let events: TaskJobEventRepository;
 
 beforeEach(() => {
   handle = createDatabase({ path: ':memory:', runMigrations: true });
-  jobs = new TaskJobRepository(handle.db);
-  steps = new TaskJobStepRepository(handle.db);
+  jobs = new TaskRepository(handle.db);
   events = new TaskJobEventRepository(handle.db);
 });
 
@@ -38,11 +35,11 @@ const failure: CollectionFailure = {
 
 describe('TaskJobEventRepository', () => {
   it('keeps the latest 200 events in chronological order', () => {
-    jobs.createJob({
+    jobs.createTask({
       kind: RESEARCH_COLLECTION_KIND,
       id: 'task-1',
       name: 'Collect Etsy listings',
-      payload: { input: { goal: 'Wall art', platforms: ['etsy'] }, platforms: ['etsy'] },
+      input: { goal: 'Wall art', platforms: ['etsy'] },
     });
 
     const base = Date.parse('2026-12-16T00:00:00.000Z');
@@ -69,11 +66,11 @@ describe('TaskJobEventRepository', () => {
   });
 
   it('prunes older events explicitly while preserving the newest rows', () => {
-    jobs.createJob({
+    jobs.createTask({
       kind: RESEARCH_COLLECTION_KIND,
       id: 'task-prune',
       name: 'Prune test',
-      payload: { input: { goal: 'Wall art', platforms: ['etsy'] }, platforms: ['etsy'] },
+      input: { goal: 'Wall art', platforms: ['etsy'] },
     });
     for (let index = 0; index < 5; index += 1) {
       events.append({
@@ -93,15 +90,16 @@ describe('TaskJobEventRepository', () => {
   });
 
   it('maps task and step runtime failure fields through generic task repositories', () => {
-    const created = jobs.createJob({
+    const created = jobs.createTask({
       kind: RESEARCH_COLLECTION_KIND,
       id: 'task-runtime',
       name: 'Runtime fields',
-      payload: { input: { goal: 'Wall art', platforms: ['etsy'] }, platforms: ['etsy'] },
+      status: 'running',
+      input: { goal: 'Wall art', platforms: ['etsy'] },
     });
     expect(created.attemptCount).toBe(0);
 
-    jobs.updateJob('task-runtime', {
+    jobs.updateTask('task-runtime', {
       status: 'blocked',
       lastFailure: failure,
       lastStage: 'collect',
@@ -136,25 +134,26 @@ describe('TaskJobEventRepository', () => {
       heartbeat_at: '2026-12-16T00:00:30.000Z',
     });
 
-    steps.createStep({
+    jobs.createStep({
       id: 'step-runtime',
-      jobId: 'task-runtime',
+      taskId: 'task-runtime',
       name: 'etsy',
+      status: 'running',
       errorCode: 'CAPTCHA',
       failure,
     });
-    const createdStep = steps.findStep('step-runtime');
+    const createdStep = jobs.findStep('step-runtime');
     expect(createdStep?.errorCode).toBe('CAPTCHA');
     expect(createdStep?.failure).toEqual(failure);
 
-    steps.updateStep('step-runtime', {
+    jobs.updateStep('step-runtime', {
       status: 'failed',
       error: 'blocked',
       errorCode: 'FORBIDDEN',
       failure: { ...failure, code: 'FORBIDDEN', message: 'Access denied' },
       retryCount: 3,
     });
-    const updatedStep = steps.findStep('step-runtime');
+    const updatedStep = jobs.findStep('step-runtime');
     expect(updatedStep?.errorCode).toBe('FORBIDDEN');
     expect((updatedStep?.failure as { message?: string } | undefined)?.message).toBe(
       'Access denied',
@@ -201,11 +200,11 @@ describe('TaskJobEventRepository', () => {
   });
 
   it('normalizes appended event timestamps to UTC ISO and rejects invalid timestamps', () => {
-    jobs.createJob({
+    jobs.createTask({
       kind: RESEARCH_COLLECTION_KIND,
       id: 'task-offset',
       name: 'Offset timestamps',
-      payload: { input: { goal: 'Wall art', platforms: ['etsy'] }, platforms: ['etsy'] },
+      input: { goal: 'Wall art', platforms: ['etsy'] },
     });
 
     const first = events.append({

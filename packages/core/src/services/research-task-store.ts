@@ -1,10 +1,5 @@
 import type { ResearchTask, ResearchTaskInput, ResearchTaskStep } from '@product-scout/contracts';
-import {
-  RESEARCH_COLLECTION_KIND,
-  type TaskJobRecord,
-  TaskJobRepository,
-  TaskRepository,
-} from '@product-scout/database';
+import { RESEARCH_COLLECTION_KIND, TaskRepository } from '@product-scout/database';
 import {
   type CreateStepInput,
   type CreateTaskInput,
@@ -53,14 +48,12 @@ interface ResearchTaskPayload {
  */
 export class SqliteResearchTaskStore implements ResearchTaskStore {
   private readonly tasks: TaskRepository;
-  private readonly jobs: TaskJobRepository;
 
   constructor(
     db: ConstructorParameters<typeof TaskRepository>[0],
     options: SqliteResearchTaskStoreOptions = {},
   ) {
     this.tasks = new TaskRepository(db, options);
-    this.jobs = new TaskJobRepository(db);
   }
 
   createTask(input: CreateTaskInput<ResearchTaskInput>): ResearchTask {
@@ -136,21 +129,19 @@ export class SqliteResearchTaskStore implements ResearchTaskStore {
   }
 
   listTasks(limit = 100): ResearchTask[] {
-    return this.jobs
-      .listJobs({ kind: RESEARCH_COLLECTION_KIND, limit })
-      .map(toResearchTaskFromRecord);
+    return this.tasks.listJobs({ kind: RESEARCH_COLLECTION_KIND, limit }).map(toResearchTask);
   }
 
   listSearchTasks(): ResearchTask[] {
-    return this.jobs
+    return this.tasks
       .listJobs({ kind: RESEARCH_COLLECTION_KIND })
-      .map(toResearchTaskFromRecord)
+      .map(toResearchTask)
       .filter((task) => task.input.mode === 'search');
   }
 
   deleteTask(id: string): boolean {
-    const existing = this.jobs.findJob(id, { kind: RESEARCH_COLLECTION_KIND });
-    return existing === undefined ? false : this.jobs.deleteJob(id);
+    const existing = this.tasks.findJob(id, { kind: RESEARCH_COLLECTION_KIND });
+    return existing === undefined ? false : this.tasks.deleteJob(id);
   }
 
   private createInput(input: CreateTaskInput<ResearchTaskInput>): CreateTaskInput<unknown> {
@@ -164,33 +155,6 @@ export class SqliteResearchTaskStore implements ResearchTaskStore {
       ...taskRuntimeFields(input),
     };
   }
-}
-
-function toResearchTaskFromRecord(record: TaskJobRecord): ResearchTask {
-  return toResearchTask({
-    id: record.id,
-    kind: record.kind,
-    name: record.name,
-    status: record.status,
-    input: record.payload,
-    progress: record.progress,
-    ...(record.startedAt === undefined ? {} : { startedAt: record.startedAt }),
-    ...(record.completedAt === undefined ? {} : { completedAt: record.completedAt }),
-    createdAt: record.createdAt,
-    ...(record.lastFailure === undefined
-      ? {}
-      : { lastFailure: record.lastFailure as ResearchTask['lastFailure'] }),
-    ...(record.lastStage === undefined ? {} : { lastStage: record.lastStage }),
-    ...(record.lastProgressMessage === undefined
-      ? {}
-      : { lastProgressMessage: record.lastProgressMessage }),
-    ...(record.lastActivityAt === undefined ? {} : { lastActivityAt: record.lastActivityAt }),
-    ...(record.nextAttemptAt === undefined ? {} : { nextAttemptAt: record.nextAttemptAt }),
-    attemptCount: record.attemptCount,
-    ...(record.leaseOwner === undefined ? {} : { leaseOwner: record.leaseOwner }),
-    ...(record.leaseExpiresAt === undefined ? {} : { leaseExpiresAt: record.leaseExpiresAt }),
-    ...(record.heartbeatAt === undefined ? {} : { heartbeatAt: record.heartbeatAt }),
-  });
 }
 
 function toResearchTask(job: TaskJob): ResearchTask {

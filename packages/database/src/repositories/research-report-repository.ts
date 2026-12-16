@@ -34,7 +34,7 @@ export interface ListReportRecordsOptions {
 
 type ResearchReportRow = typeof researchReports.$inferSelect;
 
-/** Persistence for generated research report rows; task rows live in TaskJobRepository. */
+/** Persistence for generated research report rows; task rows live in TaskRepository. */
 export class ResearchReportRepository {
   constructor(private readonly db: DatabaseClient) {}
 

@@ -5,7 +5,7 @@ import {
   RESEARCH_COLLECTION_KIND,
   ResearchReportRepository,
 } from './research-report-repository.ts';
-import { TaskJobRepository } from './task-job-repository.ts';
+import { TaskRepository } from './task-repository.ts';
 import { ResearchRunRepository } from './research-run-repository.ts';
 
 let handle: ReturnType<typeof createDatabase>;
@@ -106,12 +106,12 @@ describe('ResearchRunRepository', () => {
       constraints: {},
       createdAt: '2026-12-10T00:00:00.000Z',
     });
-    const jobs = new TaskJobRepository(handle.db);
-    jobs.createJob({
+    const jobs = new TaskRepository(handle.db);
+    jobs.createTask({
       id: 'task-1',
       kind: RESEARCH_COLLECTION_KIND,
       name: 'collect wall art',
-      payload: { input: { goal: 'collect wall art', platforms: ['etsy'] }, platforms: ['etsy'] },
+      input: { goal: 'collect wall art', platforms: ['etsy'] },
     });
     runs.appendEvent({
       researchId: run.id,
