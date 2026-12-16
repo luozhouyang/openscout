@@ -5,3 +5,4 @@ export * from './scheduler.ts';
 export * from './executor.ts';
 export * from './recovery.ts';
 export * from './persistence/task-store.ts';
+export * from './persistence/sqlite-task-store.ts';

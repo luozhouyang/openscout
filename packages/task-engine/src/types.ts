@@ -62,6 +62,19 @@ export interface TaskEntity {
   attemptCount?: number | undefined;
 }
 
+/**
+ * Generic persisted task row. `kind` identifies the domain adapter and
+ * `input` is the adapter owned JSON payload.
+ */
+export interface TaskJob extends TaskEntity {
+  kind: string;
+  name: string;
+  input: unknown;
+  leaseOwner?: string | undefined;
+  leaseExpiresAt?: string | undefined;
+  heartbeatAt?: string | undefined;
+}
+
 /** Minimal task-step shape the engine needs to execute and recover steps. */
 export interface TaskStepEntity {
   id: string;
@@ -76,6 +89,11 @@ export interface TaskStepEntity {
   errorCode?: string | undefined;
   failure?: TaskFailure | undefined;
   retryCount?: number | undefined;
+}
+
+/** Generic persisted step row; `taskId` maps to the job id column. */
+export interface TaskJobStep extends TaskStepEntity {
+  createdAt?: string | undefined;
 }
 
 /** Keys used to bound concurrency by the kind of resource an operation uses. */

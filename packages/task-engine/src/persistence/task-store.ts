@@ -16,6 +16,7 @@ export interface TaskRuntimeFields {
 
 export interface CreateTaskInput<TPayload = unknown> extends TaskRuntimeFields {
   id: string;
+  kind?: string | undefined;
   name: string;
   input: TPayload;
   status?: TaskStatus | undefined;
@@ -28,6 +29,7 @@ export interface CreateTaskInput<TPayload = unknown> extends TaskRuntimeFields {
 }
 
 export interface UpdateTaskInput<TPayload = unknown> extends TaskRuntimeFields {
+  kind?: string | undefined;
   name?: string | undefined;
   status?: TaskStatus | undefined;
   input?: TPayload | undefined;
