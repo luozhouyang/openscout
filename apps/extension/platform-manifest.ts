@@ -1,9 +1,18 @@
 import type { CollectPlatform } from '@product-scout/contracts';
 
 import type { PageType } from './adapters/base/adapter';
-import { AMAZON_READINESS } from './adapters/amazon/selectors';
-import { etsySelectors } from './adapters/etsy/selectors';
-import { TEMU_SELECTORS } from './adapters/temu/selectors';
+import {
+  AMAZON_MANIFEST as AMAZON_PLATFORM,
+  AMAZON_READINESS,
+} from '@product-scout/platform-amazon/manifest';
+import {
+  ETSY_MANIFEST as ETSY_PLATFORM,
+  ETSY_READINESS,
+} from '@product-scout/platform-etsy/manifest';
+import {
+  TEMU_MANIFEST as TEMU_PLATFORM,
+  TEMU_READINESS,
+} from '@product-scout/platform-temu/manifest';
 
 /**
  * One platform's extension-facing registration data.
@@ -63,33 +72,13 @@ const ERROR_STATE_SELECTORS: readonly string[] = [
  */
 const ETSY_MANIFEST: PlatformManifest = {
   platform: 'etsy',
-  matches: ['https://www.etsy.com/*'],
-  hostPermissions: ['https://www.etsy.com/*'],
+  matches: ETSY_PLATFORM.matches,
+  hostPermissions: ETSY_PLATFORM.matches,
   readiness: {
-    search: [etsySelectors.searchResult.item, '[data-search-results] [data-listing-id]'],
-    listing: [
-      'h1[data-buy-box-listing-title]',
-      'h1.wt-text-body-01',
-      '[data-buy-box-region="price"]',
-      '[data-listing-id]',
-    ],
-    seller: [
-      // Live shop header (2026-12 capture); legacy hooks stay as fallbacks.
-      'h1.shop-name',
-      'img.shop-icon-external',
-      '[data-highlight="sales"]',
-      '.rating-and-reviews-count',
-      'h1.wt-text-heading-01',
-      '[data-shop-name]',
-      '[data-shop-country]',
-      '[data-listing-count]',
-    ],
-    reviews: [
-      '[data-reviews] .review-card[data-review-region]',
-      '[data-reviews-list] li[data-review-id]',
-      'ul.reviews-list li.review',
-      '[data-review-id]',
-    ],
+    search: [...ETSY_READINESS.search],
+    listing: [...ETSY_READINESS.listing],
+    seller: [...ETSY_READINESS.seller],
+    reviews: [...ETSY_READINESS.reviews],
   },
   auth: {
     authenticated: ['[data-account-menu]', 'a[href*="/you/"]'],
@@ -99,20 +88,13 @@ const ETSY_MANIFEST: PlatformManifest = {
 
 const TEMU_MANIFEST: PlatformManifest = {
   platform: 'temu',
-  matches: ['https://www.temu.com/*'],
-  hostPermissions: ['https://www.temu.com/*'],
+  matches: TEMU_PLATFORM.matches,
+  hostPermissions: TEMU_PLATFORM.matches,
   readiness: {
-    search: [...TEMU_SELECTORS.search.resultCards],
-    listing: [
-      '[data-testid="product-title"]',
-      '[data-testid="product-name"]',
-      '[data-testid="product-price"]',
-      '[data-price]',
-      '[class*="product-title"]',
-      '[class*="product-name"]',
-    ],
-    seller: [...TEMU_SELECTORS.seller.root, ...TEMU_SELECTORS.seller.name],
-    reviews: [...TEMU_SELECTORS.reviews.cards],
+    search: [...TEMU_READINESS.search],
+    listing: [...TEMU_READINESS.listing],
+    seller: [...TEMU_READINESS.seller],
+    reviews: [...TEMU_READINESS.reviews],
   },
   auth: {
     authenticated: ['[data-testid="user-menu"]', '[data-user-id]'],
@@ -134,8 +116,8 @@ const TEMU_MANIFEST: PlatformManifest = {
  */
 const AMAZON_MANIFEST: PlatformManifest = {
   platform: 'amazon',
-  matches: ['https://www.amazon.com/*'],
-  hostPermissions: ['https://www.amazon.com/*'],
+  matches: AMAZON_PLATFORM.matches,
+  hostPermissions: AMAZON_PLATFORM.matches,
   readiness: {
     search: [...AMAZON_READINESS.search],
     listing: [...AMAZON_READINESS.listing],

@@ -1,5 +1,5 @@
 import type { CollectResultPayload } from '@product-scout/contracts';
-import { ConnectorRegistry } from '@product-scout/connector-sdk';
+import { ConnectorRegistry } from './platforms/connector-types.ts';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { createTestDatabase } from '../../../tests/fixtures/database/seed.ts';
@@ -45,7 +45,7 @@ describe('createCoreContainer marketplace registration', () => {
     container = createCoreContainer({ database });
 
     try {
-      expect(container.connectors.listMarketplaces()).toEqual(['etsy', 'temu', 'amazon']);
+      expect(container.connectors.listMarketplaces()).toEqual(['amazon', 'etsy', 'temu']);
       expect(container.connectors.getMarketplace('etsy')?.capabilities).toMatchObject({
         searchProducts: true,
         getSellerDetail: true,
@@ -125,9 +125,9 @@ describe('createCoreContainer marketplace registration', () => {
           enabled: platform.enabled,
         })),
       ).toEqual([
+        { name: 'amazon', displayName: 'Amazon', enabled: true },
         { name: 'etsy', displayName: 'Etsy', enabled: true },
         { name: 'temu', displayName: 'Temu', enabled: true },
-        { name: 'amazon', displayName: 'Amazon', enabled: true },
       ]);
     } finally {
       container.close();
@@ -200,7 +200,7 @@ describe('createCoreContainer sourcing registration', () => {
     container = createCoreContainer({ database, now: () => new Date(NOW) });
 
     try {
-      expect(container.connectors.listMarketplaces()).toEqual(['etsy', 'temu', 'amazon']);
+      expect(container.connectors.listMarketplaces()).toEqual(['amazon', 'etsy', 'temu']);
       expect(container.connectors.listSourcing()).toEqual(['alibaba', '1688']);
       expect(container.connectors.getSourcing('alibaba')).toMatchObject({
         id: 'alibaba',

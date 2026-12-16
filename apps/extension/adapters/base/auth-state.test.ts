@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { EtsyAdapter } from '../etsy/index';
+import { EtsyAdapter } from '@product-scout/platform-etsy/page';
 import { detectPage } from '../../extractors/page-detector';
 import { detectAuthState } from './auth-state';
 import { AdapterRegistry } from './registry';

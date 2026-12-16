@@ -1,12 +1,12 @@
 import type { SocialPlatform } from '@product-scout/contracts';
 
-import { createInstagramAdapter } from './instagram.ts';
-import { createPinterestAdapter } from './pinterest.ts';
-import { createRedditAdapter } from './reddit.ts';
-import { createTiktokAdapter } from './tiktok.ts';
+import { createInstagramAdapter } from '@product-scout/platform-instagram/page';
+import { createPinterestAdapter } from '@product-scout/platform-pinterest/page';
+import { createRedditAdapter } from '@product-scout/platform-reddit/page';
+import { createTiktokAdapter } from '@product-scout/platform-tiktok/page';
 import { createUnsupportedAdapter, type SocialPlatformAdapter } from './types.ts';
-import { createXAdapter } from './x.ts';
-import { createYoutubeAdapter } from './youtube.ts';
+import { createXAdapter } from '@product-scout/platform-x/page';
+import { createYoutubeAdapter } from '@product-scout/platform-youtube/page';
 
 /**
  * Registry that resolves a URL or platform name to its adapter.

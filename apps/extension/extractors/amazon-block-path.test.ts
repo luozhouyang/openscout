@@ -8,7 +8,7 @@ import { AppError } from '@product-scout/shared';
 import { JSDOM } from 'jsdom';
 import { describe, expect, it } from 'vitest';
 
-import { AmazonAdapter } from '../adapters/amazon/index';
+import { AmazonAdapter } from '@product-scout/platform-amazon/page';
 import { AdapterRegistry } from '../adapters/base/registry';
 import type { ExtractPageInput } from '../execution/dispatcher';
 import { toPageResult } from '../execution/page-runtime';

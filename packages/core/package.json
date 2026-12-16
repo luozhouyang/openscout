@@ -12,12 +12,12 @@
     "test": "vp test"
   },
   "dependencies": {
-    "@product-scout/connector-sdk": "workspace:*",
-    "@product-scout/connectors": "workspace:*",
     "@product-scout/contracts": "workspace:*",
     "@product-scout/data-engine": "workspace:*",
     "@product-scout/database": "workspace:*",
     "@product-scout/intelligence": "workspace:*",
+    "@product-scout/platform-catalog": "workspace:*",
+    "@product-scout/platform-contract": "workspace:*",
     "@product-scout/profit-engine": "workspace:*",
     "@product-scout/report-engine": "workspace:*",
     "@product-scout/shared": "workspace:*",

@@ -13,7 +13,7 @@ import {
   type ReviewAspectLlmClient,
   type SocialCaptureTransport,
 } from '@product-scout/core/container';
-import { createExtensionCollectionGateway } from '@product-scout/connectors';
+import { createExtensionCollectionGateway } from '@product-scout/core/container';
 import {
   QUICK_ADD_FEATURE,
   QUICK_CAPTURE_REQUEST_ENVELOPE_TYPE,

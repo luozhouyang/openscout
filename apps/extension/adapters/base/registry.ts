@@ -1,7 +1,9 @@
-import { amazonAdapter } from '../amazon/index';
-import { etsyAdapter } from '../etsy/index';
-import { temuAdapter } from '../temu/index';
+import { PAGE_DRIVERS } from '@product-scout/platform-catalog/page';
 import type { PageContext, PlatformAdapter } from './adapter';
+
+const amazonAdapter = PAGE_DRIVERS.get('amazon');
+const etsyAdapter = PAGE_DRIVERS.get('etsy');
+const temuAdapter = PAGE_DRIVERS.get('temu');
 
 /**
  * Keeps the platform adapters the extension can drive.
@@ -69,9 +71,9 @@ export const adapterRegistry = new AdapterRegistry();
 
 /** Registers the adapters shipped with the extension. */
 export function registerBuiltInAdapters(): void {
-  adapterRegistry.register(etsyAdapter);
-  adapterRegistry.register(temuAdapter);
-  adapterRegistry.register(amazonAdapter);
+  for (const adapter of [etsyAdapter, temuAdapter, amazonAdapter]) {
+    if (adapter !== undefined) adapterRegistry.register(adapter);
+  }
 }
 
 registerBuiltInAdapters();

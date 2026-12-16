@@ -1,4 +1,6 @@
 import type { ResearchTask, ResearchTaskInput, ResearchTaskStep } from '@product-scout/contracts';
+import { platformRegistry } from '@product-scout/platform-catalog';
+import { GatewayMarketplaceConnector } from './platforms/gateway-marketplace-connector.ts';
 import {
   runDataPipeline,
   deduplicateListings,
@@ -66,11 +68,12 @@ import {
 import { AppError, newId } from '@product-scout/shared';
 import { sharedTaskScheduler, TaskExecutor, TaskScheduler } from '@product-scout/task-engine';
 import {
-  registerMarketplaceConnectors,
-  registerSourcingConnectors,
+  createExtensionCollectionGateway,
   type CollectionGateway,
-} from '@product-scout/connectors';
-import { ConnectorRegistry } from '@product-scout/connector-sdk';
+  type CollectionGatewayRequest,
+} from './platforms/collection-gateway.ts';
+import { createSourcingConnectors } from './platforms/sourcing-connectors.ts';
+import { ConnectorRegistry } from './platforms/connector-types.ts';
 
 import { EventBus } from './events/event-bus.ts';
 import {
@@ -161,7 +164,8 @@ export type {
 } from './services/collection-service.ts';
 export type { SocialCaptureTransport } from './services/social-capture-service.ts';
 export type { ReviewAspectLlmClient } from './services/review-analysis-service.ts';
-export type { CollectionGateway, CollectionGatewayRequest } from '@product-scout/connectors';
+export { createExtensionCollectionGateway };
+export type { CollectionGateway, CollectionGatewayRequest };
 export type {
   ListingRecord,
   OpportunityScoreRecord,
@@ -732,8 +736,22 @@ function createDefaultConnectorRegistry(options: CoreContainerOptions): Connecto
   const runtimeOptions = options.now === undefined ? {} : { now: options.now };
   const registry = new ConnectorRegistry();
 
-  registerMarketplaceConnectors(registry, options.marketplaceGateway, runtimeOptions);
-  registerSourcingConnectors(registry, runtimeOptions);
+  for (const connector of createSourcingConnectors(runtimeOptions.now))
+    registry.registerSourcing(connector);
+  for (const manifest of platformRegistry.listByKind('marketplace')) {
+    const routes = Object.values(manifest.routes).flat();
+    const pageOnly = routes.length > 0 && routes.every((route) => route?.transport === 'page');
+    if (!pageOnly) continue;
+    registry.registerMarketplace(
+      new GatewayMarketplaceConnector({
+        manifest,
+        ...(options.marketplaceGateway === undefined
+          ? {}
+          : { gateway: options.marketplaceGateway }),
+        ...runtimeOptions,
+      }),
+    );
+  }
   return registry;
 }
 

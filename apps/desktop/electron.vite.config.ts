@@ -13,13 +13,11 @@ import { productionContentSecurityPolicy } from './src/main/security/csp-policy'
  * runtime cannot load them, so main/preload must bundle every one of them.
  *
  * The list covers every workspace package reachable from the main process,
- * including transitive ones (`connector-sdk`, `data-engine`, ...), because
+ * including transitive ones (`platform-amazon`, `data-engine`, ...), because
  * bundling a parent package does not externalize its imports.
  */
 const WORKSPACE_RUNTIME_PACKAGES = [
   '@product-scout/agent-runtime',
-  '@product-scout/connector-sdk',
-  '@product-scout/connectors',
   '@product-scout/contracts',
   '@product-scout/core',
   '@product-scout/data-engine',

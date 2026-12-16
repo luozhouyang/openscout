@@ -6,7 +6,7 @@
 import { JSDOM } from 'jsdom';
 import { describe, expect, it } from 'vitest';
 
-import { AmazonAdapter } from '../adapters/amazon/index';
+import { AmazonAdapter } from '@product-scout/platform-amazon/page';
 import { AdapterRegistry } from '../adapters/base/registry';
 import { evaluateCollectGate } from './collect-gate';
 import { detectPage } from './page-detector';

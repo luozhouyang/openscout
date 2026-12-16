@@ -3,16 +3,16 @@ import { describe, expect, it } from 'vitest';
 import { checkBoundaries } from './index';
 
 describe('checkBoundaries', () => {
-  it('rejects connectors -> database', () => {
+  it('rejects platform-amazon -> database', () => {
     const result = checkBoundaries([
       {
-        name: '@product-scout/connectors',
+        name: '@product-scout/platform-amazon',
         dependencies: { '@product-scout/database': 'workspace:*' },
       },
     ]);
 
     expect(result.ok).toBe(false);
-    expect(result.errors[0]).toContain('connectors -> database');
+    expect(result.errors[0]).toContain('platform-amazon -> database');
   });
 
   it('accepts core -> intelligence', () => {
@@ -40,25 +40,25 @@ describe('checkBoundaries', () => {
   it('rejects a forbidden edge with a non-workspace specifier', () => {
     const result = checkBoundaries([
       {
-        name: '@product-scout/connectors',
+        name: '@product-scout/platform-amazon',
         dependencies: { '@product-scout/intelligence': '^1.0.0' },
       },
     ]);
 
     expect(result.ok).toBe(false);
-    expect(result.errors[0]).toContain('connectors -> intelligence');
+    expect(result.errors[0]).toContain('platform-amazon -> intelligence');
   });
 
   it('rejects a forbidden edge in devDependencies', () => {
     const result = checkBoundaries([
       {
-        name: '@product-scout/connectors',
+        name: '@product-scout/platform-amazon',
         devDependencies: { '@product-scout/database': 'workspace:*' },
       },
     ]);
 
     expect(result.ok).toBe(false);
-    expect(result.errors[0]).toContain('connectors -> database');
+    expect(result.errors[0]).toContain('platform-amazon -> database');
   });
 
   it('fails closed for an unknown package depending on a known package', () => {

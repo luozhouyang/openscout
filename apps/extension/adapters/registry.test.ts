@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { PageType, PlatformAdapter } from './base/adapter';
 import { AdapterRegistry } from './base/registry';
-import { EtsyAdapter } from './etsy';
+import { EtsyAdapter } from '@product-scout/platform-etsy/page';
 
 const DETECTED_AT = '2026-12-07T00:00:00.000Z';
 

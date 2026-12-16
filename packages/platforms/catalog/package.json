@@ -1,0 +1,28 @@
+{
+  "name": "@product-scout/platform-catalog",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./page": "./src/page.ts",
+    "./http": "./src/http.ts",
+    "./task": "./src/task.ts"
+  },
+  "scripts": {
+    "build": "vp pack",
+    "test": "vp test"
+  },
+  "dependencies": {
+    "@product-scout/platform-amazon": "workspace:*",
+    "@product-scout/platform-contract": "workspace:*",
+    "@product-scout/platform-etsy": "workspace:*",
+    "@product-scout/platform-reddit": "workspace:*",
+    "@product-scout/platform-temu": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "vite-plus": "catalog:",
+    "vitest": "catalog:"
+  }
+}

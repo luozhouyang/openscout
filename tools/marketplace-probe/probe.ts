@@ -8,7 +8,7 @@ import { JSDOM } from 'jsdom';
 import { chromium, type BrowserContext, type Page } from 'playwright';
 
 import type { PageType, PlatformAdapter } from '../../apps/extension/adapters/base/adapter.ts';
-import { AmazonAdapter, detectAmazonPageType } from '../../apps/extension/adapters/amazon/index.ts';
+import { AmazonAdapter, detectAmazonPageType } from '@product-scout/platform-amazon/page';
 import { EtsyAdapter, detectEtsyPageType } from '../../apps/extension/adapters/etsy/index.ts';
 import { TemuAdapter, detectTemuPageType } from '../../apps/extension/adapters/temu/index.ts';
 import { readinessSelectors } from '../../apps/extension/platform-manifest.ts';

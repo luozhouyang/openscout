@@ -13,6 +13,7 @@ import {
   type CollectRequest,
 } from '../extractors/collect-request';
 import { ScrollCollector } from '../extractors/scroll-collector';
+import { runAmazonPlatformCollect } from '../extractors/platform-task';
 import { resolveSearchPaginationAction } from '../extractors/search-pagination';
 import {
   appErrorFromExtractionFailure,
@@ -944,14 +945,23 @@ export default defineContentScript({
         message: t('overlay.collectingPage'),
       });
 
-      const extracted = await runExtraction({
-        registry: adapterRegistry,
-        document,
-        url: request.url ?? liveUrl,
-        ...(current === undefined ? {} : { detection: current }),
-        ...(request.action === undefined ? {} : { action: request.action }),
-        signal: controller.signal,
-      });
+      const extracted =
+        request.platform !== undefined && current !== undefined
+          ? await runAmazonPlatformCollect({
+              request,
+              detection: current,
+              document,
+              adapter: current.adapter,
+              liveUrl,
+            })
+          : await runExtraction({
+              registry: adapterRegistry,
+              document,
+              url: request.url ?? liveUrl,
+              ...(current === undefined ? {} : { detection: current }),
+              ...(request.action === undefined ? {} : { action: request.action }),
+              signal: controller.signal,
+            });
       let outcome = limitOutcome(extracted, request.maxItems);
 
       // Search pagination is adapter-declared. Etsy follows the next-page
