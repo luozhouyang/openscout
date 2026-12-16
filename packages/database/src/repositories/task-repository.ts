@@ -97,7 +97,13 @@ export class TaskRepository implements TaskStore<TaskJob, TaskJobStep, unknown> 
   }
 
   /** Generic job queries for adapters and diagnostics; newest first. */
-  listJobs(options: { kind?: string | undefined; limit?: number | undefined; offset?: number | undefined } = {}): TaskJob[] {
+  listJobs(
+    options: {
+      kind?: string | undefined;
+      limit?: number | undefined;
+      offset?: number | undefined;
+    } = {},
+  ): TaskJob[] {
     const conditions = [];
     if (options.kind !== undefined) {
       conditions.push(eq(taskJobs.kind, options.kind));
