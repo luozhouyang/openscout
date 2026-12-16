@@ -1,10 +1,15 @@
-import { app, BrowserWindow } from 'electron';
+import { app } from 'electron';
 
 interface LifecycleOptions {
-  createMainWindow: () => BrowserWindow;
+  /**
+   * Reveal the main window: create it when it was destroyed, restore it when
+   * minimized, then show and focus it. The owner of that window owns the logic,
+   * so this module never builds a second, divergent code path.
+   */
+  revealMainWindow: () => void;
 }
 
-export function registerLifecycle({ createMainWindow }: LifecycleOptions): void {
+export function registerLifecycle({ revealMainWindow }: LifecycleOptions): void {
   app.on('window-all-closed', () => {
     if (process.platform !== 'darwin') {
       app.quit();
@@ -12,8 +17,6 @@ export function registerLifecycle({ createMainWindow }: LifecycleOptions): void 
   });
 
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
-      createMainWindow();
-    }
+    revealMainWindow();
   });
 }

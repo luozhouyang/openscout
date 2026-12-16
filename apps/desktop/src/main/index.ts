@@ -79,6 +79,9 @@ import { SkillCatalog } from './services/skill-catalog';
 import { SkillSettingsStore } from './services/skill-settings-store';
 import { ToolsetSettingsStore } from './services/toolset-settings-store';
 import { createDatabaseService, resolveMigrationsFolder } from './services/database-service';
+import { WindowSettingsStore } from './services/window-settings-store';
+import { createAppTray, resolveTrayIconDirectory, showTrayHint } from './tray';
+import { attachCloseToTray } from './windows/close-to-tray';
 import { SecretStore } from './services/secret-store';
 import { createMainWindow, getRendererRoot, loadMainWindow } from './windows/main-window';
 
@@ -161,6 +164,12 @@ let desktopContainer: DesktopContainer | undefined;
 let unsubscribeEvents: (() => void) | undefined;
 let appLogger: Logger | undefined;
 let shuttingDown = false;
+/** True once a real quit is under way; the close handler then stops hiding. */
+let isQuitting = false;
+/** Current preference, mirrored from `window-settings.json`. */
+let closeToTray = true;
+/** Kept referenced for the process lifetime: a collected `Tray` disappears. */
+let appTray: Electron.Tray | undefined;
 let updateService: UpdateService | undefined;
 let trackingScheduler: TrackingScheduler | undefined;
 /** Set once MCP resources exist so the quit hook can release them. */
@@ -179,6 +188,8 @@ const hasSingleInstanceLock = acquireSingleInstanceLock({
 });
 
 app.on('before-quit', (event) => {
+  // Set before the early return: a quit during startup must close windows too.
+  isQuitting = true;
   if (shuttingDown || desktopContainer === undefined) {
     appLogger?.flush();
     return;
@@ -199,6 +210,12 @@ app.on('before-quit', (event) => {
 
 async function bootstrap(): Promise<void> {
   const appPaths = createAppPaths();
+  // Read before the window exists so the close handler and the tray agree on
+  // one value from the first event onward.
+  const windowSettingsStore = new WindowSettingsStore({
+    filePath: join(appPaths.userData, 'window-settings.json'),
+  });
+  closeToTray = (await windowSettingsStore.get()).closeToTray;
   // One logger per process; every module and IPC handler shares this instance
   // (and therefore one pino-roll transport).
   const logger = createLogger({ logsDir: appPaths.logs });
@@ -666,6 +683,14 @@ async function bootstrap(): Promise<void> {
       channel,
       dashboard: container.core.dashboard,
       toolsetSettings,
+      windowSettings: {
+        get: async () => ({ closeToTray: (await windowSettingsStore.get()).closeToTray }),
+        update: async (input) => {
+          const next = await windowSettingsStore.update(input);
+          applyCloseToTray(next.closeToTray);
+          return { closeToTray: next.closeToTray };
+        },
+      },
       update: updateController,
       research: createResearchIpcHandlers({
         research: container.core.researchService,
@@ -791,22 +816,26 @@ async function bootstrap(): Promise<void> {
     },
   );
 
-  registerLifecycle({
-    createMainWindow: () => {
-      const window = createMainWindow();
-      void loadMainWindow(window, devServerUrl);
-      return window;
-    },
-  });
-
   // The main window must exist before a pairing request can be surfaced, so it
   // is created (and recreated/focused on demand) before the channel starts.
-  let mainWindow = createMainWindow();
+  let mainWindow = createTrackedMainWindow();
   await loadMainWindow(mainWindow, devServerUrl);
+
+  function createTrackedMainWindow(): Electron.BrowserWindow {
+    const window = createMainWindow();
+    attachCloseToTray(window, {
+      isCloseToTrayEnabled: () => closeToTray,
+      isQuitting: () => isQuitting,
+      onHidden: () => {
+        void showHintOnce();
+      },
+    });
+    return window;
+  }
 
   function revealMainWindow(): void {
     if (mainWindow.isDestroyed()) {
-      mainWindow = createMainWindow();
+      mainWindow = createTrackedMainWindow();
       void loadMainWindow(mainWindow, devServerUrl);
     }
     if (mainWindow.isMinimized()) {
@@ -815,6 +844,66 @@ async function bootstrap(): Promise<void> {
     mainWindow.show();
     mainWindow.focus();
   }
+
+  function ensureTray(): void {
+    if (!closeToTray || appTray !== undefined) {
+      return;
+    }
+    try {
+      appTray = createAppTray({
+        reveal: revealMainWindow,
+        hide: () => {
+          if (!mainWindow.isDestroyed()) {
+            mainWindow.hide();
+          }
+        },
+        quit: () => {
+          isQuitting = true;
+          app.quit();
+        },
+        iconDirectory: resolveTrayIconDirectory(app.isPackaged),
+        locale: app.getLocale(),
+      });
+    } catch (error) {
+      // A Linux desktop without a tray host must not break startup.
+      logger.error({ err: error }, 'failed to create the system tray icon');
+    }
+  }
+
+  function destroyTray(): void {
+    appTray?.destroy();
+    appTray = undefined;
+  }
+
+  function applyCloseToTray(enabled: boolean): void {
+    closeToTray = enabled;
+    if (enabled) {
+      ensureTray();
+      return;
+    }
+    destroyTray();
+    // Never leave the app hidden with neither a window nor a tray icon.
+    if (!mainWindow.isDestroyed() && !mainWindow.isVisible()) {
+      revealMainWindow();
+    }
+  }
+
+  async function showHintOnce(): Promise<void> {
+    try {
+      const settings = await windowSettingsStore.get();
+      if (settings.trayHintShown) {
+        return;
+      }
+      await windowSettingsStore.update({ trayHintShown: true });
+      showTrayHint(revealMainWindow, app.getLocale());
+    } catch (error) {
+      logger.warn({ err: error }, 'failed to show the tray hint');
+    }
+  }
+
+  registerLifecycle({ revealMainWindow });
+
+  ensureTray();
 
   // Expose the window-reveal helper to the `second-instance` handler registered
   // before the app was ready.
