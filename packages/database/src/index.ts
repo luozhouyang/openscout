@@ -1,4 +1,8 @@
 export * from './backup.ts';
+export {
+  SqliteTaskStore as TaskRepository,
+  type SqliteTaskStoreOptions,
+} from './persistence/sqlite-task-store.ts';
 export * from './client.ts';
 export * from './schema/index.ts';
 

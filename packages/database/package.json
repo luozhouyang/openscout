@@ -18,6 +18,7 @@
   "dependencies": {
     "@product-scout/contracts": "workspace:*",
     "@product-scout/shared": "workspace:*",
+    "@product-scout/task-engine": "workspace:*",
     "better-sqlite3": "catalog:",
     "drizzle-orm": "catalog:"
   },

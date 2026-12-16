@@ -1,13 +1,13 @@
 export const allowedWorkspaceEdges: Record<string, readonly string[]> = {
   '@product-scout/contracts': [],
   '@product-scout/shared': [],
-  '@product-scout/database': ['contracts', 'shared'],
+  '@product-scout/database': ['contracts', 'shared', 'task-engine'],
   '@product-scout/connector-sdk': ['contracts', 'shared'],
   '@product-scout/data-engine': ['contracts', 'shared'],
   '@product-scout/intelligence': ['contracts', 'shared'],
   '@product-scout/profit-engine': ['contracts', 'shared'],
   '@product-scout/report-engine': ['contracts', 'shared'],
-  '@product-scout/task-engine': ['database', 'shared'],
+  '@product-scout/task-engine': ['shared'],
   '@product-scout/connectors': ['connector-sdk', 'contracts', 'shared'],
   '@product-scout/core': [
     'contracts',

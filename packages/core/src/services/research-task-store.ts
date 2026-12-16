@@ -3,9 +3,9 @@ import {
   RESEARCH_COLLECTION_KIND,
   type TaskJobRecord,
   TaskJobRepository,
+  TaskRepository,
 } from '@product-scout/database';
 import {
-  SqliteTaskStore,
   type CreateStepInput,
   type CreateTaskInput,
   type RecoverTaskOptions,
@@ -49,17 +49,17 @@ interface ResearchTaskPayload {
  * Research tasks are stored in `task_jobs` with kind
  * `research.collection`; their domain input, platforms and optional run link
  * live in `payload_json`. Lifecycle transitions, leases, runtime fields and
- * recovery are delegated to the generic `SqliteTaskStore`.
+ * recovery are delegated to the generic `TaskRepository`.
  */
 export class SqliteResearchTaskStore implements ResearchTaskStore {
-  private readonly tasks: SqliteTaskStore;
+  private readonly tasks: TaskRepository;
   private readonly jobs: TaskJobRepository;
 
   constructor(
-    db: ConstructorParameters<typeof SqliteTaskStore>[0],
+    db: ConstructorParameters<typeof TaskRepository>[0],
     options: SqliteResearchTaskStoreOptions = {},
   ) {
-    this.tasks = new SqliteTaskStore(db, options);
+    this.tasks = new TaskRepository(db, options);
     this.jobs = new TaskJobRepository(db);
   }
 

@@ -1,18 +1,22 @@
-import { type DatabaseClient, taskJobSteps, taskJobs } from '@product-scout/database';
+import {
+  type CreateStepInput,
+  type CreateTaskInput,
+  decideTaskRetry,
+  type RecoverTaskOptions,
+  type RecoverTaskResult,
+  type TaskFailure,
+  type TaskJob,
+  type TaskJobStep,
+  type TaskStatus,
+  type TaskStore,
+  transition,
+  type UpdateStepInput,
+  type UpdateTaskInput,
+} from '@product-scout/task-engine';
 import { and, asc, eq, inArray, isNotNull, lte, or } from 'drizzle-orm';
 
-import { decideTaskRetry } from '../retry-policy.ts';
-import { transition } from '../state-machine.ts';
-import type {
-  CreateStepInput,
-  CreateTaskInput,
-  RecoverTaskOptions,
-  RecoverTaskResult,
-  TaskStore,
-  UpdateStepInput,
-  UpdateTaskInput,
-} from './task-store.ts';
-import type { TaskFailure, TaskJob, TaskJobStep, TaskStatus } from '../types.ts';
+import type { DatabaseClient } from '../client.ts';
+import { taskJobSteps, taskJobs } from '../schema/index.ts';
 
 /** Statuses that are not terminal; recovery and scheduling may still touch them. */
 const NON_TERMINAL_STATUSES: TaskStatus[] = [

@@ -1,4 +1,4 @@
-import { createDatabase } from '@product-scout/database';
+import { createDatabase } from '../client.ts';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { SqliteTaskStore } from './sqlite-task-store.ts';
