@@ -323,6 +323,12 @@ function toAdapterListing(
     record.searchResultType === 'unknown'
       ? record.searchResultType
       : undefined;
+  const rankKind =
+    record.rankKind === 'search_position' ||
+    record.rankKind === 'bestseller_rank' ||
+    record.rankKind === 'category_rank'
+      ? record.rankKind
+      : undefined;
 
   const images = stringArray(record.images) ?? stringArray(record.imageUrls);
   const seller = sellerRef(record.seller);
@@ -361,6 +367,7 @@ function toAdapterListing(
     ...(typeof record.category === 'string' ? { category: record.category } : {}),
     ...(searchPosition === undefined ? {} : { searchPosition }),
     ...(searchResultType === undefined ? {} : { searchResultType }),
+    ...(rankKind === undefined ? {} : { rankKind }),
     ...(images === undefined ? {} : { images }),
     ...(seller === undefined ? {} : { seller }),
     ...(attributes === undefined ? {} : { attributes }),

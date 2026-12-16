@@ -5,7 +5,7 @@ import { listBrowserTrendSources } from './browser-trend-sources.ts';
 describe('listBrowserTrendSources', () => {
   it('lists supported enabled platforms and reflects extension connectivity', () => {
     const connected = listBrowserTrendSources({ platforms: ['amazon', 'etsy'], connected: true });
-    expect(connected.map((source) => source.id)).toEqual(['amazon-browser', 'etsy-browser']);
+    expect(connected.map((source) => source.id)).toEqual(['amazon', 'etsy']);
     expect(
       connected.every(
         (source) => source.kind === 'browser_capture' && source.status === 'available',
@@ -13,7 +13,7 @@ describe('listBrowserTrendSources', () => {
     ).toBe(true);
     const disconnected = listBrowserTrendSources({ platforms: ['temu'], connected: false });
     expect(disconnected[0]).toMatchObject({
-      id: 'temu-browser',
+      id: 'temu',
       status: 'waiting_for_browser',
       authRequired: false,
     });

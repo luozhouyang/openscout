@@ -8,6 +8,7 @@ import {
   KeywordRepository,
   KeywordSerpRepository,
   ListingRepository,
+  ObservationRepository,
   ProductLinkRepository,
   ProductRepository,
   TaskJobEventRepository,
@@ -1329,6 +1330,68 @@ describe('CollectionService', () => {
     const evidence = new EvidenceRepository(handle.db).listBySource('marketplace', 'etsy');
     expect(evidence.length).toBeGreaterThan(0);
     expect(evidence.every((entry) => entry.metadata.authState === 'authenticated')).toBe(true);
+  });
+
+  it('propagates allow-listed rankKind from extension records to observation evidence', async () => {
+    const task = await service.createTask({ goal: 'wall art', platforms: ['etsy'] });
+
+    await service.handleResult(
+      payload({
+        taskId: `${task.id}::etsy`,
+        records: [
+          {
+            externalId: 'ranked',
+            title: 'Ranked listing',
+            url: 'https://www.etsy.com/listing/ranked',
+            searchPosition: 2,
+            searchResultType: 'organic',
+            rankKind: 'search_position',
+          },
+          {
+            externalId: 'missing-rank-kind',
+            title: 'Missing rank kind',
+            url: 'https://www.etsy.com/listing/missing-rank-kind',
+            price: { amount: 24, currency: 'USD' },
+          },
+          {
+            externalId: 'unknown-rank-kind',
+            title: 'Unknown rank kind',
+            url: 'https://www.etsy.com/listing/unknown-rank-kind',
+            price: { amount: 24, currency: 'USD' },
+            rankKind: 'guessed_rank',
+          },
+        ],
+      }),
+    );
+
+    const listings = new ListingRepository(handle.db);
+    const observations = new ObservationRepository(handle.db);
+    const evidence = new EvidenceRepository(handle.db).listBySource('marketplace', 'etsy');
+    const evidenceById = new Map(evidence.map((entry) => [entry.id, entry]));
+
+    const ranked = listings.findByPlatformExternalId('etsy', 'ranked');
+    expect(ranked).toBeDefined();
+    const rankedObservations = observations.listByListing(ranked!.id);
+    expect(rankedObservations.length).toBeGreaterThan(0);
+    expect(
+      rankedObservations.every(
+        (observation) =>
+          evidenceById.get(observation.evidenceId ?? '')?.metadata.rankKind === 'search_position',
+      ),
+    ).toBe(true);
+
+    for (const externalId of ['missing-rank-kind', 'unknown-rank-kind']) {
+      const listing = listings.findByPlatformExternalId('etsy', externalId);
+      expect(listing).toBeDefined();
+      const rows = observations.listByListing(listing!.id);
+      expect(rows.length).toBeGreaterThan(0);
+      expect(
+        rows.every((observation) => {
+          const entry = evidenceById.get(observation.evidenceId ?? '');
+          return entry !== undefined && !('rankKind' in entry.metadata);
+        }),
+      ).toBe(true);
+    }
   });
 
   it('routes a reviews result to the reviews table instead of listings', async () => {

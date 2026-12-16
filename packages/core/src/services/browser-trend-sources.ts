@@ -18,7 +18,7 @@ export function listBrowserTrendSources(input: {
     if (label === undefined || seen.has(platform)) continue;
     seen.add(platform);
     descriptors.push({
-      id: `${platform}-browser`,
+      id: platform,
       label,
       kind: 'browser_capture',
       subjectKinds: ['listing'],
