@@ -1,4 +1,4 @@
-import type { ReviewAnalysisState, ReviewAspectSummary } from '@product-scout/contracts';
+import type { ReviewAnalysisState, ReviewAspectSummary } from '@openscout/contracts';
 
 import { useT } from '../../i18n';
 import { ANALYSIS_WARNING_KEYS } from './analysis/analysis-ui';

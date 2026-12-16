@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import type { IpcEventChannel, IpcEventPayload } from '@product-scout/contracts';
+import type { IpcEventChannel, IpcEventPayload } from '@openscout/contracts';
 
 import { subscribeIpcEvent } from '../lib/ipc';
 

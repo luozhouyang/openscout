@@ -8,18 +8,18 @@ import type {
   ProfitSimulationInput,
   ProfitSimulationResult,
   SupplierQuote,
-} from '@product-scout/contracts';
-import { Alert, AlertDescription, AlertTitle } from '@product-scout/ui/components/alert';
-import { Button } from '@product-scout/ui/components/button';
+} from '@openscout/contracts';
+import { Alert, AlertDescription, AlertTitle } from '@openscout/ui/components/alert';
+import { Button } from '@openscout/ui/components/button';
 import {
   Card,
   CardContent,
   CardDescription,
   CardHeader,
   CardTitle,
-} from '@product-scout/ui/components/card';
-import { Input } from '@product-scout/ui/components/input';
-import { Label } from '@product-scout/ui/components/label';
+} from '@openscout/ui/components/card';
+import { Input } from '@openscout/ui/components/input';
+import { Label } from '@openscout/ui/components/label';
 import { CircleAlert, CircleCheck } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 

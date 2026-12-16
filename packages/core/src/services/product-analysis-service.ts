@@ -12,7 +12,7 @@ import type {
   ProductReviewSummary,
   ReviewAnalysisState,
   ProductSeasonality,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 import {
   type KeywordRepository,
   type ListingRecord,
@@ -33,8 +33,8 @@ import {
   type SocialPostListingRepository,
   type SocialPostRecord,
   type SocialPostRepository,
-} from '@product-scout/database';
-import { normalizeCountry } from '@product-scout/intelligence';
+} from '@openscout/database';
+import { normalizeCountry } from '@openscout/intelligence';
 import type {
   analyzeCompetition,
   analyzeCustomerSegmentsDetailed,
@@ -53,9 +53,9 @@ import type {
   ObservationTrendResult,
   SeasonalityResult,
   validateMarket,
-} from '@product-scout/intelligence';
-import { aggregateReviewAspects, computeObservationTrend } from '@product-scout/intelligence';
-import { AppError } from '@product-scout/shared';
+} from '@openscout/intelligence';
+import { aggregateReviewAspects, computeObservationTrend } from '@openscout/intelligence';
+import { AppError } from '@openscout/shared';
 
 import { metricDefinitionsFor, productScope } from './analysis-scope.ts';
 import {

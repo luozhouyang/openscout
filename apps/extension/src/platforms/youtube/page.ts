@@ -7,14 +7,14 @@ import {
   type SocialCaptureMedia,
   type SocialCaptureRecord,
   type SocialEngagement,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 
 import type {
   SocialNormalizationResult,
   SocialNormalizeInput,
   SocialPageKind,
   SocialPlatformAdapter,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 
 /**
  * YouTube search, detail and comment adapter.

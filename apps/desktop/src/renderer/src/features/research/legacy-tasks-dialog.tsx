@@ -1,18 +1,14 @@
-import type {
-  ResearchReport,
-  ResearchTaskDetail,
-  ResearchTaskStep,
-} from '@product-scout/contracts';
-import { Badge } from '@product-scout/ui/components/badge';
-import { Button } from '@product-scout/ui/components/button';
+import type { ResearchReport, ResearchTaskDetail, ResearchTaskStep } from '@openscout/contracts';
+import { Badge } from '@openscout/ui/components/badge';
+import { Button } from '@openscout/ui/components/button';
 import {
   Dialog,
   DialogContent,
   DialogDescription,
   DialogHeader,
   DialogTitle,
-} from '@product-scout/ui/components/dialog';
-import { cn } from '@product-scout/ui/lib/utils';
+} from '@openscout/ui/components/dialog';
+import { cn } from '@openscout/ui/lib/utils';
 import { useState } from 'react';
 
 import { EmptyState } from '../../components/empty-state';

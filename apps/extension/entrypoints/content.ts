@@ -1,10 +1,10 @@
-import { DESKTOP_LAUNCH_URL, parseMarketplaceListing } from '@product-scout/contracts';
-import { canonicalizeUrl, isAppError, type AppErrorCode } from '@product-scout/shared';
+import { DESKTOP_LAUNCH_URL, parseMarketplaceListing } from '@openscout/contracts';
+import { canonicalizeUrl, isAppError, type AppErrorCode } from '@openscout/shared';
 import { browser, type Browser } from 'wxt/browser';
 import { createShadowRootUi } from 'wxt/utils/content-script-ui/shadow-root';
 import { defineContentScript } from 'wxt/utils/define-content-script';
 
-import type { PageType, SearchPagination } from '@product-scout/contracts';
+import type { PageType, SearchPagination } from '@openscout/contracts';
 import { adapterRegistry } from '../src/runtime/page/registry.ts';
 import { CheckpointCache } from '../src/runtime/page/checkpoint-cache.ts';
 import {
@@ -690,7 +690,7 @@ export default defineContentScript({
     };
 
     const ui = await createShadowRootUi<OverlayController>(ctx, {
-      name: 'product-intelligence-overlay',
+      name: 'openscout-overlay',
       position: 'overlay',
       anchor: 'body',
       zIndex: 2147483647,

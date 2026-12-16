@@ -7,7 +7,7 @@
  * A confirmation that is marked as coming from model input alone is ignored.
  */
 
-import { AppError } from '@product-scout/shared';
+import { AppError } from '@openscout/shared';
 
 import { DEFAULT_KNOWN_TOOLS } from '../skills/loader.ts';
 

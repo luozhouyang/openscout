@@ -1,6 +1,6 @@
-import { Alert, AlertDescription, AlertTitle } from '@product-scout/ui/components/alert';
-import { Badge } from '@product-scout/ui/components/badge';
-import { Button } from '@product-scout/ui/components/button';
+import { Alert, AlertDescription, AlertTitle } from '@openscout/ui/components/alert';
+import { Badge } from '@openscout/ui/components/badge';
+import { Button } from '@openscout/ui/components/button';
 import {
   Card,
   CardAction,
@@ -8,10 +8,10 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
-} from '@product-scout/ui/components/card';
-import { Separator } from '@product-scout/ui/components/separator';
-import { Skeleton } from '@product-scout/ui/components/skeleton';
-import type { DatabaseBackupResult } from '@product-scout/contracts';
+} from '@openscout/ui/components/card';
+import { Separator } from '@openscout/ui/components/separator';
+import { Skeleton } from '@openscout/ui/components/skeleton';
+import type { DatabaseBackupResult } from '@openscout/contracts';
 import { CircleAlert, CircleCheck, DatabaseZap } from 'lucide-react';
 import { useState } from 'react';
 import type { ReactNode } from 'react';

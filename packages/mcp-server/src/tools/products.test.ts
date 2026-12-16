@@ -6,8 +6,8 @@ import type {
   ProductDetail,
   ProductRecord,
   ProductSummary,
-} from '@product-scout/contracts';
-import { AppError } from '@product-scout/shared';
+} from '@openscout/contracts';
+import { AppError } from '@openscout/shared';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { ProductMcpPort } from '../services.ts';

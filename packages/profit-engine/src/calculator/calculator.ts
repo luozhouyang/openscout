@@ -3,8 +3,8 @@ import type {
   ProductCostProfile,
   ProfitCalculationInput,
   ProfitCalculationResult,
-} from '@product-scout/contracts';
-import { fromMinorUnits, toMinorUnits } from '@product-scout/shared';
+} from '@openscout/contracts';
+import { fromMinorUnits, toMinorUnits } from '@openscout/shared';
 
 import {
   FeeRuleRequiresConfigurationError,

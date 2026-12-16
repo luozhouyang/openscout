@@ -1,4 +1,4 @@
-import type { ProductSuggestion } from '@product-scout/contracts';
+import type { ProductSuggestion } from '@openscout/contracts';
 
 /** A persisted keyword as the suggestion ranker needs it. */
 export interface KeywordSuggestionCandidate {

@@ -4,7 +4,7 @@ import {
   type AuthState,
   type CollectPlatform,
   type SocialCaptureSessionRequest,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 import { browser, type Browser } from 'wxt/browser';
 
 import { isPlatformId, type PlatformId } from '../src/platforms/catalog.ts';

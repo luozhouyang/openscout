@@ -1,8 +1,8 @@
 import * as React from 'react';
 import { Dialog as DialogPrimitive } from '@base-ui-components/react/dialog';
-import { cn } from '@product-scout/ui/lib/utils';
+import { cn } from '@openscout/ui/lib/utils';
 
-import { Button } from '@product-scout/ui/components/button';
+import { Button } from '@openscout/ui/components/button';
 import { XIcon } from 'lucide-react';
 
 function Dialog({ ...props }: DialogPrimitive.Root.Props) {

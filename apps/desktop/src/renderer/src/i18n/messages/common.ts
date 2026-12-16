@@ -1,6 +1,6 @@
 /** Shell and dashboard copy. Feature namespaces live in their own files. */
 export const zh: Record<string, string> = {
-  'app.title': '产品情报',
+  'app.title': 'OpenScout',
   'app.tagline': '机会研究',
   'app.localFirst': '本地优先工作区',
 
@@ -154,7 +154,7 @@ export const zh: Record<string, string> = {
 };
 
 export const en: Record<string, string> = {
-  'app.title': 'Product Intelligence',
+  'app.title': 'OpenScout',
   'app.tagline': 'Opportunity research',
   'app.localFirst': 'Local-first workspace',
 

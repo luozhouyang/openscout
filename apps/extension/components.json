@@ -14,7 +14,7 @@
     "components": "~/ui",
     "hooks": "~/hooks",
     "lib": "~/lib",
-    "utils": "@product-scout/ui/lib/utils",
-    "ui": "@product-scout/ui/components"
+    "utils": "@openscout/ui/lib/utils",
+    "ui": "@openscout/ui/components"
   }
 }

@@ -8,7 +8,7 @@
  * rather than guessing `rising`.
  */
 
-import type { EvidenceReference } from '@product-scout/contracts';
+import type { EvidenceReference } from '@openscout/contracts';
 
 import { clusterListings, normalizeTokens } from './clustering.ts';
 import { classifyTrend, type TrendDirection, type TrendPoint } from './trend.ts';

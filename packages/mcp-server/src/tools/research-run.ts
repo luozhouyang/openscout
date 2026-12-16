@@ -6,9 +6,9 @@ import {
   ResearchRunSchema,
   ResearchTaskSchema,
   type ResearchTask,
-} from '@product-scout/contracts';
-import type { ResearchRunServicePort } from '@product-scout/core';
-import { AppError } from '@product-scout/shared';
+} from '@openscout/contracts';
+import type { ResearchRunServicePort } from '@openscout/core';
+import { AppError } from '@openscout/shared';
 import { z } from 'zod';
 
 import type { McpServices } from '../services.ts';

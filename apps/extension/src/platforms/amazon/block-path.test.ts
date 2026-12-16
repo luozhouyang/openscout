@@ -4,7 +4,7 @@
  * these prove a blocked page keeps its CAPTCHA/FORBIDDEN/RATE_LIMITED code
  * instead of collapsing into CONNECTOR_UNSUPPORTED/unknown_page.
  */
-import { AppError } from '@product-scout/shared';
+import { AppError } from '@openscout/shared';
 import { JSDOM } from 'jsdom';
 import { describe, expect, it } from 'vitest';
 

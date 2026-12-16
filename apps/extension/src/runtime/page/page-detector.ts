@@ -1,7 +1,7 @@
-import type { CollectAction } from '@product-scout/contracts';
-import { AppError } from '@product-scout/shared';
+import type { CollectAction } from '@openscout/contracts';
+import { AppError } from '@openscout/shared';
 
-import type { PageBlock, PageContext, PageType, PlatformAdapter } from '@product-scout/contracts';
+import type { PageBlock, PageContext, PageType, PlatformAdapter } from '@openscout/contracts';
 import type { AdapterRegistry } from './registry.ts';
 import { detectAuthState } from './auth-state.ts';
 import { readinessSelectors } from '../../platforms/platform-manifest.ts';

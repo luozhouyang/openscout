@@ -1,4 +1,4 @@
-import type { SocialCaptureBatchPayload, SocialCaptureRecord } from '@product-scout/contracts';
+import type { SocialCaptureBatchPayload, SocialCaptureRecord } from '@openscout/contracts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { PLATFORM_STATUS_STORAGE_KEY } from '../../platforms/status.ts';

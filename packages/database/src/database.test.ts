@@ -920,7 +920,7 @@ describe('database', () => {
   });
 
   it('backs up a live database with the sqlite backup API', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'product-intelligence-'));
+    const directory = await mkdtemp(join(tmpdir(), 'openscout-'));
     const sourcePath = join(directory, 'source.sqlite');
     const backupPath = join(directory, 'backup.sqlite');
     const source = createDatabase({ path: sourcePath, runMigrations: true });

@@ -1,5 +1,5 @@
-import type { ResearchReportRepository } from '@product-scout/database';
-import type { CollectionTaskEvent, ResearchTask } from '@product-scout/contracts';
+import type { ResearchReportRepository } from '@openscout/database';
+import type { CollectionTaskEvent, ResearchTask } from '@openscout/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { CollectionService } from './collection-service.ts';

@@ -5,7 +5,7 @@ import type {
   ResearchCriticFinding,
   ResearchCriticReport,
   ResearchRunNote,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 
 import { deriveUnknowns } from './research-run-coverage.ts';
 import { validateSixQuestionArtifacts } from './six-question-artifacts.ts';

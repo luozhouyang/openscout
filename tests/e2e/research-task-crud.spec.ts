@@ -123,7 +123,7 @@ test('shows a seeded legacy research task and its report in the read-only dialog
   if (!existsSync(MAIN_ENTRY) || !existsSync(RENDERER_ENTRY)) {
     test.skip(
       true,
-      'Desktop build output is missing. Run `pnpm --filter @product-scout/desktop build` first.',
+      'Desktop build output is missing. Run `pnpm --filter @openscout/desktop build` first.',
     );
     return;
   }
@@ -137,7 +137,7 @@ test('shows a seeded legacy research task and its report in the read-only dialog
     return;
   }
 
-  const userDataDir = await mkdtemp(join(tmpdir(), 'product-intelligence-research-crud-e2e-'));
+  const userDataDir = await mkdtemp(join(tmpdir(), 'openscout-research-crud-e2e-'));
   let app: Awaited<ReturnType<typeof electron.launch>> | undefined;
   const pageErrors: string[] = [];
 
@@ -169,7 +169,7 @@ test('shows a seeded legacy research task and its report in the read-only dialog
       pageErrors.push(error.stack ?? error.message);
     });
 
-    await expect(page).toHaveTitle('Product Intelligence', { timeout: 30_000 });
+    await expect(page).toHaveTitle('OpenScout', { timeout: 30_000 });
     await switchToEnglish(page);
 
     // The old running/detail pages are gone: #/research is the only research

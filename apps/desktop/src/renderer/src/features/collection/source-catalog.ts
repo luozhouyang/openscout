@@ -1,4 +1,4 @@
-import { COLLECT_PLATFORMS, type SocialPlatform } from '@product-scout/contracts';
+import { COLLECT_PLATFORMS, type SocialPlatform } from '@openscout/contracts';
 
 export type SourceFamily = 'marketplace' | 'social';
 

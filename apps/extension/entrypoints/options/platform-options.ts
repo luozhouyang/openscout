@@ -1,4 +1,4 @@
-import type { CollectPlatform } from '@product-scout/contracts';
+import type { CollectPlatform } from '@openscout/contracts';
 
 /**
  * Schedule platform picker order.

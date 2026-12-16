@@ -1,7 +1,7 @@
-import { createDatabase } from '@product-scout/database';
+import { createDatabase } from '@openscout/database';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { TaskExecutor, TaskScheduler } from '@product-scout/task-engine';
+import { TaskExecutor, TaskScheduler } from '@openscout/task-engine';
 
 import { SqliteResearchTaskStore } from './research-task-store.ts';
 

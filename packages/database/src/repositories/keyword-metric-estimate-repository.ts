@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 
-import type { KeywordMetricName } from '@product-scout/contracts';
+import type { KeywordMetricName } from '@openscout/contracts';
 
 import type { DatabaseClient } from '../client.ts';
 import { keywordMetricEstimates } from '../schema/index.ts';

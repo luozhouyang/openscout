@@ -1,7 +1,7 @@
-import type { SocialCommentSummary, SocialPostSummary } from '@product-scout/contracts';
-import { Alert, AlertDescription, AlertTitle } from '@product-scout/ui/components/alert';
-import { Badge } from '@product-scout/ui/components/badge';
-import { Button } from '@product-scout/ui/components/button';
+import type { SocialCommentSummary, SocialPostSummary } from '@openscout/contracts';
+import { Alert, AlertDescription, AlertTitle } from '@openscout/ui/components/alert';
+import { Badge } from '@openscout/ui/components/badge';
+import { Button } from '@openscout/ui/components/button';
 import { CircleAlert, MessageSquare } from 'lucide-react';
 import { useState } from 'react';
 

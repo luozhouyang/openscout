@@ -2,7 +2,7 @@ import {
   McpServerConfigSchema,
   type McpServerConfig,
   type McpTransport,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 
 /** Non-secret defaults, applied when a field is absent from the file. */
 export const DEFAULT_MCP_SERVER_CONFIG = {
@@ -37,7 +37,7 @@ export interface RawMcpServerEntry {
   headers?: Record<string, string>;
   command?: string;
   args?: string[];
-  'x-productIntelligence'?: Record<string, unknown>;
+  'x-openscout'?: Record<string, unknown>;
   [key: string]: unknown;
 }
 
@@ -267,9 +267,7 @@ export function normalizeServerEntry(
     secretHeaders.add(name);
   }
 
-  const product = isPlainObject(entry['x-productIntelligence'])
-    ? entry['x-productIntelligence']
-    : {};
+  const product = isPlainObject(entry['x-openscout']) ? entry['x-openscout'] : {};
 
   // Import must never be able to grant automatic execution. A pasted
   // `mcpServers` document is untrusted input: whatever it says about
@@ -391,7 +389,7 @@ export interface ExportDocument {
       type: string;
       url: string;
       headers: Record<string, string>;
-      'x-productIntelligence': Record<string, unknown>;
+      'x-openscout': Record<string, unknown>;
     }
   >;
 }
@@ -413,7 +411,7 @@ export function toExportDocument(servers: readonly McpServerConfig[]): ExportDoc
       type: server.transport === 'http' ? 'streamableHttp' : 'sse',
       url: splitUrlSecrets(server.url, {}).url,
       headers,
-      'x-productIntelligence': {
+      'x-openscout': {
         id: server.id,
         name: server.name,
         enabled: server.enabled,

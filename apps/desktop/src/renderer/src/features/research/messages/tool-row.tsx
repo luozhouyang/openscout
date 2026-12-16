@@ -4,8 +4,8 @@ import {
   ResearchCriticReportSchema,
   ResearchPublishResultSchema,
   type ResearchCriticFinding,
-} from '@product-scout/contracts';
-import { Tool } from '@product-scout/ui/ai-elements/tool';
+} from '@openscout/contracts';
+import { Tool } from '@openscout/ui/ai-elements/tool';
 import { useT } from '../../../i18n';
 import { humanizeToolName } from '../../agent/tool-meta';
 import { toolPartName, type AgentToolPart } from '../../agent/transcript-items';

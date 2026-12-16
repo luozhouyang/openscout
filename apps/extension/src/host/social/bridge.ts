@@ -2,7 +2,7 @@ import {
   IsoDateSchema,
   SocialSignalSubjectTypeSchema,
   type SocialObservationSource,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 
 import {
   SOCIAL_CAPTURE_ARM_MESSAGE,
@@ -22,7 +22,7 @@ export {
   type SocialCaptureSubject,
   type SocialHookObservation,
 };
-export type { SocialObservationSource } from '@product-scout/contracts';
+export type { SocialObservationSource } from '@openscout/contracts';
 
 /**
  * Isolated-world bridge for MAIN-world capture messages.

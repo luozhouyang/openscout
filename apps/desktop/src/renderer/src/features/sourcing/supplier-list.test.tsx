@@ -1,4 +1,4 @@
-import type { Supplier } from '@product-scout/contracts';
+import type { Supplier } from '@openscout/contracts';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactElement } from 'react';

@@ -1,9 +1,5 @@
-import type {
-  TrendConsensus,
-  TrendConsensusSignal,
-  TrendDirection,
-} from '@product-scout/contracts';
-import { classifyTrend } from '@product-scout/intelligence';
+import type { TrendConsensus, TrendConsensusSignal, TrendDirection } from '@openscout/contracts';
+import { classifyTrend } from '@openscout/intelligence';
 
 export function directionFromPoints(
   points: readonly { at: string; value: number }[],

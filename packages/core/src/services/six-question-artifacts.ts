@@ -3,7 +3,7 @@ import type {
   ResearchArtifactKind,
   ResearchCoverage,
   ResearchCriticFinding,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 
 export const SIX_QUESTION_ARTIFACT_KINDS: readonly ResearchArtifactKind[] = [
   'discovery',

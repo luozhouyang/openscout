@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { deflateSync } from 'node:zlib';
 
 /**
- * Renders the Product Intelligence tray glyphs.
+ * Renders the OpenScout tray glyphs.
  *
  * The app icon is a dark rounded square; scaled to 16px it is a black blob in
  * the macOS menu bar, so the tray uses the silhouette instead: the brand ring

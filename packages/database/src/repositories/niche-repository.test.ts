@@ -1,4 +1,4 @@
-import { NicheSchema } from '@product-scout/contracts';
+import { NicheSchema } from '@openscout/contracts';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createDatabase } from '../client.ts';

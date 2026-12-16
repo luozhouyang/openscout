@@ -2,16 +2,16 @@ import type {
   TrendMarketView,
   TrendObservation,
   TrendSourceDescriptor,
-} from '@product-scout/contracts';
-import { Alert, AlertDescription, AlertTitle } from '@product-scout/ui/components/alert';
-import { Badge } from '@product-scout/ui/components/badge';
+} from '@openscout/contracts';
+import { Alert, AlertDescription, AlertTitle } from '@openscout/ui/components/alert';
+import { Badge } from '@openscout/ui/components/badge';
 import {
   Card,
   CardContent,
   CardDescription,
   CardHeader,
   CardTitle,
-} from '@product-scout/ui/components/card';
+} from '@openscout/ui/components/card';
 import { CircleAlert } from 'lucide-react';
 
 import { EmptyState } from '../../components/empty-state';

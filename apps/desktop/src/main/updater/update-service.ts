@@ -1,4 +1,4 @@
-import type { AppInfo, UpdateError, UpdateProgress, UpdateStatus } from '@product-scout/contracts';
+import type { AppInfo, UpdateError, UpdateProgress, UpdateStatus } from '@openscout/contracts';
 
 const DEFAULT_FIRST_CHECK_DELAY_MS = 15_000;
 const DEFAULT_CHECK_INTERVAL_MS = 4 * 60 * 60 * 1_000;
@@ -6,7 +6,7 @@ const MAX_JITTER_MS = 30 * 60 * 1_000;
 const MAX_RELEASE_NOTES_LENGTH = 4_000;
 const PROGRESS_MIN_INTERVAL_MS = 500;
 const PROGRESS_MIN_PERCENT_DELTA = 1;
-const DEFAULT_RELEASE_BASE_URL = 'https://github.com/luozhouyang/product-scout';
+const DEFAULT_RELEASE_BASE_URL = 'https://github.com/luozhouyang/openscout';
 
 export interface UpdaterLike {
   autoDownload: boolean;

@@ -1,4 +1,4 @@
-import { AppError } from '@product-scout/shared';
+import { AppError } from '@openscout/shared';
 import { browser } from 'wxt/browser';
 
 /** Ping sent to the content script to learn whether a page is ready. */

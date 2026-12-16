@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import type { ResearchArtifact, ResearchRun } from '@product-scout/contracts';
-import type { SaveResearchArtifactInput } from '@product-scout/database';
-import type { ReportDocument } from '@product-scout/report-engine';
+import type { ResearchArtifact, ResearchRun } from '@openscout/contracts';
+import type { SaveResearchArtifactInput } from '@openscout/database';
+import type { ReportDocument } from '@openscout/report-engine';
 
 import { ResearchRunService } from './research-run-service.ts';
 

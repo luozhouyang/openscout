@@ -1,5 +1,5 @@
 {
-  "name": "@product-scout/task-engine",
+  "name": "@openscout/task-engine",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -11,7 +11,7 @@
     "test": "vp test"
   },
   "dependencies": {
-    "@product-scout/shared": "workspace:*",
+    "@openscout/shared": "workspace:*",
     "p-queue": "catalog:",
     "p-retry": "catalog:",
     "xstate": "catalog:"

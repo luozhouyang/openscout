@@ -1,7 +1,7 @@
 import { asc, desc, eq, inArray } from 'drizzle-orm';
 
-import type { KeywordSummary } from '@product-scout/contracts';
-import { newId } from '@product-scout/shared';
+import type { KeywordSummary } from '@openscout/contracts';
+import { newId } from '@openscout/shared';
 
 import type { DatabaseClient } from '../client.ts';
 import { keywordSerpResults, keywordSerpSnapshots } from '../schema/index.ts';

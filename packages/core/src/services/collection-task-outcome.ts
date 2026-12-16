@@ -1,4 +1,4 @@
-import type { ResearchTaskStep, TaskStatus } from '@product-scout/contracts';
+import type { ResearchTaskStep, TaskStatus } from '@openscout/contracts';
 
 type OutcomeStep = Pick<ResearchTaskStep, 'status'>;
 

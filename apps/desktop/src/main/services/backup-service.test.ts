@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { createDatabase, ListingRepository, type DatabaseHandle } from '@product-scout/database';
+import { createDatabase, ListingRepository, type DatabaseHandle } from '@openscout/database';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { BackupService, BackupServiceError } from './backup-service.ts';

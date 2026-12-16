@@ -8,7 +8,7 @@ import {
   CodeBlockContent,
   CodeBlockHeader,
   CodeBlockTitle,
-} from '@product-scout/ui/components/code-block';
+} from '@openscout/ui/components/code-block';
 import {
   Trace,
   TraceCollapsible,
@@ -19,7 +19,7 @@ import {
   TraceLine,
   TraceTitle,
   type TraceStatus,
-} from '@product-scout/ui/components/trace';
+} from '@openscout/ui/components/trace';
 
 export type ToolState =
   | 'input-streaming'

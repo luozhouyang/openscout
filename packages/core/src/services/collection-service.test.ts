@@ -1,6 +1,6 @@
-import type { CollectResultPayload, QuickCaptureRequest } from '@product-scout/contracts';
-import { QuickCollectPayloadSchema } from '@product-scout/contracts';
-import { runDataPipeline } from '@product-scout/data-engine';
+import type { CollectResultPayload, QuickCaptureRequest } from '@openscout/contracts';
+import { QuickCollectPayloadSchema } from '@openscout/contracts';
+import { runDataPipeline } from '@openscout/data-engine';
 import {
   CollectionChunkRepository,
   EvidenceRepository,
@@ -14,8 +14,8 @@ import {
   TaskJobEventRepository,
   SellerRepository,
   type DatabaseHandle,
-} from '@product-scout/database';
-import { AppError } from '@product-scout/shared';
+} from '@openscout/database';
+import { AppError } from '@openscout/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createTestDatabase } from '../../../../tests/fixtures/database/seed.ts';

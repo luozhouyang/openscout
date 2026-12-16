@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { PlatformFeeRule } from '@product-scout/contracts';
+import type { PlatformFeeRule } from '@openscout/contracts';
 
 import { FeeRuleRequiresConfigurationError, type TemuFeeRule } from '../fee-rules/fee-rule.ts';
 import {

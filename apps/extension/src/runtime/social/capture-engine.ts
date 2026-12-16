@@ -23,10 +23,10 @@ import {
   type SocialCaptureRecord,
   type SocialCaptureSubject,
   type SocialPlatform,
-} from '@product-scout/contracts';
-import { newId } from '@product-scout/shared';
+} from '@openscout/contracts';
+import { newId } from '@openscout/shared';
 
-import type { SocialPageKind } from '@product-scout/contracts';
+import type { SocialPageKind } from '@openscout/contracts';
 
 import {
   antiBotFromError,

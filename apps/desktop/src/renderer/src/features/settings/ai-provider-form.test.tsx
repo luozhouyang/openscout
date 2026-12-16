@@ -1,6 +1,6 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { AiProvider, AiProviderUpsert } from '@product-scout/contracts';
+import type { AiProvider, AiProviderUpsert } from '@openscout/contracts';
 import type { ReactElement } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 

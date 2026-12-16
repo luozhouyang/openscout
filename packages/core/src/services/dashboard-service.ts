@@ -1,4 +1,4 @@
-import type { DashboardSummary, Opportunity, ResearchTask } from '@product-scout/contracts';
+import type { DashboardSummary, Opportunity, ResearchTask } from '@openscout/contracts';
 
 export interface DashboardService {
   getSummary(): DashboardSummary | Promise<DashboardSummary>;

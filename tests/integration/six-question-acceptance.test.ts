@@ -1,7 +1,7 @@
-import { EntryStrategyService, ProductReportService } from '@product-scout/core';
-import { computeObservationTrend } from '@product-scout/intelligence';
-import { calculateProfit } from '@product-scout/profit-engine';
-import { generateMarkdownReport } from '@product-scout/report-engine';
+import { EntryStrategyService, ProductReportService } from '@openscout/core';
+import { computeObservationTrend } from '@openscout/intelligence';
+import { calculateProfit } from '@openscout/profit-engine';
+import { generateMarkdownReport } from '@openscout/report-engine';
 import { describe, expect, it } from 'vitest';
 
 import { buildSixQuestionFixture } from '../fixtures/six-question/fixture.ts';

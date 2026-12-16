@@ -1,5 +1,5 @@
-import type { ResearchTask, ResearchTaskInput, ResearchTaskStep } from '@product-scout/contracts';
-import { RESEARCH_COLLECTION_KIND, TaskRepository } from '@product-scout/database';
+import type { ResearchTask, ResearchTaskInput, ResearchTaskStep } from '@openscout/contracts';
+import { RESEARCH_COLLECTION_KIND, TaskRepository } from '@openscout/database';
 import {
   type CreateStepInput,
   type CreateTaskInput,
@@ -11,7 +11,7 @@ import {
   type TaskStore,
   type UpdateStepInput,
   type UpdateTaskInput,
-} from '@product-scout/task-engine';
+} from '@openscout/task-engine';
 
 /** Domain-specialized task store for research/collection tasks. */
 export interface ResearchTaskStore extends TaskStore<

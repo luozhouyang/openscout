@@ -1,6 +1,6 @@
 import { Tabs as TabsPrimitive } from '@base-ui-components/react/tabs';
 import { cva, type VariantProps } from 'class-variance-authority';
-import { cn } from '@product-scout/ui/lib/utils';
+import { cn } from '@openscout/ui/lib/utils';
 
 function Tabs({ className, orientation = 'horizontal', ...props }: TabsPrimitive.Root.Props) {
   return (

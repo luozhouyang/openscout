@@ -1,4 +1,4 @@
-import type { ReportFormat, ResearchReport } from '@product-scout/contracts';
+import type { ReportFormat, ResearchReport } from '@openscout/contracts';
 import { and, desc, eq, sql } from 'drizzle-orm';
 
 import type { DatabaseClient } from '../client.ts';

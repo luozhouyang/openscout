@@ -7,10 +7,10 @@ import type {
   ResearchTaskInput,
   ResearchTaskStep,
   TaskStatus,
-} from '@product-scout/contracts';
-import type { TaskJobEventRepository } from '@product-scout/database';
-import { REDACTED, newId } from '@product-scout/shared';
-import { canTransition, type UpdateTaskInput } from '@product-scout/task-engine';
+} from '@openscout/contracts';
+import type { TaskJobEventRepository } from '@openscout/database';
+import { REDACTED, newId } from '@openscout/shared';
+import { canTransition, type UpdateTaskInput } from '@openscout/task-engine';
 
 import type { EventBus } from '../events/event-bus.ts';
 import type { ResearchTaskStore } from './research-task-store.ts';

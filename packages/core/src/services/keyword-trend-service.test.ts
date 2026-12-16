@@ -3,8 +3,8 @@ import type {
   Keyword,
   KeywordObservation,
   TrendObservation,
-} from '@product-scout/contracts';
-import type { KeywordObservationWrite, TrendObservationWrite } from '@product-scout/database';
+} from '@openscout/contracts';
+import type { KeywordObservationWrite, TrendObservationWrite } from '@openscout/database';
 import { describe, expect, it } from 'vitest';
 
 import { KeywordTrendService, type KeywordTrendServiceDeps } from './keyword-trend-service.ts';

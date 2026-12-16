@@ -64,7 +64,7 @@ describe('executeStep', () => {
   });
 
   it('retries AppError marked retryable and stops on non-retryable AppError', async () => {
-    const { AppError } = await import('@product-scout/shared');
+    const { AppError } = await import('@openscout/shared');
     const retryable = vi
       .fn()
       .mockRejectedValueOnce(new AppError('RATE_LIMITED', 'slow down', { retryable: true }))

@@ -4,7 +4,7 @@ import {
   type CollectionFailure,
   type CollectionFailureKind,
   type JsonObject,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 
 export interface CollectionFailureInfo {
   /** Correlation id copied into the failure context when provided. */

@@ -1,4 +1,4 @@
-import { createDatabase, ListingRepository } from '@product-scout/database';
+import { createDatabase, ListingRepository } from '@openscout/database';
 import { beforeEach, afterEach, describe, expect, it } from 'vitest';
 
 import { createCoreContainer } from './container.ts';

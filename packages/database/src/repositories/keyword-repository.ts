@@ -8,7 +8,7 @@ import type {
   Keyword,
   KeywordObservation,
   TrendObservation,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 
 import type { DatabaseClient } from '../client.ts';
 import { evidence, keywordObservations, keywords, trendObservations } from '../schema/index.ts';

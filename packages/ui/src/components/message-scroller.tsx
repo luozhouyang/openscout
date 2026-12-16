@@ -7,9 +7,9 @@ import {
   useMessageScrollerScrollable,
   useMessageScrollerVisibility,
 } from '@shadcn/react/message-scroller';
-import { cn } from '@product-scout/ui/lib/utils';
+import { cn } from '@openscout/ui/lib/utils';
 
-import { Button } from '@product-scout/ui/components/button';
+import { Button } from '@openscout/ui/components/button';
 import { ArrowDownIcon } from 'lucide-react';
 
 function MessageScrollerProvider(

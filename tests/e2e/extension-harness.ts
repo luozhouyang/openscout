@@ -59,7 +59,7 @@ export function isUnavailableLaunchError(error: unknown): boolean {
 /** Returns the skip reason before any browser or server is started. */
 export function extensionUnavailableReason(): string | undefined {
   if (!existsSync(join(EXTENSION_DIR, 'manifest.json'))) {
-    return 'Extension build is missing. Run `pnpm --filter @product-scout/extension build` first.';
+    return 'Extension build is missing. Run `pnpm --filter @openscout/extension build` first.';
   }
   if (!chromiumAvailable()) {
     return 'Playwright Chromium is not installed; skipping the extension E2E instead of downloading a browser.';
@@ -90,7 +90,7 @@ export async function launchExtension(url: string): Promise<ExtensionHarness> {
   }
 
   const fixtures = await startFixtureServer();
-  const userDataDir = await mkdtemp(join(tmpdir(), 'product-intelligence-extension-e2e-'));
+  const userDataDir = await mkdtemp(join(tmpdir(), 'openscout-extension-e2e-'));
   let context: BrowserContext | undefined;
 
   const cleanup = async (): Promise<void> => {

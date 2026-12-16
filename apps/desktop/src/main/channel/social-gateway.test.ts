@@ -9,9 +9,9 @@ import {
   type SocialCaptureBatchPayload,
   type SocialCaptureRunSummary,
   type SocialCaptureStatus,
-} from '@product-scout/contracts';
-import type { SocialCaptureTaskResult, StartSocialCaptureTaskInput } from '@product-scout/core';
-import type { SocialIngestRunRecord, SocialIngestRunStatus } from '@product-scout/database';
+} from '@openscout/contracts';
+import type { SocialCaptureTaskResult, StartSocialCaptureTaskInput } from '@openscout/core';
+import type { SocialIngestRunRecord, SocialIngestRunStatus } from '@openscout/database';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {

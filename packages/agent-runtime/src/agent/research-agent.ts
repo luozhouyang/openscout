@@ -1,7 +1,7 @@
 import { ToolLoopAgent, isStepCount } from 'ai';
 import type { LanguageModel, ToolLoopAgentSettings, ToolSet } from 'ai';
 
-import type { ReasoningEffort } from '@product-scout/contracts';
+import type { ReasoningEffort } from '@openscout/contracts';
 
 import { researchFinalized, tokenBudgetStop } from './stop-conditions.ts';
 

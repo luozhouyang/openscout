@@ -1,4 +1,4 @@
-import type { ExternalToolPolicy, McpServerConfig } from '@product-scout/contracts';
+import type { ExternalToolPolicy, McpServerConfig } from '@openscout/contracts';
 import { describe, expect, it } from 'vitest';
 
 import {

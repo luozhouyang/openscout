@@ -1,4 +1,4 @@
-import type { IpcInput, IpcOutput } from '@product-scout/contracts';
+import type { IpcInput, IpcOutput } from '@openscout/contracts';
 
 export const DISCOVERY_IPC_CHANNELS = [
   'discovery.getNiches',

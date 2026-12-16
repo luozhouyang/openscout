@@ -13,7 +13,7 @@ import type {
   ResearchTaskStep,
   SessionCollectPayload,
   TaskStatus,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 import {
   COLLECT_PLATFORMS,
   CollectResultPayloadSchema,
@@ -21,7 +21,7 @@ import {
   SellerDetailSchema,
   buildSearchUrl,
   validateQuickCollectConsistency,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 import {
   runDataPipeline,
   type AdapterListing,
@@ -29,7 +29,7 @@ import {
   type PipelineRawReview,
   type PipelineResult,
   type PipelineSellerDetail,
-} from '@product-scout/data-engine';
+} from '@openscout/data-engine';
 import {
   CollectionChunkRepository,
   EvidenceRepository,
@@ -40,15 +40,15 @@ import {
   SellerRepository,
   reviews,
   type DatabaseHandle,
-} from '@product-scout/database';
-import { AppError, newId } from '@product-scout/shared';
+} from '@openscout/database';
+import { AppError, newId } from '@openscout/shared';
 import {
   DEFAULT_MAX_ATTEMPTS,
   canTransition,
   decideTaskRetry,
   type TaskRetryDecision,
   type UpdateStepInput,
-} from '@product-scout/task-engine';
+} from '@openscout/task-engine';
 
 import type { EventBus } from '../events/event-bus.ts';
 import type { RecordSearchSnapshotInput } from './keyword-service.ts';

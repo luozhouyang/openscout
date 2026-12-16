@@ -1,5 +1,5 @@
-import { type IpcChannel } from '@product-scout/contracts';
-import { AppError } from '@product-scout/shared';
+import { type IpcChannel } from '@openscout/contracts';
+import { AppError } from '@openscout/shared';
 import { describe, expect, it } from 'vitest';
 
 import { taskFailedEnvelope } from '../../apps/extension/src/runtime/task/dispatcher.ts';
@@ -29,7 +29,7 @@ function memoryDestination(): { lines: string[]; write: (chunk: string) => boole
 
 function loggerFor(destination: ReturnType<typeof memoryDestination>) {
   return createLogger({
-    logsDir: '/tmp/product-intelligence-observability',
+    logsDir: '/tmp/openscout-observability',
     level: 'debug',
     destination,
   });

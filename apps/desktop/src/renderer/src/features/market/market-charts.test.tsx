@@ -1,4 +1,4 @@
-import type { TrendObservation } from '@product-scout/contracts';
+import type { TrendObservation } from '@openscout/contracts';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';

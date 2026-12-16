@@ -1,4 +1,4 @@
-import type { UpdateStatus } from '@product-scout/contracts';
+import type { UpdateStatus } from '@openscout/contracts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { UpdateService, type UpdateServiceOptions, type UpdaterLike } from './update-service.ts';
@@ -133,7 +133,7 @@ describe('update lifecycle', () => {
     expect(service.getStatus()).toMatchObject({
       state: 'downloading',
       availableVersion: '0.2.0',
-      releaseUrl: 'https://github.com/luozhouyang/product-scout/releases/tag/v0.2.0',
+      releaseUrl: 'https://github.com/luozhouyang/openscout/releases/tag/v0.2.0',
       releaseNotes: 'Fixes & retries',
     });
 

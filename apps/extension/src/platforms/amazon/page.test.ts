@@ -18,8 +18,8 @@ import {
   NormalizedReviewSchema,
   SellerDetailSchema,
   type SellerDetail,
-} from '@product-scout/contracts';
-import { isAppError } from '@product-scout/shared';
+} from '@openscout/contracts';
+import { isAppError } from '@openscout/shared';
 import { JSDOM } from 'jsdom';
 import { describe, expect, it } from 'vitest';
 import { assertManifestConformance } from '../../runtime/kit/testing/index.ts';

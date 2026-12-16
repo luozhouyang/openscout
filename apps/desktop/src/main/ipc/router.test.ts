@@ -1,4 +1,4 @@
-import type { ResearchService } from '@product-scout/core';
+import type { ResearchService } from '@openscout/core';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -14,8 +14,8 @@ import {
   type ProfitCalculationInput,
   type ProfitCalculationResult,
   type UpdateStatus,
-} from '@product-scout/contracts';
-import { AppError } from '@product-scout/shared';
+} from '@openscout/contracts';
+import { AppError } from '@openscout/shared';
 import { describe, expect, it, vi } from 'vitest';
 
 import { createEmptyDashboardSummary, EMPTY_DASHBOARD_SUMMARY } from './handlers/dashboard';
@@ -54,11 +54,11 @@ const REMOTE_EVENT: IpcInvokeEvent = {
 };
 
 const APP_INFO: AppInfo = {
-  name: 'Product Intelligence',
+  name: 'OpenScout',
   version: '0.1.0',
   isPackaged: false,
   platform: 'darwin',
-  userDataPath: '/tmp/product-intelligence',
+  userDataPath: '/tmp/openscout',
 };
 
 const AGENT_SESSION: AgentSession = {
@@ -731,7 +731,7 @@ describe('createIpcRouter', () => {
       taskId: 'task-1',
       opportunityIds: [],
       format: 'markdown' as const,
-      filePath: '/tmp/product-intelligence-reports/r.md',
+      filePath: '/tmp/openscout-reports/r.md',
       generatedAt: '2026-12-07T00:00:00.000Z',
       evidenceIds: [],
     };
@@ -777,7 +777,7 @@ describe('createIpcRouter', () => {
           listReportRecords: () => [],
           deleteReport,
         },
-        appPaths: { reports: '/tmp/product-intelligence-reports' },
+        appPaths: { reports: '/tmp/openscout-reports' },
         openPath,
       }),
     });
@@ -811,7 +811,7 @@ describe('createIpcRouter', () => {
     await expect(
       router.invoke('reports.open', FILE_EVENT, { reportId: 'report-1' }),
     ).resolves.toEqual({ opened: true });
-    expect(openPath).toHaveBeenCalledWith('/tmp/product-intelligence-reports/r.md');
+    expect(openPath).toHaveBeenCalledWith('/tmp/openscout-reports/r.md');
   });
 
   it('wires the product workspace channels', async () => {
@@ -1125,7 +1125,7 @@ describe('registerIpcHandlers', () => {
         listReportRecords: () => [],
         deleteReport: () => false,
       },
-      appPaths: { reports: '/tmp/product-intelligence-reports' },
+      appPaths: { reports: '/tmp/openscout-reports' },
     });
 
     const ipcMain = fakeIpcMain();
@@ -1147,7 +1147,7 @@ describe('registerIpcHandlers', () => {
     const listReportRecords = vi.fn(() => []);
     const reports = createReportsIpcHandlers({
       research: { findReport: () => undefined, listReportRecords, deleteReport: () => false },
-      appPaths: { reports: '/tmp/product-intelligence-reports' },
+      appPaths: { reports: '/tmp/openscout-reports' },
     });
 
     const ipcMain = fakeIpcMain();

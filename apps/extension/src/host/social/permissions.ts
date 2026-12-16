@@ -1,4 +1,4 @@
-import type { SocialPlatform } from '@product-scout/contracts';
+import type { SocialPlatform } from '@openscout/contracts';
 import { browser } from 'wxt/browser';
 
 import { SOCIAL_PLATFORM_HOST_PATTERNS } from '../../runtime/social/hosts.ts';

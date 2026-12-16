@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import type { CollectionTaskEvent } from '@product-scout/contracts';
+import type { CollectionTaskEvent } from '@openscout/contracts';
 import { and, asc, desc, eq, sql } from 'drizzle-orm';
 
 import type { DatabaseClient } from '../client.ts';

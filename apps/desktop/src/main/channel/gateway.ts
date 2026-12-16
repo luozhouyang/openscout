@@ -13,8 +13,8 @@ import {
   type CollectionEvent,
   type CollectionFailure,
   type MessageEnvelope,
-} from '@product-scout/contracts';
-import { AppError } from '@product-scout/shared';
+} from '@openscout/contracts';
+import { AppError } from '@openscout/shared';
 
 export const DEFAULT_TASK_ACCEPT_TIMEOUT_MS = 10_000;
 export const DEFAULT_TASK_LEASE_MS = 60_000;

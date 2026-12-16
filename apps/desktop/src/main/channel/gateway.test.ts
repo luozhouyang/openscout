@@ -1,10 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type {
-  CollectionEvent,
-  CollectResultPayload,
-  MessageEnvelope,
-} from '@product-scout/contracts';
+import type { CollectionEvent, CollectResultPayload, MessageEnvelope } from '@openscout/contracts';
 
 import { ExtensionGateway, type CollectResult } from './gateway.ts';
 

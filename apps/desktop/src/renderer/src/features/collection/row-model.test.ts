@@ -1,4 +1,4 @@
-import type { ResearchTask, SocialCaptureRunSummary } from '@product-scout/contracts';
+import type { ResearchTask, SocialCaptureRunSummary } from '@openscout/contracts';
 import { describe, expect, it } from 'vitest';
 
 import {

@@ -1,14 +1,14 @@
-import { Alert, AlertDescription, AlertTitle } from '@product-scout/ui/components/alert';
-import { Badge } from '@product-scout/ui/components/badge';
-import { Button } from '@product-scout/ui/components/button';
+import { Alert, AlertDescription, AlertTitle } from '@openscout/ui/components/alert';
+import { Badge } from '@openscout/ui/components/badge';
+import { Button } from '@openscout/ui/components/button';
 import {
   Card,
   CardContent,
   CardDescription,
   CardHeader,
   CardTitle,
-} from '@product-scout/ui/components/card';
-import { Skeleton } from '@product-scout/ui/components/skeleton';
+} from '@openscout/ui/components/card';
+import { Skeleton } from '@openscout/ui/components/skeleton';
 import { CircleAlert } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
@@ -36,7 +36,7 @@ export function ExtensionSettingsPage() {
 
   useEffect(
     () =>
-      window.productIntelligence.on('extension.statusChanged', () => {
+      window.openscout.on('extension.statusChanged', () => {
         void refetch();
       }),
     [refetch],
@@ -109,8 +109,8 @@ export function ExtensionSettingsPage() {
 
             {data?.extensionId === undefined ? (
               <p className="text-sm text-muted-foreground">
-                Open the Product Intelligence extension in your browser. The first connection asks
-                for approval in this window.
+                Open the OpenScout extension in your browser. The first connection asks for approval
+                in this window.
               </p>
             ) : (
               <>

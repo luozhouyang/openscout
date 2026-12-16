@@ -1,6 +1,6 @@
-import type { ResearchArtifact, ResearchContext, ResearchRun } from '@product-scout/contracts';
-import type { CreateResearchRunInput, ResearchRunServicePort } from '@product-scout/core';
-import { AppError } from '@product-scout/shared';
+import type { ResearchArtifact, ResearchContext, ResearchRun } from '@openscout/contracts';
+import type { CreateResearchRunInput, ResearchRunServicePort } from '@openscout/core';
+import { AppError } from '@openscout/shared';
 import { describe, expect, it } from 'vitest';
 
 import { scopeRuns } from './scoped-runs.ts';

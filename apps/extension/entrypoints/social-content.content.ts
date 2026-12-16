@@ -1,4 +1,4 @@
-import { type SocialCaptureComment, type SocialCaptureRecord } from '@product-scout/contracts';
+import { type SocialCaptureComment, type SocialCaptureRecord } from '@openscout/contracts';
 import { browser, type Browser } from 'wxt/browser';
 import { defineContentScript } from 'wxt/utils/define-content-script';
 

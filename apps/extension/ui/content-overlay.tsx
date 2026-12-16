@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 
-import { Badge } from '@product-scout/ui/components/badge';
-import { Button } from '@product-scout/ui/components/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@product-scout/ui/components/card';
-import { Progress } from '@product-scout/ui/components/progress';
-import { cn } from '@product-scout/ui/lib/utils';
+import { Badge } from '@openscout/ui/components/badge';
+import { Button } from '@openscout/ui/components/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@openscout/ui/components/card';
+import { Progress } from '@openscout/ui/components/progress';
+import { cn } from '@openscout/ui/lib/utils';
 
 import { useExtensionI18n, type Translate } from '../src/i18n';
 

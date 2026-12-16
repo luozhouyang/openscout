@@ -33,9 +33,9 @@ beforeEach(() => {
     listener = next;
     return unsubscribeMock;
   });
-  window.productIntelligence = {
+  window.openscout = {
     on: onMock,
-  } as unknown as Window['productIntelligence'];
+  } as unknown as Window['openscout'];
 });
 
 describe('useUpdateStatus', () => {

@@ -1,13 +1,13 @@
-import type { ResearchPublishResult } from '@product-scout/contracts';
-import { Badge } from '@product-scout/ui/components/badge';
-import { Button } from '@product-scout/ui/components/button';
+import type { ResearchPublishResult } from '@openscout/contracts';
+import { Badge } from '@openscout/ui/components/badge';
+import { Button } from '@openscout/ui/components/button';
 import {
   Card,
   CardAction,
   CardContent,
   CardHeader,
   CardTitle,
-} from '@product-scout/ui/components/card';
+} from '@openscout/ui/components/card';
 import { DownloadIcon, FileTextIcon } from 'lucide-react';
 import { useState } from 'react';
 

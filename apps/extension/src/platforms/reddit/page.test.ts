@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { SocialCaptureCommentSchema, SocialCaptureRecordSchema } from '@product-scout/contracts';
+import { SocialCaptureCommentSchema, SocialCaptureRecordSchema } from '@openscout/contracts';
 import { describe, expect, it } from 'vitest';
 
 import { loadSocialFixture } from '../../../../../tests/setup/social-fixtures.ts';

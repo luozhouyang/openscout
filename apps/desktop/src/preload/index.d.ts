@@ -1,8 +1,8 @@
-import type { ProductIntelligenceApi } from './api';
+import type { OpenScoutApi } from './api';
 
 declare global {
   interface Window {
-    productIntelligence: ProductIntelligenceApi;
+    openscout: OpenScoutApi;
   }
 }
 

@@ -1,4 +1,4 @@
-import type { IpcInput, IpcOutput } from '@product-scout/contracts';
+import type { IpcInput, IpcOutput } from '@openscout/contracts';
 
 export const TRACKING_IPC_CHANNELS = [
   'tracking.list',

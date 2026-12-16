@@ -1,9 +1,9 @@
-import type { CollectionFailure, CollectionFailureKind } from '@product-scout/contracts';
+import type { CollectionFailure, CollectionFailureKind } from '@openscout/contracts';
 import {
   classifyTaskFailureCode,
   toTaskFailure,
   type TaskFailureContext,
-} from '@product-scout/task-engine';
+} from '@openscout/task-engine';
 
 /** Classify a collection failure code using the shared task retry taxonomy. */
 export function classifyCollectionFailureCode(code: string): CollectionFailureKind {

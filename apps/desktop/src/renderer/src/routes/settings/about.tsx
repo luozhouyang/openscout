@@ -1,14 +1,14 @@
-import type { UpdateStatus } from '@product-scout/contracts';
-import { Alert, AlertDescription, AlertTitle } from '@product-scout/ui/components/alert';
-import { Badge } from '@product-scout/ui/components/badge';
-import { Button } from '@product-scout/ui/components/button';
+import type { UpdateStatus } from '@openscout/contracts';
+import { Alert, AlertDescription, AlertTitle } from '@openscout/ui/components/alert';
+import { Badge } from '@openscout/ui/components/badge';
+import { Button } from '@openscout/ui/components/button';
 import {
   Card,
   CardContent,
   CardDescription,
   CardHeader,
   CardTitle,
-} from '@product-scout/ui/components/card';
+} from '@openscout/ui/components/card';
 import { ExternalLink, RefreshCw, RotateCw } from 'lucide-react';
 import { useState } from 'react';
 

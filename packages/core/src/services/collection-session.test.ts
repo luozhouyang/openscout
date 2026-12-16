@@ -1,11 +1,7 @@
-import type { SessionCollectPayload } from '@product-scout/contracts';
-import { SessionCollectPayloadSchema } from '@product-scout/contracts';
-import {
-  EvidenceRepository,
-  ListingRepository,
-  type DatabaseHandle,
-} from '@product-scout/database';
-import { runDataPipeline } from '@product-scout/data-engine';
+import type { SessionCollectPayload } from '@openscout/contracts';
+import { SessionCollectPayloadSchema } from '@openscout/contracts';
+import { EvidenceRepository, ListingRepository, type DatabaseHandle } from '@openscout/database';
+import { runDataPipeline } from '@openscout/data-engine';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createTestDatabase } from '../../../../tests/fixtures/database/seed.ts';

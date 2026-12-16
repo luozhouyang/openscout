@@ -1,5 +1,5 @@
-import { CollectionFailureSchema } from '@product-scout/contracts';
-import { AppError } from '@product-scout/shared';
+import { CollectionFailureSchema } from '@openscout/contracts';
+import { AppError } from '@openscout/shared';
 import { describe, expect, it } from 'vitest';
 
 import { buildCollectionFailure } from './task-failure.ts';

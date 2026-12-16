@@ -1,4 +1,4 @@
-import type { TrendListingViewResult, TrendSourceDescriptor } from '@product-scout/contracts';
+import type { TrendListingViewResult, TrendSourceDescriptor } from '@openscout/contracts';
 import { render, screen } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';

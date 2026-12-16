@@ -1,4 +1,4 @@
-import type { ResearchArtifact } from '@product-scout/contracts';
+import type { ResearchArtifact } from '@openscout/contracts';
 import type { UIMessage } from 'ai';
 
 export type AgentPlanStep = {

@@ -27,7 +27,7 @@ describe('trayLabelsFor', () => {
   });
 
   it('keeps the product name in the tooltip for every locale', () => {
-    expect(trayLabelsFor('zh-CN').tooltip).toBe('Product Intelligence');
-    expect(trayLabelsFor('en-US').tooltip).toBe('Product Intelligence');
+    expect(trayLabelsFor('zh-CN').tooltip).toBe('OpenScout');
+    expect(trayLabelsFor('en-US').tooltip).toBe('OpenScout');
   });
 });

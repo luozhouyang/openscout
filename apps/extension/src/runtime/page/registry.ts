@@ -1,5 +1,5 @@
 import { PAGE_DRIVERS } from '../../platforms/registry.ts';
-import type { PageContext, PlatformAdapter } from '@product-scout/contracts';
+import type { PageContext, PlatformAdapter } from '@openscout/contracts';
 
 const amazonAdapter = PAGE_DRIVERS.get('amazon');
 const etsyAdapter = PAGE_DRIVERS.get('etsy');

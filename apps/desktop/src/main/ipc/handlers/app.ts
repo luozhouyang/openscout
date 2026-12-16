@@ -1,5 +1,5 @@
-import type { AppInfo } from '@product-scout/contracts';
-import { AppError } from '@product-scout/shared';
+import type { AppInfo } from '@openscout/contracts';
+import { AppError } from '@openscout/shared';
 
 /**
  * Read-only application metadata used by `app.getInfo`.

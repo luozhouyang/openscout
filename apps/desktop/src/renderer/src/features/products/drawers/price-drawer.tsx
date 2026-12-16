@@ -1,4 +1,4 @@
-import type { ProductSummary } from '@product-scout/contracts';
+import type { ProductSummary } from '@openscout/contracts';
 
 import { EmptyState } from '../../../components/empty-state';
 import { useT } from '../../../i18n';

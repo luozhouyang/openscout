@@ -2,7 +2,7 @@ import {
   KeywordObservationSchema,
   KeywordSchema,
   TrendObservationSchema,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createDatabase } from '../client.ts';

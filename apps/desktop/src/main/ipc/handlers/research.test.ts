@@ -2,14 +2,14 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import type { ResearchService } from '@product-scout/core';
+import type { ResearchService } from '@openscout/core';
 import type {
   CollectionTaskEvent,
   ResearchContext,
   ResearchRun,
   ResearchTask,
   ResearchTaskStep,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { RESEARCH_IPC_CHANNELS, createResearchIpcHandlers } from './research';

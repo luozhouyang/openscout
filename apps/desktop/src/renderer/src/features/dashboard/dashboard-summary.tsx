@@ -1,13 +1,13 @@
-import { Alert, AlertDescription, AlertTitle } from '@product-scout/ui/components/alert';
-import { Badge } from '@product-scout/ui/components/badge';
+import { Alert, AlertDescription, AlertTitle } from '@openscout/ui/components/alert';
+import { Badge } from '@openscout/ui/components/badge';
 import {
   Card,
   CardContent,
   CardDescription,
   CardHeader,
   CardTitle,
-} from '@product-scout/ui/components/card';
-import type { DashboardCounts, Opportunity, ResearchTask } from '@product-scout/contracts';
+} from '@openscout/ui/components/card';
+import type { DashboardCounts, Opportunity, ResearchTask } from '@openscout/contracts';
 import {
   Activity,
   ChartNoAxesCombined,

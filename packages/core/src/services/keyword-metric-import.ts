@@ -1,7 +1,7 @@
-import type { KeywordMetricName } from '@product-scout/contracts';
-import { AppError } from '@product-scout/shared';
+import type { KeywordMetricName } from '@openscout/contracts';
+import { AppError } from '@openscout/shared';
 
-import { normalizeKeywordDisplay } from '@product-scout/intelligence';
+import { normalizeKeywordDisplay } from '@openscout/intelligence';
 
 export interface ParsedKeywordMetricRow {
   term: string;

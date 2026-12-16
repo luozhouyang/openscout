@@ -1,4 +1,4 @@
-import { parseMarketplaceListing, type CollectPlatform } from '@product-scout/contracts';
+import { parseMarketplaceListing, type CollectPlatform } from '@openscout/contracts';
 
 export interface QuickTarget {
   platform: CollectPlatform;

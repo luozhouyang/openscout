@@ -1,12 +1,12 @@
-import type { ProductCompetitionAnalysis } from '@product-scout/contracts';
-import { Badge } from '@product-scout/ui/components/badge';
+import type { ProductCompetitionAnalysis } from '@openscout/contracts';
+import { Badge } from '@openscout/ui/components/badge';
 import {
   Card,
   CardContent,
   CardDescription,
   CardHeader,
   CardTitle,
-} from '@product-scout/ui/components/card';
+} from '@openscout/ui/components/card';
 import type { ReactNode } from 'react';
 
 import { EmptyState } from '../../../components/empty-state';

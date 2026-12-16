@@ -1,4 +1,4 @@
-import type { AuthState, CollectAction, CollectPlatform } from '@product-scout/contracts';
+import type { AuthState, CollectAction, CollectPlatform } from '@openscout/contracts';
 
 import type { TaskRecord } from '../../host/storage/db.ts';
 

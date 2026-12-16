@@ -1,5 +1,5 @@
-import type { McpServerConfig } from '@product-scout/contracts';
-import { AppError } from '@product-scout/shared';
+import type { McpServerConfig } from '@openscout/contracts';
+import { AppError } from '@openscout/shared';
 import { jsonSchema, tool as aiTool } from 'ai';
 import type { ToolSet } from 'ai';
 

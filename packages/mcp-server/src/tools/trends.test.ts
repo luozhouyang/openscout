@@ -1,5 +1,5 @@
-import type { Keyword, KeywordObservation, TrendObservation } from '@product-scout/contracts';
-import type { SeasonalityResult } from '@product-scout/intelligence';
+import type { Keyword, KeywordObservation, TrendObservation } from '@openscout/contracts';
+import type { SeasonalityResult } from '@openscout/intelligence';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { TrendServicePort } from '../services.ts';

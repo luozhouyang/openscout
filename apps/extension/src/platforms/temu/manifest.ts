@@ -1,4 +1,4 @@
-import type { PlatformManifest } from '@product-scout/contracts';
+import type { PlatformManifest } from '@openscout/contracts';
 import { TEMU_SELECTORS } from './selectors.ts';
 
 export const TEMU_READINESS = {

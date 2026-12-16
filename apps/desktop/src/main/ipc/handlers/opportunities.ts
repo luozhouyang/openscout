@@ -9,8 +9,8 @@ import type {
   OpportunityScore,
   OpportunityScoreExplanations,
   OpportunityScoreStatus,
-} from '@product-scout/contracts';
-import { AppError } from '@product-scout/shared';
+} from '@openscout/contracts';
+import { AppError } from '@openscout/shared';
 
 /**
  * `opportunities.list` and `opportunities.get` IPC handlers.

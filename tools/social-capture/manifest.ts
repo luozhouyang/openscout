@@ -60,7 +60,7 @@ export function findRepoRoot(startDir: string): string {
  * `import.meta.url` is a file URL under Node/vpx and resolves two levels above
  * this file. jsdom (used by the extension test project) can expose a non-file
  * URL, so fall back to walking up from `process.cwd()`; package-local commands
- * such as `pnpm --filter @product-scout/extension test` start in the package
+ * such as `pnpm --filter @openscout/extension test` start in the package
  * directory, not the repository root.
  */
 function resolveRepoRoot(): string {

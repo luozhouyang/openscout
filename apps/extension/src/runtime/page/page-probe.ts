@@ -1,6 +1,6 @@
-import { isAppError, type AppErrorCode } from '@product-scout/shared';
+import { isAppError, type AppErrorCode } from '@openscout/shared';
 
-import type { PageBlock, PageType, PlatformAdapter } from '@product-scout/contracts';
+import type { PageBlock, PageType, PlatformAdapter } from '@openscout/contracts';
 import type { AdapterRegistry } from './registry.ts';
 import { platformForUrl } from '../../platforms/catalog.ts';
 import { blockForDetection, detectPage } from './page-detector.ts';

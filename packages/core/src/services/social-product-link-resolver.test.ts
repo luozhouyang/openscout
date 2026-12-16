@@ -1,4 +1,4 @@
-import type { SocialCaptureRecord } from '@product-scout/contracts';
+import type { SocialCaptureRecord } from '@openscout/contracts';
 import { describe, expect, it } from 'vitest';
 
 import {

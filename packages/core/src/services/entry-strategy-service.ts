@@ -7,8 +7,8 @@ import type {
   ProductEntryStrategy,
   Supplier,
   SupplierQuote,
-} from '@product-scout/contracts';
-import { generateMarketEntryStrategy } from '@product-scout/intelligence';
+} from '@openscout/contracts';
+import { generateMarketEntryStrategy } from '@openscout/intelligence';
 
 export interface EntryStrategyAnalysisPort {
   getDemandAnalysis(input: {

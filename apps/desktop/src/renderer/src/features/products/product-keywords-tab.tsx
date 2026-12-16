@@ -3,10 +3,10 @@ import type {
   ProductKeywordInsight,
   ProductObservedKeyword,
   ProductKeywordsResult,
-} from '@product-scout/contracts';
-import { Alert, AlertDescription, AlertTitle } from '@product-scout/ui/components/alert';
-import { Badge } from '@product-scout/ui/components/badge';
-import { Button } from '@product-scout/ui/components/button';
+} from '@openscout/contracts';
+import { Alert, AlertDescription, AlertTitle } from '@openscout/ui/components/alert';
+import { Badge } from '@openscout/ui/components/badge';
+import { Button } from '@openscout/ui/components/button';
 import { useQueryClient } from '@tanstack/react-query';
 import { CircleAlert, RefreshCw } from 'lucide-react';
 import { useState, type ReactNode } from 'react';

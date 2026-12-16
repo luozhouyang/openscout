@@ -1,6 +1,6 @@
-import { Alert, AlertDescription, AlertTitle } from '@product-scout/ui/components/alert';
-import { Button, buttonVariants } from '@product-scout/ui/components/button';
-import { Tabs, TabsList, TabsTrigger } from '@product-scout/ui/components/tabs';
+import { Alert, AlertDescription, AlertTitle } from '@openscout/ui/components/alert';
+import { Button, buttonVariants } from '@openscout/ui/components/button';
+import { Tabs, TabsList, TabsTrigger } from '@openscout/ui/components/tabs';
 import { useEffect, useRef, useState } from 'react';
 
 import { EmptyState } from '../components/empty-state';

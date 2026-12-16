@@ -7,7 +7,7 @@ import {
   secretKeysFor,
   toExportDocument,
   type McpImportPayload,
-} from '@product-scout/mcp-client';
+} from '@openscout/mcp-client';
 import type {
   McpImportResult,
   McpServerConfig,
@@ -15,8 +15,8 @@ import type {
   McpServerUpsert,
   McpTestResult,
   McpTool,
-} from '@product-scout/contracts';
-import { AppError, newId } from '@product-scout/shared';
+} from '@openscout/contracts';
+import { AppError, newId } from '@openscout/shared';
 
 import { toMcpServerSummary } from '../../services/mcp-settings-store.ts';
 

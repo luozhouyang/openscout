@@ -16,7 +16,7 @@ import type {
   SocialSignal,
   SocialSignalSubjectType,
   SocialSignalType,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 
 import {
   computeEngagementSummary,

@@ -77,8 +77,8 @@ async function withStableZipTimestamps(buffer: Buffer): Promise<Buffer> {
 export async function generateXlsxReport(document: ReportDocument): Promise<Buffer> {
   const workbook = new Workbook();
   const epoch = new Date(0);
-  workbook.creator = 'Product Intelligence';
-  workbook.lastModifiedBy = 'Product Intelligence';
+  workbook.creator = 'OpenScout';
+  workbook.lastModifiedBy = 'OpenScout';
   workbook.title = document.title;
   workbook.created = epoch;
   workbook.modified = epoch;

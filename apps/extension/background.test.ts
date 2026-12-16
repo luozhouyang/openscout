@@ -1,5 +1,5 @@
-import type { MessageEnvelope, SessionCollectPayload } from '@product-scout/contracts';
-import { AppError } from '@product-scout/shared';
+import type { MessageEnvelope, SessionCollectPayload } from '@openscout/contracts';
+import { AppError } from '@openscout/shared';
 import { describe, expect, it, vi } from 'vitest';
 import { taskDefaults } from './src/runtime/task/model.ts';
 

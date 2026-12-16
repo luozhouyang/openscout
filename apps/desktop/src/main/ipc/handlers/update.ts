@@ -1,5 +1,5 @@
-import type { UpdateStatus } from '@product-scout/contracts';
-import { AppError } from '@product-scout/shared';
+import type { UpdateStatus } from '@openscout/contracts';
+import { AppError } from '@openscout/shared';
 
 /** The main-process surface the IPC layer may call. */
 export interface UpdateController {

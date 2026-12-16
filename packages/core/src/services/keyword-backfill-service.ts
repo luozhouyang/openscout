@@ -1,6 +1,6 @@
-import { CollectResultPayloadSchema } from '@product-scout/contracts';
-import type { ProductBackfillKeywordsResult, ResearchTask } from '@product-scout/contracts';
-import type { CollectionChunkRecord } from '@product-scout/database';
+import { CollectResultPayloadSchema } from '@openscout/contracts';
+import type { ProductBackfillKeywordsResult, ResearchTask } from '@openscout/contracts';
+import type { CollectionChunkRecord } from '@openscout/database';
 
 import type { CollectedKeywordLinkResult } from './product-service.ts';
 

@@ -4,8 +4,8 @@ import type {
   AgentChatReconnectOutput,
   AgentChatStartInput,
   AgentStreamEvent,
-} from '@product-scout/contracts';
-import { ReasoningEffortSchema, type ReasoningEffort } from '@product-scout/contracts';
+} from '@openscout/contracts';
+import { ReasoningEffortSchema, type ReasoningEffort } from '@openscout/contracts';
 import type { ChatTransport, UIMessageChunk } from 'ai';
 
 import type { AgentUIMessage } from '../features/agent/types';

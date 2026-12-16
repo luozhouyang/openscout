@@ -164,7 +164,7 @@ export async function createAiSdkMcpClient(input: AiSdkMcpClientInput): Promise<
       fetch: sharedGuardedFetch(),
     },
     maxRetries: 0,
-    clientName: `product-intelligence:${input.config.id}`,
+    clientName: `openscout:${input.config.id}`,
   });
 
   return {

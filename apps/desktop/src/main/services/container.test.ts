@@ -2,8 +2,8 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import type { CoreContainer } from '@product-scout/core/container';
-import { EventBus } from '@product-scout/core';
+import type { CoreContainer } from '@openscout/core/container';
+import { EventBus } from '@openscout/core';
 import {
   QUICK_CAPTURE_REQUEST_ENVELOPE_TYPE,
   QUICK_COLLECT_ENVELOPE_TYPE,
@@ -16,7 +16,7 @@ import {
   type MessageEnvelope,
   type SocialCaptureRecord,
   type SocialCaptureRunSummary,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import WebSocket from 'ws';
 
@@ -460,7 +460,7 @@ describe('DesktopContainer', () => {
       const response = await fetch(`http://127.0.0.1:${local.container.channelStatus.port}/health`);
       expect(response.status).toBe(200);
       await expect(response.json()).resolves.toMatchObject({
-        service: 'product-intelligence',
+        service: 'openscout',
         auth: 'unpaired',
       });
       expect(local.container.channelStatus).toMatchObject({ connected: false });

@@ -1,14 +1,14 @@
-import type { PlatformListing } from '@product-scout/contracts';
-import { Alert, AlertDescription, AlertTitle } from '@product-scout/ui/components/alert';
-import { Button } from '@product-scout/ui/components/button';
+import type { PlatformListing } from '@openscout/contracts';
+import { Alert, AlertDescription, AlertTitle } from '@openscout/ui/components/alert';
+import { Button } from '@openscout/ui/components/button';
 import {
   Card,
   CardContent,
   CardDescription,
   CardHeader,
   CardTitle,
-} from '@product-scout/ui/components/card';
-import { cn } from '@product-scout/ui/lib/utils';
+} from '@openscout/ui/components/card';
+import { cn } from '@openscout/ui/lib/utils';
 import { useEffect, useId, useState } from 'react';
 
 import { LoadingState } from '../../components/loading-state';

@@ -1,4 +1,4 @@
-import { AppError } from '@product-scout/shared';
+import { AppError } from '@openscout/shared';
 
 /**
  * Conservative per-platform request pacing.

@@ -5,7 +5,7 @@ import net from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import { CHANNEL_PORT } from '@product-scout/contracts';
+import { CHANNEL_PORT } from '@openscout/contracts';
 
 import {
   PairingManager,
@@ -96,7 +96,7 @@ test('pairs once and reconnects with the stored token', async () => {
   if (!existsSync(path.join(EXTENSION_DIR, 'manifest.json'))) {
     test.skip(
       true,
-      'Extension build is missing. Run `pnpm --filter @product-scout/extension build` first.',
+      'Extension build is missing. Run `pnpm --filter @openscout/extension build` first.',
     );
     return;
   }

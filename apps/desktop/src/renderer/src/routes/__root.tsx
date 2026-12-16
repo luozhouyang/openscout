@@ -1,11 +1,7 @@
-import { Button } from '@product-scout/ui/components/button';
-import { Separator } from '@product-scout/ui/components/separator';
-import {
-  SidebarInset,
-  SidebarProvider,
-  SidebarTrigger,
-} from '@product-scout/ui/components/sidebar';
-import { TooltipProvider } from '@product-scout/ui/components/tooltip';
+import { Button } from '@openscout/ui/components/button';
+import { Separator } from '@openscout/ui/components/separator';
+import { SidebarInset, SidebarProvider, SidebarTrigger } from '@openscout/ui/components/sidebar';
+import { TooltipProvider } from '@openscout/ui/components/tooltip';
 import { Moon, Monitor, Sun } from 'lucide-react';
 import { useEffect, useLayoutEffect, type ReactNode } from 'react';
 

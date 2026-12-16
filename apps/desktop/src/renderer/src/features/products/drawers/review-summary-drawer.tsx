@@ -1,5 +1,5 @@
-import { Alert, AlertDescription } from '@product-scout/ui/components/alert';
-import { Badge } from '@product-scout/ui/components/badge';
+import { Alert, AlertDescription } from '@openscout/ui/components/alert';
+import { Badge } from '@openscout/ui/components/badge';
 
 import { EmptyState } from '../../../components/empty-state';
 import { useIpcEvent } from '../../../hooks/use-ipc-event';

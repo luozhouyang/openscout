@@ -1,6 +1,6 @@
 import { eq, isNull, sql } from 'drizzle-orm';
 
-import type { JsonObject } from '@product-scout/contracts';
+import type { JsonObject } from '@openscout/contracts';
 
 import type { DatabaseClient } from '../client.ts';
 import { productMatches, products } from '../schema/index.ts';

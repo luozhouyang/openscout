@@ -12,14 +12,14 @@ import {
   createToolApprovalPolicy,
   guardToolSet,
   RESEARCH_AGENT_SYSTEM_PROMPT,
-} from '@product-scout/agent-runtime';
+} from '@openscout/agent-runtime';
 import {
   DESKTOP_PROTOCOL,
   EXTENSION_STORE_URL,
   isDesktopLaunchUrl,
   type IpcEventChannel,
-} from '@product-scout/contracts';
-import { AgentRepository } from '@product-scout/database';
+} from '@openscout/contracts';
+import { AgentRepository } from '@openscout/database';
 import {
   McpConnectionManager,
   RateLimiter,
@@ -27,8 +27,8 @@ import {
   closeSharedGuardedFetch,
   createAiSdkMcpClient,
   secretKeyFor,
-} from '@product-scout/mcp-client';
-import { createInProcessClient, scopeRuns, type McpServices } from '@product-scout/mcp-server';
+} from '@openscout/mcp-client';
+import { createInProcessClient, scopeRuns, type McpServices } from '@openscout/mcp-server';
 
 import { AgentService } from './agent/agent-service';
 import { AgentStreamRegistry } from './agent/stream-registry';
@@ -66,8 +66,8 @@ import { installNavigationGuard } from './security/navigation';
 import { installPermissionHandlers } from './security/permissions';
 import { acquireSingleInstanceLock } from './single-instance';
 import { createDesktopContainer, type DesktopContainer } from './services/container';
-import { listBrowserTrendSources } from '@product-scout/core';
-import type { ReviewAspectLlmClient } from '@product-scout/core/container';
+import { listBrowserTrendSources } from '@openscout/core';
+import type { ReviewAspectLlmClient } from '@openscout/core/container';
 import { ReportService, createReportWriter } from './services/report-service';
 import { TrackingScheduler } from './services/tracking-scheduler';
 import { withResearchRunEvents } from './services/research-run-events';
@@ -85,7 +85,7 @@ import { attachCloseToTray } from './windows/close-to-tray';
 import { SecretStore } from './services/secret-store';
 import { createMainWindow, getRendererRoot, loadMainWindow } from './windows/main-window';
 
-const APP_NAME = 'Product Intelligence';
+const APP_NAME = 'OpenScout';
 
 /** Upper bound on the resource teardown that runs before the installer takes over. */
 const INSTALL_TEARDOWN_TIMEOUT_MS = 10_000;
@@ -137,7 +137,7 @@ app.enableSandbox();
 
 // Deep link used by the extension to launch or reveal the desktop app. Packaged
 // builds declare the scheme in electron-builder.yml; the runtime registration
-// is what makes macOS route subsequent `product-intelligence://` opens here.
+// is what makes macOS route subsequent `openscout://` opens here.
 if (process.defaultApp && process.argv[1] !== undefined) {
   app.setAsDefaultProtocolClient(DESKTOP_PROTOCOL, process.execPath, [
     path.resolve(process.argv[1]),
@@ -220,7 +220,7 @@ async function bootstrap(): Promise<void> {
   // (and therefore one pino-roll transport).
   const logger = createLogger({ logsDir: appPaths.logs });
   appLogger = logger;
-  logger.info({ userData: appPaths.userData }, 'product intelligence starting');
+  logger.info({ userData: appPaths.userData }, 'OpenScout starting');
 
   // One-time removal of the native messaging configuration written by the
   // pre-WebSocket transport. Idempotent: the version marker is only recorded
@@ -322,7 +322,7 @@ async function bootstrap(): Promise<void> {
     const message = error instanceof Error ? error.message : String(error);
     logger.error({ err: error }, 'database initialization failed');
     dialog.showErrorBox(
-      'Product Intelligence could not open its database',
+      'OpenScout could not open its database',
       `The local database or its migrations failed to load.\n\n${message}`,
     );
     app.exit(1);
@@ -408,7 +408,7 @@ async function bootstrap(): Promise<void> {
   const aiProviderService = new AiProviderService({
     settings: toProviderSettingsPort(providerSettings, secretStore),
     secretStore,
-    userAgent: `open-product-scout/${app.getVersion()}`,
+    userAgent: `openscout/${app.getVersion()}`,
   });
   aiProviderServiceRef = aiProviderService;
   // A provider may have been saved after review analysis first ran; retry the
@@ -955,7 +955,7 @@ if (hasSingleInstanceLock) {
     .whenReady()
     .then(bootstrap)
     .catch((error: unknown) => {
-      console.error('Failed to start Product Intelligence', error);
+      console.error('Failed to start OpenScout', error);
       app.quit();
     });
 }

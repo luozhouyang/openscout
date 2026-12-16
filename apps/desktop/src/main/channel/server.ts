@@ -10,8 +10,8 @@ import {
   ChannelHelloSchema,
   MessageEnvelopeSchema,
   type MessageEnvelope,
-} from '@product-scout/contracts';
-import { AppError } from '@product-scout/shared';
+} from '@openscout/contracts';
+import { AppError } from '@openscout/shared';
 import { WebSocket, WebSocketServer } from 'ws';
 
 import type { PairingManager } from './pairing.ts';

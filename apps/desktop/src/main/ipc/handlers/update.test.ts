@@ -1,4 +1,4 @@
-import type { UpdateStatus } from '@product-scout/contracts';
+import type { UpdateStatus } from '@openscout/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
 import {

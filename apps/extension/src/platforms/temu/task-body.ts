@@ -3,7 +3,7 @@ import type {
   PlatformOperation,
   PlatformRequest,
   PlatformResult,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 import { MarketplacePageTaskRunner } from '../../runtime/kit/page/index.ts';
 
 import { TEMU_MANIFEST } from './manifest.ts';

@@ -1,6 +1,6 @@
 import { and, asc, eq, sql } from 'drizzle-orm';
 
-import type { KeywordSourceKind } from '@product-scout/contracts';
+import type { KeywordSourceKind } from '@openscout/contracts';
 
 import type { DatabaseClient } from '../client.ts';
 import { productCompetitors, productKeywords, productOpportunities } from '../schema/index.ts';

@@ -12,8 +12,8 @@ import type {
   AgentToolCall,
   JsonObject,
   ReasoningEffort,
-} from '@product-scout/contracts';
-import { AppError, isAppError, REDACTED, redactSecrets } from '@product-scout/shared';
+} from '@openscout/contracts';
+import { AppError, isAppError, REDACTED, redactSecrets } from '@openscout/shared';
 import type {
   LanguageModel,
   LanguageModelUsage,

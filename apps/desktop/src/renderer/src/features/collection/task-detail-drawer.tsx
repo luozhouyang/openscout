@@ -4,17 +4,17 @@ import type {
   ResearchTaskDetail,
   ResearchTaskStep,
   TaskStatus,
-} from '@product-scout/contracts';
-import { Alert, AlertDescription, AlertTitle } from '@product-scout/ui/components/alert';
-import { Badge } from '@product-scout/ui/components/badge';
-import { Button } from '@product-scout/ui/components/button';
+} from '@openscout/contracts';
+import { Alert, AlertDescription, AlertTitle } from '@openscout/ui/components/alert';
+import { Badge } from '@openscout/ui/components/badge';
+import { Button } from '@openscout/ui/components/button';
 import {
   Sheet,
   SheetContent,
   SheetDescription,
   SheetHeader,
   SheetTitle,
-} from '@product-scout/ui/components/sheet';
+} from '@openscout/ui/components/sheet';
 import { CircleAlert } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 

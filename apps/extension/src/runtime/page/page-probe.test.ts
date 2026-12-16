@@ -1,7 +1,7 @@
-import { AppError } from '@product-scout/shared';
+import { AppError } from '@openscout/shared';
 import { describe, expect, it } from 'vitest';
 
-import type { PageContext, PageType, PlatformAdapter } from '@product-scout/contracts';
+import type { PageContext, PageType, PlatformAdapter } from '@openscout/contracts';
 import { adapterRegistry } from './registry.ts';
 import type { AdapterRegistry } from './registry.ts';
 import {

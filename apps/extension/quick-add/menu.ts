@@ -1,4 +1,4 @@
-import { QUICK_ADD_FEATURE } from '@product-scout/contracts';
+import { QUICK_ADD_FEATURE } from '@openscout/contracts';
 import { browser } from 'wxt/browser';
 
 import { menuStateFor, type Capability } from './menu-state.ts';
@@ -11,7 +11,7 @@ const DOCUMENT_URL_PATTERNS = [
 ];
 const MENU_OPTIONS = {
   id: QUICK_ADD_MENU_ID,
-  title: '添加到 ProductScout',
+  title: '添加到 OpenScout',
   contexts: ['link', 'image', 'page', 'selection'],
   documentUrlPatterns: DOCUMENT_URL_PATTERNS,
 } as const;

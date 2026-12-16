@@ -8,12 +8,12 @@
  * from attention/scenario evidence.
  */
 
-import type { CustomerSegment } from '@product-scout/contracts';
+import type { CustomerSegment } from '@openscout/contracts';
 
 import { normalizeCountry } from './countries.ts';
 import type { ReviewTheme } from './themes.ts';
 
-export type { CustomerSegment } from '@product-scout/contracts';
+export type { CustomerSegment } from '@openscout/contracts';
 
 export interface CountrySignal {
   country: string;

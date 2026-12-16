@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest';
 
-import type { ProductReviewSummary } from '@product-scout/contracts';
+import type { ProductReviewSummary } from '@openscout/contracts';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';

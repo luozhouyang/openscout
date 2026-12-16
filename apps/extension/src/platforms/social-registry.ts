@@ -1,11 +1,11 @@
-import type { SocialPlatform } from '@product-scout/contracts';
+import type { SocialPlatform } from '@openscout/contracts';
 import {
   UNSUPPORTED_ADAPTER_VERSION,
   type SocialAdapterCapabilities,
   type SocialCaptureComment,
   type SocialCaptureRecord,
   type SocialPlatformAdapter,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 
 import type { SocialAdapterRegistry } from '../runtime/task/ports.ts';
 import { createInstagramAdapter } from './instagram/adapter.ts';

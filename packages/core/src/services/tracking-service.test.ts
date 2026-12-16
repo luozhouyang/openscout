@@ -1,4 +1,4 @@
-import { TrackedProductSchema } from '@product-scout/contracts';
+import { TrackedProductSchema } from '@openscout/contracts';
 import { describe, expect, it, vi } from 'vitest';
 import { TrackingService } from './tracking-service.ts';
 

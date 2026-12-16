@@ -2,7 +2,7 @@
 
 import { ArrowUpRightIcon, GlobeIcon } from 'lucide-react';
 
-import { cn } from '@product-scout/ui/lib/utils';
+import { cn } from '@openscout/ui/lib/utils';
 
 export type Source = {
   url: string;

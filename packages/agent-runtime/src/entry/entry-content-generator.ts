@@ -1,4 +1,4 @@
-import type { ProductConcept } from '@product-scout/contracts';
+import type { ProductConcept } from '@openscout/contracts';
 import { z } from 'zod';
 
 export interface EntryContentInput {

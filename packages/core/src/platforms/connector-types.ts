@@ -1,4 +1,4 @@
-export type { Supplier, SupplierQuote } from '@product-scout/contracts';
+export type { Supplier, SupplierQuote } from '@openscout/contracts';
 export type KeywordTrend = {
   keyword: string;
   market?: string;
@@ -19,7 +19,7 @@ import type {
   Supplier,
   SupplierQuote,
   TrendObservation,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 
 export type ConnectorStatus =
   | 'success'

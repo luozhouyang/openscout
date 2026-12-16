@@ -21,8 +21,8 @@ export default defineConfig({
   modules: ['@wxt-dev/module-react'],
   vite: () => ({ plugins: [tailwindcss()] }),
   manifest: {
-    name: 'ProductScout',
-    description: '采集商品数据到产品情报桌面应用',
+    name: 'OpenScout',
+    description: '采集商品数据到OpenScout桌面应用',
     key: extensionKey,
     permissions: ['tabs', 'scripting', 'storage', 'alarms', 'contextMenus'],
     host_permissions: HOST_PERMISSIONS,
@@ -35,6 +35,6 @@ export default defineConfig({
       extension_pages:
         "script-src 'self'; object-src 'self'; connect-src 'self' http://127.0.0.1:47831 ws://127.0.0.1:47831",
     },
-    action: { default_title: '产品情报' },
+    action: { default_title: 'OpenScout' },
   },
 });

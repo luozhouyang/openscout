@@ -3,7 +3,7 @@ import type {
   ResearchBudget,
   ResearchCoverage,
   ResearchRunNote,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 import { describe, expect, it } from 'vitest';
 
 import { computeCoverage, deriveGaps } from './research-run-coverage.ts';

@@ -1,4 +1,4 @@
-import { MarketEntryStrategySchema } from '@product-scout/contracts';
+import { MarketEntryStrategySchema } from '@openscout/contracts';
 import { describe, expect, it } from 'vitest';
 
 import { buildMarketEntryStrategy, generateMarketEntryStrategy } from './engine.ts';

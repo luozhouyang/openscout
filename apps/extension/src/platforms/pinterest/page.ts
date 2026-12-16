@@ -7,15 +7,15 @@ import {
   type SocialCaptureMedia,
   type SocialCaptureRecord,
   type SocialEngagement,
-} from '@product-scout/contracts';
-import { newId } from '@product-scout/shared';
+} from '@openscout/contracts';
+import { newId } from '@openscout/shared';
 
 import type {
   SocialNormalizationResult,
   SocialNormalizeInput,
   SocialPageKind,
   SocialPlatformAdapter,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 
 /**
  * Pinterest search, pin-detail and comment adapter.

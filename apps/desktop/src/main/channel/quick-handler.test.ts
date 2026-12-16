@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { MessageEnvelope, QuickCollectAckPayload } from '@product-scout/contracts';
+import type { MessageEnvelope, QuickCollectAckPayload } from '@openscout/contracts';
 import {
   QUICK_CAPTURE_REQUEST_ENVELOPE_TYPE,
   QUICK_COLLECT_ENVELOPE_TYPE,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 
 import { createQuickHandler } from './quick-handler.ts';
 

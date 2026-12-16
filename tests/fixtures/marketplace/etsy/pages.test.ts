@@ -12,7 +12,7 @@ import {
   NormalizedReviewSchema,
   SellerDetailSchema,
   type NormalizedListing,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 
 import { EtsyAdapter } from '../../../../apps/extension/src/platforms/etsy/adapter.ts';
 

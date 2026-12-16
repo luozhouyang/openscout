@@ -10,7 +10,7 @@ import { join, relative } from 'node:path';
  *
  * The packaged directory is produced by:
  *
- *   pnpm --filter @product-scout/desktop package --dir
+ *   pnpm --filter @openscout/desktop package --dir
  *
  * electron-builder writes into `apps/desktop/release`; the exact unpacked
  * folder differs per host (mac/mac-arm64, win-unpacked, linux-unpacked), so the
@@ -30,10 +30,10 @@ function findExecutable(): string | undefined {
 
   const candidates =
     process.platform === 'darwin'
-      ? ['Product Intelligence.app/Contents/MacOS/Product Intelligence']
+      ? ['OpenScout.app/Contents/MacOS/OpenScout']
       : process.platform === 'win32'
-        ? ['win-unpacked/Product Intelligence.exe']
-        : ['linux-unpacked/product-intelligence', 'linux-unpacked/Product Intelligence'];
+        ? ['win-unpacked/OpenScout.exe']
+        : ['linux-unpacked/openscout', 'linux-unpacked/OpenScout'];
 
   for (const candidate of candidates) {
     const absolute = join(RELEASE_DIR, candidate);
@@ -51,14 +51,11 @@ function findExecutable(): string | undefined {
     const relativePath = relative(RELEASE_DIR, join(entry.parentPath, entry.name));
     if (process.platform === 'darwin') {
       return (
-        relativePath.endsWith('Product Intelligence.app/Contents/MacOS/Product Intelligence') ||
-        relativePath.endsWith('Product Intelligence.app/Contents/MacOS/product-intelligence')
+        relativePath.endsWith('OpenScout.app/Contents/MacOS/OpenScout') ||
+        relativePath.endsWith('OpenScout.app/Contents/MacOS/openscout')
       );
     }
-    return (
-      relativePath.includes('unpacked') &&
-      /product.intelligence|productintelligence/i.test(entry.name)
-    );
+    return relativePath.includes('unpacked') && /openscout/i.test(entry.name);
   });
   return match === undefined ? undefined : join(match.parentPath, match.name);
 }
@@ -84,12 +81,12 @@ test('packaged desktop app boots, migrates the database and closes gracefully', 
   if (executablePath === undefined) {
     test.skip(
       true,
-      'No packaged app found. Run `pnpm --filter @product-scout/desktop package --dir` first.',
+      'No packaged app found. Run `pnpm --filter @openscout/desktop package --dir` first.',
     );
     return;
   }
 
-  const userDataDir = await mkdtemp(join(tmpdir(), 'product-intelligence-packaged-'));
+  const userDataDir = await mkdtemp(join(tmpdir(), 'openscout-packaged-'));
   let app: Awaited<ReturnType<typeof electron.launch>> | undefined;
 
   try {
@@ -100,7 +97,7 @@ test('packaged desktop app boots, migrates the database and closes gracefully', 
     });
 
     const window = await app.firstWindow();
-    await expect(window).toHaveTitle('Product Intelligence');
+    await expect(window).toHaveTitle('OpenScout');
     await expect(window.locator('[data-slot="card"]').first()).toBeVisible({ timeout: 30_000 });
 
     const csp = await window.evaluate(
@@ -112,17 +109,17 @@ test('packaged desktop app boots, migrates the database and closes gracefully', 
     expect(csp).toContain("default-src 'self'");
     expect(csp).not.toContain('unsafe-eval');
 
-    const databasePath = join(userDataDir, 'database', 'product-intelligence.sqlite');
+    const databasePath = join(userDataDir, 'database', 'openscout.sqlite');
     await waitForFile(databasePath);
 
     const info = await window.evaluate(async () => {
       const api = (
         window as unknown as {
-          productIntelligence?: {
+          openscout?: {
             app: { getInfo: () => Promise<{ isPackaged: boolean; userDataPath: string }> };
           };
         }
-      ).productIntelligence;
+      ).openscout;
       return api ? api.app.getInfo() : null;
     });
     expect(info?.isPackaged).toBe(true);

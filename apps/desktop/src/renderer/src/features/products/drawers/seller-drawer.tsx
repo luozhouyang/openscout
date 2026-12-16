@@ -1,4 +1,4 @@
-import type { ListingSellerSummary } from '@product-scout/contracts';
+import type { ListingSellerSummary } from '@openscout/contracts';
 import { Store } from 'lucide-react';
 import { useState } from 'react';
 

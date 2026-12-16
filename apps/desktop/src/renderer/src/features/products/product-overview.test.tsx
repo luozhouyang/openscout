@@ -1,4 +1,4 @@
-import type { ProductDetail } from '@product-scout/contracts';
+import type { ProductDetail } from '@openscout/contracts';
 import { render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 

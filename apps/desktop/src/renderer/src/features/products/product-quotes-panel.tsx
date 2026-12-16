@@ -1,4 +1,4 @@
-import type { SupplierQuote } from '@product-scout/contracts';
+import type { SupplierQuote } from '@openscout/contracts';
 import { useIpcQuery } from '../../hooks/use-ipc-query';
 import { useT } from '../../i18n';
 import { SupplierQuoteTable } from '../sourcing/supplier-quote-table';

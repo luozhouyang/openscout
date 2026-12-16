@@ -1,4 +1,4 @@
-import type { ExternalToolPolicy, McpServerConfig } from '@product-scout/contracts';
+import type { ExternalToolPolicy, McpServerConfig } from '@openscout/contracts';
 
 export type ToolClassification = 'mutating' | 'read-only' | 'unknown';
 

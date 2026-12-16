@@ -2,12 +2,12 @@ import type { Collapsible as CollapsiblePrimitive } from '@base-ui-components/re
 import { ChevronRightIcon } from 'lucide-react';
 import type * as React from 'react';
 
-import { cn } from '@product-scout/ui/lib/utils';
+import { cn } from '@openscout/ui/lib/utils';
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
-} from '@product-scout/ui/components/collapsible';
+} from '@openscout/ui/components/collapsible';
 
 export type TraceStatus = 'running' | 'error' | 'pending';
 

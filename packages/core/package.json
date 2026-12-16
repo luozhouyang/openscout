@@ -1,5 +1,5 @@
 {
-  "name": "@product-scout/core",
+  "name": "@openscout/core",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -12,14 +12,14 @@
     "test": "vp test"
   },
   "dependencies": {
-    "@product-scout/contracts": "workspace:*",
-    "@product-scout/data-engine": "workspace:*",
-    "@product-scout/database": "workspace:*",
-    "@product-scout/intelligence": "workspace:*",
-    "@product-scout/profit-engine": "workspace:*",
-    "@product-scout/report-engine": "workspace:*",
-    "@product-scout/shared": "workspace:*",
-    "@product-scout/task-engine": "workspace:*"
+    "@openscout/contracts": "workspace:*",
+    "@openscout/data-engine": "workspace:*",
+    "@openscout/database": "workspace:*",
+    "@openscout/intelligence": "workspace:*",
+    "@openscout/profit-engine": "workspace:*",
+    "@openscout/report-engine": "workspace:*",
+    "@openscout/shared": "workspace:*",
+    "@openscout/task-engine": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "catalog:",

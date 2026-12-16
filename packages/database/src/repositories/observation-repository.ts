@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, gte, lte } from 'drizzle-orm';
 
-import type { ListingObservation, SellerObservation } from '@product-scout/contracts';
+import type { ListingObservation, SellerObservation } from '@openscout/contracts';
 
 import type { DatabaseClient } from '../client.ts';
 import { listingObservations, sellerObservations } from '../schema/index.ts';

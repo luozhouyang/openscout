@@ -27,7 +27,7 @@ import type {
   TrendConsensus,
   TrendObservation,
   TrendSourceDescriptor,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 import type {
   AddOpportunityEvidenceInput,
   AppendOpportunityScoreInput,
@@ -39,7 +39,7 @@ import type {
   SellerRecord,
   SellerStats,
   UpsertOpportunityInput,
-} from '@product-scout/core';
+} from '@openscout/core';
 
 /**
  * Narrow application-service ports used by the research tools.
@@ -66,7 +66,7 @@ export interface SellerRepositoryPort {
  *
  * The MCP package may depend only on contracts, shared and core (see
  * tools/check-boundaries), so the record types are derived from the core
- * composition root rather than imported from @product-scout/database. Any
+ * composition root rather than imported from @openscout/database. Any
  * signature change in core/database still breaks compilation here.
  */
 type SocialRepositories = CoreContainer['repositories'];

@@ -1,4 +1,4 @@
-import { parseMarketplaceListing, type CollectPlatform } from '@product-scout/contracts';
+import { parseMarketplaceListing, type CollectPlatform } from '@openscout/contracts';
 
 /** Warns that the record was reconstructed instead of fully extracted. */
 export const QUICK_FALLBACK_WARNING = '页面结构未完全识别，已使用 URL 与基础信息保存';

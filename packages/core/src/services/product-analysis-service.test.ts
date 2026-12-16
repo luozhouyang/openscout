@@ -1,4 +1,4 @@
-import type { Keyword, KeywordObservation, TrendObservation } from '@product-scout/contracts';
+import type { Keyword, KeywordObservation, TrendObservation } from '@openscout/contracts';
 import {
   createDatabase,
   ListingRepository,
@@ -7,8 +7,8 @@ import {
   ProductRepository,
   ReviewAspectRepository,
   ReviewRepository,
-} from '@product-scout/database';
-import { extractCommentThemes, validateMarket } from '@product-scout/intelligence';
+} from '@openscout/database';
+import { extractCommentThemes, validateMarket } from '@openscout/intelligence';
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
 import {

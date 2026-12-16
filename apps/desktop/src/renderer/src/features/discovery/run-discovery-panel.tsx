@@ -1,15 +1,15 @@
-import type { DiscoveryRunInput, DiscoveryRunResult } from '@product-scout/contracts';
-import { Alert, AlertDescription, AlertTitle } from '@product-scout/ui/components/alert';
-import { Button } from '@product-scout/ui/components/button';
-import { Input } from '@product-scout/ui/components/input';
-import { Label } from '@product-scout/ui/components/label';
+import type { DiscoveryRunInput, DiscoveryRunResult } from '@openscout/contracts';
+import { Alert, AlertDescription, AlertTitle } from '@openscout/ui/components/alert';
+import { Button } from '@openscout/ui/components/button';
+import { Input } from '@openscout/ui/components/input';
+import { Label } from '@openscout/ui/components/label';
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@product-scout/ui/components/select';
+} from '@openscout/ui/components/select';
 import { forwardRef, useState } from 'react';
 
 import { redactFailureReason } from '../../components/task-diagnostics';

@@ -1,6 +1,6 @@
-import type { KeywordMetricImportRequest } from '@product-scout/contracts';
-import { Alert, AlertDescription, AlertTitle } from '@product-scout/ui/components/alert';
-import { Button } from '@product-scout/ui/components/button';
+import type { KeywordMetricImportRequest } from '@openscout/contracts';
+import { Alert, AlertDescription, AlertTitle } from '@openscout/ui/components/alert';
+import { Button } from '@openscout/ui/components/button';
 import {
   Dialog,
   DialogContent,
@@ -8,10 +8,10 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@product-scout/ui/components/dialog';
-import { Input } from '@product-scout/ui/components/input';
-import { Label } from '@product-scout/ui/components/label';
-import { Textarea } from '@product-scout/ui/components/textarea';
+} from '@openscout/ui/components/dialog';
+import { Input } from '@openscout/ui/components/input';
+import { Label } from '@openscout/ui/components/label';
+import { Textarea } from '@openscout/ui/components/textarea';
 import { useQueryClient } from '@tanstack/react-query';
 import { CircleAlert } from 'lucide-react';
 import { useState, type FormEvent } from 'react';

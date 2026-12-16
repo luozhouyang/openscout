@@ -1,12 +1,12 @@
-import { Label } from '@product-scout/ui/components/label';
+import { Label } from '@openscout/ui/components/label';
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@product-scout/ui/components/select';
-import { cn } from '@product-scout/ui/lib/utils';
+} from '@openscout/ui/components/select';
+import { cn } from '@openscout/ui/lib/utils';
 import type { ReactNode } from 'react';
 
 /** Placeholder value used internally so an empty option can be selected. */

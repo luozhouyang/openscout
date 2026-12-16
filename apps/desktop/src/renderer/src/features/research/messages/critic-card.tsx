@@ -1,13 +1,13 @@
-import type { ResearchCriticFinding } from '@product-scout/contracts';
-import { Badge } from '@product-scout/ui/components/badge';
-import { Button } from '@product-scout/ui/components/button';
+import type { ResearchCriticFinding } from '@openscout/contracts';
+import { Badge } from '@openscout/ui/components/badge';
+import { Button } from '@openscout/ui/components/button';
 import {
   Card,
   CardContent,
   CardDescription,
   CardHeader,
   CardTitle,
-} from '@product-scout/ui/components/card';
+} from '@openscout/ui/components/card';
 
 import { useT } from '../../../i18n';
 

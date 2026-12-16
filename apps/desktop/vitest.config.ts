@@ -7,7 +7,7 @@ export default defineConfig({
   resolve: {
     alias: {
       '@renderer': fileURLToPath(new URL('./src/renderer/src', import.meta.url)),
-      '@product-scout/ui': fileURLToPath(new URL('../../packages/ui/src', import.meta.url)),
+      '@openscout/ui': fileURLToPath(new URL('../../packages/ui/src', import.meta.url)),
     },
   },
   test: {

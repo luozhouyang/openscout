@@ -6,7 +6,7 @@
  * platform; nothing here averages or normalizes across platforms.
  */
 
-import type { SocialEngagement, SocialPost } from '@product-scout/contracts';
+import type { SocialEngagement, SocialPost } from '@openscout/contracts';
 
 /** One append-only metric observation for a post. */
 export interface SocialMetricSnapshot {

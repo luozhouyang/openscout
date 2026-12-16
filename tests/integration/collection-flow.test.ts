@@ -3,12 +3,12 @@ import type {
   CollectTaskPayload,
   CollectionEvent,
   MessageEnvelope,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 import {
   CollectionChunkRepository,
   ListingRepository,
   type DatabaseHandle,
-} from '@product-scout/database';
+} from '@openscout/database';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { ExtensionGateway } from '../../apps/desktop/src/main/channel/gateway.ts';

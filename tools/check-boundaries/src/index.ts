@@ -24,9 +24,9 @@ export interface BoundaryResult {
 }
 
 /** Every workspace package lives under the same npm scope. */
-export const WORKSPACE_PREFIX = '@product-scout/';
+export const WORKSPACE_PREFIX = '@openscout/';
 
-/** Maps `@product-scout/foo` to the `foo` used by the rules table. */
+/** Maps `@openscout/foo` to the `foo` used by the rules table. */
 export function shortPackageName(name: string): string {
   return name.startsWith(WORKSPACE_PREFIX) ? name.slice(WORKSPACE_PREFIX.length) : name;
 }

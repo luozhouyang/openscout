@@ -2,7 +2,7 @@ import {
   DEFAULT_REASONING_EFFORT,
   ReasoningEffortSchema,
   type ReasoningEffort,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 
 export interface ChatPreferences {
   providerId?: string;

@@ -1,4 +1,4 @@
-import type { ListingsListResult, PlatformListing } from '@product-scout/contracts';
+import type { ListingsListResult, PlatformListing } from '@openscout/contracts';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';

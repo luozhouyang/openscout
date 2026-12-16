@@ -1,4 +1,4 @@
-import { canonicalizeUrl } from '@product-scout/shared';
+import { canonicalizeUrl } from '@openscout/shared';
 
 /** Params that change which page is shown; a redirect may not silently change them. */
 const PAGINATION_PARAMS = new Set(['page', 'pg', 'p', 'offset', 'cursor', 'start']);

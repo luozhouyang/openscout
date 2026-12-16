@@ -1,5 +1,5 @@
-import type { PlatformListing } from '@product-scout/contracts';
-import { Button } from '@product-scout/ui/components/button';
+import type { PlatformListing } from '@openscout/contracts';
+import { Button } from '@openscout/ui/components/button';
 
 import { EmptyState } from '../../../components/empty-state';
 import { useIpcQuery } from '../../../hooks/use-ipc-query';

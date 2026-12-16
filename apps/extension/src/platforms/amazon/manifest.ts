@@ -1,4 +1,4 @@
-import type { PlatformManifest } from '@product-scout/contracts';
+import type { PlatformManifest } from '@openscout/contracts';
 import { AMAZON_READINESS } from './selectors.ts';
 
 export { AMAZON_READINESS };

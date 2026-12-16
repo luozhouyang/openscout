@@ -1,14 +1,14 @@
-import { Button } from '@product-scout/ui/components/button';
-import { Input } from '@product-scout/ui/components/input';
-import { Label } from '@product-scout/ui/components/label';
+import { Button } from '@openscout/ui/components/button';
+import { Input } from '@openscout/ui/components/input';
+import { Label } from '@openscout/ui/components/label';
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@product-scout/ui/components/select';
-import type { Opportunity } from '@product-scout/contracts';
+} from '@openscout/ui/components/select';
+import type { Opportunity } from '@openscout/contracts';
 
 import { useT } from '../../i18n';
 

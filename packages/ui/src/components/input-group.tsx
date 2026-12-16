@@ -2,11 +2,11 @@
 
 import * as React from 'react';
 import { cva, type VariantProps } from 'class-variance-authority';
-import { cn } from '@product-scout/ui/lib/utils';
+import { cn } from '@openscout/ui/lib/utils';
 
-import { Button } from '@product-scout/ui/components/button';
-import { Input } from '@product-scout/ui/components/input';
-import { Textarea } from '@product-scout/ui/components/textarea';
+import { Button } from '@openscout/ui/components/button';
+import { Input } from '@openscout/ui/components/input';
+import { Textarea } from '@openscout/ui/components/textarea';
 
 function InputGroup({ className, ...props }: React.ComponentProps<'div'>) {
   return (

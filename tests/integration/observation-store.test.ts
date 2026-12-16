@@ -1,4 +1,4 @@
-import { runDataPipeline, type PipelineDeps } from '@product-scout/data-engine';
+import { runDataPipeline, type PipelineDeps } from '@openscout/data-engine';
 import {
   EvidenceRepository,
   ListingRepository,
@@ -6,7 +6,7 @@ import {
   ObservationRepository,
   SellerRepository,
   type DatabaseHandle,
-} from '@product-scout/database';
+} from '@openscout/database';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createTestDatabase } from '../fixtures/database/seed.ts';

@@ -4,8 +4,8 @@ import type {
   NormalizedListing,
   NormalizedReview,
   SellerDetail,
-} from '@product-scout/contracts';
-import { AppError } from '@product-scout/shared';
+} from '@openscout/contracts';
+import { AppError } from '@openscout/shared';
 
 import { completeness, mergeTallies, tally, type FieldTally } from '../../runtime/kit/dom/index.ts';
 import {
@@ -40,7 +40,7 @@ import type {
   PageType,
   PlatformAdapter,
   SearchPagination,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 import { etsySearchSponsoredSelectors, etsySelectors, etsyShopSelectors } from './selectors.ts';
 
 const PLATFORM = 'etsy';

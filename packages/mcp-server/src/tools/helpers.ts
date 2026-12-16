@@ -1,5 +1,5 @@
-import type { ResearchArtifact, ResearchArtifactKind } from '@product-scout/contracts';
-import type { ListingRecord } from '@product-scout/core';
+import type { ResearchArtifact, ResearchArtifactKind } from '@openscout/contracts';
+import type { ListingRecord } from '@openscout/core';
 import { z } from 'zod';
 
 import type { McpServices } from '../services.ts';

@@ -1,6 +1,6 @@
-import { Alert, AlertDescription, AlertTitle } from '@product-scout/ui/components/alert';
-import { Badge } from '@product-scout/ui/components/badge';
-import { Button } from '@product-scout/ui/components/button';
+import { Alert, AlertDescription, AlertTitle } from '@openscout/ui/components/alert';
+import { Badge } from '@openscout/ui/components/badge';
+import { Button } from '@openscout/ui/components/button';
 import {
   Card,
   CardContent,
@@ -8,9 +8,9 @@ import {
   CardFooter,
   CardHeader,
   CardTitle,
-} from '@product-scout/ui/components/card';
-import { Skeleton } from '@product-scout/ui/components/skeleton';
-import type { DataSource, DataSourceUpsert } from '@product-scout/contracts';
+} from '@openscout/ui/components/card';
+import { Skeleton } from '@openscout/ui/components/skeleton';
+import type { DataSource, DataSourceUpsert } from '@openscout/contracts';
 import { CircleAlert, CircleCheck } from 'lucide-react';
 import { useState } from 'react';
 

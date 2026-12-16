@@ -1,7 +1,7 @@
-import type { CollectAction } from '@product-scout/contracts';
-import { AppError, isAppError, type AppErrorCode } from '@product-scout/shared';
+import type { CollectAction } from '@openscout/contracts';
+import { AppError, isAppError, type AppErrorCode } from '@openscout/shared';
 
-import type { ExtractionResult, PageContext, PlatformAdapter } from '@product-scout/contracts';
+import type { ExtractionResult, PageContext, PlatformAdapter } from '@openscout/contracts';
 import type { AdapterRegistry } from './registry.ts';
 import {
   actionForPageType,

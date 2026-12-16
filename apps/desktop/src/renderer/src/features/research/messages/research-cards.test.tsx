@@ -1,4 +1,4 @@
-import type { ResearchArtifact } from '@product-scout/contracts';
+import type { ResearchArtifact } from '@openscout/contracts';
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 

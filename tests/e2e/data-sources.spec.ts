@@ -130,7 +130,7 @@ test('creates, edits and deletes a data source', async () => {
   if (!existsSync(MAIN_ENTRY) || !existsSync(RENDERER_ENTRY)) {
     test.skip(
       true,
-      'Desktop build output is missing. Run `pnpm --filter @product-scout/desktop build` first.',
+      'Desktop build output is missing. Run `pnpm --filter @openscout/desktop build` first.',
     );
     return;
   }
@@ -143,7 +143,7 @@ test('creates, edits and deletes a data source', async () => {
     return;
   }
 
-  const userDataDir = await mkdtemp(join(tmpdir(), 'product-intelligence-data-sources-e2e-'));
+  const userDataDir = await mkdtemp(join(tmpdir(), 'openscout-data-sources-e2e-'));
   let app: Awaited<ReturnType<typeof electron.launch>> | undefined;
   const pageErrors: string[] = [];
 
@@ -173,7 +173,7 @@ test('creates, edits and deletes a data source', async () => {
       pageErrors.push(error.message);
     });
 
-    await expect(page).toHaveTitle('Product Intelligence', { timeout: 30_000 });
+    await expect(page).toHaveTitle('OpenScout', { timeout: 30_000 });
     await switchToEnglish(page);
 
     await goTo(page, '#/settings/data-sources');

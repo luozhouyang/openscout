@@ -1,4 +1,4 @@
-import { serializeIpcError } from '@product-scout/contracts';
+import { serializeIpcError } from '@openscout/contracts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createApi, type IpcRendererLike } from '../../../preload/api';
@@ -12,11 +12,11 @@ function installPreload(error: unknown): void {
     on: vi.fn(),
     removeListener: vi.fn(),
   };
-  window.productIntelligence = createApi(ipcRenderer);
+  window.openscout = createApi(ipcRenderer);
 }
 
 afterEach(() => {
-  Reflect.deleteProperty(window, 'productIntelligence');
+  Reflect.deleteProperty(window, 'openscout');
 });
 
 describe('invokeIpc error round-trip', () => {

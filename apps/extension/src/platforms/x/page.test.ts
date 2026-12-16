@@ -1,10 +1,10 @@
 // @vitest-environment node
 
-import { SocialCaptureCommentSchema, SocialCaptureRecordSchema } from '@product-scout/contracts';
+import { SocialCaptureCommentSchema, SocialCaptureRecordSchema } from '@openscout/contracts';
 import { describe, expect, it } from 'vitest';
 
 import { loadSocialFixture } from '../../../../../tests/setup/social-fixtures.ts';
-import type { SocialNormalizeInput } from '@product-scout/contracts';
+import type { SocialNormalizeInput } from '@openscout/contracts';
 import { createXAdapter } from './page.ts';
 
 const RESPONSE_URL = new URL('https://x.com/i/api/graphql/WcMk5GS1l9BTv_pVWxqS8A/SearchTimeline');

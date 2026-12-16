@@ -12,7 +12,7 @@ import {
   transition,
   type UpdateStepInput,
   type UpdateTaskInput,
-} from '@product-scout/task-engine';
+} from '@openscout/task-engine';
 import { and, asc, desc, eq, inArray, isNotNull, lte, or } from 'drizzle-orm';
 
 import type { DatabaseClient } from '../client.ts';

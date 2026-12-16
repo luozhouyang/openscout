@@ -1,14 +1,14 @@
-import { Alert, AlertDescription, AlertTitle } from '@product-scout/ui/components/alert';
-import { Badge } from '@product-scout/ui/components/badge';
-import { Card, CardContent } from '@product-scout/ui/components/card';
+import { Alert, AlertDescription, AlertTitle } from '@openscout/ui/components/alert';
+import { Badge } from '@openscout/ui/components/badge';
+import { Card, CardContent } from '@openscout/ui/components/card';
 import {
   Sheet,
   SheetContent,
   SheetDescription,
   SheetHeader,
   SheetTitle,
-} from '@product-scout/ui/components/sheet';
-import type { Evidence } from '@product-scout/contracts';
+} from '@openscout/ui/components/sheet';
+import type { Evidence } from '@openscout/contracts';
 import { CircleAlert } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 

@@ -26,7 +26,7 @@ const { createQuickAddMenu, ensureQuickAddMenu, updateQuickAddMenu } = await imp
 
 const EXPECTED = {
   id: 'quick-add',
-  title: '添加到 ProductScout',
+  title: '添加到 OpenScout',
   contexts: ['link', 'image', 'page', 'selection'],
   documentUrlPatterns: [
     'https://www.etsy.com/*',
@@ -96,7 +96,7 @@ describe('updateQuickAddMenu', () => {
 
     expect(mocks.update).toHaveBeenCalledWith(
       'quick-add',
-      { enabled: false, title: '添加到 ProductScout（请升级桌面应用）' },
+      { enabled: false, title: '添加到 OpenScout（请升级桌面应用）' },
       expect.any(Function),
     );
   });
@@ -106,7 +106,7 @@ describe('updateQuickAddMenu', () => {
 
     expect(mocks.update).toHaveBeenCalledWith(
       'quick-add',
-      { enabled: true, title: '添加到 ProductScout' },
+      { enabled: true, title: '添加到 OpenScout' },
       expect.any(Function),
     );
   });

@@ -1,9 +1,5 @@
-import type {
-  DatabaseBackupInput,
-  DatabaseBackupResult,
-  DatabaseInfo,
-} from '@product-scout/contracts';
-import { AppError } from '@product-scout/shared';
+import type { DatabaseBackupInput, DatabaseBackupResult, DatabaseInfo } from '@openscout/contracts';
+import { AppError } from '@openscout/shared';
 
 /**
  * Local SQLite diagnostics and backups. The container implements this over the

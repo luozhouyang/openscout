@@ -1,14 +1,10 @@
-import type {
-  OpportunityDimension,
-  OpportunityScore,
-  ProfitScenario,
-} from '@product-scout/contracts';
+import type { OpportunityDimension, OpportunityScore, ProfitScenario } from '@openscout/contracts';
 import type {
   OpportunityDimensionAssessmentRecord,
   OpportunityRepository,
   OpportunityScoringRepository,
   ProductLinkRepository,
-} from '@product-scout/database';
+} from '@openscout/database';
 
 import {
   buildOpportunityScoreDraft,

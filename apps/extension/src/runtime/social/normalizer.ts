@@ -4,9 +4,9 @@ import {
   SocialCaptureCommentSchema,
   SocialCaptureRecordSchema,
   type AuthState,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 
-import type { SocialPlatformAdapter } from '@product-scout/contracts';
+import type { SocialPlatformAdapter } from '@openscout/contracts';
 
 import type { SocialAdapterRegistry } from '../task/ports.ts';
 import type { SocialHookObservation } from './wire.ts';

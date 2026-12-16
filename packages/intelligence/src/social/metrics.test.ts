@@ -1,4 +1,4 @@
-import type { SocialEngagement, SocialPost } from '@product-scout/contracts';
+import type { SocialEngagement, SocialPost } from '@openscout/contracts';
 import { describe, expect, it } from 'vitest';
 
 import { computeEngagementSummary } from './metrics.ts';

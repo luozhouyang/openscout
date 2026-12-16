@@ -1,4 +1,4 @@
-import type { Evidence, SocialPlatform } from '@product-scout/contracts';
+import type { Evidence, SocialPlatform } from '@openscout/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
 import type {

@@ -5,8 +5,8 @@ import {
   type TrendImportError,
   type TrendImportRequest,
   type TrendImportSeries,
-} from '@product-scout/contracts';
-import { AppError } from '@product-scout/shared';
+} from '@openscout/contracts';
+import { AppError } from '@openscout/shared';
 
 export interface ParsedTrendImport {
   format: 'json' | 'csv';

@@ -1,4 +1,4 @@
-import type { ExternalToolPolicy } from '@product-scout/contracts';
+import type { ExternalToolPolicy } from '@openscout/contracts';
 
 /**
  * SellerSprite tool policy preset.

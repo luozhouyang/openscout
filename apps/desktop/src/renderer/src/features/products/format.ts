@@ -1,4 +1,4 @@
-import type { ProductPriceRange } from '@product-scout/contracts';
+import type { ProductPriceRange } from '@openscout/contracts';
 
 /** Em dash used wherever a metric is genuinely absent; never zero. */
 export const MISSING_VALUE = '—';

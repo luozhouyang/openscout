@@ -1,4 +1,4 @@
-import { SocialCaptureTaskSchema, type SocialCaptureTask } from '@product-scout/contracts';
+import { SocialCaptureTaskSchema, type SocialCaptureTask } from '@openscout/contracts';
 
 import {
   taskDefaults,

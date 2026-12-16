@@ -3,8 +3,8 @@ import type {
   ListingsListInput,
   ListingsListResult,
   PlatformListing,
-} from '@product-scout/contracts';
-import type { ListingRecord } from '@product-scout/database';
+} from '@openscout/contracts';
+import type { ListingRecord } from '@openscout/database';
 
 /** Default rows per request; the renderer shows the first page only. */
 export const LISTINGS_PAGE_SIZE = 50;

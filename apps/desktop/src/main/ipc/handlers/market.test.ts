@@ -2,8 +2,8 @@ import {
   CompetitionAnalysisSchema,
   CustomerAnalysisSchema,
   MarketOverviewSchema,
-} from '@product-scout/contracts';
-import type { Keyword, TrendObservation } from '@product-scout/contracts';
+} from '@openscout/contracts';
+import type { Keyword, TrendObservation } from '@openscout/contracts';
 import { describe, expect, it } from 'vitest';
 
 import {

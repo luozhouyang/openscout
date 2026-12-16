@@ -1,17 +1,17 @@
-import { Badge } from '@product-scout/ui/components/badge';
+import { Badge } from '@openscout/ui/components/badge';
 import {
   Card,
   CardContent,
   CardDescription,
   CardHeader,
   CardTitle,
-} from '@product-scout/ui/components/card';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@product-scout/ui/components/tabs';
+} from '@openscout/ui/components/card';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@openscout/ui/components/tabs';
 import type {
   OpportunityDetail,
   OpportunityDimension,
   OpportunityScore,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 import type { ReactNode } from 'react';
 
 import { EmptyState } from '../../components/empty-state';

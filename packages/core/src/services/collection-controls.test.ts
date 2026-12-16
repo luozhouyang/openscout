@@ -1,5 +1,5 @@
-import type { CollectResultPayload } from '@product-scout/contracts';
-import { ListingRepository, type DatabaseHandle } from '@product-scout/database';
+import type { CollectResultPayload } from '@openscout/contracts';
+import { ListingRepository, type DatabaseHandle } from '@openscout/database';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createTestDatabase } from '../../../../tests/fixtures/database/seed.ts';

@@ -6,9 +6,9 @@ import type {
   Opportunity,
   ReportFormat,
   ResearchReport,
-} from '@product-scout/contracts';
-import type { ReportDocument } from '@product-scout/report-engine';
-import { AppError } from '@product-scout/shared';
+} from '@openscout/contracts';
+import type { ReportDocument } from '@openscout/report-engine';
+import { AppError } from '@openscout/shared';
 
 import {
   deleteReportFileDetailed,

@@ -7,11 +7,7 @@
  * counting, so sample size and evidence always describe the same comment set.
  */
 
-import type {
-  SocialSignal,
-  SocialPlatform,
-  SocialSignalSubjectType,
-} from '@product-scout/contracts';
+import type { SocialSignal, SocialPlatform, SocialSignalSubjectType } from '@openscout/contracts';
 
 import { extractReviewThemes } from '../customer/themes.ts';
 import {

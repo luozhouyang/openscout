@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest';
 
-import type { ReviewAspectSummary } from '@product-scout/contracts';
+import type { ReviewAspectSummary } from '@openscout/contracts';
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 

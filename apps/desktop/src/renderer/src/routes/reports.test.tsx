@@ -1,6 +1,6 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { ResearchReport } from '@product-scout/contracts';
+import type { ResearchReport } from '@openscout/contracts';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { I18nProvider, type Locale } from '../i18n';

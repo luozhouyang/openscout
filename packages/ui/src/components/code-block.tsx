@@ -1,8 +1,8 @@
 import * as React from 'react';
 import { cva, type VariantProps } from 'class-variance-authority';
-import { cn } from '@product-scout/ui/lib/utils';
+import { cn } from '@openscout/ui/lib/utils';
 
-import { Button } from '@product-scout/ui/components/button';
+import { Button } from '@openscout/ui/components/button';
 import { CheckIcon, CopyIcon } from 'lucide-react';
 
 const codeBlockVariants = cva(

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import type { ReviewAnalysisState } from '@product-scout/contracts';
+import type { ReviewAnalysisState } from '@openscout/contracts';
 import {
   type ReviewAnalysisJobRecord,
   type ReviewAspectExtractionRecord,
@@ -8,7 +8,7 @@ import {
   type ReviewAspectRepository,
   type ReviewRecord,
   type ReviewRepository,
-} from '@product-scout/database';
+} from '@openscout/database';
 import {
   REVIEW_ASPECT_EXTRACTOR_VERSION,
   aggregateReviewAspects,
@@ -16,9 +16,9 @@ import {
   extractReviewAspects,
   parseReviewAspectLlmResponse,
   type ReviewAspectLlmParsedReview,
-} from '@product-scout/intelligence';
-import { newId } from '@product-scout/shared';
-import type { TaskScheduler } from '@product-scout/task-engine';
+} from '@openscout/intelligence';
+import { newId } from '@openscout/shared';
+import type { TaskScheduler } from '@openscout/task-engine';
 
 import type { EventBus } from '../events/event-bus.ts';
 

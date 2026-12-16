@@ -6,7 +6,7 @@ import {
   type SocialCaptureRecord,
   type SocialCaptureStatus,
   type SocialCaptureTask,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
 import { SocialCaptureQueue } from '../../../messaging/social-capture.ts';
@@ -14,7 +14,7 @@ import { CONTENT_PING_MESSAGE, TabManager } from '../../host/execution/tab-manag
 import { SocialTaskStore } from '../../host/storage/social-task-store.ts';
 import { createSocialAdapterRegistry } from '../../platforms/social-registry.ts';
 import { createUnsupportedAdapter } from '../../platforms/social-registry.ts';
-import type { SocialPlatformAdapter } from '@product-scout/contracts';
+import type { SocialPlatformAdapter } from '@openscout/contracts';
 import { SOCIAL_CAPTURE_ARM_MESSAGE } from '../../host/social/bridge.ts';
 import {
   buildPhaseCompleteMessage,

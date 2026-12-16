@@ -3,7 +3,7 @@ import type {
   CollectionFailure,
   QuickCaptureRequest,
   SocialCaptureTask,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 
 /** One task lifecycle model shared by collection, quick, session and social tasks. */
 export type TaskKind = 'task' | 'quick' | 'session' | 'social';

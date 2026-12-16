@@ -2,7 +2,7 @@ import type {
   SocialCaptureRunSummary,
   SocialStartCaptureInput,
   SocialStartCaptureSessionInput,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 import { useCallback, useState } from 'react';
 
 import { invokeIpc } from '../../lib/ipc';

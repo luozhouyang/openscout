@@ -1,4 +1,4 @@
-import type { ResearchArtifact, ResearchCoverage, ResearchGap } from '@product-scout/contracts';
+import type { ResearchArtifact, ResearchCoverage, ResearchGap } from '@openscout/contracts';
 
 export interface CoverageListing {
   id: string;

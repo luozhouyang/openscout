@@ -2,12 +2,12 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import type { ListingDetail, NormalizedListing } from '@product-scout/contracts';
-import { isAppError } from '@product-scout/shared';
+import type { ListingDetail, NormalizedListing } from '@openscout/contracts';
+import { isAppError } from '@openscout/shared';
 import { JSDOM } from 'jsdom';
 import { chromium, type BrowserContext, type Page } from 'playwright';
 
-import type { PageType, PlatformAdapter } from '@product-scout/contracts';
+import type { PageType, PlatformAdapter } from '@openscout/contracts';
 import {
   AmazonAdapter,
   detectAmazonPageType,

@@ -1,5 +1,5 @@
-import { Button } from '@product-scout/ui/components/button';
-import { Progress } from '@product-scout/ui/components/progress';
+import { Button } from '@openscout/ui/components/button';
+import { Progress } from '@openscout/ui/components/progress';
 import { Download, X } from 'lucide-react';
 import { useState } from 'react';
 

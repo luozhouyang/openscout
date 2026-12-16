@@ -4,8 +4,8 @@ import {
   parseMarketplaceListing,
   validateQuickCollectConsistency,
   type QuickCollectPayload,
-} from '@product-scout/contracts';
-import { canonicalizeUrl } from '@product-scout/shared';
+} from '@openscout/contracts';
+import { canonicalizeUrl } from '@openscout/shared';
 
 import type { QuickTarget } from './target.ts';
 

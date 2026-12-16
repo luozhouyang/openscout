@@ -1,4 +1,4 @@
-import { JsonValueSchema, type JsonValue } from '@product-scout/contracts';
+import { JsonValueSchema, type JsonValue } from '@openscout/contracts';
 
 /** Minimal `fetch` shape so tests can inject a deterministic response. */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;

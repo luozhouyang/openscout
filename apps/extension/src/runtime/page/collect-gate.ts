@@ -1,12 +1,12 @@
-import type { AuthState } from '@product-scout/contracts';
-import type { PageContext, PlatformAdapter } from '@product-scout/contracts';
+import type { AuthState } from '@openscout/contracts';
+import type { PageContext, PlatformAdapter } from '@openscout/contracts';
 
 export interface PageDetection {
   adapter: PlatformAdapter;
   page: PageContext;
 }
 
-import type { PageBlock } from '@product-scout/contracts';
+import type { PageBlock } from '@openscout/contracts';
 
 /**
  * Content-script gate that runs before extraction.

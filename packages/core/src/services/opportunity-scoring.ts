@@ -1,9 +1,9 @@
-import type { OpportunityDimension, OpportunityScore } from '@product-scout/contracts';
+import type { OpportunityDimension, OpportunityScore } from '@openscout/contracts';
 import {
   OPPORTUNITY_WEIGHTS,
   scoreOpportunity,
   type OpportunityDimensionScores,
-} from '@product-scout/intelligence';
+} from '@openscout/intelligence';
 
 import type { PersistOpportunityScoreDraft } from './opportunity-writer.ts';
 

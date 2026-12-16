@@ -180,7 +180,7 @@ test('creates, edits and deletes sourcing records and profit scenarios', async (
   if (!existsSync(MAIN_ENTRY) || !existsSync(RENDERER_ENTRY)) {
     test.skip(
       true,
-      'Desktop build output is missing. Run `pnpm --filter @product-scout/desktop build` first.',
+      'Desktop build output is missing. Run `pnpm --filter @openscout/desktop build` first.',
     );
     return;
   }
@@ -194,7 +194,7 @@ test('creates, edits and deletes sourcing records and profit scenarios', async (
     return;
   }
 
-  const userDataDir = await mkdtemp(join(tmpdir(), 'product-intelligence-crud-e2e-'));
+  const userDataDir = await mkdtemp(join(tmpdir(), 'openscout-crud-e2e-'));
   let app: Awaited<ReturnType<typeof electron.launch>> | undefined;
   const pageErrors: string[] = [];
 
@@ -224,7 +224,7 @@ test('creates, edits and deletes sourcing records and profit scenarios', async (
       pageErrors.push(error.message);
     });
 
-    await expect(page).toHaveTitle('Product Intelligence', { timeout: 30_000 });
+    await expect(page).toHaveTitle('OpenScout', { timeout: 30_000 });
     await switchToEnglish(page);
 
     // ---------------------------------------------------------------------
@@ -365,13 +365,13 @@ test('creates, edits and deletes sourcing records and profit scenarios', async (
     const scenario = await page.evaluate(async (name) => {
       const api = (
         window as unknown as {
-          productIntelligence?: {
+          openscout?: {
             invoke: (channel: string, input: unknown) => Promise<unknown>;
           };
         }
-      ).productIntelligence;
+      ).openscout;
       if (api === undefined) {
-        throw new Error('productIntelligence preload API is unavailable');
+        throw new Error('openscout preload API is unavailable');
       }
       const scenarios = (await api.invoke('profit.listScenarios', { limit: 50 })) as Array<{
         name: string;
@@ -387,13 +387,13 @@ test('creates, edits and deletes sourcing records and profit scenarios', async (
     const expected = await page.evaluate(async (input) => {
       const api = (
         window as unknown as {
-          productIntelligence?: {
+          openscout?: {
             invoke: (channel: string, input: unknown) => Promise<unknown>;
           };
         }
-      ).productIntelligence;
+      ).openscout;
       if (api === undefined) {
-        throw new Error('productIntelligence preload API is unavailable');
+        throw new Error('openscout preload API is unavailable');
       }
       return (await api.invoke('profit.calculate', input)) as ProfitResultSnapshot;
     }, scenarioSnapshot.input);

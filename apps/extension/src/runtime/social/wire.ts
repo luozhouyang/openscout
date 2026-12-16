@@ -1,4 +1,4 @@
-import { newId } from '@product-scout/shared';
+import { newId } from '@openscout/shared';
 import {
   SOCIAL_CAPTURE_ACK_ENVELOPE_TYPE,
   SOCIAL_CAPTURE_BATCH_ENVELOPE_TYPE,
@@ -16,7 +16,7 @@ import {
   type SocialCaptureTask,
   type SocialObservationSource,
   type SocialSignalSubjectType,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 
 /** Runtime message types between the background runner and the content script. */
 export const SOCIAL_CAPTURE_ARM_MESSAGE = 'social.capture.arm';

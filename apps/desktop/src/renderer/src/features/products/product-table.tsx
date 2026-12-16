@@ -1,7 +1,7 @@
-import type { Platform, ProductDecision, ProductSummary } from '@product-scout/contracts';
-import { Badge } from '@product-scout/ui/components/badge';
-import { Button } from '@product-scout/ui/components/button';
-import { Checkbox } from '@product-scout/ui/components/checkbox';
+import type { Platform, ProductDecision, ProductSummary } from '@openscout/contracts';
+import { Badge } from '@openscout/ui/components/badge';
+import { Button } from '@openscout/ui/components/button';
+import { Checkbox } from '@openscout/ui/components/checkbox';
 import {
   Table,
   TableBody,
@@ -9,7 +9,7 @@ import {
   TableHead,
   TableHeader,
   TableRow,
-} from '@product-scout/ui/components/table';
+} from '@openscout/ui/components/table';
 
 import { ImageOff, Star, Trash2 } from 'lucide-react';
 import { useState } from 'react';

@@ -1,7 +1,7 @@
-import { Alert, AlertDescription, AlertTitle } from '@product-scout/ui/components/alert';
-import { Badge } from '@product-scout/ui/components/badge';
-import { Button } from '@product-scout/ui/components/button';
-import { Skeleton } from '@product-scout/ui/components/skeleton';
+import { Alert, AlertDescription, AlertTitle } from '@openscout/ui/components/alert';
+import { Badge } from '@openscout/ui/components/badge';
+import { Button } from '@openscout/ui/components/button';
+import { Skeleton } from '@openscout/ui/components/skeleton';
 import { CircleAlert } from 'lucide-react';
 
 import { PageHeader } from '../components/page-header';

@@ -13,8 +13,8 @@
  * pretending the run succeeded.
  */
 
-import type { AgentEvent, AgentPlan, JsonObject } from '@product-scout/contracts';
-import { isAppError } from '@product-scout/shared';
+import type { AgentEvent, AgentPlan, JsonObject } from '@openscout/contracts';
+import { isAppError } from '@openscout/shared';
 
 import type { AgentRunOptions, ToolProvider } from './executor/task-executor.ts';
 import { SessionMemory, type SessionSnapshot } from './memory/session-memory.ts';

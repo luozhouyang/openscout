@@ -34,8 +34,8 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @product-scout/docs exec astro check
-      - run: pnpm --filter @product-scout/docs build
+      - run: pnpm --filter @openscout/docs exec astro check
+      - run: pnpm --filter @openscout/docs build
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

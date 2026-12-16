@@ -7,8 +7,8 @@ import {
   type CollectionTaskHeartbeatPhase,
   type CollectTaskMode,
   type MessageEnvelope,
-} from '@product-scout/contracts';
-import { AppError, newId } from '@product-scout/shared';
+} from '@openscout/contracts';
+import { AppError, newId } from '@openscout/shared';
 
 import {
   CheckpointManager,

@@ -1,4 +1,4 @@
-import type { ExtensionStatus } from '@product-scout/contracts';
+import type { ExtensionStatus } from '@openscout/contracts';
 
 export type ExtensionState = 'loading' | 'connected' | 'pending' | 'pairedOffline' | 'notPaired';
 

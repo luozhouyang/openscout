@@ -1,4 +1,4 @@
-import { AppError } from '@product-scout/shared';
+import { AppError } from '@openscout/shared';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { taskDefaults } from './model.ts';
 

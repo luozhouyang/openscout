@@ -8,7 +8,7 @@ import {
   type SocialCaptureStatus,
   type SocialCaptureTask,
   type SocialPlatform,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 import type { Browser } from 'wxt/browser';
 import { describe, expect, it } from 'vitest';
 
@@ -18,7 +18,7 @@ import {
 } from '../../../messaging/social-capture.ts';
 import { CONTENT_PING_MESSAGE, TabManager } from '../execution/tab-manager.ts';
 import { createSocialAdapterRegistry } from '../../platforms/social-registry.ts';
-import type { SocialPlatformAdapter } from '@product-scout/contracts';
+import type { SocialPlatformAdapter } from '@openscout/contracts';
 import {
   createBackgroundSocial,
   isSocialRuntimeMessage,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { MessageEnvelope } from '@product-scout/contracts';
+import type { MessageEnvelope } from '@openscout/contracts';
 
 import { EventRouter } from './event-router';
 

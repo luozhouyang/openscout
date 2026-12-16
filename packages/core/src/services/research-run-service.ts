@@ -13,14 +13,10 @@ import type {
   ResearchPublishResult,
   ResearchRun,
   ResearchRunNote,
-} from '@product-scout/contracts';
-import type {
-  ResearchEvent,
-  ResearchRunRepository,
-  SaveRunReportInput,
-} from '@product-scout/database';
-import type { ReportDocument } from '@product-scout/report-engine';
-import { AppError, newId } from '@product-scout/shared';
+} from '@openscout/contracts';
+import type { ResearchEvent, ResearchRunRepository, SaveRunReportInput } from '@openscout/database';
+import type { ReportDocument } from '@openscout/report-engine';
+import { AppError, newId } from '@openscout/shared';
 
 import {
   computeCoverage,

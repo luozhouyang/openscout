@@ -1,14 +1,14 @@
-import type { AgentSession, AgentSessionStatus } from '@product-scout/contracts';
-import { Button } from '@product-scout/ui/components/button';
+import type { AgentSession, AgentSessionStatus } from '@openscout/contracts';
+import { Button } from '@openscout/ui/components/button';
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from '@product-scout/ui/components/dropdown-menu';
-import { Input } from '@product-scout/ui/components/input';
-import { cn } from '@product-scout/ui/lib/utils';
+} from '@openscout/ui/components/dropdown-menu';
+import { Input } from '@openscout/ui/components/input';
+import { cn } from '@openscout/ui/lib/utils';
 import { MoreHorizontal } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 

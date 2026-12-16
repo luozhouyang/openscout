@@ -1,4 +1,4 @@
-import type { Supplier, SupplierQuote } from '@product-scout/contracts';
+import type { Supplier, SupplierQuote } from '@openscout/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
 import { createSourcingIpcHandlers, type SourcingRecordSource } from './sourcing';

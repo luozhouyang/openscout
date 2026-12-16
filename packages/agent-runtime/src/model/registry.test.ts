@@ -114,6 +114,6 @@ describe('createLanguageModel', () => {
   it('identifies the application in the opencode user agent', async () => {
     const headers = await headersFor('conversation-1');
 
-    expect(headers['user-agent']).toMatch(/^open-product-scout/);
+    expect(headers['user-agent']).toMatch(/^openscout/);
   });
 });

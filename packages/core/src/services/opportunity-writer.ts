@@ -1,12 +1,12 @@
-import type { Keyword, Opportunity, OpportunityDimension } from '@product-scout/contracts';
+import type { Keyword, Opportunity, OpportunityDimension } from '@openscout/contracts';
 import type {
   AddOpportunityEvidenceInput,
   AppendOpportunityScoreInput,
   OpportunityScoreRecord,
   UpsertNicheInput,
   UpsertOpportunityInput,
-} from '@product-scout/database';
-import { newId } from '@product-scout/shared';
+} from '@openscout/database';
+import { newId } from '@openscout/shared';
 
 import type { OpportunityWriterPort } from './research-run-service.ts';
 
@@ -14,7 +14,7 @@ export type {
   AddOpportunityEvidenceInput,
   AppendOpportunityScoreInput,
   UpsertOpportunityInput,
-} from '@product-scout/database';
+} from '@openscout/database';
 
 /** Write surface the discovery persistence adapter needs from the repository. */
 export interface OpportunityWriteRepositoryPort {

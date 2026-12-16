@@ -1,4 +1,4 @@
-import type { SessionCollectPayload } from '@product-scout/contracts';
+import type { SessionCollectPayload } from '@openscout/contracts';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { taskDefaults } from './model.ts';
 

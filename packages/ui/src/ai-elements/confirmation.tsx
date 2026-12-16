@@ -3,7 +3,7 @@
 import type * as React from 'react';
 import { ShieldQuestionIcon } from 'lucide-react';
 
-import { Button } from '@product-scout/ui/components/button';
+import { Button } from '@openscout/ui/components/button';
 import {
   Item,
   ItemActions,
@@ -11,8 +11,8 @@ import {
   ItemDescription,
   ItemMedia,
   ItemTitle,
-} from '@product-scout/ui/components/item';
-import { cn } from '@product-scout/ui/lib/utils';
+} from '@openscout/ui/components/item';
+import { cn } from '@openscout/ui/lib/utils';
 
 type ConfirmationProps = {
   title: React.ReactNode;

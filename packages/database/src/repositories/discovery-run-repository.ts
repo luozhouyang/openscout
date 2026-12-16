@@ -1,6 +1,6 @@
 import { desc } from 'drizzle-orm';
 
-import type { DiscoveryRunSummary } from '@product-scout/contracts';
+import type { DiscoveryRunSummary } from '@openscout/contracts';
 
 import type { DatabaseClient } from '../client.ts';
 import { discoveryRuns } from '../schema/index.ts';

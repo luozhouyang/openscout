@@ -12,8 +12,8 @@ import {
   type PlatformRequest,
   type PlatformResult,
   type PlatformStatus,
-} from '@product-scout/contracts';
-import { isAppError } from '@product-scout/shared';
+} from '@openscout/contracts';
+import { isAppError } from '@openscout/shared';
 
 export interface MarketplacePageUrls {
   search(query: string): string;

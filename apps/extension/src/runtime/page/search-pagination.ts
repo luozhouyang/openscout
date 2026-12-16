@@ -1,6 +1,6 @@
-import { canonicalizeUrl } from '@product-scout/shared';
+import { canonicalizeUrl } from '@openscout/shared';
 
-import type { SearchPagination } from '@product-scout/contracts';
+import type { SearchPagination } from '@openscout/contracts';
 
 /** What the content script should do after one search extraction. */
 export type SearchPaginationAction = 'done' | 'next' | 'scroll';

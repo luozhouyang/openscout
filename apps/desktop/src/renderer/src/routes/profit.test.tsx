@@ -1,4 +1,4 @@
-import type { ProfitCalculationResult } from '@product-scout/contracts';
+import type { ProfitCalculationResult } from '@openscout/contracts';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';

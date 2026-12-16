@@ -6,10 +6,10 @@ import {
   validateMarket,
   type CustomerSegment,
   type MarketMetrics,
-} from '@product-scout/intelligence';
-import { calculateProfit } from '@product-scout/profit-engine';
-import { generateMarkdownReport, type ReportDocument } from '@product-scout/report-engine';
-import type { DatabaseHandle } from '@product-scout/database';
+} from '@openscout/intelligence';
+import { calculateProfit } from '@openscout/profit-engine';
+import { generateMarkdownReport, type ReportDocument } from '@openscout/report-engine';
+import type { DatabaseHandle } from '@openscout/database';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { seedAnalysisFixture, type AnalysisFixture } from '../fixtures/database/analysis-seed.ts';

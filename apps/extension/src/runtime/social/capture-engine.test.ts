@@ -5,7 +5,7 @@ import {
   type SocialCaptureRecord,
   type SocialCaptureSubject,
   type SocialPlatform,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 import { describe, expect, it } from 'vitest';
 
 import {

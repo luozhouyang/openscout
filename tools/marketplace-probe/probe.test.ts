@@ -1,6 +1,6 @@
 // @vitest-environment node
-import type { ListingDetail, NormalizedListing } from '@product-scout/contracts';
-import { AppError } from '@product-scout/shared';
+import type { ListingDetail, NormalizedListing } from '@openscout/contracts';
+import { AppError } from '@openscout/shared';
 import { describe, expect, it } from 'vitest';
 
 import {

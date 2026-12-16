@@ -5,7 +5,7 @@ import {
   type ProductConcept,
   type RiskAssessment,
   type SourcingRecommendation,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 
 /**
  * Market entry strategy assembly (architecture §11.6).

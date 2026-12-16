@@ -14,19 +14,19 @@ import type {
   TrendSourceDescriptor,
   TrendSourceType,
   TrendWriteCounts,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 import {
   computeSeasonality,
   seasonalityFailureReason,
   type SeasonalityResult,
-} from '@product-scout/intelligence';
+} from '@openscout/intelligence';
 import type {
   KeywordObservationWrite,
   TrendEvidenceWrite,
   TrendObservationWrite,
   TrendSourceSummaryRow,
   TrendWriteResult,
-} from '@product-scout/database';
+} from '@openscout/database';
 
 import {
   computeTrendConsensus,

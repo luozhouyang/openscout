@@ -1,4 +1,4 @@
-import type { KeywordMetricName, KeywordSerpResultType } from '@product-scout/contracts';
+import type { KeywordMetricName, KeywordSerpResultType } from '@openscout/contracts';
 
 import type { TranslateFunction } from '../../i18n';
 import { MISSING_VALUE } from '../products/format';

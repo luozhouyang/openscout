@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-import type { Evidence, ListingObservation } from '@product-scout/contracts';
+import type { Evidence, ListingObservation } from '@openscout/contracts';
 import {
   createDatabase,
   EvidenceRepository,
@@ -13,7 +13,7 @@ import {
   type ListingObservationInput,
   type ListingRecord,
   type PlatformRecord,
-} from '@product-scout/database';
+} from '@openscout/database';
 
 import { FIXTURE_IDS } from '../ids.ts';
 import { FIXED_NOW, fixedDaysAgo, fixedHoursAgo } from '../time.ts';

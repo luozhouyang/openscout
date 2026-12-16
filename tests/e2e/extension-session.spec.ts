@@ -50,7 +50,7 @@ test('user-assisted capture dedupes DOM mutations and persists a completed sessi
     );
     expect(fixtureVersion).toBe(fixtures.version);
 
-    const overlayHost = page.locator('product-intelligence-overlay');
+    const overlayHost = page.locator('openscout-overlay');
     await expect(overlayHost).toBeAttached({ timeout: 20_000 });
 
     const panel = overlayHost.locator('[role="region"]');
@@ -134,7 +134,7 @@ test('user-assisted capture dedupes DOM mutations and persists a completed sessi
     await expect(count).toBeHidden();
 
     const persisted = await popup.evaluate(async () => {
-      const request = indexedDB.open('product-intelligence');
+      const request = indexedDB.open('openscout');
       const db = await new Promise<IDBDatabase>((resolve, reject) => {
         request.onsuccess = () => resolve(request.result);
         request.onerror = () => reject(request.error);

@@ -1,6 +1,6 @@
-import type { ProductEntryStrategy } from '@product-scout/contracts';
-import { Alert, AlertDescription, AlertTitle } from '@product-scout/ui/components/alert';
-import { Card, CardContent, CardHeader, CardTitle } from '@product-scout/ui/components/card';
+import type { ProductEntryStrategy } from '@openscout/contracts';
+import { Alert, AlertDescription, AlertTitle } from '@openscout/ui/components/alert';
+import { Card, CardContent, CardHeader, CardTitle } from '@openscout/ui/components/card';
 
 import { EmptyState } from '../../components/empty-state';
 import { LoadingState } from '../../components/loading-state';

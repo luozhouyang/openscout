@@ -253,11 +253,11 @@ describe('normalizeServerEntry', () => {
     expect(parsed.needsSecret).toEqual([{ serverId: 'ss', header: 'secret-key' }]);
   });
 
-  it('reads product fields from x-productIntelligence', () => {
+  it('reads product fields from x-openscout', () => {
     const parsed = normalizeServerEntry('ss', {
       type: 'http',
       url: 'https://mcp.sellersprite.com/mcp',
-      'x-productIntelligence': {
+      'x-openscout': {
         name: 'SellerSprite',
         maxExposedTools: 8,
       },
@@ -271,7 +271,7 @@ describe('normalizeServerEntry', () => {
     const parsed = normalizeServerEntry('ss', {
       type: 'http',
       url: 'https://mcp.sellersprite.com/mcp',
-      'x-productIntelligence': {
+      'x-openscout': {
         approvalMode: 'auto',
         toolPolicies: { delete_everything: 'auto', get_listing: 'approval' },
       },
@@ -296,13 +296,13 @@ describe('normalizeServerEntry', () => {
         'X-Api-Key': 'literal-value',
         access_token: 'literal-value',
         'client-secret': 'literal-value',
-        'X-Product': 'product-intelligence',
+        'X-Product': 'openscout',
       },
     });
 
     // None of the credential names may reach `headers` (that object is
     // persisted in plaintext); all three move to the encrypted secret store.
-    expect(parsed.config!.headers).toEqual({ 'X-Product': 'product-intelligence' });
+    expect(parsed.config!.headers).toEqual({ 'X-Product': 'openscout' });
     expect(Object.keys(parsed.secrets).sort()).toEqual([
       'X-Api-Key',
       'access_token',
@@ -364,6 +364,6 @@ describe('toExportDocument', () => {
 
     expect(doc.mcpServers['ss']?.headers).toEqual({ 'x-trace': 'on' });
     expect(JSON.stringify(doc)).not.toContain('secret-key');
-    expect(doc.mcpServers['ss']?.['x-productIntelligence']?.enabled).toBe(true);
+    expect(doc.mcpServers['ss']?.['x-openscout']?.enabled).toBe(true);
   });
 });

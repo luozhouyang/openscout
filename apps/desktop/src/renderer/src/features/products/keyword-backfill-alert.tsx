@@ -1,6 +1,6 @@
-import type { ProductBackfillKeywordsResult } from '@product-scout/contracts';
-import { Alert, AlertDescription, AlertTitle } from '@product-scout/ui/components/alert';
-import { Button } from '@product-scout/ui/components/button';
+import type { ProductBackfillKeywordsResult } from '@openscout/contracts';
+import { Alert, AlertDescription, AlertTitle } from '@openscout/ui/components/alert';
+import { Button } from '@openscout/ui/components/button';
 import { CircleAlert } from 'lucide-react';
 import { useState } from 'react';
 

@@ -1,4 +1,4 @@
-import { Button } from '@product-scout/ui/components/button';
+import { Button } from '@openscout/ui/components/button';
 
 import { useT } from '../../../i18n';
 import { MarketSelector, type MarketCode } from '../../market/market-charts';

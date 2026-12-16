@@ -1,5 +1,5 @@
-import type { AgentSession, AiProvider } from '@product-scout/contracts';
-import { Chat } from '@product-scout/ui/ai-elements/chat';
+import type { AgentSession, AiProvider } from '@openscout/contracts';
+import { Chat } from '@openscout/ui/ai-elements/chat';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { AgentChat, type AgentChatComposerApi } from '../agent/agent-chat';

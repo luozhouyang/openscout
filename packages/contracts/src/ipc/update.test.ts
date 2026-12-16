@@ -21,7 +21,7 @@ describe('UpdateStatusSchema', () => {
       state: 'downloaded',
       currentVersion: '0.1.0',
       availableVersion: '0.2.0',
-      releaseUrl: 'https://github.com/luozhouyang/product-scout/releases/tag/v0.2.0',
+      releaseUrl: 'https://github.com/luozhouyang/openscout/releases/tag/v0.2.0',
       releaseNotes: 'Fixed collection retries.',
       progress: { percent: 100, transferred: 200, total: 200, bytesPerSecond: 0 },
       checkedAt: '2026-12-09T00:00:00.000Z',

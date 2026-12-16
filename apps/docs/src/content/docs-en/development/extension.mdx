@@ -30,7 +30,7 @@ An adapter receives a `Document`, decides which page kind it is looking at,
 and returns a typed payload:
 
 ```ts
-import { AppError } from "@product-scout/shared";
+import { AppError } from "@openscout/shared";
 
 export async function extractListing(doc: Document): Promise<ExtractionResult<ListingDetail>> {
   assertReadablePage(doc, "listing"); // captcha, 403, 429 → EXTRACTION_FAILED

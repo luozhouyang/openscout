@@ -5,9 +5,9 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@product-scout/ui/components/dialog';
-import { Button } from '@product-scout/ui/components/button';
-import type { IpcEventPayload } from '@product-scout/contracts';
+} from '@openscout/ui/components/dialog';
+import { Button } from '@openscout/ui/components/button';
+import type { IpcEventPayload } from '@openscout/contracts';
 import { useEffect, useState } from 'react';
 
 import { invokeIpc } from '../../lib/ipc';
@@ -19,7 +19,7 @@ export function PairingApprovalDialog() {
   const [pending, setPending] = useState(false);
 
   useEffect(() => {
-    const unsubscribePairing = window.productIntelligence.on('extension.pairingRequest', (next) => {
+    const unsubscribePairing = window.openscout.on('extension.pairingRequest', (next) => {
       setRequest(next);
     });
 
@@ -45,7 +45,7 @@ export function PairingApprovalDialog() {
     };
 
     sync();
-    const unsubscribeStatus = window.productIntelligence.on('extension.statusChanged', sync);
+    const unsubscribeStatus = window.openscout.on('extension.statusChanged', sync);
     return () => {
       unsubscribePairing();
       unsubscribeStatus();
@@ -75,7 +75,7 @@ export function PairingApprovalDialog() {
           <DialogTitle>Allow browser extension?</DialogTitle>
           <DialogDescription>
             A browser extension wants to exchange product data with this app. Approve only if you
-            loaded the Product Intelligence extension.
+            loaded the OpenScout extension.
           </DialogDescription>
         </DialogHeader>
         {request === undefined ? null : (

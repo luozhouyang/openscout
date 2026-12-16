@@ -1,7 +1,7 @@
-import type { ProductDetail, SupplierQuote } from '@product-scout/contracts';
-import { Alert, AlertDescription, AlertTitle } from '@product-scout/ui/components/alert';
-import { Button, buttonVariants } from '@product-scout/ui/components/button';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@product-scout/ui/components/tabs';
+import type { ProductDetail, SupplierQuote } from '@openscout/contracts';
+import { Alert, AlertDescription, AlertTitle } from '@openscout/ui/components/alert';
+import { Button, buttonVariants } from '@openscout/ui/components/button';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@openscout/ui/components/tabs';
 import { useMemo, useState, type ReactNode } from 'react';
 
 import { EmptyState } from '../components/empty-state';

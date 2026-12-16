@@ -1,16 +1,16 @@
-import type { ProductOpportunityLink } from '@product-scout/contracts';
-import { Alert, AlertDescription, AlertTitle } from '@product-scout/ui/components/alert';
-import { Badge } from '@product-scout/ui/components/badge';
-import { Button, buttonVariants } from '@product-scout/ui/components/button';
+import type { ProductOpportunityLink } from '@openscout/contracts';
+import { Alert, AlertDescription, AlertTitle } from '@openscout/ui/components/alert';
+import { Badge } from '@openscout/ui/components/badge';
+import { Button, buttonVariants } from '@openscout/ui/components/button';
 import {
   Card,
   CardContent,
   CardDescription,
   CardHeader,
   CardTitle,
-} from '@product-scout/ui/components/card';
-import { Input } from '@product-scout/ui/components/input';
-import { Label } from '@product-scout/ui/components/label';
+} from '@openscout/ui/components/card';
+import { Input } from '@openscout/ui/components/input';
+import { Label } from '@openscout/ui/components/label';
 import { CircleAlert } from 'lucide-react';
 import { useState } from 'react';
 

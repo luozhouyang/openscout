@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest';
 
-import type { ExtensionStatus } from '@product-scout/contracts';
+import type { ExtensionStatus } from '@openscout/contracts';
 import { render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 

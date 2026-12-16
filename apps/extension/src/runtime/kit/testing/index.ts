@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-import type { PlatformManifest, PlatformOperation } from '@product-scout/contracts';
+import type { PlatformManifest, PlatformOperation } from '@openscout/contracts';
 
 export function assertManifestConformance(
   manifest: PlatformManifest,

@@ -1,5 +1,5 @@
-import { parseMarketplaceListing, type SocialCaptureRecord } from '@product-scout/contracts';
-import type { SocialLinkMethod, SocialMentionType } from '@product-scout/database';
+import { parseMarketplaceListing, type SocialCaptureRecord } from '@openscout/contracts';
+import type { SocialLinkMethod, SocialMentionType } from '@openscout/database';
 
 /** One post ↔ listing match produced by a pluggable resolver. */
 export interface SocialProductLinkCandidate {

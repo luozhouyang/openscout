@@ -9,8 +9,8 @@ import {
   MessageScrollerItem,
   MessageScrollerProvider,
   MessageScrollerViewport,
-} from '@product-scout/ui/components/message-scroller';
-import { cn } from '@product-scout/ui/lib/utils';
+} from '@openscout/ui/components/message-scroller';
+import { cn } from '@openscout/ui/lib/utils';
 
 import { Message, type MessageRole } from './message.tsx';
 

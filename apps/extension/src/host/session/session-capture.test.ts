@@ -1,7 +1,7 @@
-import type { AuthState } from '@product-scout/contracts';
+import type { AuthState } from '@openscout/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
-import type { ExtractionResult } from '@product-scout/contracts';
+import type { ExtractionResult } from '@openscout/contracts';
 import { adapterRegistry } from '../../runtime/page/registry.ts';
 import { detectPage } from '../../../src/runtime/page/page-detector.ts';
 import type { ExtensionState, InternalResponse } from '../../../messaging/internal.ts';

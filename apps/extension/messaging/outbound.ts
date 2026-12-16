@@ -1,4 +1,4 @@
-import { newId } from '@product-scout/shared';
+import { newId } from '@openscout/shared';
 import {
   QUICK_CAPTURE_REQUEST_ENVELOPE_TYPE,
   QUICK_COLLECT_ENVELOPE_TYPE,
@@ -10,7 +10,7 @@ import {
   type SessionCollectPayload,
   type SocialCaptureBatchPayload,
   type SocialCaptureStatus,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 
 import { socialBatchEnvelope, socialStatusEnvelope } from '../src/runtime/social/wire.ts';
 import type { ResultRecord } from '../src/host/storage/db.ts';

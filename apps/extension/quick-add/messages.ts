@@ -1,4 +1,4 @@
-import { parseMarketplaceListing } from '@product-scout/contracts';
+import { parseMarketplaceListing } from '@openscout/contracts';
 
 export const QUICK_TARGET_MESSAGE = 'ps.quick-target';
 export const QUICK_EXTRACT_MESSAGE = 'ps.quick-extract';

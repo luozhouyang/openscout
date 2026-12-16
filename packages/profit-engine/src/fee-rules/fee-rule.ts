@@ -1,4 +1,4 @@
-import type { PlatformFeeRule, ProductCostProfile } from '@product-scout/contracts';
+import type { PlatformFeeRule, ProductCostProfile } from '@openscout/contracts';
 
 /**
  * Fee rule provenance. Rules kept in this package are estimates unless they are

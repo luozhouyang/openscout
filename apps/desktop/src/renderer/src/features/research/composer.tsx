@@ -1,10 +1,10 @@
-import type { AiProvider, ReasoningEffort } from '@product-scout/contracts';
-import { resolveReasoningEffort } from '@product-scout/contracts';
+import type { AiProvider, ReasoningEffort } from '@openscout/contracts';
+import { resolveReasoningEffort } from '@openscout/contracts';
 import {
   PromptInput,
   PromptInputSubmit,
   PromptInputTextarea,
-} from '@product-scout/ui/ai-elements/prompt-input';
+} from '@openscout/ui/ai-elements/prompt-input';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { loadChatPreferences, saveChatPreferences } from '../agent/chat-preferences';

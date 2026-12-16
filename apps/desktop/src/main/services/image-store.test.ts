@@ -3,7 +3,7 @@ import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { createDatabase, storedImages, type DatabaseHandle } from '@product-scout/database';
+import { createDatabase, storedImages, type DatabaseHandle } from '@openscout/database';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { ImageStore, ImageStoreError, type ImageFetch, type ImageResponse } from './image-store.ts';

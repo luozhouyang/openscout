@@ -4,12 +4,12 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
-} from '@product-scout/ui/components/card';
+} from '@openscout/ui/components/card';
 import type {
   ProductListResult,
   ProductMatchListResult,
   ProductSummary,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 import { ClipboardCheck, Eye, GitMerge, Rocket } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';

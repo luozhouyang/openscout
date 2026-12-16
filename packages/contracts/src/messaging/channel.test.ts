@@ -112,7 +112,7 @@ describe('channel protocol', () => {
   it('validates the health payload', () => {
     expect(
       ChannelHealthSchema.parse({
-        service: 'product-intelligence',
+        service: 'openscout',
         protocolVersion: 1,
         appVersion: '0.1.0',
         auth: 'unpaired',
@@ -130,7 +130,7 @@ describe('protocol range', () => {
   it('accepts health and ready frames without the optional minimum (old peers)', () => {
     expect(
       ChannelHealthSchema.parse({
-        service: 'product-intelligence',
+        service: 'openscout',
         protocolVersion: 1,
         appVersion: '0.1.0',
         auth: 'unpaired',
@@ -145,7 +145,7 @@ describe('protocol range', () => {
   it('carries the supported minimum when present', () => {
     expect(
       ChannelHealthSchema.parse({
-        service: 'product-intelligence',
+        service: 'openscout',
         protocolVersion: 2,
         minProtocolVersion: 1,
         appVersion: '0.1.0',

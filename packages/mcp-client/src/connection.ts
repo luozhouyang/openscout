@@ -1,4 +1,4 @@
-import type { McpServerConfig, McpTestResult } from '@product-scout/contracts';
+import type { McpServerConfig, McpTestResult } from '@openscout/contracts';
 import type { ToolSet } from 'ai';
 
 import { toMcpAppError } from './errors.ts';

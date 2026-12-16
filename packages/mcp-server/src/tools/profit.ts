@@ -1,5 +1,5 @@
-import { PlatformFeeRuleSchema } from '@product-scout/contracts';
-import { feeRuleConfidence, feeRuleRequiresConfiguration } from '@product-scout/core';
+import { PlatformFeeRuleSchema } from '@openscout/contracts';
+import { feeRuleConfidence, feeRuleRequiresConfiguration } from '@openscout/core';
 import { z } from 'zod';
 
 import type { McpServices } from '../services.ts';

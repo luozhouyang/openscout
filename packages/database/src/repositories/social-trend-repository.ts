@@ -1,10 +1,6 @@
 import { and, asc, desc, eq, type SQL } from 'drizzle-orm';
 
-import type {
-  SocialPlatform,
-  SocialTrendGranularity,
-  SocialTrendKind,
-} from '@product-scout/contracts';
+import type { SocialPlatform, SocialTrendGranularity, SocialTrendKind } from '@openscout/contracts';
 
 import type { DatabaseClient } from '../client.ts';
 import { socialTrendPoints } from '../schema/index.ts';

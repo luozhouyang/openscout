@@ -20,7 +20,7 @@ vi.mock('../../lib/ipc', () => ({
     typeof value === 'object' && value !== null && 'code' in value,
 }));
 
-const DATABASE_PATH = '/Users/test/Library/Application Support/Product Intelligence/store.sqlite';
+const DATABASE_PATH = '/Users/test/Library/Application Support/OpenScout/store.sqlite';
 const SCHEMA_VERSION = 'd1f2a3b4c5e6f708';
 
 const INFO = {
@@ -31,7 +31,7 @@ const INFO = {
 };
 
 const BACKUP_RESULT = {
-  filePath: '/Users/test/Library/Application Support/Product Intelligence/backups/backup-1.sqlite',
+  filePath: '/Users/test/Library/Application Support/OpenScout/backups/backup-1.sqlite',
   sizeBytes: 5 * 1024 * 1024,
   createdAt: '2026-12-08T10:00:00.000Z',
 };

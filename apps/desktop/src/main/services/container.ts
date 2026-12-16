@@ -5,15 +5,15 @@ import type {
   ReportWriterPort,
   StartSocialCaptureSessionInput,
   StartSocialCaptureTaskInput,
-} from '@product-scout/core';
+} from '@openscout/core';
 import {
   createCoreContainer,
   type CollectionTransport,
   type CoreContainer,
   type ReviewAspectLlmClient,
   type SocialCaptureTransport,
-} from '@product-scout/core/container';
-import { createExtensionCollectionGateway } from '@product-scout/core/container';
+} from '@openscout/core/container';
+import { createExtensionCollectionGateway } from '@openscout/core/container';
 import {
   QUICK_ADD_FEATURE,
   QUICK_CAPTURE_REQUEST_ENVELOPE_TYPE,
@@ -27,7 +27,7 @@ import {
   SOCIAL_CAPTURE_STATUS_ENVELOPE_TYPE,
   SOCIAL_CAPTURE_TASK_ENVELOPE_TYPE,
   SocialCaptureTaskSchema,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 import type {
   CollectResultPayload,
   MessageEnvelope,
@@ -35,8 +35,8 @@ import type {
   SocialCaptureRunStatus,
   SocialCaptureRunSummary,
   SocialCaptureTask,
-} from '@product-scout/contracts';
-import { AppError } from '@product-scout/shared';
+} from '@openscout/contracts';
+import { AppError } from '@openscout/shared';
 import type { Logger } from 'pino';
 
 import { createAppPaths, type AppPaths } from '../app-paths';
@@ -64,7 +64,7 @@ import { ChannelStateStore } from '../channel/state-store.ts';
 export interface DesktopContainerOptions {
   /** Defaults to `createAppPaths()`. */
   appPaths?: AppPaths;
-  /** Defaults to `<userData>/database/product-intelligence.sqlite`. */
+  /** Defaults to `<userData>/database/openscout.sqlite`. */
   databasePath?: string;
   /** Packaged builds pass `<resources>/drizzle`. */
   migrationsFolder?: string;
@@ -512,7 +512,7 @@ export class DesktopContainer {
 }
 
 function defaultDatabasePath(appPaths: AppPaths): string {
-  return join(appPaths.database, 'product-intelligence.sqlite');
+  return join(appPaths.database, 'openscout.sqlite');
 }
 
 /**

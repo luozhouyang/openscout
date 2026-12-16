@@ -1,6 +1,6 @@
-import type { AgentGetSessionOutput, AgentSession } from '@product-scout/contracts';
-import { Button } from '@product-scout/ui/components/button';
-import { Input } from '@product-scout/ui/components/input';
+import type { AgentGetSessionOutput, AgentSession } from '@openscout/contracts';
+import { Button } from '@openscout/ui/components/button';
+import { Input } from '@openscout/ui/components/input';
 import { Plus, Search } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 

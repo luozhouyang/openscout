@@ -1,6 +1,6 @@
 import { and, asc, eq, isNotNull, isNull, lte, ne, or } from 'drizzle-orm';
 
-import type { TrackingCadence, TrackingRefreshStatus } from '@product-scout/contracts';
+import type { TrackingCadence, TrackingRefreshStatus } from '@openscout/contracts';
 
 import type { DatabaseClient } from '../client.ts';
 import { productTrackingSettings } from '../schema/index.ts';

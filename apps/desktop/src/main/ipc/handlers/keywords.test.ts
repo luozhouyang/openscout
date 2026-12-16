@@ -1,4 +1,4 @@
-import type { KeywordDetail } from '@product-scout/contracts';
+import type { KeywordDetail } from '@openscout/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
 import {

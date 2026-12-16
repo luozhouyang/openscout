@@ -1,9 +1,9 @@
-import { buildSearchUrl, DESKTOP_LAUNCH_URL } from '@product-scout/contracts';
+import { buildSearchUrl, DESKTOP_LAUNCH_URL } from '@openscout/contracts';
 import { useEffect, useState, type ReactNode } from 'react';
 import { browser } from 'wxt/browser';
 
-import { Badge } from '@product-scout/ui/components/badge';
-import { Button } from '@product-scout/ui/components/button';
+import { Badge } from '@openscout/ui/components/badge';
+import { Button } from '@openscout/ui/components/button';
 import {
   Card,
   CardContent,
@@ -11,9 +11,9 @@ import {
   CardFooter,
   CardHeader,
   CardTitle,
-} from '@product-scout/ui/components/card';
-import { Input } from '@product-scout/ui/components/input';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@product-scout/ui/components/tabs';
+} from '@openscout/ui/components/card';
+import { Input } from '@openscout/ui/components/input';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@openscout/ui/components/tabs';
 
 import { adapterRegistry } from '../../src/runtime/page/registry.ts';
 import { describeConnectionError, describeResponseError, describeUiError } from '../../src/errors';

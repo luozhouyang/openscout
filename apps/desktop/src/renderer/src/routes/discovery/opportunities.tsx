@@ -1,7 +1,7 @@
-import { Alert, AlertDescription, AlertTitle } from '@product-scout/ui/components/alert';
-import { Badge } from '@product-scout/ui/components/badge';
-import { Button, buttonVariants } from '@product-scout/ui/components/button';
-import type { Opportunity, OpportunityDetail, OpportunityScore } from '@product-scout/contracts';
+import { Alert, AlertDescription, AlertTitle } from '@openscout/ui/components/alert';
+import { Badge } from '@openscout/ui/components/badge';
+import { Button, buttonVariants } from '@openscout/ui/components/button';
+import type { Opportunity, OpportunityDetail, OpportunityScore } from '@openscout/contracts';
 import { CircleAlert, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 

@@ -12,7 +12,7 @@ import type {
   ResearchTask,
   ResearchTaskStep,
   SellerObservation,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 import type {
   AddOpportunityEvidenceInput,
   AppendOpportunityScoreInput,
@@ -23,7 +23,7 @@ import type {
   ResearchRunServicePort,
   SellerRecord,
   UpsertOpportunityInput,
-} from '@product-scout/core';
+} from '@openscout/core';
 import {
   analyzeCompetition,
   analyzeCustomerSegments,
@@ -38,8 +38,8 @@ import {
   resolveFeeRule,
   simulateProfit,
   validateMarket,
-} from '@product-scout/core';
-import { AppError } from '@product-scout/shared';
+} from '@openscout/core';
+import { AppError } from '@openscout/shared';
 
 import type { EntryContentDraft, McpServices, OpportunityRepositoryPort } from './services.ts';
 

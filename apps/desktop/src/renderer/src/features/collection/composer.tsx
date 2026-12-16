@@ -4,9 +4,9 @@ import {
   type SocialCaptureTaskDepth,
   type SocialPlatform,
   type SocialStartCaptureInput,
-} from '@product-scout/contracts';
-import { Alert, AlertDescription, AlertTitle } from '@product-scout/ui/components/alert';
-import { Button } from '@product-scout/ui/components/button';
+} from '@openscout/contracts';
+import { Alert, AlertDescription, AlertTitle } from '@openscout/ui/components/alert';
+import { Button } from '@openscout/ui/components/button';
 import {
   Card,
   CardContent,
@@ -14,14 +14,14 @@ import {
   CardFooter,
   CardHeader,
   CardTitle,
-} from '@product-scout/ui/components/card';
+} from '@openscout/ui/components/card';
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
-} from '@product-scout/ui/components/collapsible';
-import { Input } from '@product-scout/ui/components/input';
-import { Label } from '@product-scout/ui/components/label';
+} from '@openscout/ui/components/collapsible';
+import { Input } from '@openscout/ui/components/input';
+import { Label } from '@openscout/ui/components/label';
 import { ChevronDown, CircleAlert } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 

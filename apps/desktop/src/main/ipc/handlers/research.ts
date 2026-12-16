@@ -1,6 +1,6 @@
-import type { ResearchRunServicePort, ResearchService } from '@product-scout/core';
-import type { IpcInput, IpcOutput } from '@product-scout/contracts';
-import { AppError } from '@product-scout/shared';
+import type { ResearchRunServicePort, ResearchService } from '@openscout/core';
+import type { IpcInput, IpcOutput } from '@openscout/contracts';
+import { AppError } from '@openscout/shared';
 
 import { deleteReportFileDetailed } from '../../services/report-file.ts';
 import { RESEARCH_CONTROL_CHANNELS, createResearchControlIpcHandlers } from './research-controls';

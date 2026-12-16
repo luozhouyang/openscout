@@ -4,8 +4,8 @@ import type {
   NormalizedListing,
   NormalizedReview,
   SellerDetail,
-} from '@product-scout/contracts';
-import { AppError, canonicalizeUrl } from '@product-scout/shared';
+} from '@openscout/contracts';
+import { AppError, canonicalizeUrl } from '@openscout/shared';
 
 import { completeness, mergeTallies, tally, type FieldTally } from '../../runtime/kit/dom/index.ts';
 import {
@@ -29,7 +29,7 @@ import type {
   PageType,
   PlatformAdapter,
   SearchPagination,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 import { AMAZON_SELECTORS } from './selectors.ts';
 
 const PLATFORM = 'amazon';

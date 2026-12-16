@@ -1,13 +1,13 @@
-import type { CollectAction, NormalizedListing, NormalizedReview } from '@product-scout/contracts';
+import type { CollectAction, NormalizedListing, NormalizedReview } from '@openscout/contracts';
 import {
   CONTRACT_VERSION,
   type PageHost,
   type PlatformOperation,
   type PlatformRequest,
   type PlatformResult,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 
-import type { PlatformAdapter } from '@product-scout/contracts';
+import type { PlatformAdapter } from '@openscout/contracts';
 import type { ExtractionOutcome, ExtractionSuccess } from './extraction-runtime.ts';
 import type { PageDetection } from './page-detector.ts';
 

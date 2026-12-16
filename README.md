@@ -1,8 +1,8 @@
-# Open Product Scout
+# OpenScout
 
 本地优先的 AI 选品工作台：Electron 桌面应用 + 浏览器扩展采集 + SQLite 证据库 + 可验证的分析/利润/报告引擎 + Agent（MCP + Skills）。
 
-在线文档：https://luozhouyang.github.io/product-scout/
+在线文档：https://luozhouyang.github.io/openscout/
 
 ## 当前状态
 
@@ -62,18 +62,18 @@
 
 ## 常用命令
 
-| 命令                                         | 作用                               |
-| -------------------------------------------- | ---------------------------------- |
-| `pnpm install`                               | 安装依赖                           |
-| `pnpm dev`                                   | 启动桌面开发环境                   |
-| `pnpm check`                                 | 格式检查 + lint + 类型检查         |
-| `pnpm check:fix`                             | 自动格式化并修复可修复的 lint 问题 |
-| `pnpm check:boundaries`                      | 校验 workspace 依赖边界            |
-| `pnpm test`                                  | 运行全部单元/集成测试              |
-| `pnpm build`                                 | 构建全部 workspace                 |
-| `pnpm ready`                                 | check + boundaries + test + build  |
-| `pnpm --filter @product-scout/desktop build` | 只构建桌面应用                     |
-| `pnpm exec playwright test`                  | 运行 E2E（不可用时自动跳过）       |
+| 命令                                     | 作用                               |
+| ---------------------------------------- | ---------------------------------- |
+| `pnpm install`                           | 安装依赖                           |
+| `pnpm dev`                               | 启动桌面开发环境                   |
+| `pnpm check`                             | 格式检查 + lint + 类型检查         |
+| `pnpm check:fix`                         | 自动格式化并修复可修复的 lint 问题 |
+| `pnpm check:boundaries`                  | 校验 workspace 依赖边界            |
+| `pnpm test`                              | 运行全部单元/集成测试              |
+| `pnpm build`                             | 构建全部 workspace                 |
+| `pnpm ready`                             | check + boundaries + test + build  |
+| `pnpm --filter @openscout/desktop build` | 只构建桌面应用                     |
+| `pnpm exec playwright test`              | 运行 E2E（不可用时自动跳过）       |
 
 ## 开发与验证
 
@@ -89,7 +89,7 @@ pnpm build
 
 ## 扩展加载
 
-1. 构建扩展：`pnpm --filter @product-scout/extension build`。
+1. 构建扩展：`pnpm --filter @openscout/extension build`。
 2. Chrome/Edge 打开 `chrome://extensions`，启用开发者模式。
 3. “加载已解压的扩展程序”，选择 `apps/extension/dist/chrome-mv3`。
 4. 启动桌面应用；扩展会自动连接本机通道，首次连接时在桌面弹窗中批准配对。

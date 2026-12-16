@@ -1,4 +1,4 @@
-import type { CompetitionAnalysis as CompetitionAnalysisData } from '@product-scout/contracts';
+import type { CompetitionAnalysis as CompetitionAnalysisData } from '@openscout/contracts';
 import { render, screen } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { describe, expect, it } from 'vitest';

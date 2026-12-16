@@ -10,7 +10,7 @@ import {
   SidebarMenuItem,
   SidebarRail,
   SidebarSeparator,
-} from '@product-scout/ui/components/sidebar';
+} from '@openscout/ui/components/sidebar';
 import {
   Activity,
   Boxes,

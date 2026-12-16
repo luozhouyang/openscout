@@ -1,4 +1,4 @@
-import type { TrendImportRequest } from '@product-scout/contracts';
+import type { TrendImportRequest } from '@openscout/contracts';
 
 const HEADER = 'kind,keyword,market,observedAt,periodStart,periodEnd,searchVolume,trendIndex,value';
 

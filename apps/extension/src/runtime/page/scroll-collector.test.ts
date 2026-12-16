@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import type { ExtractionResult } from '@product-scout/contracts';
+import type { ExtractionResult } from '@openscout/contracts';
 import { appErrorFromExtractionFailure, type ExtractionFailure } from './extraction-runtime.ts';
 import { ScrollCollector } from './scroll-collector';
 

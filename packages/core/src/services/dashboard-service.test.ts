@@ -1,4 +1,4 @@
-import type { Opportunity, ResearchTask } from '@product-scout/contracts';
+import type { Opportunity, ResearchTask } from '@openscout/contracts';
 import { describe, expect, it } from 'vitest';
 
 import { createDashboardService } from './dashboard-service.ts';

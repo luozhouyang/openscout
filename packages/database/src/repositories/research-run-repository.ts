@@ -10,8 +10,8 @@ import type {
   ResearchRun,
   ResearchRunNote,
   ResearchRunStatus,
-} from '@product-scout/contracts';
-import { newId } from '@product-scout/shared';
+} from '@openscout/contracts';
+import { newId } from '@openscout/shared';
 
 import type { DatabaseClient } from '../client.ts';
 import {

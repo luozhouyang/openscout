@@ -1,4 +1,4 @@
-import type { AnalysisScope, MetricDefinition, MetricDefinitions } from '@product-scout/contracts';
+import type { AnalysisScope, MetricDefinition, MetricDefinitions } from '@openscout/contracts';
 
 export function marketScope(marketId: string, platform?: string): AnalysisScope {
   return {

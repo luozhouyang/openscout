@@ -1,4 +1,4 @@
-import type { ResearchTask, ResearchTaskInput, ResearchTaskStep } from '@product-scout/contracts';
+import type { ResearchTask, ResearchTaskInput, ResearchTaskStep } from '@openscout/contracts';
 import { MARKETPLACE_MANIFESTS } from './platforms/marketplace-manifests.ts';
 import { GatewayMarketplaceConnector } from './platforms/gateway-marketplace-connector.ts';
 import {
@@ -8,7 +8,7 @@ import {
   normalizeListing,
   parsePrice,
   assessQuality,
-} from '@product-scout/data-engine';
+} from '@openscout/data-engine';
 import {
   CollectionChunkRepository,
   createDatabase,
@@ -43,7 +43,7 @@ import {
   SocialTrendRepository,
   TrackingRepository,
   type DatabaseHandle,
-} from '@product-scout/database';
+} from '@openscout/database';
 import {
   analyzeCompetition,
   analyzeCustomerSegments,
@@ -52,21 +52,21 @@ import {
   extractCommentThemes,
   extractReviewThemes,
   validateMarket,
-} from '@product-scout/intelligence';
+} from '@openscout/intelligence';
 import {
   calculateBreakEvenPrice,
   calculatePayback,
   calculateProfit,
   resolveFeeRule,
   simulateProfit,
-} from '@product-scout/profit-engine';
+} from '@openscout/profit-engine';
 import {
   generateCsvReport,
   generateHtmlReport,
   generateMarkdownReport,
-} from '@product-scout/report-engine';
-import { AppError, newId } from '@product-scout/shared';
-import { sharedTaskScheduler, TaskExecutor, TaskScheduler } from '@product-scout/task-engine';
+} from '@openscout/report-engine';
+import { AppError, newId } from '@openscout/shared';
+import { sharedTaskScheduler, TaskExecutor, TaskScheduler } from '@openscout/task-engine';
 import {
   createExtensionCollectionGateway,
   type CollectionGateway,
@@ -172,7 +172,7 @@ export type {
   ReviewRecord,
   SellerRecord,
   SellerStats,
-} from '@product-scout/database';
+} from '@openscout/database';
 
 /**
  * Domain functions consumed by application adapters (MCP tools, IPC handlers).
@@ -194,7 +194,7 @@ export {
   type ObservationTrendResult,
   type ReviewInput,
   type ReviewTheme,
-} from '@product-scout/intelligence';
+} from '@openscout/intelligence';
 export {
   calculateBreakEvenPrice,
   calculatePayback,
@@ -203,12 +203,12 @@ export {
   feeRuleRequiresConfiguration,
   resolveFeeRule,
   simulateProfit,
-} from '@product-scout/profit-engine';
+} from '@openscout/profit-engine';
 export {
   generateCsvReport,
   generateHtmlReport,
   generateMarkdownReport,
-} from '@product-scout/report-engine';
+} from '@openscout/report-engine';
 
 export interface CoreRepositories {
   collectionChunks: CollectionChunkRepository;

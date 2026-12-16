@@ -1,4 +1,4 @@
-import { COLLECT_PLATFORMS } from '@product-scout/contracts';
+import { COLLECT_PLATFORMS } from '@openscout/contracts';
 import { describe, expect, it } from 'vitest';
 
 import { INTERNAL_MESSAGE_TYPE, isInternalRequest } from './internal.ts';

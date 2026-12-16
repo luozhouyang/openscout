@@ -12,7 +12,7 @@ import {
   TraceIcon,
   TraceLine,
   TraceTitle,
-} from '@product-scout/ui/components/trace';
+} from '@openscout/ui/components/trace';
 
 type ReasoningProps = {
   text: string;

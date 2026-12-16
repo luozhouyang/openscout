@@ -4,7 +4,7 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
-} from '@product-scout/ui/components/card';
+} from '@openscout/ui/components/card';
 
 import { useT } from '../../i18n/hooks';
 import { EvidenceButton } from '../evidence/evidence-button';

@@ -1,10 +1,10 @@
-import type { Opportunity } from '@product-scout/contracts';
+import type { Opportunity } from '@openscout/contracts';
 import type {
   AddOpportunityEvidenceInput,
   AppendOpportunityScoreInput,
   OpportunityScoreRecord,
   UpsertOpportunityInput,
-} from '@product-scout/database';
+} from '@openscout/database';
 import { describe, expect, it, vi } from 'vitest';
 
 import {

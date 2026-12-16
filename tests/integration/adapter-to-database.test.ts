@@ -2,19 +2,19 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import type { NormalizedReview } from '@product-scout/contracts';
+import type { NormalizedReview } from '@openscout/contracts';
 import {
   runDataPipeline,
   type PipelineDeps,
   type PipelineRawInput,
   type PipelineRawReview,
-} from '@product-scout/data-engine';
+} from '@openscout/data-engine';
 import {
   EvidenceRepository,
   ListingRepository,
   ObservationRepository,
   type DatabaseHandle,
-} from '@product-scout/database';
+} from '@openscout/database';
 import { JSDOM } from 'jsdom';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 

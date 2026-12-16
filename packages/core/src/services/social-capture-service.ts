@@ -14,7 +14,7 @@ import {
   type SocialPlatform,
   type SocialPost,
   type SocialSignalSubjectType,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 import {
   EvidenceRepository,
   ListingRepository,
@@ -29,9 +29,9 @@ import {
   type SocialIngestRunStatus,
   type SocialMetricRecord,
   type SocialPostRecord,
-} from '@product-scout/database';
-import type { SocialMetricSnapshot } from '@product-scout/intelligence';
-import { AppError, newId } from '@product-scout/shared';
+} from '@openscout/database';
+import type { SocialMetricSnapshot } from '@openscout/intelligence';
+import { AppError, newId } from '@openscout/shared';
 
 import type {
   SocialIngestService,

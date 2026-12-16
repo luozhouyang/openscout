@@ -1,5 +1,5 @@
-import { Button } from '@product-scout/ui/components/button';
-import { Textarea } from '@product-scout/ui/components/textarea';
+import { Button } from '@openscout/ui/components/button';
+import { Textarea } from '@openscout/ui/components/textarea';
 import { ChevronDownIcon, ChevronUpIcon } from 'lucide-react';
 import { useState } from 'react';
 

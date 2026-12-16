@@ -1,4 +1,4 @@
-import { DESKTOP_LAUNCH_URL } from '@product-scout/contracts';
+import { DESKTOP_LAUNCH_URL } from '@openscout/contracts';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';

@@ -1,4 +1,4 @@
-import type { TaskStatus } from '@product-scout/contracts';
+import type { TaskStatus } from '@openscout/contracts';
 
 import { invokeIpc } from '../../lib/ipc';
 

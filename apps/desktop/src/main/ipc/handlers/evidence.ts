@@ -1,5 +1,5 @@
-import type { Evidence, IpcInput, IpcOutput } from '@product-scout/contracts';
-import { AppError } from '@product-scout/shared';
+import type { Evidence, IpcInput, IpcOutput } from '@openscout/contracts';
+import { AppError } from '@openscout/shared';
 
 /**
  * `evidence.get` IPC handler.

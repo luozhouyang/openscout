@@ -2,8 +2,8 @@ import {
   SESSION_COLLECT_ENVELOPE_TYPE,
   type MessageEnvelope,
   type SessionCollectAckPayload,
-} from '@product-scout/contracts';
-import { CollectionServiceError } from '@product-scout/core';
+} from '@openscout/contracts';
+import { CollectionServiceError } from '@openscout/core';
 import { describe, expect, it, vi } from 'vitest';
 
 import { createSessionHandler } from './session-handler.ts';

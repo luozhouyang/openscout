@@ -4,7 +4,7 @@ import type {
   SocialCaptureTask,
   SocialPlatform,
   SocialPlatformAdapter,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 
 import type {
   CheckpointRecord,

@@ -1,7 +1,7 @@
 import { and, asc, eq, inArray } from 'drizzle-orm';
 
-import type { JsonObject, SellerObservation } from '@product-scout/contracts';
-import { newId } from '@product-scout/shared';
+import type { JsonObject, SellerObservation } from '@openscout/contracts';
+import { newId } from '@openscout/shared';
 
 import type { DatabaseClient } from '../client.ts';
 import { sellers, sellerObservations } from '../schema/index.ts';

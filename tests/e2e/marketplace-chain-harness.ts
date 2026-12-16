@@ -14,9 +14,9 @@ import {
   type MessageEnvelope,
   type ResearchTask,
   type TaskStatus,
-} from '@product-scout/contracts';
-import { createDatabase, type DatabaseHandle } from '@product-scout/database';
-import { AppError } from '@product-scout/shared';
+} from '@openscout/contracts';
+import { createDatabase, type DatabaseHandle } from '@openscout/database';
+import { AppError } from '@openscout/shared';
 
 import {
   ExtensionGateway,
@@ -672,7 +672,7 @@ class Harness implements MarketplaceChainHarness {
         : ` Last channel error: ${describeError(this.channelError).message}`;
     throw new Error(
       `The extension did not connect to the channel on port ${this.port} within ${CONNECTION_TIMEOUT_MS}ms. ` +
-        `Ensure the build is current (pnpm --filter @product-scout/extension build).${detail}`,
+        `Ensure the build is current (pnpm --filter @openscout/extension build).${detail}`,
     );
   }
 
@@ -1152,7 +1152,7 @@ async function assertPrerequisites(port: number, extensionDir: string): Promise<
   if (!existsSync(join(extensionDir, 'manifest.json'))) {
     throw new MarketplaceChainUnavailableError(
       'Extension build is missing.',
-      'Run `pnpm --filter @product-scout/extension build` first.',
+      'Run `pnpm --filter @openscout/extension build` first.',
     );
   }
   if (!chromiumAvailable()) {

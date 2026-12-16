@@ -1,5 +1,5 @@
-import { REDACTED } from '@product-scout/shared';
-import { Badge } from '@product-scout/ui/components/badge';
+import { REDACTED } from '@openscout/shared';
+import { Badge } from '@openscout/ui/components/badge';
 
 import { useT } from '../i18n';
 

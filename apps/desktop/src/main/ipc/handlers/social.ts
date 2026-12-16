@@ -12,9 +12,9 @@ import {
   type SocialStartCaptureInput,
   type SocialStartCaptureSessionInput,
   type JsonValue,
-} from '@product-scout/contracts';
-import type { SocialCommentRecord, SocialIngestRunRecord } from '@product-scout/database';
-import { AppError, type AppErrorCode } from '@product-scout/shared';
+} from '@openscout/contracts';
+import type { SocialCommentRecord, SocialIngestRunRecord } from '@openscout/database';
+import { AppError, type AppErrorCode } from '@openscout/shared';
 
 import { toSocialCaptureRunSummary } from '../../channel/social-gateway.ts';
 

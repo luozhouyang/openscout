@@ -1,4 +1,4 @@
-import type { PlatformManifest } from '@product-scout/contracts';
+import type { PlatformManifest } from '@openscout/contracts';
 
 export const PLATFORM_MANIFEST: PlatformManifest = {
   id: 'youtube',

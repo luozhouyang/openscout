@@ -6,18 +6,18 @@ import type {
   KeywordSerpResult,
   KeywordSerpSnapshot,
   TrendObservation,
-} from '@product-scout/contracts';
-import { Alert, AlertDescription, AlertTitle } from '@product-scout/ui/components/alert';
-import { Badge } from '@product-scout/ui/components/badge';
-import { Button } from '@product-scout/ui/components/button';
-import { Card, CardContent } from '@product-scout/ui/components/card';
+} from '@openscout/contracts';
+import { Alert, AlertDescription, AlertTitle } from '@openscout/ui/components/alert';
+import { Badge } from '@openscout/ui/components/badge';
+import { Button } from '@openscout/ui/components/button';
+import { Card, CardContent } from '@openscout/ui/components/card';
 import {
   Sheet,
   SheetContent,
   SheetDescription,
   SheetHeader,
   SheetTitle,
-} from '@product-scout/ui/components/sheet';
+} from '@openscout/ui/components/sheet';
 import {
   Table,
   TableBody,
@@ -25,7 +25,7 @@ import {
   TableHead,
   TableHeader,
   TableRow,
-} from '@product-scout/ui/components/table';
+} from '@openscout/ui/components/table';
 import { CircleAlert } from 'lucide-react';
 import type { ReactNode } from 'react';
 

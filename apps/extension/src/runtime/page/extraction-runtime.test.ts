@@ -1,11 +1,11 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { AppError } from '@product-scout/shared';
+import { AppError } from '@openscout/shared';
 import { JSDOM } from 'jsdom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { PlatformAdapter } from '@product-scout/contracts';
+import type { PlatformAdapter } from '@openscout/contracts';
 import { AdapterRegistry } from './registry.ts';
 import { requiredSelectors } from './page-detector.ts';
 import { runExtraction } from './extraction-runtime.ts';

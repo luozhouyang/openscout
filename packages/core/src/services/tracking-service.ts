@@ -12,7 +12,7 @@ import type {
   TrackingObservation,
   TrackingRefreshResult,
   TrackingRefreshStatus,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 import type {
   ListingRecord,
   ListingRepository,
@@ -20,8 +20,8 @@ import type {
   ProductLinkRepository,
   TrackingRepository,
   TrackingSettingsRecord,
-} from '@product-scout/database';
-import { AppError } from '@product-scout/shared';
+} from '@openscout/database';
+import { AppError } from '@openscout/shared';
 
 import type { ProductService } from './product-service.ts';
 

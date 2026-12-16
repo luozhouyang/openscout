@@ -1,4 +1,4 @@
-import { SocialSignalSchema } from '@product-scout/contracts';
+import { SocialSignalSchema } from '@openscout/contracts';
 import { describe, expect, it } from 'vitest';
 
 import {

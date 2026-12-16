@@ -6,8 +6,8 @@ import {
   type CollectPlatform,
   type SessionCollectAckPayload,
   type SessionCollectPayload,
-} from '@product-scout/contracts';
-import { AppError, canonicalizeUrl } from '@product-scout/shared';
+} from '@openscout/contracts';
+import { AppError, canonicalizeUrl } from '@openscout/shared';
 
 import { taskDefaults, type TaskRecord } from './model.ts';
 import type { ResultStorePort, TaskStorePort } from './ports.ts';

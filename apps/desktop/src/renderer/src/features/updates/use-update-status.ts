@@ -1,4 +1,4 @@
-import type { UpdateStatus } from '@product-scout/contracts';
+import type { UpdateStatus } from '@openscout/contracts';
 import { useCallback, useEffect, useState } from 'react';
 
 import { invokeIpc, isIpcClientError } from '../../lib/ipc';
@@ -28,7 +28,7 @@ export function useUpdateStatus(): UseUpdateStatusResult {
 
   useEffect(() => {
     let active = true;
-    const unsubscribe = window.productIntelligence.on('update.statusChanged', (next) => {
+    const unsubscribe = window.openscout.on('update.statusChanged', (next) => {
       if (active) {
         setStatus(next);
       }

@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { Input as InputPrimitive } from '@base-ui-components/react/input';
-import { cn } from '@product-scout/ui/lib/utils';
+import { cn } from '@openscout/ui/lib/utils';
 
 function Input({ className, type, style, ...props }: React.ComponentProps<'input'>) {
   return (

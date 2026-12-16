@@ -7,8 +7,8 @@ import type {
   AgentSession,
   AgentSessionIdInput,
   AgentSessionUpdateInput,
-} from '@product-scout/contracts';
-import { AppError } from '@product-scout/shared';
+} from '@openscout/contracts';
+import { AppError } from '@openscout/shared';
 
 import type { IpcEventSender } from '../router';
 

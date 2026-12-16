@@ -6,9 +6,9 @@ import type {
   ProfitScenario,
   Supplier,
   SupplierQuote,
-} from '@product-scout/contracts';
-import type { ReportDocument } from '@product-scout/report-engine';
-import { AppError } from '@product-scout/shared';
+} from '@openscout/contracts';
+import type { ReportDocument } from '@openscout/report-engine';
+import { AppError } from '@openscout/shared';
 
 import type { ProductAnalysisService } from './product-analysis-service.ts';
 

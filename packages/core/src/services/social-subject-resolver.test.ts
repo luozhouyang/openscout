@@ -1,5 +1,5 @@
-import type { SocialSignalSubjectType } from '@product-scout/contracts';
-import { AppError } from '@product-scout/shared';
+import type { SocialSignalSubjectType } from '@openscout/contracts';
+import { AppError } from '@openscout/shared';
 import { describe, expect, it } from 'vitest';
 
 import {

@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, inArray, ne, sql } from 'drizzle-orm';
 
-import type { JsonObject, ListingSellerSummary } from '@product-scout/contracts';
+import type { JsonObject, ListingSellerSummary } from '@openscout/contracts';
 
 import type { DatabaseClient } from '../client.ts';
 import { platformListings, sellers } from '../schema/index.ts';

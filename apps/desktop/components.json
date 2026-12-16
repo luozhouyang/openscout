@@ -14,7 +14,7 @@
     "components": "@renderer/components",
     "hooks": "@renderer/hooks",
     "lib": "@renderer/lib",
-    "utils": "@product-scout/ui/lib/utils",
-    "ui": "@product-scout/ui/components"
+    "utils": "@openscout/ui/lib/utils",
+    "ui": "@openscout/ui/components"
   }
 }

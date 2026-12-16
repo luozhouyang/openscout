@@ -1,5 +1,5 @@
-import type { ResearchReport } from '@product-scout/contracts';
-import { Button } from '@product-scout/ui/components/button';
+import type { ResearchReport } from '@openscout/contracts';
+import { Button } from '@openscout/ui/components/button';
 import { useState } from 'react';
 import {
   Table,
@@ -8,7 +8,7 @@ import {
   TableHead,
   TableHeader,
   TableRow,
-} from '@product-scout/ui/components/table';
+} from '@openscout/ui/components/table';
 
 import { EmptyState } from '../../components/empty-state';
 import { LoadingState } from '../../components/loading-state';

@@ -20,10 +20,10 @@ beforeEach(() => {
     return vi.fn();
   });
   invokeMock.mockResolvedValue({ ok: true });
-  window.productIntelligence = {
+  window.openscout = {
     on: onMock,
     invoke: invokeMock,
-  } as unknown as Window['productIntelligence'];
+  } as unknown as Window['openscout'];
 });
 
 const EXTENSION_ID = 'a'.repeat(32);

@@ -3,18 +3,18 @@ import type {
   ListingsListInput,
   ListingsListResult,
   PlatformListing,
-} from '@product-scout/contracts';
-import { Badge } from '@product-scout/ui/components/badge';
-import { Button, buttonVariants } from '@product-scout/ui/components/button';
-import { Input } from '@product-scout/ui/components/input';
-import { Label } from '@product-scout/ui/components/label';
+} from '@openscout/contracts';
+import { Badge } from '@openscout/ui/components/badge';
+import { Button, buttonVariants } from '@openscout/ui/components/button';
+import { Input } from '@openscout/ui/components/input';
+import { Label } from '@openscout/ui/components/label';
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@product-scout/ui/components/select';
+} from '@openscout/ui/components/select';
 import {
   Table,
   TableBody,
@@ -22,7 +22,7 @@ import {
   TableHead,
   TableHeader,
   TableRow,
-} from '@product-scout/ui/components/table';
+} from '@openscout/ui/components/table';
 import { ExternalLink, PackageSearch } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 

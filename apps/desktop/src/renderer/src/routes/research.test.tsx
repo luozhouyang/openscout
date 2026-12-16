@@ -1,4 +1,4 @@
-import type { AgentSession, AiProvider } from '@product-scout/contracts';
+import type { AgentSession, AiProvider } from '@openscout/contracts';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';

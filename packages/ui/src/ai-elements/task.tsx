@@ -11,8 +11,8 @@ import {
   TraceIcon,
   TraceLine,
   TraceTitle,
-} from '@product-scout/ui/components/trace';
-import { cn } from '@product-scout/ui/lib/utils';
+} from '@openscout/ui/components/trace';
+import { cn } from '@openscout/ui/lib/utils';
 
 export type TaskStepStatus = 'pending' | 'running' | 'done' | 'error';
 export type TaskStatus = TaskStepStatus;

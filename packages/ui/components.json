@@ -11,10 +11,10 @@
   },
   "iconLibrary": "lucide",
   "aliases": {
-    "components": "@product-scout/ui/components",
-    "utils": "@product-scout/ui/lib/utils",
-    "hooks": "@product-scout/ui/hooks",
-    "lib": "@product-scout/ui/lib",
-    "ui": "@product-scout/ui/components"
+    "components": "@openscout/ui/components",
+    "utils": "@openscout/ui/lib/utils",
+    "hooks": "@openscout/ui/hooks",
+    "lib": "@openscout/ui/lib",
+    "ui": "@openscout/ui/components"
   }
 }

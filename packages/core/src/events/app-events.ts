@@ -1,4 +1,4 @@
-import type { IpcEventPayload } from '@product-scout/contracts';
+import type { IpcEventPayload } from '@openscout/contracts';
 
 /**
  * Renderer-visible application events.

@@ -36,10 +36,10 @@ beforeEach(() => {
   invokeIpcMock.mockReset();
   onMock.mockReset();
   onMock.mockReturnValue(vi.fn());
-  window.productIntelligence = {
+  window.openscout = {
     on: onMock,
     invoke: vi.fn(),
-  } as unknown as Window['productIntelligence'];
+  } as unknown as Window['openscout'];
 });
 
 describe('ExtensionSettingsPage', () => {
@@ -49,9 +49,7 @@ describe('ExtensionSettingsPage', () => {
     render(<ExtensionSettingsPage />);
 
     expect(useIpcQueryMock).toHaveBeenCalledWith('extension.getStatus');
-    expect(
-      screen.getByText(/Open the Product Intelligence extension in your browser/),
-    ).toBeInTheDocument();
+    expect(screen.getByText(/Open the OpenScout extension in your browser/)).toBeInTheDocument();
     expect(screen.queryByText('Revoke authorization')).not.toBeInTheDocument();
   });
 

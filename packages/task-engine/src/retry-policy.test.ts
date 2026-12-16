@@ -1,4 +1,4 @@
-import { AppError } from '@product-scout/shared';
+import { AppError } from '@openscout/shared';
 import { describe, expect, it } from 'vitest';
 
 import {

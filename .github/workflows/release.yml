@@ -112,10 +112,10 @@ jobs:
           echo "APPLE_API_KEY=$key_path" >> "$GITHUB_ENV"
 
       - name: Build the desktop app
-        run: pnpm --filter @product-scout/desktop exec electron-vite build
+        run: pnpm --filter @openscout/desktop exec electron-vite build
 
       - name: Package, sign and notarize
-        run: pnpm --filter @product-scout/desktop exec electron-builder --mac ${{ matrix.electron_arch }} --publish never
+        run: pnpm --filter @openscout/desktop exec electron-builder --mac ${{ matrix.electron_arch }} --publish never
 
       - name: Notarize and staple the dmg
         run: |
@@ -167,7 +167,7 @@ jobs:
       - name: Upload the mac artifacts
         uses: actions/upload-artifact@v7
         with:
-          name: product-scout-macos-${{ matrix.arch }}
+          name: openscout-macos-${{ matrix.arch }}
           # The zip and channel file are required for auto-update; the dmg is
           # the manual install path.
           path: |
@@ -201,15 +201,15 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Build the desktop app
-        run: pnpm --filter @product-scout/desktop exec electron-vite build
+        run: pnpm --filter @openscout/desktop exec electron-vite build
 
       - name: Package the installer
-        run: pnpm --filter @product-scout/desktop exec electron-builder --win --x64 --publish never
+        run: pnpm --filter @openscout/desktop exec electron-builder --win --x64 --publish never
 
       - name: Upload the installer and update channel
         uses: actions/upload-artifact@v7
         with:
-          name: product-scout-windows-x64
+          name: openscout-windows-x64
           path: |
             apps/desktop/release/*.exe
             apps/desktop/release/*.blockmap
@@ -240,15 +240,15 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Build the desktop app
-        run: pnpm --filter @product-scout/desktop exec electron-vite build
+        run: pnpm --filter @openscout/desktop exec electron-vite build
 
       - name: Package the AppImage
-        run: pnpm --filter @product-scout/desktop exec electron-builder --linux AppImage --x64 --publish never
+        run: pnpm --filter @openscout/desktop exec electron-builder --linux AppImage --x64 --publish never
 
       - name: Upload the AppImage and update channel
         uses: actions/upload-artifact@v7
         with:
-          name: product-scout-linux-x64
+          name: openscout-linux-x64
           path: |
             apps/desktop/release/*.AppImage
             apps/desktop/release/*.blockmap
@@ -295,7 +295,7 @@ jobs:
       - name: Download build artifacts
         uses: actions/download-artifact@v8
         with:
-          pattern: product-scout-*
+          pattern: openscout-*
           merge-multiple: true
           path: artifacts
 

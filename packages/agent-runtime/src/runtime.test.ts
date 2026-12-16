@@ -1,5 +1,5 @@
-import type { AgentEvent, AgentPlan } from '@product-scout/contracts';
-import { AppError } from '@product-scout/shared';
+import type { AgentEvent, AgentPlan } from '@openscout/contracts';
+import { AppError } from '@openscout/shared';
 import { MockLanguageModelV4 } from 'ai/test';
 import { describe, expect, it, vi } from 'vitest';
 

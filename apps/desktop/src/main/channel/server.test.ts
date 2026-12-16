@@ -2,7 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import type { MessageEnvelope } from '@product-scout/contracts';
+import type { MessageEnvelope } from '@openscout/contracts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import WebSocket from 'ws';
 
@@ -85,7 +85,7 @@ describe('ChannelServer', () => {
     const ok = await fetch(`http://127.0.0.1:${server?.port}/health`);
     expect(ok.status).toBe(200);
     expect(await ok.json()).toMatchObject({
-      service: 'product-intelligence',
+      service: 'openscout',
       protocolVersion: 1,
       auth: 'unpaired',
     });

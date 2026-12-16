@@ -4,8 +4,8 @@ import type {
   ToolsetSetting,
   WindowSettings,
   WindowSettingsUpdate,
-} from '@product-scout/contracts';
-import { AppError } from '@product-scout/shared';
+} from '@openscout/contracts';
+import { AppError } from '@openscout/shared';
 
 /**
  * Persistent application settings. The M1 container wires a JSON-backed

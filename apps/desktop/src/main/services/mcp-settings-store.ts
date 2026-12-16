@@ -8,8 +8,8 @@ import {
   type McpServerSummary,
   type McpServerUpsert,
   type McpTransport,
-} from '@product-scout/contracts';
-import { AppError } from '@product-scout/shared';
+} from '@openscout/contracts';
+import { AppError } from '@openscout/shared';
 
 /**
  * Persisted MCP server metadata (architecture §17.4).
@@ -29,7 +29,7 @@ import { AppError } from '@product-scout/shared';
  *       "type": "streamableHttp",
  *       "url": "https://mcp.sellersprite.com/mcp",
  *       "headers": { "X-Product": "pi" },
- *       "x-productIntelligence": { "id": "sellersprite", "name": "...", ... }
+ *       "x-openscout": { "id": "sellersprite", "name": "...", ... }
  *     }
  *   }
  * }
@@ -69,7 +69,7 @@ interface PersistedMcpServer {
   type: string;
   url: string;
   headers: Record<string, string>;
-  'x-productIntelligence': Record<string, unknown>;
+  'x-openscout': Record<string, unknown>;
 }
 
 interface PersistedMcpDocument {
@@ -171,9 +171,7 @@ function cloneConfig(config: McpServerConfig): McpServerConfig {
  * were never persisted.
  */
 function candidateFromRecord(id: string, record: PersistedMcpServer): Record<string, unknown> {
-  const product = isPlainObject(record['x-productIntelligence'])
-    ? record['x-productIntelligence']
-    : {};
+  const product = isPlainObject(record['x-openscout']) ? record['x-openscout'] : {};
   return {
     ...product,
     id,
@@ -208,7 +206,7 @@ function toPersisted(config: McpServerConfig): PersistedMcpServer {
     type: config.transport === 'http' ? 'streamableHttp' : 'sse',
     url: config.url,
     headers: { ...config.headers },
-    'x-productIntelligence': {
+    'x-openscout': {
       id: config.id,
       name: config.name,
       enabled: config.enabled,

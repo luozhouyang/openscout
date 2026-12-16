@@ -1,4 +1,4 @@
-import type { DashboardSummary } from '@product-scout/contracts';
+import type { DashboardSummary } from '@openscout/contracts';
 
 /**
  * Dashboard aggregation. Until the analysis pipeline exists the IPC contract

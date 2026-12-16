@@ -1,4 +1,4 @@
-import type { ProductCostProfile } from '@product-scout/contracts';
+import type { ProductCostProfile } from '@openscout/contracts';
 
 /** Coerces a possibly missing/invalid amount to a nonnegative finite number. */
 export function perUnitMoney(value: number | undefined): number {

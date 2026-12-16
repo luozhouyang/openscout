@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 
-import { createLanguageModel, type AiModelConfig } from '@product-scout/agent-runtime';
-import type { AiProvider, AiProviderKind, AiTestProviderResult } from '@product-scout/contracts';
-import { AppError, REDACTED } from '@product-scout/shared';
+import { createLanguageModel, type AiModelConfig } from '@openscout/agent-runtime';
+import type { AiProvider, AiProviderKind, AiTestProviderResult } from '@openscout/contracts';
+import { AppError, REDACTED } from '@openscout/shared';
 import type { LanguageModel } from 'ai';
 import { generateText } from 'ai';
 
@@ -57,7 +57,7 @@ const REQUIRES_API_KEY: ReadonlySet<AiProviderKind> = new Set([
   'openai_compatible',
 ]);
 
-const DEFAULT_USER_AGENT = 'open-product-scout';
+const DEFAULT_USER_AGENT = 'openscout';
 
 /** Matches common bearer-token shaped secrets (`sk-...`, `sk-proj-...`). */
 const API_KEY_TOKEN_PATTERN = /\bsk-[A-Za-z0-9][A-Za-z0-9_-]{2,}/g;

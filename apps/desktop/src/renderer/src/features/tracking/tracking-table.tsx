@@ -3,17 +3,17 @@ import type {
   TrackingCadence,
   TrackingDelta,
   TrackingErrorCode,
-} from '@product-scout/contracts';
-import { Alert, AlertDescription, AlertTitle } from '@product-scout/ui/components/alert';
-import { Badge } from '@product-scout/ui/components/badge';
-import { Button, buttonVariants } from '@product-scout/ui/components/button';
+} from '@openscout/contracts';
+import { Alert, AlertDescription, AlertTitle } from '@openscout/ui/components/alert';
+import { Badge } from '@openscout/ui/components/badge';
+import { Button, buttonVariants } from '@openscout/ui/components/button';
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@product-scout/ui/components/select';
+} from '@openscout/ui/components/select';
 import {
   Table,
   TableBody,
@@ -21,7 +21,7 @@ import {
   TableHead,
   TableHeader,
   TableRow,
-} from '@product-scout/ui/components/table';
+} from '@openscout/ui/components/table';
 import { ImageOff } from 'lucide-react';
 import { useState } from 'react';
 

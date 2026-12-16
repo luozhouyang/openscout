@@ -1,7 +1,7 @@
-import type { KeywordListInput } from '@product-scout/contracts';
-import { Button } from '@product-scout/ui/components/button';
-import { Input } from '@product-scout/ui/components/input';
-import { Label } from '@product-scout/ui/components/label';
+import type { KeywordListInput } from '@openscout/contracts';
+import { Button } from '@openscout/ui/components/button';
+import { Input } from '@openscout/ui/components/input';
+import { Label } from '@openscout/ui/components/label';
 import { ChevronLeft, ChevronRight, RefreshCw, Search } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 

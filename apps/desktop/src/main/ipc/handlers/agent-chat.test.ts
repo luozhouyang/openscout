@@ -4,7 +4,7 @@ import type {
   AgentChatStartInput,
   AgentGetSessionOutput,
   AgentSession,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
 import { createAgentChatIpcHandlers } from './agent-chat';

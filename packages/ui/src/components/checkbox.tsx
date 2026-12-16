@@ -1,7 +1,7 @@
 'use client';
 
 import { Checkbox as CheckboxPrimitive } from '@base-ui-components/react/checkbox';
-import { cn } from '@product-scout/ui/lib/utils';
+import { cn } from '@openscout/ui/lib/utils';
 import { CheckIcon, MinusIcon } from 'lucide-react';
 
 function Checkbox({

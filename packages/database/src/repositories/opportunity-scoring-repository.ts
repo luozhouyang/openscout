@@ -1,6 +1,6 @@
 import { and, asc, eq } from 'drizzle-orm';
 
-import type { OpportunityDimension } from '@product-scout/contracts';
+import type { OpportunityDimension } from '@openscout/contracts';
 
 import type { DatabaseClient } from '../client.ts';
 import { opportunityDimensionAssessments } from '../schema/index.ts';

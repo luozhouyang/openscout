@@ -1,13 +1,13 @@
-import type { CompetitionAnalysis as CompetitionAnalysisData } from '@product-scout/contracts';
-import { Alert, AlertDescription, AlertTitle } from '@product-scout/ui/components/alert';
+import type { CompetitionAnalysis as CompetitionAnalysisData } from '@openscout/contracts';
+import { Alert, AlertDescription, AlertTitle } from '@openscout/ui/components/alert';
 import {
   Card,
   CardContent,
   CardDescription,
   CardHeader,
   CardTitle,
-} from '@product-scout/ui/components/card';
-import { Progress } from '@product-scout/ui/components/progress';
+} from '@openscout/ui/components/card';
+import { Progress } from '@openscout/ui/components/progress';
 import { Info } from 'lucide-react';
 
 import { EmptyState } from '../../components/empty-state';

@@ -6,7 +6,7 @@ import {
   type MessageEnvelope,
   type SessionCollectPayload,
   type SocialCaptureBatchPayload,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 import { describe, expect, it } from 'vitest';
 
 import { SocialWireValidationError } from '../src/runtime/social/wire.ts';

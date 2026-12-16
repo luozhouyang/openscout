@@ -11,7 +11,7 @@ import {
   TraceIcon,
   TraceLine,
   TraceTitle,
-} from '@product-scout/ui/components/trace';
+} from '@openscout/ui/components/trace';
 import { ToolStep } from './tool-step';
 import type { ThinkingPart } from './transcript-items';
 import type { ToolApprovalHandler } from './tool-approval';

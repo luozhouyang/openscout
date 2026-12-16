@@ -1,7 +1,7 @@
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 
-import type { JsonObject, SocialPlatform } from '@product-scout/contracts';
-import { newId } from '@product-scout/shared';
+import type { JsonObject, SocialPlatform } from '@openscout/contracts';
+import { newId } from '@openscout/shared';
 
 import type { DatabaseClient, DatabaseExecutor } from '../client.ts';
 import { socialAuthors } from '../schema/index.ts';

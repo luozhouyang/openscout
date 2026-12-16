@@ -8,10 +8,10 @@ import type {
   Keyword,
   ListingObservation,
   NicheSummary,
-} from '@product-scout/contracts';
-import type { ListingRecord, ReviewRecord } from '@product-scout/database';
-import { discoverProductOpportunities } from '@product-scout/intelligence';
-import { newId } from '@product-scout/shared';
+} from '@openscout/contracts';
+import type { ListingRecord, ReviewRecord } from '@openscout/database';
+import { discoverProductOpportunities } from '@openscout/intelligence';
+import { newId } from '@openscout/shared';
 
 import {
   marketMatchesListing,

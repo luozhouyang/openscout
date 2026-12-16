@@ -1,4 +1,4 @@
-import type { SocialPlatform } from '@product-scout/contracts';
+import type { SocialPlatform } from '@openscout/contracts';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -8,7 +8,7 @@ import {
   socialAdapterRegistry,
 } from './social-registry.ts';
 import { createUnsupportedAdapter } from './social-registry.ts';
-import type { SocialNormalizeInput, SocialPlatformAdapter } from '@product-scout/contracts';
+import type { SocialNormalizeInput, SocialPlatformAdapter } from '@openscout/contracts';
 
 const PLATFORMS: readonly SocialPlatform[] = [
   'tiktok',

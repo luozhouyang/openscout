@@ -1,6 +1,6 @@
 import { asc, eq } from 'drizzle-orm';
 
-import type { ConnectorConfig, DataSource, JsonObject, Platform } from '@product-scout/contracts';
+import type { ConnectorConfig, DataSource, JsonObject, Platform } from '@openscout/contracts';
 
 import type { DatabaseClient } from '../client.ts';
 import { connectorConfigs, dataSources, platforms } from '../schema/index.ts';

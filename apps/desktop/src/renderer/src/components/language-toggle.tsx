@@ -1,5 +1,5 @@
-import { Button } from '@product-scout/ui/components/button';
-import { cn } from '@product-scout/ui/lib/utils';
+import { Button } from '@openscout/ui/components/button';
+import { cn } from '@openscout/ui/lib/utils';
 
 import { useI18n, type Locale } from '../i18n';
 

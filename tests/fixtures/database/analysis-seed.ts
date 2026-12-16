@@ -3,7 +3,7 @@ import type {
   PlatformFeeRule,
   Supplier,
   SupplierQuote,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 import {
   EvidenceRepository,
   ListingRepository,
@@ -14,7 +14,7 @@ import {
   type ListingObservationInput,
   type ListingRecord,
   type PlatformRecord,
-} from '@product-scout/database';
+} from '@openscout/database';
 
 import { FIXED_NOW, fixedDaysAgo } from '../time.ts';
 import { seedMarketplaceFixture, type MarketplaceFixture, type SeededKeyword } from './seed.ts';

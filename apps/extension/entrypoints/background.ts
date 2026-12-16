@@ -10,8 +10,8 @@ import {
   type CollectionFailure,
   type MessageEnvelope,
   type SessionCollectPayload,
-} from '@product-scout/contracts';
-import { AppError } from '@product-scout/shared';
+} from '@openscout/contracts';
+import { AppError } from '@openscout/shared';
 import { browser, type Browser } from 'wxt/browser';
 import { defineBackground } from 'wxt/utils/define-background';
 
@@ -1811,7 +1811,7 @@ function openDesktopHint(status: ConnectionStatus): string {
     case 'connecting':
       return '正在连接桌面应用，请稍候重试。';
     case 'desktop-offline':
-      return '桌面应用未运行，请先启动产品情报桌面应用。';
+      return '桌面应用未运行，请先启动OpenScout桌面应用。';
     case 'disconnected':
       return '与桌面应用的连接已断开，请重新连接。';
     case 'connected':

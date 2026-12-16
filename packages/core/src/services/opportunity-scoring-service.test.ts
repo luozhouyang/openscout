@@ -1,10 +1,10 @@
-import type { ProfitCalculationInput, ProfitScenario } from '@product-scout/contracts';
+import type { ProfitCalculationInput, ProfitScenario } from '@openscout/contracts';
 import {
   createDatabase,
   OpportunityRepository,
   OpportunityScoringRepository,
   ProductLinkRepository,
-} from '@product-scout/database';
+} from '@openscout/database';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {

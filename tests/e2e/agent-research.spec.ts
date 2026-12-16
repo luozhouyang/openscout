@@ -202,7 +202,7 @@ test('streams a research answer and keeps the session in history', async () => {
   if (!existsSync(MAIN_ENTRY) || !existsSync(RENDERER_ENTRY)) {
     test.skip(
       true,
-      'Desktop build output is missing. Run `pnpm --filter @product-scout/desktop build` first.',
+      'Desktop build output is missing. Run `pnpm --filter @openscout/desktop build` first.',
     );
     return;
   }
@@ -216,7 +216,7 @@ test('streams a research answer and keeps the session in history', async () => {
     return;
   }
 
-  const userDataDir = await mkdtemp(join(tmpdir(), 'product-intelligence-agent-e2e-'));
+  const userDataDir = await mkdtemp(join(tmpdir(), 'openscout-agent-e2e-'));
   let server: MockOpenAIServer | undefined;
   let proxy: CapturingProxy | undefined;
   let app: Awaited<ReturnType<typeof electron.launch>> | undefined;
@@ -245,7 +245,7 @@ test('streams a research answer and keeps the session in history', async () => {
     }
 
     const page = await app.firstWindow();
-    await expect(page).toHaveTitle('Product Intelligence', { timeout: 30_000 });
+    await expect(page).toHaveTitle('OpenScout', { timeout: 30_000 });
     await switchToEnglish(page);
 
     // Configure the provider through the running app's preload API. The key is
@@ -256,11 +256,11 @@ test('streams a research answer and keeps the session in history', async () => {
         try {
           const api = (
             window as unknown as {
-              productIntelligence?: {
+              openscout?: {
                 invoke: (channel: string, input: unknown) => Promise<unknown>;
               };
             }
-          ).productIntelligence;
+          ).openscout;
           if (api === undefined) {
             return { ok: false as const, error: 'preload API is unavailable' };
           }

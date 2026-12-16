@@ -1,4 +1,4 @@
-import type { PlatformRepository } from '@product-scout/database';
+import type { PlatformRepository } from '@openscout/database';
 
 /**
  * Renders a connector platform key as the default display name, e.g. `etsy`

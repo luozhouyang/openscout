@@ -1,4 +1,4 @@
-import { Suggestion } from '@product-scout/ui/ai-elements/prompt-input';
+import { Suggestion } from '@openscout/ui/ai-elements/prompt-input';
 
 import { useT } from '../../i18n';
 

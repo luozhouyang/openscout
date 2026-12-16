@@ -2,7 +2,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import type { SocialCaptureComment, SocialCaptureRecord } from '@product-scout/contracts';
+import type { SocialCaptureComment, SocialCaptureRecord } from '@openscout/contracts';
 import { chromium, type Browser, type BrowserContext, type Page, type Response } from 'playwright';
 
 import { createPinterestAdapter } from '../../apps/extension/src/platforms/pinterest/adapter.ts';
@@ -11,7 +11,7 @@ import type {
   SocialAdapterCapabilities,
   SocialPageKind,
   SocialPlatformAdapter,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 import { createXAdapter } from '../../apps/extension/src/platforms/x/adapter.ts';
 import { createYoutubeAdapter } from '../../apps/extension/src/platforms/youtube/adapter.ts';
 

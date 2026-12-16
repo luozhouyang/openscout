@@ -1,6 +1,6 @@
-import type { IpcInput, IpcOutput, SellerDetail } from '@product-scout/contracts';
-import type { SellerRecord, SellerStats } from '@product-scout/database';
-import { AppError } from '@product-scout/shared';
+import type { IpcInput, IpcOutput, SellerDetail } from '@openscout/contracts';
+import type { SellerRecord, SellerStats } from '@openscout/database';
+import { AppError } from '@openscout/shared';
 
 /**
  * `sellers.*` IPC handlers for the product workspace shop drawer.

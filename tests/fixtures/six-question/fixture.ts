@@ -9,7 +9,7 @@ import type {
   ProductDetail,
   Supplier,
   SupplierQuote,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 
 export const US_MARKET: Market = {
   id: 'US',

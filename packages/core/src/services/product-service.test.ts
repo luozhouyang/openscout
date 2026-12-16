@@ -13,7 +13,7 @@ import {
   SellerRepository,
   SocialPostListingRepository,
   TrackingRepository,
-} from '@product-scout/database';
+} from '@openscout/database';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { ProductService, deriveProductId } from './product-service.ts';

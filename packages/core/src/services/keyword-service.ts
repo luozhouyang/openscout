@@ -13,7 +13,7 @@ import {
   type ProductKeywordInsight,
   type ProductKeywordsResult,
   type ProductObservedKeyword,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 import type {
   EvidenceRepository,
   KeywordMetricEstimateRecord,
@@ -26,9 +26,9 @@ import type {
   ProductLinkRepository,
   ProductRepository,
   SaveKeywordMetricEstimateInput,
-} from '@product-scout/database';
-import { extractKeywordCandidates, normalizeKeywordDisplay } from '@product-scout/intelligence';
-import { AppError, newId } from '@product-scout/shared';
+} from '@openscout/database';
+import { extractKeywordCandidates, normalizeKeywordDisplay } from '@openscout/intelligence';
+import { AppError, newId } from '@openscout/shared';
 
 import { parseKeywordMetricImport, type ParsedKeywordMetricRow } from './keyword-metric-import.ts';
 

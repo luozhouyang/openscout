@@ -1,6 +1,6 @@
-import type { ProductDecision, ProductRecord, ProductStatus } from '@product-scout/contracts';
-import { Alert, AlertDescription, AlertTitle } from '@product-scout/ui/components/alert';
-import { Button, buttonVariants } from '@product-scout/ui/components/button';
+import type { ProductDecision, ProductRecord, ProductStatus } from '@openscout/contracts';
+import { Alert, AlertDescription, AlertTitle } from '@openscout/ui/components/alert';
+import { Button, buttonVariants } from '@openscout/ui/components/button';
 import { ArrowLeft, CircleAlert } from 'lucide-react';
 import { useState } from 'react';
 

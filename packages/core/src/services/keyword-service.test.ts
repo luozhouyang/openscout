@@ -7,7 +7,7 @@ import {
   ListingRepository,
   ProductLinkRepository,
   ProductRepository,
-} from '@product-scout/database';
+} from '@openscout/database';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { KeywordService } from './keyword-service.ts';

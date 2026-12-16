@@ -4,7 +4,7 @@ import type {
   SocialSignalPlatform,
   SocialSignalSubjectType,
   SocialSignalType,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 
 import type { DatabaseClient } from '../client.ts';
 import { socialSignals } from '../schema/index.ts';

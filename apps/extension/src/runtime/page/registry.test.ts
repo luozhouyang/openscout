@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { PageType, PlatformAdapter } from '@product-scout/contracts';
+import type { PageType, PlatformAdapter } from '@openscout/contracts';
 import { AdapterRegistry } from './registry.ts';
 import { EtsyAdapter } from '../../platforms/etsy/adapter.ts';
 

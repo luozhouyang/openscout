@@ -7,8 +7,8 @@ import {
   type SocialCaptureRecord,
   type SocialCaptureSubject,
   type SocialPlatform,
-} from '@product-scout/contracts';
-import { newId } from '@product-scout/shared';
+} from '@openscout/contracts';
+import { newId } from '@openscout/shared';
 
 import { CONTENT_PING_MESSAGE } from '../execution/tab-manager.ts';
 import {

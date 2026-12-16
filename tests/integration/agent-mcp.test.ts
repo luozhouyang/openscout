@@ -3,7 +3,7 @@ import {
   createToolRegistry,
   type InProcessMcpClient,
   type McpToolDefinition,
-} from '@product-scout/mcp-server';
+} from '@openscout/mcp-server';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import {

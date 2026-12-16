@@ -1,12 +1,12 @@
-import type { ProductSummary } from '@product-scout/contracts';
-import { Button } from '@product-scout/ui/components/button';
+import type { ProductSummary } from '@openscout/contracts';
+import { Button } from '@openscout/ui/components/button';
 import {
   Sheet,
   SheetContent,
   SheetDescription,
   SheetHeader,
   SheetTitle,
-} from '@product-scout/ui/components/sheet';
+} from '@openscout/ui/components/sheet';
 import { useState } from 'react';
 
 import { useT } from '../../i18n';

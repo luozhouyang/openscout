@@ -1,4 +1,4 @@
-import type { JsonValue } from '@product-scout/contracts';
+import type { JsonValue } from '@openscout/contracts';
 
 /** Contract cap for social post/comment text. */
 export const SOCIAL_TEXT_MAX_CHARS = 20_000;

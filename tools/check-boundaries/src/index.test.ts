@@ -6,8 +6,8 @@ describe('checkBoundaries', () => {
   it('rejects platform-amazon -> database', () => {
     const result = checkBoundaries([
       {
-        name: '@product-scout/platform-amazon',
-        dependencies: { '@product-scout/database': 'workspace:*' },
+        name: '@openscout/platform-amazon',
+        dependencies: { '@openscout/database': 'workspace:*' },
       },
     ]);
 
@@ -18,8 +18,8 @@ describe('checkBoundaries', () => {
   it('accepts core -> intelligence', () => {
     const result = checkBoundaries([
       {
-        name: '@product-scout/core',
-        dependencies: { '@product-scout/intelligence': 'workspace:*' },
+        name: '@openscout/core',
+        dependencies: { '@openscout/intelligence': 'workspace:*' },
       },
     ]);
 
@@ -29,8 +29,8 @@ describe('checkBoundaries', () => {
   it('accepts desktop -> report-engine for the report export service', () => {
     const result = checkBoundaries([
       {
-        name: '@product-scout/desktop',
-        dependencies: { '@product-scout/report-engine': 'workspace:*' },
+        name: '@openscout/desktop',
+        dependencies: { '@openscout/report-engine': 'workspace:*' },
       },
     ]);
 
@@ -40,8 +40,8 @@ describe('checkBoundaries', () => {
   it('rejects a forbidden edge with a non-workspace specifier', () => {
     const result = checkBoundaries([
       {
-        name: '@product-scout/platform-amazon',
-        dependencies: { '@product-scout/intelligence': '^1.0.0' },
+        name: '@openscout/platform-amazon',
+        dependencies: { '@openscout/intelligence': '^1.0.0' },
       },
     ]);
 
@@ -52,8 +52,8 @@ describe('checkBoundaries', () => {
   it('rejects a forbidden edge in devDependencies', () => {
     const result = checkBoundaries([
       {
-        name: '@product-scout/platform-amazon',
-        devDependencies: { '@product-scout/database': 'workspace:*' },
+        name: '@openscout/platform-amazon',
+        devDependencies: { '@openscout/database': 'workspace:*' },
       },
     ]);
 
@@ -64,8 +64,8 @@ describe('checkBoundaries', () => {
   it('fails closed for an unknown package depending on a known package', () => {
     const result = checkBoundaries([
       {
-        name: '@product-scout/unknown',
-        dependencies: { '@product-scout/shared': 'workspace:*' },
+        name: '@openscout/unknown',
+        dependencies: { '@openscout/shared': 'workspace:*' },
       },
     ]);
 

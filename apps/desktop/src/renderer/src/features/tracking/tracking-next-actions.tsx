@@ -1,4 +1,4 @@
-import type { TrackingNextAction, TrackingNextActionCode } from '@product-scout/contracts';
+import type { TrackingNextAction, TrackingNextActionCode } from '@openscout/contracts';
 
 import { useT } from '../../i18n';
 

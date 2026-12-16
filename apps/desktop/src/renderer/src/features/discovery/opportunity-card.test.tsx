@@ -1,5 +1,5 @@
 import { render, screen } from '@testing-library/react';
-import type { Opportunity, OpportunityScore } from '@product-scout/contracts';
+import type { Opportunity, OpportunityScore } from '@openscout/contracts';
 import type { ReactElement } from 'react';
 import { describe, expect, it } from 'vitest';
 

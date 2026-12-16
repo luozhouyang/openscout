@@ -3,7 +3,7 @@ import { z } from 'zod';
 export const CHANNEL_PORT = 47831;
 export const CHANNEL_PATH = '/ws';
 export const CHANNEL_HEALTH_PATH = '/health';
-export const CHANNEL_SERVICE_NAME = 'product-intelligence';
+export const CHANNEL_SERVICE_NAME = 'openscout';
 export const CHANNEL_PROTOCOL_VERSION = 1;
 export const CHANNEL_PROTOCOL_MIN_VERSION = 1;
 

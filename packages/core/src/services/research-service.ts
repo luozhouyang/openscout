@@ -4,15 +4,15 @@ import type {
   ResearchTask,
   ResearchTaskInput,
   ResearchTaskStep,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 import type {
   ListingRepository,
   ProductRepository,
   ResearchReportRepository,
   TaskJobEventRepository,
-} from '@product-scout/database';
-import { AppError } from '@product-scout/shared';
-import { isTerminalTaskStatus } from '@product-scout/task-engine';
+} from '@openscout/database';
+import { AppError } from '@openscout/shared';
+import { isTerminalTaskStatus } from '@openscout/task-engine';
 
 import type { CollectionRetryOptions, CollectionService } from './collection-service.ts';
 import type { ResearchTaskStore } from './research-task-store.ts';

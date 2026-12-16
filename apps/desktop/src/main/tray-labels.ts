@@ -12,7 +12,7 @@ export interface TrayLabels {
 }
 
 const ZH: TrayLabels = {
-  tooltip: 'Product Intelligence',
+  tooltip: 'OpenScout',
   show: '显示主窗口',
   hide: '隐藏窗口',
   quit: '退出',
@@ -20,7 +20,7 @@ const ZH: TrayLabels = {
 };
 
 const EN: TrayLabels = {
-  tooltip: 'Product Intelligence',
+  tooltip: 'OpenScout',
   show: 'Show window',
   hide: 'Hide window',
   quit: 'Quit',

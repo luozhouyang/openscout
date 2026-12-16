@@ -306,31 +306,31 @@ importers:
       '@ai-sdk/react':
         specifier: 4.0.196
         version: 4.0.196(react@19.3.1)(zod@4.6.7)
-      '@product-scout/agent-runtime':
+      '@openscout/agent-runtime':
         specifier: workspace:*
         version: link:../../packages/agent-runtime
-      '@product-scout/contracts':
+      '@openscout/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
-      '@product-scout/core':
+      '@openscout/core':
         specifier: workspace:*
         version: link:../../packages/core
-      '@product-scout/database':
+      '@openscout/database':
         specifier: workspace:*
         version: link:../../packages/database
-      '@product-scout/mcp-client':
+      '@openscout/mcp-client':
         specifier: workspace:*
         version: link:../../packages/mcp-client
-      '@product-scout/mcp-server':
+      '@openscout/mcp-server':
         specifier: workspace:*
         version: link:../../packages/mcp-server
-      '@product-scout/report-engine':
+      '@openscout/report-engine':
         specifier: workspace:*
         version: link:../../packages/report-engine
-      '@product-scout/shared':
+      '@openscout/shared':
         specifier: workspace:*
         version: link:../../packages/shared
-      '@product-scout/ui':
+      '@openscout/ui':
         specifier: workspace:*
         version: link:../../packages/ui
       '@tanstack/react-query':
@@ -470,13 +470,13 @@ importers:
 
   apps/extension:
     dependencies:
-      '@product-scout/contracts':
+      '@openscout/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
-      '@product-scout/shared':
+      '@openscout/shared':
         specifier: workspace:*
         version: link:../../packages/shared
-      '@product-scout/ui':
+      '@openscout/ui':
         specifier: workspace:*
         version: link:../../packages/ui
       idb:
@@ -543,13 +543,13 @@ importers:
       '@ai-sdk/openai-compatible':
         specifier: 3.0.100
         version: 3.0.100(zod@4.6.7)
-      '@product-scout/contracts':
+      '@openscout/contracts':
         specifier: workspace:*
         version: link:../contracts
-      '@product-scout/core':
+      '@openscout/core':
         specifier: workspace:*
         version: link:../core
-      '@product-scout/shared':
+      '@openscout/shared':
         specifier: workspace:*
         version: link:../shared
       ai:
@@ -590,28 +590,28 @@ importers:
 
   packages/core:
     dependencies:
-      '@product-scout/contracts':
+      '@openscout/contracts':
         specifier: workspace:*
         version: link:../contracts
-      '@product-scout/data-engine':
+      '@openscout/data-engine':
         specifier: workspace:*
         version: link:../data-engine
-      '@product-scout/database':
+      '@openscout/database':
         specifier: workspace:*
         version: link:../database
-      '@product-scout/intelligence':
+      '@openscout/intelligence':
         specifier: workspace:*
         version: link:../intelligence
-      '@product-scout/profit-engine':
+      '@openscout/profit-engine':
         specifier: workspace:*
         version: link:../profit-engine
-      '@product-scout/report-engine':
+      '@openscout/report-engine':
         specifier: workspace:*
         version: link:../report-engine
-      '@product-scout/shared':
+      '@openscout/shared':
         specifier: workspace:*
         version: link:../shared
-      '@product-scout/task-engine':
+      '@openscout/task-engine':
         specifier: workspace:*
         version: link:../task-engine
     devDependencies:
@@ -627,10 +627,10 @@ importers:
 
   packages/data-engine:
     dependencies:
-      '@product-scout/contracts':
+      '@openscout/contracts':
         specifier: workspace:*
         version: link:../contracts
-      '@product-scout/shared':
+      '@openscout/shared':
         specifier: workspace:*
         version: link:../shared
     devDependencies:
@@ -646,13 +646,13 @@ importers:
 
   packages/database:
     dependencies:
-      '@product-scout/contracts':
+      '@openscout/contracts':
         specifier: workspace:*
         version: link:../contracts
-      '@product-scout/shared':
+      '@openscout/shared':
         specifier: workspace:*
         version: link:../shared
-      '@product-scout/task-engine':
+      '@openscout/task-engine':
         specifier: workspace:*
         version: link:../task-engine
       better-sqlite3:
@@ -680,10 +680,10 @@ importers:
 
   packages/intelligence:
     dependencies:
-      '@product-scout/contracts':
+      '@openscout/contracts':
         specifier: workspace:*
         version: link:../contracts
-      '@product-scout/shared':
+      '@openscout/shared':
         specifier: workspace:*
         version: link:../shared
     devDependencies:
@@ -702,10 +702,10 @@ importers:
       '@ai-sdk/mcp':
         specifier: 2.0.110
         version: 2.0.110(zod@4.6.7)
-      '@product-scout/contracts':
+      '@openscout/contracts':
         specifier: workspace:*
         version: link:../contracts
-      '@product-scout/shared':
+      '@openscout/shared':
         specifier: workspace:*
         version: link:../shared
       ai:
@@ -736,13 +736,13 @@ importers:
       '@modelcontextprotocol/sdk':
         specifier: 1.32.2
         version: 1.32.2(supports-color@7.2.0)(zod@4.6.7)
-      '@product-scout/contracts':
+      '@openscout/contracts':
         specifier: workspace:*
         version: link:../contracts
-      '@product-scout/core':
+      '@openscout/core':
         specifier: workspace:*
         version: link:../core
-      '@product-scout/shared':
+      '@openscout/shared':
         specifier: workspace:*
         version: link:../shared
       ai:
@@ -764,10 +764,10 @@ importers:
 
   packages/profit-engine:
     dependencies:
-      '@product-scout/contracts':
+      '@openscout/contracts':
         specifier: workspace:*
         version: link:../contracts
-      '@product-scout/shared':
+      '@openscout/shared':
         specifier: workspace:*
         version: link:../shared
     devDependencies:
@@ -783,10 +783,10 @@ importers:
 
   packages/report-engine:
     dependencies:
-      '@product-scout/contracts':
+      '@openscout/contracts':
         specifier: workspace:*
         version: link:../contracts
-      '@product-scout/shared':
+      '@openscout/shared':
         specifier: workspace:*
         version: link:../shared
       exceljs:
@@ -820,7 +820,7 @@ importers:
 
   packages/task-engine:
     dependencies:
-      '@product-scout/shared':
+      '@openscout/shared':
         specifier: workspace:*
         version: link:../shared
       p-queue:

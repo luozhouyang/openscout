@@ -1,6 +1,6 @@
-import type { AiProvider, ReasoningEffort } from '@product-scout/contracts';
-import { reasoningLevelsForProvider, resolveReasoningEffort } from '@product-scout/contracts';
-import { Button } from '@product-scout/ui/components/button';
+import type { AiProvider, ReasoningEffort } from '@openscout/contracts';
+import { reasoningLevelsForProvider, resolveReasoningEffort } from '@openscout/contracts';
+import { Button } from '@openscout/ui/components/button';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -9,7 +9,7 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
-} from '@product-scout/ui/components/dropdown-menu';
+} from '@openscout/ui/components/dropdown-menu';
 
 import { useT } from '../../i18n/hooks';
 

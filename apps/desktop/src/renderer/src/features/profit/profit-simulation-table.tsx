@@ -1,4 +1,4 @@
-import type { ProfitSimulationResult } from '@product-scout/contracts';
+import type { ProfitSimulationResult } from '@openscout/contracts';
 import {
   Table,
   TableBody,
@@ -6,7 +6,7 @@ import {
   TableHead,
   TableHeader,
   TableRow,
-} from '@product-scout/ui/components/table';
+} from '@openscout/ui/components/table';
 
 import { EmptyState } from '../../components/empty-state';
 import { useT } from '../../i18n';

@@ -7,7 +7,7 @@
  * actually stops instead of being abandoned while it keeps running.
  */
 
-import { AppError } from '@product-scout/shared';
+import { AppError } from '@openscout/shared';
 
 export function isAborted(signal: AbortSignal | undefined): boolean {
   return signal?.aborted === true;

@@ -1,6 +1,6 @@
 import { asc, eq } from 'drizzle-orm';
 
-import type { Niche } from '@product-scout/contracts';
+import type { Niche } from '@openscout/contracts';
 
 import type { DatabaseClient } from '../client.ts';
 import { nicheKeywords, niches } from '../schema/index.ts';

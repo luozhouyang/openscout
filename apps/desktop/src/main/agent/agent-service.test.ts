@@ -4,9 +4,9 @@ import type {
   AgentMessage,
   AgentSession,
   AgentToolCall,
-} from '@product-scout/contracts';
-import { createResearchAgent } from '@product-scout/agent-runtime';
-import { AppError } from '@product-scout/shared';
+} from '@openscout/contracts';
+import { createResearchAgent } from '@openscout/agent-runtime';
+import { AppError } from '@openscout/shared';
 import { jsonSchema, simulateReadableStream, tool } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import { describe, expect, it, vi } from 'vitest';

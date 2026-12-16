@@ -1,4 +1,4 @@
-import type { AgentSession, AiProvider } from '@product-scout/contracts';
+import type { AgentSession, AiProvider } from '@openscout/contracts';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';

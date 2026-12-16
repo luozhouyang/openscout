@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest';
 
-import type { ResearchTaskDetail } from '@product-scout/contracts';
+import type { ResearchTaskDetail } from '@openscout/contracts';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactElement } from 'react';

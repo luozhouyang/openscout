@@ -3,7 +3,7 @@ import { open, readFile, stat, unlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { CHANNEL_PORT } from '@product-scout/contracts';
+import { CHANNEL_PORT } from '@openscout/contracts';
 
 /**
  * Cross-process lock for the fixed desktop channel port (47831).
@@ -56,7 +56,7 @@ export interface ChannelPortLockOptions {
 }
 
 export function channelPortLockPath(port: number = CHANNEL_PORT): string {
-  return join(tmpdir(), `product-intelligence-e2e-channel-${port}.lock`);
+  return join(tmpdir(), `openscout-e2e-channel-${port}.lock`);
 }
 
 function sleep(milliseconds: number): Promise<void> {

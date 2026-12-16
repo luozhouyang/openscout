@@ -8,7 +8,7 @@ import type {
   ProfitScenario,
   Supplier,
   SupplierQuote,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 
 import type { DatabaseClient } from '../client.ts';
 import {

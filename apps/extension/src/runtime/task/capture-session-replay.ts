@@ -4,7 +4,7 @@ import {
   type CollectPlatform,
   type SessionCollectAckPayload,
   type SessionCollectPayload,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 
 import { isTaskTerminal, type ResultRecord, type TaskRecord } from './model.ts';
 import type { ResultStorePort, TaskStorePort } from './ports.ts';

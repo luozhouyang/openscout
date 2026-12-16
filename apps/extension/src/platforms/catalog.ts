@@ -1,4 +1,4 @@
-import { buildSearchUrl, type SocialPlatform } from '@product-scout/contracts';
+import { buildSearchUrl, type SocialPlatform } from '@openscout/contracts';
 
 import { PLATFORM_MANIFESTS } from './platform-manifest.ts';
 import { SOCIAL_HOST_PATTERNS } from '../runtime/social/hosts.ts';

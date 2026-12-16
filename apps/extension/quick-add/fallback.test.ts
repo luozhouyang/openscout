@@ -1,4 +1,4 @@
-import { QuickCollectPayloadSchema } from '@product-scout/contracts';
+import { QuickCollectPayloadSchema } from '@openscout/contracts';
 import { describe, expect, it } from 'vitest';
 
 import { buildFallbackQuickRecord, QUICK_FALLBACK_WARNING } from './fallback.ts';

@@ -1,4 +1,4 @@
-import type { SocialPlatform } from '@product-scout/contracts';
+import type { SocialPlatform } from '@openscout/contracts';
 
 /**
  * Social host match patterns shared by the manifest, the popup permission

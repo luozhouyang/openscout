@@ -1,26 +1,26 @@
-import type { MarketWarning, TrendObservation } from '@product-scout/contracts';
-import { Alert, AlertDescription, AlertTitle } from '@product-scout/ui/components/alert';
+import type { MarketWarning, TrendObservation } from '@openscout/contracts';
+import { Alert, AlertDescription, AlertTitle } from '@openscout/ui/components/alert';
 import {
   Card,
   CardContent,
   CardDescription,
   CardHeader,
   CardTitle,
-} from '@product-scout/ui/components/card';
+} from '@openscout/ui/components/card';
 import {
   ChartContainer,
   ChartTooltip,
   ChartTooltipContent,
   type ChartConfig,
-} from '@product-scout/ui/components/chart';
+} from '@openscout/ui/components/chart';
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@product-scout/ui/components/select';
-import { cn } from '@product-scout/ui/lib/utils';
+} from '@openscout/ui/components/select';
+import { cn } from '@openscout/ui/lib/utils';
 import { CircleAlert } from 'lucide-react';
 import { CartesianGrid, Line, LineChart, XAxis, YAxis } from 'recharts';
 

@@ -1,4 +1,4 @@
-import type { AuthState } from '@product-scout/contracts';
+import type { AuthState } from '@openscout/contracts';
 
 import { PLATFORM_MANIFESTS } from '../../platforms/platform-manifest.ts';
 

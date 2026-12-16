@@ -6,7 +6,7 @@ import {
   type PlatformOperation,
   type PlatformRequest,
   type PlatformResult,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 
 import { platformAdapter as amazonPlatformAdapter } from './amazon/adapter.ts';
 import { AMAZON_MANIFEST } from './amazon/manifest.ts';

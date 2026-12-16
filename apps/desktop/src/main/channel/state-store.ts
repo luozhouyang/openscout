@@ -1,7 +1,7 @@
 import { chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
-import { AppError } from '@product-scout/shared';
+import { AppError } from '@openscout/shared';
 
 export interface ChannelState {
   version: 1;

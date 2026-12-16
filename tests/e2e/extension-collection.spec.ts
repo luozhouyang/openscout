@@ -55,7 +55,7 @@ test('extension extracts a fixture Etsy search page and updates its overlay', as
     );
     expect(fixtureVersion).toBe(fixtures.version);
 
-    const overlayHost = page.locator('product-intelligence-overlay');
+    const overlayHost = page.locator('openscout-overlay');
     await expect(overlayHost).toBeAttached({ timeout: 20_000 });
 
     const panel = overlayHost.locator('[role="region"]');

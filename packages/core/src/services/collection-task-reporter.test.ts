@@ -1,5 +1,5 @@
-import type { CollectionFailure, ResearchTaskInput } from '@product-scout/contracts';
-import { TaskJobEventRepository, type DatabaseHandle } from '@product-scout/database';
+import type { CollectionFailure, ResearchTaskInput } from '@openscout/contracts';
+import { TaskJobEventRepository, type DatabaseHandle } from '@openscout/database';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createTestDatabase } from '../../../../tests/fixtures/database/seed.ts';

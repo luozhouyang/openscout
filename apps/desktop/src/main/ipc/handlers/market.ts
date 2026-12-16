@@ -9,7 +9,7 @@ import type {
   MarketOverview,
   MarketWarning,
   TrendObservation,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 import {
   MARKET_DEFINITIONS,
   analyzeCustomerSegmentsDetailed,
@@ -20,8 +20,8 @@ import {
   normalizeCountry,
   resolveMarketDefinition,
   type MarketDefinition,
-} from '@product-scout/core';
-import { AppError } from '@product-scout/shared';
+} from '@openscout/core';
+import { AppError } from '@openscout/shared';
 
 /**
  * `market.*` IPC handlers.

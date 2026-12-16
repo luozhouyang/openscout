@@ -1,4 +1,4 @@
-import { QuickCaptureRequestSchema, type QuickCaptureRequest } from '@product-scout/contracts';
+import { QuickCaptureRequestSchema, type QuickCaptureRequest } from '@openscout/contracts';
 import { beforeEach, expect, it } from 'vitest';
 import { taskDefaults } from '../src/runtime/task/model.ts';
 
@@ -195,7 +195,7 @@ it('settles on an accepted ack and updates the toast', async () => {
   await instance.add({ tabId: 1, documentUrl: 'https://www.etsy.com/listing/123' });
   await instance.handleAck({ quickId: QUICK_ID, status: 'accepted', retryable: false });
   expect((await store.get(QUICK_ID))?.syncedAt).toBe(NOW);
-  expect(toasts.at(-1)).toBe('已加入 ProductScout');
+  expect(toasts.at(-1)).toBe('已加入 OpenScout');
 });
 
 it('keeps a retryable rejection unsynced', async () => {

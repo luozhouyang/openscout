@@ -1,4 +1,4 @@
-import type { McpServerConfig } from '@product-scout/contracts';
+import type { McpServerConfig } from '@openscout/contracts';
 
 import { classifyToolName, type ToolClassification } from './approval.ts';
 

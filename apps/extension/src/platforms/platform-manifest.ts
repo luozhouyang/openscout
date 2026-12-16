@@ -1,6 +1,6 @@
-import type { CollectPlatform } from '@product-scout/contracts';
+import type { CollectPlatform } from '@openscout/contracts';
 
-import type { PageType } from '@product-scout/contracts';
+import type { PageType } from '@openscout/contracts';
 import { AMAZON_MANIFEST as AMAZON_PLATFORM, AMAZON_READINESS } from './amazon/manifest.ts';
 import { ETSY_MANIFEST as ETSY_PLATFORM, ETSY_READINESS } from './etsy/manifest.ts';
 import { TEMU_MANIFEST as TEMU_PLATFORM, TEMU_READINESS } from './temu/manifest.ts';

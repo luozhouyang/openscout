@@ -121,7 +121,7 @@ test('collection workspace validates marketplace input and shows social capture'
   if (!existsSync(MAIN_ENTRY) || !existsSync(RENDERER_ENTRY)) {
     test.skip(
       true,
-      'Desktop build output is missing. Run `pnpm --filter @product-scout/desktop build` first.',
+      'Desktop build output is missing. Run `pnpm --filter @openscout/desktop build` first.',
     );
     return;
   }
@@ -135,7 +135,7 @@ test('collection workspace validates marketplace input and shows social capture'
     return;
   }
 
-  const userDataDir = await mkdtemp(join(tmpdir(), 'product-intelligence-collection-e2e-'));
+  const userDataDir = await mkdtemp(join(tmpdir(), 'openscout-collection-e2e-'));
   let app: Awaited<ReturnType<typeof electron.launch>> | undefined;
 
   try {
@@ -159,7 +159,7 @@ test('collection workspace validates marketplace input and shows social capture'
     }
 
     const page = await app.firstWindow();
-    await expect(page).toHaveTitle('Product Intelligence', { timeout: 30_000 });
+    await expect(page).toHaveTitle('OpenScout', { timeout: 30_000 });
     await switchToEnglish(page);
 
     // A deep link: set the hash, then reload so the router mounts from it.

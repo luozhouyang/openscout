@@ -1,4 +1,4 @@
-import type { MessageEnvelope } from '@product-scout/contracts';
+import type { MessageEnvelope } from '@openscout/contracts';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { OutboundMessenger } from '../../../messaging/outbound';

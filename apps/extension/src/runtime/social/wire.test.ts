@@ -14,7 +14,7 @@ import {
   type SocialCaptureComment,
   type SocialCaptureRecord,
   type SocialCaptureTask,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 import { describe, expect, it } from 'vitest';
 
 import {

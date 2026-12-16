@@ -1,11 +1,11 @@
-import type { ProductDemandAnalysis } from '@product-scout/contracts';
+import type { ProductDemandAnalysis } from '@openscout/contracts';
 import {
   Card,
   CardContent,
   CardDescription,
   CardHeader,
   CardTitle,
-} from '@product-scout/ui/components/card';
+} from '@openscout/ui/components/card';
 import type { ReactNode } from 'react';
 
 import { EmptyState } from '../../../components/empty-state';

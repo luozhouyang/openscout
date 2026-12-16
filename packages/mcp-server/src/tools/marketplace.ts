@@ -1,4 +1,4 @@
-import type { ListingObservation, SellerObservation } from '@product-scout/contracts';
+import type { ListingObservation, SellerObservation } from '@openscout/contracts';
 import { z } from 'zod';
 
 import type { McpServices } from '../services.ts';

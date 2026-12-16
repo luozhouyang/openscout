@@ -1,5 +1,5 @@
-import type { ProductSummary } from '@product-scout/contracts';
-import { Button } from '@product-scout/ui/components/button';
+import type { ProductSummary } from '@openscout/contracts';
+import { Button } from '@openscout/ui/components/button';
 import {
   Dialog,
   DialogContent,
@@ -7,7 +7,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@product-scout/ui/components/dialog';
+} from '@openscout/ui/components/dialog';
 
 import { useT } from '../../i18n';
 

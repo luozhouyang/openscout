@@ -5,8 +5,8 @@ import {
   type RespondPairingInput,
   type RespondPairingResult,
   type RevokePairingResult,
-} from '@product-scout/contracts';
-import { compareSemverVersions } from '@product-scout/shared';
+} from '@openscout/contracts';
+import { compareSemverVersions } from '@openscout/shared';
 
 import type { PairingManager } from './pairing.ts';
 

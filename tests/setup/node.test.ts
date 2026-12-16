@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
-import type { DatabaseHandle } from '@product-scout/database';
+import type { DatabaseHandle } from '@openscout/database';
 
 import { createTestDatabase, seedMarketplaceFixture } from '../fixtures/database/seed.ts';
 import { FIXED_NOW } from '../fixtures/time.ts';

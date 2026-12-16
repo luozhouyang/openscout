@@ -14,12 +14,12 @@ import {
   type SocialCaptureSessionRequest,
   type SocialCaptureStatus,
   type SocialPlatform,
-} from '@product-scout/contracts';
-import { newId } from '@product-scout/shared';
+} from '@openscout/contracts';
+import { newId } from '@openscout/shared';
 import { browser, type Browser } from 'wxt/browser';
 
 import { CONTENT_PING_MESSAGE, type TabManager } from '../execution/tab-manager.ts';
-import { UNSUPPORTED_ADAPTER_VERSION } from '@product-scout/contracts';
+import { UNSUPPORTED_ADAPTER_VERSION } from '@openscout/contracts';
 import { socialAdapterRegistry } from '../../platforms/social-registry.ts';
 import type { SocialAdapterRegistry } from '../../runtime/task/ports.ts';
 import { SOCIAL_CAPTURE_ARM_MESSAGE, SOCIAL_CAPTURE_READY_MESSAGE } from './bridge.ts';

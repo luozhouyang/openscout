@@ -40,13 +40,13 @@ pnpm dev
 该命令启动 Electron 桌面端。桌面端会同时开启本机 WebSocket 通道，扩展默认连接 `127.0.0.1:47831`。扩展开发模式可单独启动：
 
 ```bash
-pnpm --filter @product-scout/extension dev
+pnpm --filter @openscout/extension dev
 ```
 
 构建扩展产物：
 
 ```bash
-pnpm --filter @product-scout/extension build
+pnpm --filter @openscout/extension build
 ```
 
 产物位于 `apps/extension/dist/chrome-mv3`，在 Chrome 或 Edge 的扩展页以“加载已解压的扩展程序”载入。

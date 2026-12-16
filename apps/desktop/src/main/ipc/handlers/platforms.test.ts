@@ -1,4 +1,4 @@
-import type { Platform } from '@product-scout/contracts';
+import type { Platform } from '@openscout/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
 import {

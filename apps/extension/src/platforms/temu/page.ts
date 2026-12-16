@@ -4,8 +4,8 @@ import type {
   NormalizedListing,
   NormalizedReview,
   SellerDetail,
-} from '@product-scout/contracts';
-import { AppError, canonicalizeUrl, newId, nowIso } from '@product-scout/shared';
+} from '@openscout/contracts';
+import { AppError, canonicalizeUrl, newId, nowIso } from '@openscout/shared';
 
 import type {
   ExtractionResult,
@@ -14,7 +14,7 @@ import type {
   PageType,
   PlatformAdapter,
   SearchPagination,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 import {
   TEMU_SELECTORS,
   collectImages,

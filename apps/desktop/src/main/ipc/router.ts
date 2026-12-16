@@ -7,8 +7,8 @@ import {
   type IpcOutput,
   type IpcSerializedError,
   type ResearchListInput,
-} from '@product-scout/contracts';
-import { AppError, isAppError, type AppErrorCode } from '@product-scout/shared';
+} from '@openscout/contracts';
+import { AppError, isAppError, type AppErrorCode } from '@openscout/shared';
 import type { Logger } from 'pino';
 
 import { redactForLog, redactLogString } from '../logging/logger';
@@ -71,11 +71,11 @@ import {
 
 /**
  * The renderer-facing IPC contract is the `IpcMap` in
- * `@product-scout/contracts`. Every handler validates both its input and
+ * `@openscout/contracts`. Every handler validates both its input and
  * its output with the contract's Zod schemas, so a buggy service cannot send a
  * shape the renderer never agreed to.
  */
-export { IPC_ERROR_PREFIX } from '@product-scout/contracts';
+export { IPC_ERROR_PREFIX } from '@openscout/contracts';
 
 export type IpcErrorPayload = IpcSerializedError;
 

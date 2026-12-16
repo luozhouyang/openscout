@@ -1,8 +1,4 @@
-import type {
-  CollectAction,
-  CollectPlatform,
-  CollectResultPayload,
-} from '@product-scout/contracts';
+import type { CollectAction, CollectPlatform, CollectResultPayload } from '@openscout/contracts';
 
 import type {
   CollectionGateway,

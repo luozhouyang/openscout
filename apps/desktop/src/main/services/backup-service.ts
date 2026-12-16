@@ -13,7 +13,7 @@ import {
 } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 
-import { backupDatabase, createDatabase, type DatabaseHandle } from '@product-scout/database';
+import { backupDatabase, createDatabase, type DatabaseHandle } from '@openscout/database';
 
 /**
  * Backup and restore (Spec §16.3).

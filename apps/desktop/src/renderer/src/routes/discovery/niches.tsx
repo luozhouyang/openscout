@@ -1,8 +1,8 @@
-import type { NicheSummary } from '@product-scout/contracts';
-import { Alert, AlertDescription, AlertTitle } from '@product-scout/ui/components/alert';
-import { Badge } from '@product-scout/ui/components/badge';
-import { Button } from '@product-scout/ui/components/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@product-scout/ui/components/card';
+import type { NicheSummary } from '@openscout/contracts';
+import { Alert, AlertDescription, AlertTitle } from '@openscout/ui/components/alert';
+import { Badge } from '@openscout/ui/components/badge';
+import { Button } from '@openscout/ui/components/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@openscout/ui/components/card';
 import { useEffect, useRef } from 'react';
 
 import { EmptyState } from '../../components/empty-state';

@@ -1,7 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
-import { AppError } from '@product-scout/shared';
+import { AppError } from '@openscout/shared';
 import { z } from 'zod';
 
 import { registerResources } from './resources.ts';
@@ -10,7 +10,7 @@ import type { McpToolDefinition } from './tool-registry.ts';
 import { createToolRegistry, type ToolRegistry } from './tools/index.ts';
 import type { ToolsetName } from './toolset.ts';
 
-export const MCP_SERVER_NAME = 'product-intelligence-research';
+export const MCP_SERVER_NAME = 'openscout-research';
 export const MCP_SERVER_VERSION = '0.1.0';
 
 export interface ResearchMcpServerOptions {

@@ -4,8 +4,8 @@ import {
   resolveMarketDefinition,
   type ListingRecord,
   type PersistOpportunityDraft,
-} from '@product-scout/core';
-import { newId } from '@product-scout/shared';
+} from '@openscout/core';
+import { newId } from '@openscout/shared';
 import { z } from 'zod';
 
 import type { McpServices } from '../services.ts';

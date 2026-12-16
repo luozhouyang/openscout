@@ -7,14 +7,14 @@ import {
   type SocialCaptureMedia,
   type SocialCaptureRecord,
   type SocialEngagement,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 
 import type {
   SocialNormalizationResult,
   SocialNormalizeInput,
   SocialPageKind,
   SocialPlatformAdapter,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 
 /**
  * Reddit search adapter backed by a real `text/vnd.reddit.partial+html`

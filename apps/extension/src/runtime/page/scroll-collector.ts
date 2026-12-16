@@ -1,4 +1,4 @@
-import type { ExtractionResult } from '@product-scout/contracts';
+import type { ExtractionResult } from '@openscout/contracts';
 
 export interface ScrollCollectorOptions<T> {
   /** Re-reads the adapter after a scroll step. */

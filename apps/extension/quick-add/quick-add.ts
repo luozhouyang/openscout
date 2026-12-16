@@ -5,7 +5,7 @@ import {
   type CollectPlatform,
   type QuickCaptureRequest,
   type QuickCollectAckPayload,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 
 import { taskDefaults, type TaskRecord } from '../src/runtime/task/model.ts';
 import type { TaskStore } from '../src/host/storage/task-store.ts';
@@ -160,7 +160,7 @@ export class QuickAddService {
       if (task.sourceTabId !== undefined) {
         await this.ports.toast(
           task.sourceTabId,
-          payload.status === 'accepted' ? '已加入 ProductScout' : '同步失败，请稍后重试',
+          payload.status === 'accepted' ? '已加入 OpenScout' : '同步失败，请稍后重试',
           payload.status === 'accepted' ? 'success' : 'error',
         );
       }

@@ -17,19 +17,19 @@ import { productionContentSecurityPolicy } from './src/main/security/csp-policy'
  * bundling a parent package does not externalize its imports.
  */
 const WORKSPACE_RUNTIME_PACKAGES = [
-  '@product-scout/agent-runtime',
-  '@product-scout/contracts',
-  '@product-scout/core',
-  '@product-scout/data-engine',
-  '@product-scout/database',
-  '@product-scout/intelligence',
-  '@product-scout/mcp-client',
-  '@product-scout/mcp-server',
-  '@product-scout/profit-engine',
-  '@product-scout/report-engine',
-  '@product-scout/shared',
-  '@product-scout/task-engine',
-  '@product-scout/ui',
+  '@openscout/agent-runtime',
+  '@openscout/contracts',
+  '@openscout/core',
+  '@openscout/data-engine',
+  '@openscout/database',
+  '@openscout/intelligence',
+  '@openscout/mcp-client',
+  '@openscout/mcp-server',
+  '@openscout/profit-engine',
+  '@openscout/report-engine',
+  '@openscout/shared',
+  '@openscout/task-engine',
+  '@openscout/ui',
 ];
 
 /**
@@ -58,7 +58,7 @@ const BUNDLED_RUNTIME_PACKAGES = [...WORKSPACE_RUNTIME_PACKAGES, ...AI_RUNTIME_P
  * `out/**`, so an external import would resolve to a missing node_modules entry.
  */
 const EXTERNAL_RUNTIME_PACKAGES =
-  /(?:from\s*|import\s*\(\s*|import\s+|require\s*\(\s*)["'](?:@product-scout\/[^"']+|electron-updater)["']/g;
+  /(?:from\s*|import\s*\(\s*|import\s+|require\s*\(\s*)["'](?:@openscout\/[^"']+|electron-updater)["']/g;
 
 /**
  * Every emitted main bundle, not just the entry: a split chunk can leak a
@@ -77,7 +77,7 @@ function mainBundleFiles(): string[] {
 /**
  * Fails the main build if a workspace package is still an external runtime
  * import. This is the regression guard for the packaged boot failure where
- * `@product-scout/database` resolved to `src/index.ts`.
+ * `@openscout/database` resolved to `src/index.ts`.
  */
 function assertNoWorkspaceRuntimeImports(): Plugin {
   return {
@@ -205,8 +205,8 @@ export default defineConfig({
     resolve: {
       alias: {
         '@renderer': resolve('src/renderer/src'),
-        '@product-scout/ui/globals.css': resolve('../../packages/ui/src/styles/globals.css'),
-        '@product-scout/ui': resolve('../../packages/ui/src'),
+        '@openscout/ui/globals.css': resolve('../../packages/ui/src/styles/globals.css'),
+        '@openscout/ui': resolve('../../packages/ui/src'),
       },
     },
   },

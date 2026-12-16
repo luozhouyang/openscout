@@ -1,9 +1,9 @@
-appId: com.productintelligence.desktop
-productName: Product Intelligence
+appId: com.openscout.desktop
+productName: OpenScout
 protocols:
-  - name: Product Intelligence
+  - name: OpenScout
     schemes:
-      - product-intelligence
+      - openscout
 directories:
   output: release
   buildResources: build
@@ -11,12 +11,12 @@ directories:
 # latest*.yml with hyphens, while GitHub rewrites spaces in asset names to dots,
 # so a `${productName}` template silently breaks every auto-update download
 # (the channel file points at a file that does not exist). Keep this literal.
-artifactName: Product-Intelligence-${version}-${arch}.${ext}
+artifactName: OpenScout-${version}-${arch}.${ext}
 files:
   - out/**/*
   - package.json
   # better-sqlite3 is hoisted to the repo root (it belongs to
-  # @product-scout/database), so copy it explicitly into the app.
+  # @openscout/database), so copy it explicitly into the app.
   - from: ../../node_modules/better-sqlite3
     to: node_modules/better-sqlite3
   # `ws` is a runtime dependency of the main bundle (externalized by
@@ -54,12 +54,12 @@ win:
 linux:
   target: [AppImage]
   # The hoisted workspace derives an invalid executable name
-  # ("@product-scoutdesktop") from the package name; pin a filesystem-safe one.
-  executableName: product-intelligence
+  # ("@openscoutdesktop") from the package name; pin a filesystem-safe one.
+  executableName: openscout
 publish:
   provider: github
   owner: luozhouyang
-  repo: product-scout
+  repo: openscout
   # No `releaseType`: the release workflow packages with `--publish never` and
   # creates the GitHub release with `gh release create` after every platform has
   # uploaded, so electron-builder's publish mode never runs. Setting `draft`

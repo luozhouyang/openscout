@@ -4,7 +4,7 @@ import {
   type SocialPost,
   type SocialSignal,
   type SocialSignalType,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 import { describe, expect, it } from 'vitest';
 
 import type { SocialMetricSnapshot } from './metrics.ts';

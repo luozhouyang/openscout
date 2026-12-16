@@ -1,9 +1,9 @@
-import type { TaskStatus } from '@product-scout/contracts';
-import { Alert, AlertDescription, AlertTitle } from '@product-scout/ui/components/alert';
-import { Badge } from '@product-scout/ui/components/badge';
-import { Button } from '@product-scout/ui/components/button';
-import { Progress } from '@product-scout/ui/components/progress';
-import { cn } from '@product-scout/ui/lib/utils';
+import type { TaskStatus } from '@openscout/contracts';
+import { Alert, AlertDescription, AlertTitle } from '@openscout/ui/components/alert';
+import { Badge } from '@openscout/ui/components/badge';
+import { Button } from '@openscout/ui/components/button';
+import { Progress } from '@openscout/ui/components/progress';
+import { cn } from '@openscout/ui/lib/utils';
 import { CircleAlert, ListChecks } from 'lucide-react';
 import { useEffect, useState } from 'react';
 

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import type { CollectionFailure } from '@product-scout/contracts';
+import type { CollectionFailure } from '@openscout/contracts';
 
 import { createDatabase } from '../client.ts';
 import { CollectionChunkRepository } from './collection-chunk-repository.ts';

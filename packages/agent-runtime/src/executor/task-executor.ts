@@ -11,8 +11,8 @@
  * the MCP in-process client), not by importing the MCP server.
  */
 
-import type { AgentEvent, AgentPlan } from '@product-scout/contracts';
-import { AppError, isAppError, nowIso } from '@product-scout/shared';
+import type { AgentEvent, AgentPlan } from '@openscout/contracts';
+import { AppError, isAppError, nowIso } from '@openscout/shared';
 import type { LanguageModel } from 'ai';
 import type { z } from 'zod';
 
@@ -89,7 +89,7 @@ export interface AgentExecutorOptions {
   systemPrompt?: string;
 }
 
-const DEFAULT_EXECUTION_INSTRUCTIONS = `You are the research executor of a product-intelligence agent.
+const DEFAULT_EXECUTION_INSTRUCTIONS = `You are the research executor of a openscout agent.
 
 You receive a validated research plan. Carry out every step with the available
 tools, in dependency order, passing each step's input to the matching tool. A

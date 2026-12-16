@@ -1,4 +1,4 @@
-import { buttonVariants } from '@product-scout/ui/components/button';
+import { buttonVariants } from '@openscout/ui/components/button';
 
 import { EmptyState } from '../../../components/empty-state';
 import { useIpcQuery } from '../../../hooks/use-ipc-query';

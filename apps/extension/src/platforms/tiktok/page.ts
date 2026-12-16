@@ -8,14 +8,14 @@ import {
   type SocialCaptureProvenance,
   type SocialCaptureRecord,
   type SocialEngagement,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 
 import type {
   SocialNormalizationResult,
   SocialNormalizeInput,
   SocialPageKind,
   SocialPlatformAdapter,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 
 /**
  * TikTok search, detail and comment adapter.

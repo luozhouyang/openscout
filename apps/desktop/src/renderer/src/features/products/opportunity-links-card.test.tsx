@@ -1,4 +1,4 @@
-import type { ProductOpportunityLink } from '@product-scout/contracts';
+import type { ProductOpportunityLink } from '@openscout/contracts';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ComponentProps } from 'react';

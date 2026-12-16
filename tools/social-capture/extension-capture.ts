@@ -74,7 +74,7 @@ export const DEFAULT_EXTENSION_PROFILE_DIR = '.social-captures/extension-profile
 export const EXTENSION_DIST_RELATIVE = join('apps', 'extension', 'dist', 'chrome-mv3');
 
 /** Command shown when the loadable extension build is missing. */
-export const EXTENSION_BUILD_COMMAND = 'pnpm --filter @product-scout/extension build';
+export const EXTENSION_BUILD_COMMAND = 'pnpm --filter @openscout/extension build';
 
 const NAVIGATION_TIMEOUT_MS = 60_000;
 const EXTENSION_READY_TIMEOUT_MS = 10_000;

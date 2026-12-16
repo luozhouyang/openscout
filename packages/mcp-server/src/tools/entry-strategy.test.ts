@@ -1,4 +1,4 @@
-import type { Market, ProductEntryStrategy } from '@product-scout/contracts';
+import type { Market, ProductEntryStrategy } from '@openscout/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
 import type {

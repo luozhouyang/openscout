@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { ExtractionResult } from '@product-scout/contracts';
+import type { ExtractionResult } from '@openscout/contracts';
 import { SessionCollector } from './session-collector.ts';
 
 interface Raw {

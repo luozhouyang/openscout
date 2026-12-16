@@ -21,7 +21,7 @@ import type {
   ProductUpdateInput,
   ProductUpdateKeywordsInput,
   ProductUpdateOpportunitiesInput,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 import {
   EvidenceRepository,
   KeywordRepository,
@@ -43,9 +43,9 @@ import {
   type ProductListRowRecord,
   type ProductRecord as StoredProductRecord,
   type SellerRecord,
-} from '@product-scout/database';
-import { keywordTokens } from '@product-scout/intelligence';
-import { AppError, newId } from '@product-scout/shared';
+} from '@openscout/database';
+import { keywordTokens } from '@openscout/intelligence';
+import { AppError, newId } from '@openscout/shared';
 
 import {
   suggestCompetitorLinks,

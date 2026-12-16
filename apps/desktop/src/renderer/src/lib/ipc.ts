@@ -5,16 +5,16 @@ import {
   type IpcEventPayload,
   type IpcInput,
   type IpcOutput,
-} from '@product-scout/contracts';
-import type { AppErrorCode } from '@product-scout/shared';
+} from '@openscout/contracts';
+import type { AppErrorCode } from '@openscout/shared';
 
-import type { ProductIntelligenceApi } from '../../../preload/api';
+import type { OpenScoutApi } from '../../../preload/api';
 
-export { IPC_ERROR_PREFIX } from '@product-scout/contracts';
+export { IPC_ERROR_PREFIX } from '@openscout/contracts';
 
 declare global {
   interface Window {
-    productIntelligence: ProductIntelligenceApi;
+    openscout: OpenScoutApi;
   }
 }
 
@@ -73,15 +73,15 @@ function normalizeIpcError(error: unknown): IpcClientError {
   });
 }
 
-function requireApi(): ProductIntelligenceApi {
-  if (typeof window === 'undefined' || window.productIntelligence === undefined) {
+function requireApi(): OpenScoutApi {
+  if (typeof window === 'undefined' || window.openscout === undefined) {
     throw new IpcClientError({
       code: 'INTERNAL_ERROR',
       message: 'The desktop preload API is not available',
       retryable: false,
     });
   }
-  return window.productIntelligence;
+  return window.openscout;
 }
 
 export async function invokeIpc<K extends IpcChannel>(

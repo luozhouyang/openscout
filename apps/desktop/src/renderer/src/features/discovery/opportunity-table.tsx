@@ -1,4 +1,4 @@
-import { Badge } from '@product-scout/ui/components/badge';
+import { Badge } from '@openscout/ui/components/badge';
 import {
   Table,
   TableBody,
@@ -6,12 +6,8 @@ import {
   TableHead,
   TableHeader,
   TableRow,
-} from '@product-scout/ui/components/table';
-import type {
-  Opportunity,
-  OpportunityDimensions,
-  OpportunityScore,
-} from '@product-scout/contracts';
+} from '@openscout/ui/components/table';
+import type { Opportunity, OpportunityDimensions, OpportunityScore } from '@openscout/contracts';
 import type { ReactNode } from 'react';
 
 import { EmptyState } from '../../components/empty-state';

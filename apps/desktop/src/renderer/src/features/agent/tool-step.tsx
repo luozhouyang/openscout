@@ -1,4 +1,4 @@
-import { Button } from '@product-scout/ui/components/button';
+import { Button } from '@openscout/ui/components/button';
 import {
   CheckIcon,
   ChevronDownIcon,
@@ -25,7 +25,7 @@ import {
   TraceIcon,
   TraceLine,
   TraceTitle,
-} from '@product-scout/ui/components/trace';
+} from '@openscout/ui/components/trace';
 import type { AgentToolPart } from './transcript-items';
 import type { ToolApprovalHandler } from './tool-approval';
 import {

@@ -15,7 +15,7 @@ export type {
 } from '../../runtime/task/model.ts';
 
 /** IndexedDB database shared by every extension storage module. */
-export const DATABASE_NAME = 'product-intelligence';
+export const DATABASE_NAME = 'openscout';
 /**
  * Optional value fields (such as `ResultRecord.nextCheckpoint`) need no
  * migration: IndexedDB stores the whole object and older rows simply read back

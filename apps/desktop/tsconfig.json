@@ -10,7 +10,7 @@
       "@main/*": ["./src/main/*"],
       "@preload/*": ["./src/preload/*"],
       "@renderer/*": ["./src/renderer/src/*"],
-      "@product-scout/ui/*": ["../../packages/ui/src/*"]
+      "@openscout/ui/*": ["../../packages/ui/src/*"]
     }
   },
   "include": ["electron.vite.config.ts", "vitest.config.ts", "src/**/*.ts", "src/**/*.tsx"]

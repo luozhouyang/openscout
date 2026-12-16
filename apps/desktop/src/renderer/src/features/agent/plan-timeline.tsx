@@ -1,11 +1,11 @@
-import { Badge } from '@product-scout/ui/components/badge';
+import { Badge } from '@openscout/ui/components/badge';
 import {
   Card,
   CardContent,
   CardDescription,
   CardHeader,
   CardTitle,
-} from '@product-scout/ui/components/card';
+} from '@openscout/ui/components/card';
 
 import { useT, type TranslateFunction } from '../../i18n/hooks';
 import type { AgentDataParts, AgentPlanStep } from './types';

@@ -13,7 +13,7 @@ export type MessageEndpoint = z.infer<typeof MessageEndpointSchema>;
 export const DESKTOP_FOCUS_ENVELOPE_TYPE = 'desktop.focus';
 
 /** Custom URL scheme the desktop app registers with the OS. */
-export const DESKTOP_PROTOCOL = 'product-intelligence';
+export const DESKTOP_PROTOCOL = 'openscout';
 
 /** Deep link that launches (or focuses) the desktop app. */
 export const DESKTOP_LAUNCH_URL = `${DESKTOP_PROTOCOL}://open`;

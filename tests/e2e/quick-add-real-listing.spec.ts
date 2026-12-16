@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import { parseMarketplaceListing, type QuickCaptureRequest } from '@product-scout/contracts';
+import { parseMarketplaceListing, type QuickCaptureRequest } from '@openscout/contracts';
 
 import { buildQuickCollectPayload } from '../../apps/extension/quick-add/payload.ts';
 import { QuickAddService } from '../../apps/extension/quick-add/quick-add.ts';
@@ -77,7 +77,7 @@ test('right-click quick add persists the real Etsy listing', async () => {
   if (!existsSync(path.join(EXTENSION_DIR, 'manifest.json'))) {
     test.skip(
       true,
-      'Extension build is missing. Run `pnpm --filter @product-scout/extension build` first.',
+      'Extension build is missing. Run `pnpm --filter @openscout/extension build` first.',
     );
     return;
   }

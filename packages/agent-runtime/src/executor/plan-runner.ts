@@ -1,5 +1,5 @@
-import type { AgentPlan, AgentPlanStep } from '@product-scout/contracts';
-import { AppError } from '@product-scout/shared';
+import type { AgentPlan, AgentPlanStep } from '@openscout/contracts';
+import { AppError } from '@openscout/shared';
 
 import { topologicalOrder } from '../planner/plan.ts';
 import type { ToolCallContext, ToolProvider } from './task-executor.ts';

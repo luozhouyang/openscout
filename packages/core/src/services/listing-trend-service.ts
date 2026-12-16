@@ -3,9 +3,9 @@ import type {
   ListingObservation,
   TrendListingViewInput,
   TrendListingViewResult,
-} from '@product-scout/contracts';
-import type { ListingRecord } from '@product-scout/database';
-import { AppError } from '@product-scout/shared';
+} from '@openscout/contracts';
+import type { ListingRecord } from '@openscout/database';
+import { AppError } from '@openscout/shared';
 
 export interface ListingTrendServiceDeps {
   listings: {

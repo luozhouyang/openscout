@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-import { BUILTIN_SKILLS } from '@product-scout/agent-runtime';
+import { BUILTIN_SKILLS } from '@openscout/agent-runtime';
 import { loadSkills } from 'load-skills';
 
 import type { SkillSettings, SkillSettingsStore } from './skill-settings-store.ts';
@@ -11,7 +11,7 @@ import type { SkillSettings, SkillSettingsStore } from './skill-settings-store.t
  * Read-only discovery of Agent Skills.
  *
  * Two kinds of skill exist:
- * - `builtin` skills ship inside `@product-scout/agent-runtime` and are
+ * - `builtin` skills ship inside `@openscout/agent-runtime` and are
  *   enabled by default.
  * - `global` skills are read from the user's skill roots (`~/.agents/skills`,
  *   `~/.claude/skills`, `~/.config/opencode/skills` and any extra root in

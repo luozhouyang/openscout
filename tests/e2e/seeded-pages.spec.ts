@@ -135,7 +135,7 @@ test('seeded reports, opportunity and market pages render persisted data', async
   if (!existsSync(MAIN_ENTRY) || !existsSync(RENDERER_ENTRY)) {
     test.skip(
       true,
-      'Desktop build output is missing. Run `pnpm --filter @product-scout/desktop build` first.',
+      'Desktop build output is missing. Run `pnpm --filter @openscout/desktop build` first.',
     );
     return;
   }
@@ -149,7 +149,7 @@ test('seeded reports, opportunity and market pages render persisted data', async
     return;
   }
 
-  const userDataDir = await mkdtemp(join(tmpdir(), 'product-intelligence-seeded-pages-e2e-'));
+  const userDataDir = await mkdtemp(join(tmpdir(), 'openscout-seeded-pages-e2e-'));
   let app: Awaited<ReturnType<typeof electron.launch>> | undefined;
   const pageErrors: string[] = [];
 
@@ -180,7 +180,7 @@ test('seeded reports, opportunity and market pages render persisted data', async
       pageErrors.push(error.stack ?? error.message);
     });
 
-    await expect(page).toHaveTitle('Product Intelligence', { timeout: 30_000 });
+    await expect(page).toHaveTitle('OpenScout', { timeout: 30_000 });
     await switchToEnglish(page);
 
     // Reports: the seeded markdown record shows its format, generated time and

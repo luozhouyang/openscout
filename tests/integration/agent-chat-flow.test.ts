@@ -6,9 +6,9 @@ import type {
   AgentChatStartInput,
   AgentMessage,
   AgentStreamEvent,
-} from '@product-scout/contracts';
-import { createResearchAgent } from '@product-scout/agent-runtime';
-import { AgentRepository, type DatabaseHandle } from '@product-scout/database';
+} from '@openscout/contracts';
+import { createResearchAgent } from '@openscout/agent-runtime';
+import { AgentRepository, type DatabaseHandle } from '@openscout/database';
 import { jsonSchema, simulateReadableStream, tool, type UIMessageChunk } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';

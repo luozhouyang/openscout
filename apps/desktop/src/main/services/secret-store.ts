@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { chmod, mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
-import { AppError } from '@product-scout/shared';
+import { AppError } from '@openscout/shared';
 
 /**
  * Encrypted secret storage (architecture §17.4).

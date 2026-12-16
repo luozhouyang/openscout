@@ -493,7 +493,7 @@ describe('extension build discovery and scroll jitter', () => {
     const root = await mkdtemp(join(tmpdir(), 'extension-capture-'));
     tempDirectories.push(root);
     expect(() => resolveExtensionDist(root)).toThrow(
-      /extension build not found at .*apps\/extension\/dist\/chrome-mv3.*pnpm --filter @product-scout\/extension build/,
+      /extension build not found at .*apps\/extension\/dist\/chrome-mv3.*pnpm --filter @openscout\/extension build/,
     );
 
     await mkdir(join(root, 'apps/extension/dist/chrome-mv3'), { recursive: true });

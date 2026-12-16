@@ -2,16 +2,16 @@ import type {
   ProductMetric,
   ProductPriceDistribution,
   ProductSeasonality,
-} from '@product-scout/contracts';
-import { Alert, AlertDescription, AlertTitle } from '@product-scout/ui/components/alert';
+} from '@openscout/contracts';
+import { Alert, AlertDescription, AlertTitle } from '@openscout/ui/components/alert';
 import {
   Card,
   CardContent,
   CardDescription,
   CardHeader,
   CardTitle,
-} from '@product-scout/ui/components/card';
-import { cn } from '@product-scout/ui/lib/utils';
+} from '@openscout/ui/components/card';
+import { cn } from '@openscout/ui/lib/utils';
 import { CircleAlert } from 'lucide-react';
 
 import { useI18n, useT } from '../../../i18n';

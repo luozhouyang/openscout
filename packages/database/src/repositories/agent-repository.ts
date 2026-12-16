@@ -1,11 +1,6 @@
 import { asc, eq } from 'drizzle-orm';
 
-import type {
-  AgentMessage,
-  AgentSession,
-  AgentToolCall,
-  JsonObject,
-} from '@product-scout/contracts';
+import type { AgentMessage, AgentSession, AgentToolCall, JsonObject } from '@openscout/contracts';
 
 import type { DatabaseClient } from '../client.ts';
 import { agentMessages, agentSessions, agentToolCalls, skillExecutions } from '../schema/index.ts';

@@ -9,8 +9,8 @@ import {
   type QuickCaptureRequest,
   type QuickCollectAckPayload,
   type QuickCollectPayload,
-} from '@product-scout/contracts';
-import type { QuickCollectOutcome } from '@product-scout/core';
+} from '@openscout/contracts';
+import type { QuickCollectOutcome } from '@openscout/core';
 
 export interface QuickHandlerOptions {
   ingest(payload: QuickCollectPayload): Promise<QuickCollectOutcome>;

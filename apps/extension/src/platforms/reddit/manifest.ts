@@ -1,4 +1,4 @@
-import type { PlatformManifest } from '@product-scout/contracts';
+import type { PlatformManifest } from '@openscout/contracts';
 
 export const REDDIT_MANIFEST: PlatformManifest = {
   id: 'reddit',

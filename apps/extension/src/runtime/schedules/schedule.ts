@@ -1,10 +1,6 @@
 import { z } from 'zod';
 
-import {
-  AuthStateSchema,
-  CollectActionSchema,
-  CollectPlatformSchema,
-} from '@product-scout/contracts';
+import { AuthStateSchema, CollectActionSchema, CollectPlatformSchema } from '@openscout/contracts';
 
 /**
  * When a schedule becomes due.

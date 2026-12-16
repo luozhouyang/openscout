@@ -5,7 +5,7 @@ import type {
   SocialCaptureComment,
   SocialCaptureRecord,
   SocialCaptureTask,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 import {
   EvidenceRepository,
   KeywordRepository,
@@ -20,7 +20,7 @@ import {
   SocialSignalRepository,
   SocialTrendRepository,
   type DatabaseHandle,
-} from '@product-scout/database';
+} from '@openscout/database';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { createTestDatabase } from '../../../../tests/fixtures/database/seed.ts';

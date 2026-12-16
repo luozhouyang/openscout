@@ -1,9 +1,9 @@
 // @vitest-environment node
-import type { SocialCaptureComment, SocialCaptureRecord } from '@product-scout/contracts';
+import type { SocialCaptureComment, SocialCaptureRecord } from '@openscout/contracts';
 import type { Response } from 'playwright';
 import { describe, expect, it } from 'vitest';
 
-import type { SocialPlatformAdapter } from '@product-scout/contracts';
+import type { SocialPlatformAdapter } from '@openscout/contracts';
 import {
   buildCoverage,
   buildProbeReport,

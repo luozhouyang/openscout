@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createCoreContainer } from '@product-scout/core';
+import { createCoreContainer } from '@openscout/core';
 import { afterEach, describe, expect, it } from 'vitest';
 
 let tempDir: string | undefined;

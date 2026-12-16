@@ -3,7 +3,7 @@ import {
   ReviewAspectRepository,
   ReviewRepository,
   reviews as reviewsTable,
-} from '@product-scout/database';
+} from '@openscout/database';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ReviewAnalysisService, type ReviewAspectLlmClient } from './review-analysis-service.ts';

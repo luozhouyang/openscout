@@ -1,4 +1,4 @@
-import { newId } from '@product-scout/shared';
+import { newId } from '@openscout/shared';
 import type { IDBPDatabase } from 'idb';
 
 import type { ResultRecord, TaskRecord } from '../../runtime/task/model.ts';

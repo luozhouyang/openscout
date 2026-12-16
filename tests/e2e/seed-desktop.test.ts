@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { createDatabase, type DatabaseHandle } from '@product-scout/database';
+import { createDatabase, type DatabaseHandle } from '@openscout/database';
 
 import { seedDesktopUserData } from './seed-desktop.ts';
 
@@ -27,11 +27,11 @@ describe('seedDesktopUserData', () => {
   });
 
   it('writes a desktop user-data layout with deterministic rows', async () => {
-    userDataDir = await mkdtemp(join(tmpdir(), 'product-intelligence-seed-e2e-'));
+    userDataDir = await mkdtemp(join(tmpdir(), 'openscout-seed-e2e-'));
     const seed = await seedDesktopUserData(userDataDir);
 
     expect(seed.userDataDir).toBe(userDataDir);
-    expect(seed.databasePath).toBe(join(userDataDir, 'database', 'product-intelligence.sqlite'));
+    expect(seed.databasePath).toBe(join(userDataDir, 'database', 'openscout.sqlite'));
     expect(seed.reportPath).toBe(join(userDataDir, 'files', 'reports', 'report-e2e.md'));
 
     const report = await readFile(seed.reportPath, 'utf8');
@@ -208,7 +208,7 @@ describe('seedDesktopUserData', () => {
   });
 
   it('is repeatable against the same directory', async () => {
-    userDataDir = await mkdtemp(join(tmpdir(), 'product-intelligence-seed-e2e-'));
+    userDataDir = await mkdtemp(join(tmpdir(), 'openscout-seed-e2e-'));
     const first = await seedDesktopUserData(userDataDir);
     const second = await seedDesktopUserData(userDataDir);
 

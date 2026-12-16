@@ -1,6 +1,6 @@
-import type { ReportFormat, ResearchReport } from '@product-scout/contracts';
-import { Badge } from '@product-scout/ui/components/badge';
-import { Button } from '@product-scout/ui/components/button';
+import type { ReportFormat, ResearchReport } from '@openscout/contracts';
+import { Badge } from '@openscout/ui/components/badge';
+import { Button } from '@openscout/ui/components/button';
 import { useState } from 'react';
 
 import { EmptyState } from '../../components/empty-state';

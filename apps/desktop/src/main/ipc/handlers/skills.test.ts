@@ -2,7 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { BUILTIN_SKILLS } from '@product-scout/agent-runtime';
+import { BUILTIN_SKILLS } from '@openscout/agent-runtime';
 import { loadSkills } from 'load-skills';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 

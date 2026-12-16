@@ -1,4 +1,4 @@
-import type { TrendImportResult } from '@product-scout/contracts';
+import type { TrendImportResult } from '@openscout/contracts';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactElement } from 'react';

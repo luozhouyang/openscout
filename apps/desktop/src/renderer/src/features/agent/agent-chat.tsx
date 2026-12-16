@@ -1,9 +1,9 @@
 import { useChat } from '@ai-sdk/react';
-import type { AiProvider, ReasoningEffort } from '@product-scout/contracts';
-import { resolveReasoningEffort } from '@product-scout/contracts';
-import { Alert, AlertDescription, AlertTitle } from '@product-scout/ui/components/alert';
-import { Button } from '@product-scout/ui/components/button';
-import { Textarea } from '@product-scout/ui/components/textarea';
+import type { AiProvider, ReasoningEffort } from '@openscout/contracts';
+import { resolveReasoningEffort } from '@openscout/contracts';
+import { Alert, AlertDescription, AlertTitle } from '@openscout/ui/components/alert';
+import { Button } from '@openscout/ui/components/button';
+import { Textarea } from '@openscout/ui/components/textarea';
 import type { ChatStatus, ChatTransport } from 'ai';
 import { isToolUIPart, lastAssistantMessageIsCompleteWithApprovalResponses } from 'ai';
 import { CircleAlert, Square } from 'lucide-react';

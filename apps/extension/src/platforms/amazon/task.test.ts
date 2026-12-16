@@ -6,7 +6,7 @@ import {
   type PageHost,
   type PageLoadResult,
   type PlatformRequest,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 import { JSDOM } from 'jsdom';
 import { describe, expect, it } from 'vitest';
 

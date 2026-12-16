@@ -1,5 +1,5 @@
-import type { EventBus, ResearchRunServicePort } from '@product-scout/core';
-import type { ResearchRun } from '@product-scout/contracts';
+import type { EventBus, ResearchRunServicePort } from '@openscout/core';
+import type { ResearchRun } from '@openscout/contracts';
 
 /**
  * Adds `research.run.updated` broadcasts to a research run service.

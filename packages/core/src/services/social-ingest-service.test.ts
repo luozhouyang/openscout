@@ -1,8 +1,4 @@
-import type {
-  SocialCaptureComment,
-  SocialCaptureRecord,
-  SocialPost,
-} from '@product-scout/contracts';
+import type { SocialCaptureComment, SocialCaptureRecord, SocialPost } from '@openscout/contracts';
 import {
   EvidenceRepository,
   ListingRepository,
@@ -13,7 +9,7 @@ import {
   SocialPostListingRepository,
   SocialPostRepository,
   type DatabaseHandle,
-} from '@product-scout/database';
+} from '@openscout/database';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { createTestDatabase } from '../../../../tests/fixtures/database/seed.ts';

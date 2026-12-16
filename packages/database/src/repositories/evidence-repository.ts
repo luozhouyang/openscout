@@ -1,6 +1,6 @@
 import { and, desc, eq, inArray } from 'drizzle-orm';
 
-import type { Evidence, JsonObject } from '@product-scout/contracts';
+import type { Evidence, JsonObject } from '@openscout/contracts';
 
 import type { DatabaseClient, DatabaseExecutor } from '../client.ts';
 import { evidence } from '../schema/index.ts';

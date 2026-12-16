@@ -14,9 +14,9 @@ import {
   type SocialCaptureStatus,
   type SocialCaptureTask,
   type SocialPlatform,
-} from '@product-scout/contracts';
-import { UNSUPPORTED_ADAPTER_VERSION } from '@product-scout/contracts';
-import { AppError, newId } from '@product-scout/shared';
+} from '@openscout/contracts';
+import { UNSUPPORTED_ADAPTER_VERSION } from '@openscout/contracts';
+import { AppError, newId } from '@openscout/shared';
 
 import {
   boundedString,

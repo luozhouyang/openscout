@@ -1,4 +1,4 @@
-import { IPC_ERROR_PREFIX, serializeIpcError } from '@product-scout/contracts';
+import { IPC_ERROR_PREFIX, serializeIpcError } from '@openscout/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
 import { createApi, type IpcRendererLike } from '../../preload/api';
@@ -137,7 +137,7 @@ describe('preload api surface', () => {
 
   it('delegates app.getInfo to the app.getInfo channel', async () => {
     const invoke = vi.fn(async () => ({
-      name: 'Product Intelligence',
+      name: 'OpenScout',
       version: '0.1.0',
       isPackaged: false,
       platform: 'darwin',

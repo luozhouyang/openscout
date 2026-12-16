@@ -1,4 +1,4 @@
-@import '@product-scout/ui/globals.css';
+@import '@openscout/ui/globals.css';
 
 /* WXT bundles this stylesheet into the popup, options page and the content
    script shadow root. Scan the extension surfaces too: the UI package only

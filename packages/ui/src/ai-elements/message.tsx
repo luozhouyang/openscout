@@ -8,14 +8,14 @@ import { code } from '@streamdown/code';
 import { math } from '@streamdown/math';
 import { mermaid } from '@streamdown/mermaid';
 
-import { Bubble, BubbleContent } from '@product-scout/ui/components/bubble';
-import { Button } from '@product-scout/ui/components/button';
+import { Bubble, BubbleContent } from '@openscout/ui/components/bubble';
+import { Button } from '@openscout/ui/components/button';
 import {
   Message as MessageRoot,
   MessageContent as MessageContentRoot,
   MessageFooter,
-} from '@product-scout/ui/components/message';
-import { cn } from '@product-scout/ui/lib/utils';
+} from '@openscout/ui/components/message';
+import { cn } from '@openscout/ui/lib/utils';
 
 export type MessageRole = 'user' | 'assistant';
 

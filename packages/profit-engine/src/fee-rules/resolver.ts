@@ -1,4 +1,4 @@
-import type { PlatformFeeRule } from '@product-scout/contracts';
+import type { PlatformFeeRule } from '@openscout/contracts';
 
 import {
   type FeeRuleConfidence,

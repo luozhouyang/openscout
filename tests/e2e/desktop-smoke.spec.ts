@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { switchToEnglish } from './locale.ts';
 
 test('desktop window opens with the expected title, preload API and CSP', async () => {
-  const userDataDir = await mkdtemp(join(tmpdir(), 'product-intelligence-e2e-'));
+  const userDataDir = await mkdtemp(join(tmpdir(), 'openscout-e2e-'));
 
   const app = await electron.launch({
     args: ['apps/desktop/out/main/index.js', `--user-data-dir=${userDataDir}`],
@@ -15,7 +15,7 @@ test('desktop window opens with the expected title, preload API and CSP', async 
 
   try {
     const window = await app.firstWindow();
-    await expect(window).toHaveTitle('Product Intelligence');
+    await expect(window).toHaveTitle('OpenScout');
 
     // The shadcn card only renders once React and Tailwind are live.
     await expect(window.locator('[data-slot="card"]').first()).toBeVisible();
@@ -25,14 +25,14 @@ test('desktop window opens with the expected title, preload API and CSP', async 
     const info = await window.evaluate(async () => {
       const api = (
         window as unknown as {
-          productIntelligence?: {
+          openscout?: {
             app: { getInfo: () => Promise<{ name: string; version: string; platform: string }> };
           };
         }
-      ).productIntelligence;
+      ).openscout;
       return api ? api.app.getInfo() : null;
     });
-    expect(info).toMatchObject({ name: 'Product Intelligence' });
+    expect(info).toMatchObject({ name: 'OpenScout' });
     // Unpackaged Electron reports the runtime version, so only require a
     // non-empty version string here; packaged-release checks assert the app
     // version separately.

@@ -1,12 +1,12 @@
-import type { CustomerAnalysis as CustomerAnalysisData } from '@product-scout/contracts';
+import type { CustomerAnalysis as CustomerAnalysisData } from '@openscout/contracts';
 import {
   Card,
   CardContent,
   CardDescription,
   CardHeader,
   CardTitle,
-} from '@product-scout/ui/components/card';
-import { Badge } from '@product-scout/ui/components/badge';
+} from '@openscout/ui/components/card';
+import { Badge } from '@openscout/ui/components/badge';
 
 import { EmptyState } from '../../components/empty-state';
 import { LoadingState } from '../../components/loading-state';

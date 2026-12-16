@@ -1,5 +1,5 @@
-export const APP_NAME = 'Open Product Scout';
-export const APP_ID = 'open-product-scout';
+export const APP_NAME = 'OpenScout';
+export const APP_ID = 'openscout';
 
 /** Currency used when a source does not declare one. */
 export const DEFAULT_CURRENCY = 'USD';

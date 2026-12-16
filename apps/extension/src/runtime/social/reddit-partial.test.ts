@@ -1,4 +1,4 @@
-import { SocialCaptureRecordSchema } from '@product-scout/contracts';
+import { SocialCaptureRecordSchema } from '@openscout/contracts';
 import { describe, expect, it } from 'vitest';
 
 import { loadSocialFixture } from '../../../../../tests/setup/social-fixtures.ts';

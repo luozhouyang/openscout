@@ -1,6 +1,6 @@
-import type { ResearchContext } from '@product-scout/contracts';
-import type { ResearchRunServicePort } from '@product-scout/core';
-import { AppError } from '@product-scout/shared';
+import type { ResearchContext } from '@openscout/contracts';
+import type { ResearchRunServicePort } from '@openscout/core';
+import { AppError } from '@openscout/shared';
 
 /**
  * A run-service facade bound to one agent session.

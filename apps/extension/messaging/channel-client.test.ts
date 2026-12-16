@@ -1,4 +1,4 @@
-import type { MessageEnvelope } from '@product-scout/contracts';
+import type { MessageEnvelope } from '@openscout/contracts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ChannelClient, type ChannelSocketLike, type ChannelTokenStore } from './channel-client.ts';
@@ -83,7 +83,7 @@ function createClient(health: Record<string, unknown> = {}): ChannelClient {
     maxReconnectDelayMs: 1_000,
     tokenStore: store,
     fetchHealth: async () => ({
-      service: 'product-intelligence',
+      service: 'openscout',
       protocolVersion: 1,
       appVersion: '0.1.0',
       auth: 'unpaired',
@@ -385,7 +385,7 @@ describe('ChannelClient', () => {
           throw new Error('ECONNREFUSED');
         }
         return {
-          service: 'product-intelligence',
+          service: 'openscout',
           protocolVersion: 1,
           appVersion: '0.1.0',
           auth: 'unpaired',

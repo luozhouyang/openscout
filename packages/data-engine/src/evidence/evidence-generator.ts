@@ -5,7 +5,7 @@ import type {
   EvidenceSourceType,
   JsonObject,
   NormalizedListing,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 
 import type { AdapterListing } from '../normalization/listing-normalizer.ts';
 

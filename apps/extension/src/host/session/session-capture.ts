@@ -1,6 +1,6 @@
-import { COLLECT_PLATFORMS, type AuthState, type CollectPlatform } from '@product-scout/contracts';
+import { COLLECT_PLATFORMS, type AuthState, type CollectPlatform } from '@openscout/contracts';
 
-import type { ExtractionResult } from '@product-scout/contracts';
+import type { ExtractionResult } from '@openscout/contracts';
 import {
   INTERNAL_MESSAGE_TYPE,
   type InternalResponse,

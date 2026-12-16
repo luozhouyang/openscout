@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
-import { createDatabase, type DatabaseHandle } from '@product-scout/database';
+import { createDatabase, type DatabaseHandle } from '@openscout/database';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { DesktopDatabaseService, resolveMigrationsFolder } from './database-service.ts';
@@ -148,9 +148,9 @@ describe('resolveMigrationsFolder', () => {
     expect(
       resolveMigrationsFolder({
         isPackaged: true,
-        resourcesPath: '/Applications/Product Intelligence.app/Contents/Resources',
+        resourcesPath: '/Applications/OpenScout.app/Contents/Resources',
       }),
-    ).toBe('/Applications/Product Intelligence.app/Contents/Resources/drizzle');
+    ).toBe('/Applications/OpenScout.app/Contents/Resources/drizzle');
   });
 
   it('resolves the real database package migrations in development', () => {

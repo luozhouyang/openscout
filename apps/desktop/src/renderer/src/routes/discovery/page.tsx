@@ -1,4 +1,4 @@
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@product-scout/ui/components/tabs';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@openscout/ui/components/tabs';
 import { useEffect, useState } from 'react';
 
 import { PageHeader } from '../../components/page-header';

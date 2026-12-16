@@ -1,4 +1,4 @@
-import type { ProductEntryStrategy } from '@product-scout/contracts';
+import type { ProductEntryStrategy } from '@openscout/contracts';
 import { z } from 'zod';
 
 import type { EntryContentDraft, McpServices } from '../services.ts';

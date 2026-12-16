@@ -1,6 +1,6 @@
-import type { Evidence, ListingObservation } from '@product-scout/contracts';
-import type { ListingRecord } from '@product-scout/database';
-import { AppError } from '@product-scout/shared';
+import type { Evidence, ListingObservation } from '@openscout/contracts';
+import type { ListingRecord } from '@openscout/database';
+import { AppError } from '@openscout/shared';
 import { describe, expect, it } from 'vitest';
 
 import { ListingTrendService } from './listing-trend-service.ts';

@@ -1,5 +1,5 @@
-import type { KeywordSummary } from '@product-scout/contracts';
-import { Button } from '@product-scout/ui/components/button';
+import type { KeywordSummary } from '@openscout/contracts';
+import { Button } from '@openscout/ui/components/button';
 import {
   Table,
   TableBody,
@@ -7,7 +7,7 @@ import {
   TableHead,
   TableHeader,
   TableRow,
-} from '@product-scout/ui/components/table';
+} from '@openscout/ui/components/table';
 
 import { useT } from '../../i18n';
 import { MISSING_VALUE } from '../products/format';

@@ -5,8 +5,8 @@ import type {
   SupplierQuote,
   SupplierQuoteUpsert,
   SupplierUpsert,
-} from '@product-scout/contracts';
-import { AppError, newId } from '@product-scout/shared';
+} from '@openscout/contracts';
+import { AppError, newId } from '@openscout/shared';
 
 /**
  * `sourcing.*` IPC handlers.

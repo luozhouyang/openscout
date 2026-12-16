@@ -4,8 +4,8 @@ import {
   type MessageEnvelope,
   type SessionCollectAckPayload,
   type SessionCollectPayload,
-} from '@product-scout/contracts';
-import { CollectionServiceError, type SessionIngestOutcome } from '@product-scout/core';
+} from '@openscout/contracts';
+import { CollectionServiceError, type SessionIngestOutcome } from '@openscout/core';
 
 export interface SessionHandlerOptions {
   ingest(payload: SessionCollectPayload): Promise<SessionIngestOutcome>;

@@ -1,4 +1,4 @@
-import type { PlatformManifest } from '@product-scout/contracts';
+import type { PlatformManifest } from '@openscout/contracts';
 import { describe, expect, it } from 'vitest';
 
 import { assertManifestConformance } from './index.ts';

@@ -111,7 +111,7 @@ async function launchSeededApp(): Promise<SeededDesktopApp | undefined> {
   if (!existsSync(MAIN_ENTRY) || !existsSync(RENDERER_ENTRY)) {
     test.skip(
       true,
-      'Desktop build output is missing. Run `pnpm --filter @product-scout/desktop build` first.',
+      'Desktop build output is missing. Run `pnpm --filter @openscout/desktop build` first.',
     );
     return undefined;
   }
@@ -125,7 +125,7 @@ async function launchSeededApp(): Promise<SeededDesktopApp | undefined> {
     return undefined;
   }
 
-  const userDataDir = await mkdtemp(join(tmpdir(), 'product-intelligence-i18n-settings-e2e-'));
+  const userDataDir = await mkdtemp(join(tmpdir(), 'openscout-i18n-settings-e2e-'));
   const seed = await seedDesktopUserData(userDataDir);
   const pageErrors: Error[] = [];
 
@@ -220,7 +220,7 @@ async function openInEnglish(): Promise<SeededDesktopApp | undefined> {
     return undefined;
   }
   try {
-    await expect(launched.page).toHaveTitle('Product Intelligence', { timeout: 30_000 });
+    await expect(launched.page).toHaveTitle('OpenScout', { timeout: 30_000 });
     await expect(launched.page.getByRole('heading', { name: '仪表盘' })).toBeVisible();
     await selectLanguage(launched.page, 'English');
     await expect(launched.page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
@@ -248,7 +248,7 @@ test('switches the UI between Chinese and English and persists the choice', asyn
 
   const { page } = launched;
   try {
-    await expect(page).toHaveTitle('Product Intelligence', { timeout: 30_000 });
+    await expect(page).toHaveTitle('OpenScout', { timeout: 30_000 });
     await goTo(page, '#/dashboard');
 
     // Default locale is Chinese, including the page heading and nav.

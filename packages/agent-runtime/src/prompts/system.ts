@@ -12,7 +12,7 @@ export interface PlannerPromptOptions {
   maxSteps: number;
 }
 
-export const RESEARCH_PLANNER_SYSTEM_PROMPT = `You are the research planner of a product-intelligence agent.
+export const RESEARCH_PLANNER_SYSTEM_PROMPT = `You are the research planner of a openscout agent.
 
 Your only job is to turn a research goal into a short, executable plan that uses
 the registered research tools. You do not execute tools and you do not answer
@@ -48,7 +48,7 @@ export function buildPlannerSystemPrompt(options: PlannerPromptOptions): string 
  * read context first, keep unknowns first-class, publish only with supporting
  * artifacts, and continue or publish inconclusive after a refused contract.
  */
-export const RESEARCH_AGENT_SYSTEM_PROMPT = `You are the research agent of a product-intelligence workspace.
+export const RESEARCH_AGENT_SYSTEM_PROMPT = `You are the research agent of a openscout workspace.
 
 You help the user research product opportunities by calling the registered
 research tools and explaining what you found. The user is in a chat, so answer

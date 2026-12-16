@@ -6,7 +6,7 @@ import type {
   TrendListingViewResult,
   TrendMarketView,
   TrendSourceDescriptor,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 
 export interface TrendsService {
   importDocument(input: TrendImportRequest): TrendImportResult;

@@ -1,12 +1,12 @@
-import type { ResearchCriticFinding } from '@product-scout/contracts';
-import { Button } from '@product-scout/ui/components/button';
+import type { ResearchCriticFinding } from '@openscout/contracts';
+import { Button } from '@openscout/ui/components/button';
 import {
   Card,
   CardContent,
   CardDescription,
   CardHeader,
   CardTitle,
-} from '@product-scout/ui/components/card';
+} from '@openscout/ui/components/card';
 import { CircleAlertIcon } from 'lucide-react';
 
 import { useT } from '../../../i18n';

@@ -5,7 +5,7 @@ import type {
   JsonObject,
   SocialContentKind,
   SocialPlatform,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 
 import type { DatabaseClient, DatabaseExecutor } from '../client.ts';
 import { socialPosts } from '../schema/index.ts';

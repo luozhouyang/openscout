@@ -1,4 +1,4 @@
-import type { PlatformManifest } from '@product-scout/contracts';
+import type { PlatformManifest } from '@openscout/contracts';
 import { etsySelectors } from './selectors.ts';
 
 export const ETSY_READINESS = {

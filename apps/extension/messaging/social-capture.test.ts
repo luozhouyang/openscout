@@ -4,7 +4,7 @@ import {
   SocialCaptureBatchPayloadSchema,
   type SocialCaptureComment,
   type SocialCaptureRecord,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 import { describe, expect, it } from 'vitest';
 
 import {

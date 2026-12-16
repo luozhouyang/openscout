@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 
 import { and, asc, eq, isNull, or, sql } from 'drizzle-orm';
 
-import type { ProductMatch } from '@product-scout/contracts';
+import type { ProductMatch } from '@openscout/contracts';
 
 import type { DatabaseClient } from '../client.ts';
 import { productMatches } from '../schema/index.ts';

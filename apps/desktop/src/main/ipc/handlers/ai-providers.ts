@@ -5,8 +5,8 @@ import {
   type AiProviderUpsert,
   type AiTestProviderInput,
   type AiTestProviderResult,
-} from '@product-scout/contracts';
-import { AppError, newId } from '@product-scout/shared';
+} from '@openscout/contracts';
+import { AppError, newId } from '@openscout/shared';
 
 /**
  * `ai.listProviders` / `ai.saveProvider` / `ai.testProvider` IPC handlers.

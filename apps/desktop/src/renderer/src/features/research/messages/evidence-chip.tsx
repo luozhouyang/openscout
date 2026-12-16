@@ -1,4 +1,4 @@
-import type { Evidence } from '@product-scout/contracts';
+import type { Evidence } from '@openscout/contracts';
 import { useState } from 'react';
 
 import { useT } from '../../../i18n';

@@ -1,4 +1,4 @@
-import type { Evidence } from '@product-scout/contracts';
+import type { Evidence } from '@openscout/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
 import { createEvidenceIpcHandlers } from './evidence';

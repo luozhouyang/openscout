@@ -149,7 +149,7 @@ describe('createLogger', () => {
   it('writes ISO timestamps, no pid base and child logger fields', () => {
     const destination = memoryDestination();
     const logger = createLogger({
-      logsDir: '/tmp/product-intelligence-test',
+      logsDir: '/tmp/openscout-test',
       level: 'debug',
       destination,
     });
@@ -186,7 +186,7 @@ describe('createLogger', () => {
   it('sanitizes logged errors and applies a module child logger', () => {
     const destination = memoryDestination();
     const logger = createLogger({
-      logsDir: '/tmp/product-intelligence-test',
+      logsDir: '/tmp/openscout-test',
       level: 'debug',
       module: 'collection',
       destination,
@@ -211,7 +211,7 @@ describe('createLogger', () => {
   it('redacts plain-string messages and interpolation arguments', () => {
     const destination = memoryDestination();
     const logger = createLogger({
-      logsDir: '/tmp/product-intelligence-test',
+      logsDir: '/tmp/openscout-test',
       level: 'debug',
       destination,
     });
@@ -232,7 +232,7 @@ describe('createLogger', () => {
   it('redacts top-level pino bindings as well as child fields', () => {
     const destination = memoryDestination();
     const logger = createLogger({
-      logsDir: '/tmp/product-intelligence-test',
+      logsDir: '/tmp/openscout-test',
       level: 'debug',
       destination,
     });

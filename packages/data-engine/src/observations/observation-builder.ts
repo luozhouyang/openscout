@@ -4,7 +4,7 @@ import type {
   ListingObservation,
   NormalizedListing,
   SellerObservation,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 
 /**
  * Append-only observation builders (Spec §8).

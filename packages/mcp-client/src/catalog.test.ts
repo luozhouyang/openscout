@@ -1,4 +1,4 @@
-import type { McpServerConfig } from '@product-scout/contracts';
+import type { McpServerConfig } from '@openscout/contracts';
 import { tool } from 'ai';
 import type { ToolSet } from 'ai';
 import { describe, expect, it, vi } from 'vitest';

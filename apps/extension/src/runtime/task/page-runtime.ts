@@ -1,5 +1,5 @@
-import type { AuthState } from '@product-scout/contracts';
-import { AppError, type AppErrorCode } from '@product-scout/shared';
+import type { AuthState } from '@openscout/contracts';
+import { AppError, type AppErrorCode } from '@openscout/shared';
 
 import type { ExtractPageInput, ExtractPageResult } from './dispatcher.ts';
 

@@ -1,4 +1,4 @@
-import { AppError } from '@product-scout/shared';
+import { AppError } from '@openscout/shared';
 import type { z } from 'zod';
 
 /** Default per-call budget, matching the agent runtime (§13.3). */

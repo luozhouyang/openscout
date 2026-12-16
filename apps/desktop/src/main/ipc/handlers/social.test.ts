@@ -3,8 +3,8 @@ import {
   type JsonValue,
   type SocialCaptureRunSummary,
   type SocialStartCaptureInput,
-} from '@product-scout/contracts';
-import type { SocialCommentRecord, SocialIngestRunRecord } from '@product-scout/database';
+} from '@openscout/contracts';
+import type { SocialCommentRecord, SocialIngestRunRecord } from '@openscout/database';
 import { describe, expect, it, vi } from 'vitest';
 
 import {

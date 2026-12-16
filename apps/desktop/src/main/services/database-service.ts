@@ -2,13 +2,9 @@ import { existsSync } from 'node:fs';
 import { mkdir, realpath, rename, rm, stat } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 
-import type {
-  DatabaseBackupInput,
-  DatabaseBackupResult,
-  DatabaseInfo,
-} from '@product-scout/contracts';
-import { backupDatabase, type DatabaseHandle } from '@product-scout/database';
-import { AppError } from '@product-scout/shared';
+import type { DatabaseBackupInput, DatabaseBackupResult, DatabaseInfo } from '@openscout/contracts';
+import { backupDatabase, type DatabaseHandle } from '@openscout/database';
+import { AppError } from '@openscout/shared';
 
 /**
  * Local SQLite diagnostics and backups (Spec §16.1/§16.3).

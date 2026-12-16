@@ -4,11 +4,11 @@ import type {
   ProductListInput,
   ProductStatus,
   ProductSummary,
-} from '@product-scout/contracts';
-import { Alert, AlertDescription, AlertTitle } from '@product-scout/ui/components/alert';
-import { Badge } from '@product-scout/ui/components/badge';
-import { Button, buttonVariants } from '@product-scout/ui/components/button';
-import { Tabs, TabsList, TabsTrigger } from '@product-scout/ui/components/tabs';
+} from '@openscout/contracts';
+import { Alert, AlertDescription, AlertTitle } from '@openscout/ui/components/alert';
+import { Badge } from '@openscout/ui/components/badge';
+import { Button, buttonVariants } from '@openscout/ui/components/button';
+import { Tabs, TabsList, TabsTrigger } from '@openscout/ui/components/tabs';
 import {
   Archive,
   ChevronLeft,

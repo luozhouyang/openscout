@@ -1,4 +1,4 @@
-import type { CollectResultPayload } from '@product-scout/contracts';
+import type { CollectResultPayload } from '@openscout/contracts';
 import { ConnectorRegistry } from './platforms/connector-types.ts';
 import { afterEach, describe, expect, it } from 'vitest';
 

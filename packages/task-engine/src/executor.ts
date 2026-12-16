@@ -1,4 +1,4 @@
-import { AppError, isAppError } from '@product-scout/shared';
+import { AppError, isAppError } from '@openscout/shared';
 import pRetry from 'p-retry';
 
 import { transition } from './state-machine.ts';

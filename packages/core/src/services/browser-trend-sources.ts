@@ -1,4 +1,4 @@
-import type { TrendSourceDescriptor } from '@product-scout/contracts';
+import type { TrendSourceDescriptor } from '@openscout/contracts';
 
 const SUPPORTED: Record<string, string> = {
   amazon: 'Amazon (browser capture)',

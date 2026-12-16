@@ -17,14 +17,14 @@ import {
   type SocialCaptureSessionRequest,
   type SocialCaptureStatus,
   type SocialPlatform,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 import type {
   SocialCaptureService,
   StartSocialCaptureSessionInput,
   StartSocialCaptureTaskInput,
-} from '@product-scout/core';
-import type { SocialIngestRunRecord } from '@product-scout/database';
-import { AppError } from '@product-scout/shared';
+} from '@openscout/core';
+import type { SocialIngestRunRecord } from '@openscout/database';
+import { AppError } from '@openscout/shared';
 
 /** How often the idle-session sweep runs unless a caller overrides it. */
 export const SOCIAL_CAPTURE_SWEEP_INTERVAL_MS = 5 * 60 * 1000;

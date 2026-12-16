@@ -2,8 +2,8 @@ import {
   McpServerConfigSchema,
   type McpServerConfig,
   type McpServerUpsert,
-} from '@product-scout/contracts';
-import { secretKeyFor } from '@product-scout/mcp-client';
+} from '@openscout/contracts';
+import { secretKeyFor } from '@openscout/mcp-client';
 import { describe, expect, it, vi } from 'vitest';
 
 import {

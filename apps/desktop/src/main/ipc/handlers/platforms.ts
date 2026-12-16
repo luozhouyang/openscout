@@ -1,5 +1,5 @@
-import type { Platform } from '@product-scout/contracts';
-import { AppError } from '@product-scout/shared';
+import type { Platform } from '@openscout/contracts';
+import { AppError } from '@openscout/shared';
 
 /** Platform catalogue backed by the `platforms` table. */
 export interface PlatformsService {

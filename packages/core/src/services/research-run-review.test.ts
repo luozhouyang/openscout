@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { ResearchArtifact, ResearchCoverage } from '@product-scout/contracts';
+import type { ResearchArtifact, ResearchCoverage } from '@openscout/contracts';
 
 import { buildPublishFindings, checkPublishable, reviewRun } from './research-run-review.ts';
 

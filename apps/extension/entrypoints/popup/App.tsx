@@ -1,9 +1,9 @@
-import { DESKTOP_LAUNCH_URL, type SocialCaptureSessionRequest } from '@product-scout/contracts';
+import { DESKTOP_LAUNCH_URL, type SocialCaptureSessionRequest } from '@openscout/contracts';
 import { useEffect, useState } from 'react';
 import { browser } from 'wxt/browser';
 
-import { Badge } from '@product-scout/ui/components/badge';
-import { Button } from '@product-scout/ui/components/button';
+import { Badge } from '@openscout/ui/components/badge';
+import { Button } from '@openscout/ui/components/button';
 import {
   Card,
   CardContent,
@@ -11,9 +11,9 @@ import {
   CardFooter,
   CardHeader,
   CardTitle,
-} from '@product-scout/ui/components/card';
-import { Progress } from '@product-scout/ui/components/progress';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@product-scout/ui/components/tabs';
+} from '@openscout/ui/components/card';
+import { Progress } from '@openscout/ui/components/progress';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@openscout/ui/components/tabs';
 
 import {
   isPlatformProbeResponse,

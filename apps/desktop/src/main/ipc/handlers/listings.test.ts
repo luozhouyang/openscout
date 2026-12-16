@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import type { ListingRecord } from '@product-scout/database';
+import type { ListingRecord } from '@openscout/database';
 
 import {
   createListingsIpcHandlers,

@@ -1,13 +1,13 @@
-import type { Platform, ProductKeywordFacet } from '@product-scout/contracts';
-import { Button } from '@product-scout/ui/components/button';
-import { Input } from '@product-scout/ui/components/input';
+import type { Platform, ProductKeywordFacet } from '@openscout/contracts';
+import { Button } from '@openscout/ui/components/button';
+import { Input } from '@openscout/ui/components/input';
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@product-scout/ui/components/select';
+} from '@openscout/ui/components/select';
 import { Search, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 

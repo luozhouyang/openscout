@@ -5,7 +5,7 @@ import { defineConfig } from 'vite-plus';
 export default defineConfig({
   resolve: {
     alias: {
-      '@product-scout/ui': fileURLToPath(new URL('./src', import.meta.url)),
+      '@openscout/ui': fileURLToPath(new URL('./src', import.meta.url)),
     },
   },
   test: {

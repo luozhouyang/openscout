@@ -1,4 +1,4 @@
-import type { ResearchArtifact, ResearchContext } from '@product-scout/contracts';
+import type { ResearchArtifact, ResearchContext } from '@openscout/contracts';
 import { describe, expect, it } from 'vitest';
 
 import { buildReportDocument } from './research-run-service.ts';

@@ -7,8 +7,8 @@ import {
   AiProviderUpsertSchema,
   type AiProvider,
   type AiProviderUpsert,
-} from '@product-scout/contracts';
-import { AppError } from '@product-scout/shared';
+} from '@openscout/contracts';
+import { AppError } from '@openscout/shared';
 
 /**
  * Persisted AI provider metadata (architecture §17.4).

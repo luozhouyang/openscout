@@ -1,4 +1,4 @@
-import type { SocialCaptureTask } from '@product-scout/contracts';
+import type { SocialCaptureTask } from '@openscout/contracts';
 import { describe, expect, it } from 'vitest';
 
 import type { TaskRecord } from '../../runtime/task/model.ts';

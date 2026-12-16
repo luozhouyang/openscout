@@ -1,4 +1,4 @@
-import type { AgentSession } from '@product-scout/contracts';
+import type { AgentSession } from '@openscout/contracts';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { saveChatPreferences } from '../features/agent/chat-preferences';

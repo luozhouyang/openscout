@@ -66,7 +66,7 @@ test('collects the real Etsy shop profile through the content script', async () 
   if (!existsSync(path.join(EXTENSION_DIR, 'manifest.json'))) {
     test.skip(
       true,
-      'Extension build is missing. Run `pnpm --filter @product-scout/extension build` first.',
+      'Extension build is missing. Run `pnpm --filter @openscout/extension build` first.',
     );
     return;
   }

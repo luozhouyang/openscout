@@ -8,8 +8,8 @@ import {
   type SocialCaptureComment,
   type SocialCaptureRecord,
   type SocialPlatform,
-} from '@product-scout/contracts';
-import { newId } from '@product-scout/shared';
+} from '@openscout/contracts';
+import { newId } from '@openscout/shared';
 
 /** Storage adapter key for one pending capture, stable across platforms. */
 export function socialCaptureKey(

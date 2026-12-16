@@ -1,4 +1,4 @@
-import type { TrackingService } from '@product-scout/core';
+import type { TrackingService } from '@openscout/core';
 
 export interface TrackingSchedulerDeps {
   tracking: Pick<TrackingService, 'listDueProductIds' | 'markWaitingForBrowser' | 'refresh'>;

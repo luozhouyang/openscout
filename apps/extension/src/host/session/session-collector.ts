@@ -1,4 +1,4 @@
-import type { ExtractionResult } from '@product-scout/contracts';
+import type { ExtractionResult } from '@openscout/contracts';
 
 export interface SessionCollectorOptions<T> {
   document: Document;

@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, type SQL } from 'drizzle-orm';
 
-import type { JsonObject, JsonValue, SocialAccessMethod } from '@product-scout/contracts';
+import type { JsonObject, JsonValue, SocialAccessMethod } from '@openscout/contracts';
 
 import type { DatabaseClient } from '../client.ts';
 import { socialIngestRuns } from '../schema/index.ts';

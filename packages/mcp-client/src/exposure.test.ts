@@ -1,4 +1,4 @@
-import type { McpServerConfig } from '@product-scout/contracts';
+import type { McpServerConfig } from '@openscout/contracts';
 import { describe, expect, it } from 'vitest';
 
 import { GLOBAL_EXTERNAL_TOOL_BUDGET, planExposure } from './exposure.ts';

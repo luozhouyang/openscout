@@ -1,4 +1,4 @@
-import type { AuthState, CollectAction } from '@product-scout/contracts';
+import type { AuthState, CollectAction } from '@openscout/contracts';
 
 /** Command asking the content script to extract the current page. */
 export const COLLECT_MESSAGE_TYPE = 'pi.collect';

@@ -16,7 +16,7 @@ import type { AiModelConfig } from './provider-config.ts';
 export const OPENCODE_DEFAULT_BASE_URL = 'https://opencode.ai/inference/go/openai/v1';
 
 /** Client identity the gateway expects instead of a generic SDK name. */
-export const OPENCODE_DEFAULT_USER_AGENT = 'open-product-scout';
+export const OPENCODE_DEFAULT_USER_AGENT = 'openscout';
 
 function requireValue(value: string | undefined, field: string): string {
   if (value === undefined || value.trim().length === 0) {

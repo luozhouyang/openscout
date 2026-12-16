@@ -11,7 +11,7 @@ import {
   type NormalizedReview,
   type SellerDetail,
   type ExtractionResult,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 import { JSDOM } from 'jsdom';
 import { describe, expect, it } from 'vitest';
 import {

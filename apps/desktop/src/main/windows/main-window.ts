@@ -12,7 +12,7 @@ export function createMainWindow(): BrowserWindow {
     minWidth: 1100,
     minHeight: 720,
     show: false,
-    title: 'Product Intelligence',
+    title: 'OpenScout',
     webPreferences: {
       preload: join(__dirname, '../preload/index.cjs'),
       contextIsolation: true,

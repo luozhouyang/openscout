@@ -1,4 +1,4 @@
-import { AppError } from '@product-scout/shared';
+import { AppError } from '@openscout/shared';
 
 /**
  * Maps a transport/tool failure to a stable `AppError` code (spec §5.7).

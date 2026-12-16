@@ -2,7 +2,7 @@ import type {
   ProfitCalculationInput,
   ProfitScenario,
   ProfitSimulationInput,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
 import {

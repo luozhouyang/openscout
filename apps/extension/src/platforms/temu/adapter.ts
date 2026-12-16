@@ -1,4 +1,4 @@
-import type { PlatformAdapter } from '@product-scout/contracts';
+import type { PlatformAdapter } from '@openscout/contracts';
 export * from './page.ts';
 export { TEMU_MANIFEST } from './manifest.ts';
 import { TEMU_MANIFEST } from './manifest.ts';

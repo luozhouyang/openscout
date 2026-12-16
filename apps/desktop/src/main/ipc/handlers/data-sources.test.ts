@@ -1,4 +1,4 @@
-import type { DataSource } from '@product-scout/contracts';
+import type { DataSource } from '@openscout/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
 import {

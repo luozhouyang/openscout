@@ -1,4 +1,4 @@
-import type { MarketOverview as MarketOverviewData } from '@product-scout/contracts';
+import type { MarketOverview as MarketOverviewData } from '@openscout/contracts';
 import { render, screen } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { describe, expect, it } from 'vitest';

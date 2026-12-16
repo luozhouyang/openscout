@@ -1,5 +1,5 @@
-import type { DataSource, DataSourceUpsert, JsonObject } from '@product-scout/contracts';
-import { AppError, newId } from '@product-scout/shared';
+import type { DataSource, DataSourceUpsert, JsonObject } from '@openscout/contracts';
+import { AppError, newId } from '@openscout/shared';
 
 /**
  * `dataSources.list` / `dataSources.save` / `dataSources.delete` IPC handlers.

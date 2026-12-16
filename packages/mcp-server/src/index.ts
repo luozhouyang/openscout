@@ -1,5 +1,5 @@
 /**
- * MCP server package for product-intelligence research (§13.1, §13.3).
+ * MCP server package for openscout research (§13.1, §13.3).
  *
  * The package exposes one source of truth — `ToolRegistry` — plus two adapters:
  * an in-process AI SDK client used by the desktop agent, and a stdio MCP server

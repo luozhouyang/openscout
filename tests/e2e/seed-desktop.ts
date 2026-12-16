@@ -13,8 +13,8 @@ import {
   RESEARCH_COLLECTION_KIND,
   TaskRepository,
   type DatabaseHandle,
-} from '@product-scout/database';
-import { calculateProfit } from '@product-scout/profit-engine';
+} from '@openscout/database';
+import { calculateProfit } from '@openscout/profit-engine';
 
 import { TEST_MIGRATIONS_FOLDER } from '../fixtures/database/seed.ts';
 
@@ -82,7 +82,7 @@ export interface SeedDesktopIds {
 export interface SeedDesktopResult {
   /** Absolute user-data directory, ready for `PI_USER_DATA_DIR`. */
   userDataDir: string;
-  /** Absolute `<userDataDir>/database/product-intelligence.sqlite`. */
+  /** Absolute `<userDataDir>/database/openscout.sqlite`. */
   databasePath: string;
   /** Absolute `<userDataDir>/files/reports/report-e2e.md`. */
   reportPath: string;
@@ -615,7 +615,7 @@ export async function seedDesktopUserData(userDataDir: string): Promise<SeedDesk
   const absoluteUserDataDir = resolve(userDataDir);
   const databaseDir = join(absoluteUserDataDir, 'database');
   const reportsDir = join(absoluteUserDataDir, 'files', 'reports');
-  const databasePath = join(databaseDir, 'product-intelligence.sqlite');
+  const databasePath = join(databaseDir, 'openscout.sqlite');
   const reportPath = join(reportsDir, `${SEED_DESKTOP_IDS.report}.md`);
 
   await mkdir(databaseDir, { recursive: true });

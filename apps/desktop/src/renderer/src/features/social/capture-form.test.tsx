@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest';
 
-import type { SocialCaptureRunSummary } from '@product-scout/contracts';
+import type { SocialCaptureRunSummary } from '@openscout/contracts';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { act } from 'react';

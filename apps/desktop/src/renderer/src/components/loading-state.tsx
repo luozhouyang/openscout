@@ -1,5 +1,5 @@
-import { Skeleton } from '@product-scout/ui/components/skeleton';
-import { cn } from '@product-scout/ui/lib/utils';
+import { Skeleton } from '@openscout/ui/components/skeleton';
+import { cn } from '@openscout/ui/lib/utils';
 
 interface LoadingStateProps {
   /** Screen-reader label; the visible skeleton is decorative. */

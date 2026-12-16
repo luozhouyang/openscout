@@ -1,6 +1,6 @@
-import type { AgentSessionStatus, ResearchRunStatus } from '@product-scout/contracts';
-import { Badge } from '@product-scout/ui/components/badge';
-import { Button } from '@product-scout/ui/components/button';
+import type { AgentSessionStatus, ResearchRunStatus } from '@openscout/contracts';
+import { Badge } from '@openscout/ui/components/badge';
+import { Button } from '@openscout/ui/components/button';
 import { Square } from 'lucide-react';
 import { useEffect, useState } from 'react';
 

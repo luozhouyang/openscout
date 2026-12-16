@@ -1,11 +1,11 @@
-import { createCoreContainer, type SocialCaptureTransport } from '@product-scout/core';
+import { createCoreContainer, type SocialCaptureTransport } from '@openscout/core';
 import type {
   SocialCaptureBatchPayload,
   SocialCaptureComment,
   SocialCaptureRecord,
   SocialCaptureTask,
   SocialPlatform,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createTestDatabase } from '../fixtures/database/seed.ts';

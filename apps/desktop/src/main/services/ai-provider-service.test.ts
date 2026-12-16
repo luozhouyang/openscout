@@ -1,4 +1,4 @@
-import type { AiProvider } from '@product-scout/contracts';
+import type { AiProvider } from '@openscout/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AiProviderService, type AiModelConfig } from './ai-provider-service.ts';
@@ -365,7 +365,7 @@ describe('AiProviderService', () => {
 
     await expect(service.resolveDefault('conversation-1')).resolves.toMatchObject({
       sessionId: 'conversation-1',
-      userAgent: 'open-product-scout',
+      userAgent: 'openscout',
     });
     await expect(service.resolveDefault('conversation-2')).resolves.toMatchObject({
       sessionId: 'conversation-2',

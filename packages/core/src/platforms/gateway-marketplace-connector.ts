@@ -10,8 +10,8 @@ import {
   type NormalizedListing,
   type NormalizedReview,
   type SellerDetail,
-} from '@product-scout/contracts';
-import type { PlatformManifest } from '@product-scout/contracts';
+} from '@openscout/contracts';
+import type { PlatformManifest } from '@openscout/contracts';
 
 import type {
   ConnectorError,

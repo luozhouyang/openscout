@@ -11,7 +11,7 @@ import {
   type SocialPost,
   type SocialSignal,
   type SocialSignalSubjectType,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 import {
   EvidenceRepository,
   SocialAuthorRepository,
@@ -30,13 +30,13 @@ import {
   type UpsertSocialCommentInput,
   type UpsertSocialPostInput,
   type UpsertSocialPostListingInput,
-} from '@product-scout/database';
+} from '@openscout/database';
 import {
   computeCommentSignals,
   computeSocialSignals,
   type SocialMetricSnapshot,
-} from '@product-scout/intelligence';
-import { AppError } from '@product-scout/shared';
+} from '@openscout/intelligence';
+import { AppError } from '@openscout/shared';
 
 import type {
   SocialProductLinkCandidate,

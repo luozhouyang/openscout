@@ -1,4 +1,4 @@
-import { AppError } from '@product-scout/shared';
+import { AppError } from '@openscout/shared';
 
 import { PLATFORM_MANIFESTS } from '../../platforms/platform-manifest.ts';
 import type { TaskRecord } from '../../host/storage/db.ts';

@@ -4,7 +4,7 @@ import type {
   SocialCaptureRunStatus,
   SocialCaptureRunSummary,
   TaskStatus,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 
 export type CollectionKind = 'marketplace' | 'social';
 export type UnifiedStatus = TaskStatus | SocialCaptureRunStatus;

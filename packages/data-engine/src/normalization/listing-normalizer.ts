@@ -5,8 +5,8 @@ import type {
   JsonObject,
   KeywordSerpResultType,
   NormalizedListing,
-} from '@product-scout/contracts';
-import { canonicalizeUrl } from '@product-scout/shared';
+} from '@openscout/contracts';
+import { canonicalizeUrl } from '@openscout/shared';
 
 import { parsePrice } from './price-parser.ts';
 

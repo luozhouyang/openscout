@@ -1,5 +1,5 @@
-import { Badge } from '@product-scout/ui/components/badge';
-import { Button } from '@product-scout/ui/components/button';
+import { Badge } from '@openscout/ui/components/badge';
+import { Button } from '@openscout/ui/components/button';
 import { CircleAlert } from 'lucide-react';
 import { useState } from 'react';
 

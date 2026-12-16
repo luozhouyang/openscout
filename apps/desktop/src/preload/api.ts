@@ -9,7 +9,7 @@ import type {
   IpcInput,
   IpcOutput,
   RespondPairingInput,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 
 /** Browser-side shape of Electron's `ipcRenderer`; injected for testability. */
 export interface IpcRendererLike {
@@ -18,7 +18,7 @@ export interface IpcRendererLike {
   removeListener(channel: string, listener: (event: unknown, ...args: unknown[]) => void): unknown;
 }
 
-export interface ProductIntelligenceApi {
+export interface OpenScoutApi {
   invoke<K extends IpcChannel>(channel: K, input: IpcInput<K>): Promise<IpcOutput<K>>;
   on<K extends IpcEventChannel>(
     event: K,
@@ -82,7 +82,7 @@ export interface ProductIntelligenceApi {
  * The only surface exposed to the renderer. No `ipcRenderer`, `require` or
  * `process` object escapes this closure.
  */
-export function createApi(ipcRenderer: IpcRendererLike): ProductIntelligenceApi {
+export function createApi(ipcRenderer: IpcRendererLike): OpenScoutApi {
   // Do not decode IPC errors here. Electron preserves only `message`, and a
   // class created in the preload world loses its identity across the context
   // bridge. The renderer decodes the marked message exactly once.

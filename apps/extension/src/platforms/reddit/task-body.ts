@@ -6,7 +6,7 @@ import {
   type PlatformOperation,
   type PlatformRequest,
   type PlatformResult,
-} from '@product-scout/contracts';
+} from '@openscout/contracts';
 
 import { REDDIT_MANIFEST } from './manifest.ts';
 import { createRedditAdapter } from './page.ts';

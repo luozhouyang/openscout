@@ -2,20 +2,16 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, open, realpath, rename, unlink } from 'node:fs/promises';
 import { basename, dirname, resolve, sep } from 'node:path';
 
-import type { ReportWriterPort } from '@product-scout/core';
-import {
-  ResearchReportSchema,
-  type ReportFormat,
-  type ResearchReport,
-} from '@product-scout/contracts';
+import type { ReportWriterPort } from '@openscout/core';
+import { ResearchReportSchema, type ReportFormat, type ResearchReport } from '@openscout/contracts';
 import {
   generateCsvReport,
   generateHtmlReport,
   generateMarkdownReport,
   generateXlsxReport,
   type ReportDocument,
-} from '@product-scout/report-engine';
-import { newId } from '@product-scout/shared';
+} from '@openscout/report-engine';
+import { newId } from '@openscout/shared';
 
 /**
  * Report export service (architecture §15.6, §16.1).

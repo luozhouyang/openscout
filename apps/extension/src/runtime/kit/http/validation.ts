@@ -1,4 +1,4 @@
-import { NonNegativeNumberSchema, ScoreSchema, type JsonValue } from '@product-scout/contracts';
+import { NonNegativeNumberSchema, ScoreSchema, type JsonValue } from '@openscout/contracts';
 
 /**
  * Response-shape helpers. Connectors package does not depend on `zod`
