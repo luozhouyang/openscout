@@ -14,6 +14,7 @@ export const zh: Record<string, string> = {
   'general.closeToTray.label': '关闭时最小化到托盘',
   'general.closeToTray.hint':
     '窗口隐藏到系统托盘，采集和任务继续在后台运行。可从托盘菜单重新打开或退出。',
+  'general.error.loadTitle': '设置加载失败',
   'general.error.title': '设置更新失败',
   'general.error.update': '无法保存该设置。',
   'general.error.retry': '重试',
@@ -327,6 +328,7 @@ export const en: Record<string, string> = {
   'general.closeToTray.label': 'Minimize to tray on close',
   'general.closeToTray.hint':
     'The window hides to the system tray and collection keeps running in the background. Reopen or quit from the tray menu.',
+  'general.error.loadTitle': 'Settings load failed',
   'general.error.title': 'Settings update failed',
   'general.error.update': 'The setting could not be saved.',
   'general.error.retry': 'Retry',

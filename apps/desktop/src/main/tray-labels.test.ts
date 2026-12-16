@@ -20,6 +20,12 @@ describe('trayLabelsFor', () => {
     expect(trayLabelsFor('de-DE').quit).toBe('Quit');
   });
 
+  it('has a hint body in every locale', () => {
+    expect(trayLabelsFor('zh-CN').hintBody.length).toBeGreaterThan(0);
+    expect(trayLabelsFor('en-US').hintBody.length).toBeGreaterThan(0);
+    expect(trayLabelsFor('de-DE').hintBody.length).toBeGreaterThan(0);
+  });
+
   it('keeps the product name in the tooltip for every locale', () => {
     expect(trayLabelsFor('zh-CN').tooltip).toBe('Product Intelligence');
     expect(trayLabelsFor('en-US').tooltip).toBe('Product Intelligence');

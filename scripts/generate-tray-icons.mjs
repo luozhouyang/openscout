@@ -136,14 +136,24 @@ function encodePng(size, pixels) {
   ]);
 }
 
+/** @type {[number, number, number]} */
 const BLACK = [0, 0, 0];
+/** @type {[number, number, number]} */
 const WHITE = [255, 255, 255];
 
 mkdirSync(OUT_DIR, { recursive: true });
+
+/**
+ * macOS gets a template image the system tints itself; Windows and Linux need
+ * an explicit black (light panel) and white (dark panel) glyph.
+ *
+ * @type {Array<[name: string, size: number, colour: [number, number, number]]>}
+ */
 const outputs = [
   ['trayTemplate.png', 16, BLACK],
   ['trayTemplate@2x.png', 32, BLACK],
-  ['tray.png', 32, WHITE],
+  ['tray-light.png', 32, BLACK],
+  ['tray-dark.png', 32, WHITE],
 ];
 
 for (const [name, size, colour] of outputs) {

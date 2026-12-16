@@ -79,6 +79,17 @@ describe('GeneralSettings', () => {
     expect(screen.getByRole('switch', { name: '关闭时最小化到托盘' })).toBeEnabled();
   });
 
+  it('disables the switch and names the load failure when settings cannot be read', () => {
+    mockSettings(undefined, { error: { code: 'INTERNAL', message: 'nope' } });
+    renderSettings();
+
+    expect(screen.getByText('设置加载失败')).toBeInTheDocument();
+    // The ui switch marks its disabled state with `data-disabled`, not `disabled`.
+    expect(screen.getByRole('switch', { name: '关闭时最小化到托盘' })).toHaveAttribute(
+      'data-disabled',
+    );
+  });
+
   it('renders the English copy for the en locale', () => {
     mockSettings({ closeToTray: false });
     renderSettings('en');

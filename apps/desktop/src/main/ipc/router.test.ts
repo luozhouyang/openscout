@@ -456,6 +456,14 @@ describe('createIpcRouter', () => {
     });
   });
 
+  it('reports settings.updateWindow as NOT_IMPLEMENTED without a window settings service', async () => {
+    const router = trustedRouter({});
+
+    await expect(
+      router.invoke('settings.updateWindow', FILE_EVENT, { closeToTray: false }),
+    ).rejects.toMatchObject({ code: 'NOT_IMPLEMENTED' });
+  });
+
   it('forwards agent chat calls and the IPC sender to start', async () => {
     const start = vi.fn(async () => ({ runId: 'r1' }));
     const cancel = vi.fn(async () => ({ cancelled: true }));

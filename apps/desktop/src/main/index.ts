@@ -80,7 +80,7 @@ import { SkillSettingsStore } from './services/skill-settings-store';
 import { ToolsetSettingsStore } from './services/toolset-settings-store';
 import { createDatabaseService, resolveMigrationsFolder } from './services/database-service';
 import { WindowSettingsStore } from './services/window-settings-store';
-import { createAppTray, resolveTrayIconDirectory, showTrayHint } from './tray';
+import { type AppTray, createAppTray, resolveTrayIconDirectory, showTrayHint } from './tray';
 import { attachCloseToTray } from './windows/close-to-tray';
 import { SecretStore } from './services/secret-store';
 import { createMainWindow, getRendererRoot, loadMainWindow } from './windows/main-window';
@@ -169,7 +169,7 @@ let isQuitting = false;
 /** Current preference, mirrored from `window-settings.json`. */
 let closeToTray = true;
 /** Kept referenced for the process lifetime: a collected `Tray` disappears. */
-let appTray: Electron.Tray | undefined;
+let appTray: AppTray | undefined;
 let updateService: UpdateService | undefined;
 let trackingScheduler: TrackingScheduler | undefined;
 /** Set once MCP resources exist so the quit hook can release them. */
@@ -824,7 +824,9 @@ async function bootstrap(): Promise<void> {
   function createTrackedMainWindow(): Electron.BrowserWindow {
     const window = createMainWindow();
     attachCloseToTray(window, {
-      isCloseToTrayEnabled: () => closeToTray,
+      // Without a tray there is no way back to the window, so a failed tray
+      // creation falls through to the normal close path.
+      isCloseToTrayEnabled: () => closeToTray && appTray !== undefined,
       isQuitting: () => isQuitting,
       onHidden: () => {
         void showHintOnce();
@@ -871,7 +873,7 @@ async function bootstrap(): Promise<void> {
   }
 
   function destroyTray(): void {
-    appTray?.destroy();
+    appTray?.dispose();
     appTray = undefined;
   }
 
@@ -894,8 +896,12 @@ async function bootstrap(): Promise<void> {
       if (settings.trayHintShown) {
         return;
       }
+      if (!showTrayHint(revealMainWindow, app.getLocale())) {
+        // Notifications are unsupported here: keep the one chance for a
+        // platform/build that can show it.
+        return;
+      }
       await windowSettingsStore.update({ trayHintShown: true });
-      showTrayHint(revealMainWindow, app.getLocale());
     } catch (error) {
       logger.warn({ err: error }, 'failed to show the tray hint');
     }

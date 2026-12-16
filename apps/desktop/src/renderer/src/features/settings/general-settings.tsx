@@ -38,7 +38,11 @@ export function GeneralSettings() {
   const [pending, setPending] = useState(false);
   const [actionError, setActionError] = useState<string | undefined>(undefined);
 
+  const loadFailed = error !== null && error !== undefined;
   const closeToTray = data?.closeToTray ?? true;
+  // Nothing stored has been read yet (loading or failed), so the switch must
+  // not pretend to show a real preference nor accept a toggle.
+  const switchDisabled = pending || data === undefined || loadFailed;
 
   const setCloseToTray = async (enabled: boolean): Promise<void> => {
     setPending(true);
@@ -63,7 +67,7 @@ export function GeneralSettings() {
       {error !== null && error !== undefined ? (
         <Alert variant="destructive">
           <CircleAlert />
-          <AlertTitle>{t('settings.general.error.title')}</AlertTitle>
+          <AlertTitle>{t('settings.general.error.loadTitle')}</AlertTitle>
           <AlertDescription>
             <p>{error.message}</p>
             <Button
@@ -106,7 +110,7 @@ export function GeneralSettings() {
               <Switch
                 aria-label={t('settings.general.closeToTray.label')}
                 checked={closeToTray}
-                disabled={pending}
+                disabled={switchDisabled}
                 className="mt-0.5"
                 onCheckedChange={(checked) => {
                   void setCloseToTray(checked);
