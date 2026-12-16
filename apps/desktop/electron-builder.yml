@@ -28,6 +28,9 @@ asarUnpack:
 extraResources:
   - from: ../../packages/database/src/migrations
     to: drizzle
+  # Tray glyphs are read from `process.resourcesPath/tray` when packaged.
+  - from: resources/tray
+    to: tray
 mac:
   # `zip` is required for Squirrel.Mac auto-update; electron-updater downloads
   # the zip, never the dmg. Both are published, and latest-mac.yml points at the
