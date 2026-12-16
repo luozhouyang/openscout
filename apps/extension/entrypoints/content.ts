@@ -5,7 +5,7 @@ import { createShadowRootUi } from 'wxt/utils/content-script-ui/shadow-root';
 import { defineContentScript } from 'wxt/utils/define-content-script';
 
 import type { PageType, SearchPagination } from '@product-scout/contracts';
-import { adapterRegistry } from '../adapters/base/registry';
+import { adapterRegistry } from '../src/runtime/page/registry.ts';
 import { CheckpointCache } from '../src/runtime/page/checkpoint-cache.ts';
 import {
   COLLECT_MESSAGE_TYPE,
@@ -14,7 +14,7 @@ import {
 } from '../src/messaging/collect-request.ts';
 import { ScrollCollector } from '../src/runtime/page/scroll-collector.ts';
 import { runAmazonPlatformCollect } from '../src/runtime/page/platform-task.ts';
-import { TASK_DRIVERS } from '../src/platforms/task-drivers.ts';
+import { TASK_DRIVERS } from '../src/platforms/registry.ts';
 import { resolveSearchPaginationAction } from '../src/runtime/page/search-pagination.ts';
 import {
   appErrorFromExtractionFailure,
@@ -54,15 +54,18 @@ import { describeResponseError } from '../src/errors';
 import { sendRuntimeMessageQuietly } from '../src/extension-context';
 import { initActiveLocale, t } from '../src/i18n';
 import { applyStoredTheme } from '../src/theme';
-import { PLATFORM_MATCHES } from '../platform-manifest';
+import { PLATFORM_MATCHES } from '../src/platforms/platform-manifest.ts';
 import {
   buildPlatformStatusReport,
   installPlatformStatusReporting,
   isPlatformStatusCheckMessage,
   type PlatformStatusReportMessage,
-} from '../platforms/reporting';
-import { recordIdentity } from '../execution/page-runtime';
-import { CONTENT_PING_MESSAGE, type ContentPingResponse } from '../execution/tab-manager';
+} from '../src/platforms/reporting.ts';
+import { recordIdentity } from '../src/runtime/task/page-runtime.ts';
+import {
+  CONTENT_PING_MESSAGE,
+  type ContentPingResponse,
+} from '../src/host/execution/tab-manager.ts';
 import {
   mountOverlay,
   type OverlayController,

@@ -8,8 +8,8 @@ import { parseMarketplaceListing, type QuickCaptureRequest } from '@product-scou
 
 import { buildQuickCollectPayload } from '../../apps/extension/quick-add/payload.ts';
 import { QuickAddService } from '../../apps/extension/quick-add/quick-add.ts';
-import type { TaskRecord } from '../../apps/extension/storage/db.ts';
-import type { TaskStore } from '../../apps/extension/storage/task-store.ts';
+import type { TaskRecord } from '../../apps/extension/src/host/storage/db.ts';
+import type { TaskStore } from '../../apps/extension/src/host/storage/task-store.ts';
 
 /**
  * The right-click quick add failed on this exact live listing because the

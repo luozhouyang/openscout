@@ -29,14 +29,14 @@ import {
   platformForUrl,
   type PlatformCatalogEntry,
   type PlatformId,
-} from '../../platforms/catalog';
-import { PLATFORM_STATUS_CHECK_MESSAGE } from '../../platforms/reporting';
+} from '../../src/platforms/catalog.ts';
+import { PLATFORM_STATUS_CHECK_MESSAGE } from '../../src/platforms/reporting.ts';
 import {
   defaultPlatformStatusTable,
   isAwaitingLogin,
   type PlatformStatus,
-} from '../../platforms/status';
-import { ensureSocialHostPermission } from '../../social/permissions';
+} from '../../src/platforms/status.ts';
+import { ensureSocialHostPermission } from '../../src/host/social/permissions.ts';
 import {
   INTERNAL_MESSAGE_TYPE,
   onStateChanged,
@@ -45,8 +45,8 @@ import {
   sendInternalRequest,
   type ExtensionState,
 } from '../../messaging/internal';
-import type { SocialDebugStatusResponse } from '../../social/debug-capture';
-import type { TaskRecord, TaskStatus } from '../../storage/db';
+import type { SocialDebugStatusResponse } from '../../src/host/social/debug-capture.ts';
+import type { TaskRecord, TaskStatus } from '../../src/host/storage/db.ts';
 
 const STATUS_LABEL_KEY: Record<TaskStatus, string> = {
   accepted: 'status.accepted',

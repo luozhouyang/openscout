@@ -9,9 +9,9 @@ import { JSDOM } from 'jsdom';
 import { describe, expect, it } from 'vitest';
 
 import { AmazonAdapter } from './adapter.ts';
-import { AdapterRegistry } from '../../../adapters/base/registry';
-import type { ExtractPageInput } from '../../../execution/dispatcher.ts';
-import { toPageResult } from '../../../execution/page-runtime.ts';
+import { AdapterRegistry } from '../../runtime/page/registry.ts';
+import type { ExtractPageInput } from '../../runtime/task/dispatcher.ts';
+import { toPageResult } from '../../runtime/task/page-runtime.ts';
 import { runExtraction } from '../../runtime/page/extraction-runtime.ts';
 import { probeCurrentPage } from '../../runtime/page/page-probe.ts';
 

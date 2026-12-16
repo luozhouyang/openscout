@@ -2,7 +2,7 @@ import type { AuthState } from '@product-scout/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { ExtractionResult } from '@product-scout/contracts';
-import { adapterRegistry } from '../../../adapters/base/registry';
+import { adapterRegistry } from '../../runtime/page/registry.ts';
 import { detectPage } from '../../../src/runtime/page/page-detector.ts';
 import type { ExtensionState, InternalResponse } from '../../../messaging/internal.ts';
 

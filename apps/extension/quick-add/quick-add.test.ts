@@ -1,8 +1,8 @@
 import { QuickCaptureRequestSchema, type QuickCaptureRequest } from '@product-scout/contracts';
 import { beforeEach, expect, it } from 'vitest';
 
-import type { TaskRecord } from '../storage/db';
-import { TaskStore } from '../storage/task-store';
+import type { TaskRecord } from '../src/host/storage/db.ts';
+import { TaskStore } from '../src/host/storage/task-store.ts';
 import { QuickAddService } from './quick-add.ts';
 
 const NOW = '2026-12-09T00:00:00.000Z';

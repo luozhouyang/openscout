@@ -2,8 +2,8 @@ import tailwindcss from '@tailwindcss/vite';
 import { readFileSync } from 'node:fs';
 import { defineConfig } from 'wxt';
 
-import { PLATFORM_HOST_PERMISSIONS } from './platform-manifest';
-import { SOCIAL_OPTIONAL_HOST_PERMISSIONS } from './social/hosts';
+import { PLATFORM_HOST_PERMISSIONS } from './src/platforms/platform-manifest.ts';
+import { SOCIAL_OPTIONAL_HOST_PERMISSIONS } from './src/runtime/social/hosts.ts';
 
 const extensionKey = (
   JSON.parse(readFileSync(new URL('./extension-key.json', import.meta.url), 'utf8')) as {

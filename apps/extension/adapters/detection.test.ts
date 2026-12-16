@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { detectAmazonPageType } from '../src/platforms/amazon/adapter.ts';
-import { adapterRegistry } from './base/registry';
+import { adapterRegistry } from '../src/runtime/page/registry.ts';
 import { detectEtsyPageType } from '../src/platforms/etsy/adapter.ts';
 import { detectTemuPageType } from '../src/platforms/temu/adapter.ts';
 

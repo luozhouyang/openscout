@@ -12,8 +12,8 @@ import {
   type SocialCaptureStatus,
 } from '@product-scout/contracts';
 
-import { socialBatchEnvelope, socialStatusEnvelope } from '../social/wire.ts';
-import type { ResultRecord, TaskRecord } from '../storage/db';
+import { socialBatchEnvelope, socialStatusEnvelope } from '../src/runtime/social/wire.ts';
+import type { ResultRecord, TaskRecord } from '../src/host/storage/db.ts';
 import type { ChannelClient } from './channel-client';
 
 /**

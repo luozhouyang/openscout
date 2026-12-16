@@ -4,7 +4,7 @@ import { SocialCaptureCommentSchema, SocialCaptureRecordSchema } from '@product-
 import { describe, expect, it } from 'vitest';
 
 import { loadSocialFixture } from '../../../../../tests/setup/social-fixtures.ts';
-import { readEmbeddedSnapshot } from '../../../social/snapshot.ts';
+import { readEmbeddedSnapshot } from '../../runtime/social/snapshot.ts';
 import { createPinterestAdapter } from './page.ts';
 
 const adapter = createPinterestAdapter();

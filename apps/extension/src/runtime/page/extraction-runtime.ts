@@ -2,7 +2,7 @@ import type { CollectAction } from '@product-scout/contracts';
 import { AppError, isAppError, type AppErrorCode } from '@product-scout/shared';
 
 import type { ExtractionResult, PageContext, PlatformAdapter } from '@product-scout/contracts';
-import type { AdapterRegistry } from '../../../adapters/base/registry';
+import type { AdapterRegistry } from './registry.ts';
 import {
   actionForPageType,
   blockForDetection,

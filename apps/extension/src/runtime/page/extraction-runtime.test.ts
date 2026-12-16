@@ -6,7 +6,7 @@ import { JSDOM } from 'jsdom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { PlatformAdapter } from '@product-scout/contracts';
-import { AdapterRegistry } from '../../../adapters/base/registry';
+import { AdapterRegistry } from './registry.ts';
 import { requiredSelectors } from './page-detector.ts';
 import { runExtraction } from './extraction-runtime.ts';
 

@@ -15,7 +15,7 @@ import {
 import { Input } from '@product-scout/ui/components/input';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@product-scout/ui/components/tabs';
 
-import { adapterRegistry } from '../../adapters/base/registry';
+import { adapterRegistry } from '../../src/runtime/page/registry.ts';
 import { describeConnectionError, describeResponseError, describeUiError } from '../../src/errors';
 import { hasMessage, useExtensionI18n, type Translate } from '../../src/i18n';
 import { useThemePreference } from '../../src/theme';
@@ -26,7 +26,11 @@ import {
   sendInternalRequest,
   type ExtensionState,
 } from '../../messaging/internal';
-import type { CollectionSchedule, ScheduleCadence, ScheduleStatus } from '../../schedules/schedule';
+import type {
+  CollectionSchedule,
+  ScheduleCadence,
+  ScheduleStatus,
+} from '../../src/runtime/schedules/schedule.ts';
 
 const CONNECTION_LABEL_KEY: Record<ExtensionState['connection'], string> = {
   connected: 'connection.connected',

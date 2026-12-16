@@ -1,8 +1,8 @@
 import { isAppError, type AppErrorCode } from '@product-scout/shared';
 
 import type { PageBlock, PageType, PlatformAdapter } from '@product-scout/contracts';
-import type { AdapterRegistry } from '../../../adapters/base/registry';
-import { platformForUrl } from '../../../platforms/catalog';
+import type { AdapterRegistry } from './registry.ts';
+import { platformForUrl } from '../../platforms/catalog.ts';
 import { blockForDetection, detectPage } from './page-detector.ts';
 
 /**

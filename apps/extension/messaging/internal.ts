@@ -7,7 +7,7 @@ import {
 } from '@product-scout/contracts';
 import { browser, type Browser } from 'wxt/browser';
 
-import { isPlatformId, type PlatformId } from '../platforms/catalog';
+import { isPlatformId, type PlatformId } from '../src/platforms/catalog.ts';
 import {
   isSocialDebugExportResponse,
   isSocialDebugStatusResponse,
@@ -15,12 +15,12 @@ import {
   SOCIAL_DEBUG_STATUS_REQUEST,
   type SocialDebugExportResult,
   type SocialDebugResponse,
-} from '../social/debug-capture';
-import type { PlatformStatusTable } from '../platforms/status';
-import type { CollectionSchedule } from '../schedules/schedule';
-import type { PacingState } from '../execution/pacing';
+} from '../src/host/social/debug-capture.ts';
+import type { PlatformStatusTable } from '../src/platforms/status.ts';
+import type { CollectionSchedule } from '../src/runtime/schedules/schedule.ts';
+import type { PacingState } from '../src/runtime/task/pacing.ts';
 import type { ConnectionStatus } from './channel-client';
-import type { TaskRecord } from '../storage/db';
+import type { TaskRecord } from '../src/host/storage/db.ts';
 
 /** Message type for requests from popup/options to the background worker. */
 export const INTERNAL_MESSAGE_TYPE = 'pi.internal';

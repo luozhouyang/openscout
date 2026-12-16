@@ -2,9 +2,9 @@ import type { CollectAction } from '@product-scout/contracts';
 import { AppError } from '@product-scout/shared';
 
 import type { PageBlock, PageContext, PageType, PlatformAdapter } from '@product-scout/contracts';
-import type { AdapterRegistry } from '../../../adapters/base/registry';
-import { detectAuthState } from '../../../adapters/base/auth-state';
-import { readinessSelectors } from '../../../platform-manifest';
+import type { AdapterRegistry } from './registry.ts';
+import { detectAuthState } from './auth-state.ts';
+import { readinessSelectors } from '../../platforms/platform-manifest.ts';
 import { detectBlockedPage } from './blocked-page.ts';
 
 /** Adapter plus page classification for the current tab. */

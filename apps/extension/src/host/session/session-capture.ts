@@ -9,7 +9,7 @@ import {
   type SessionStopRequest,
   type SessionRetrySyncRequest,
 } from '../../../messaging/internal.ts';
-import { recordIdentity } from '../../../execution/page-runtime.ts';
+import { recordIdentity } from '../../runtime/task/page-runtime.ts';
 import { SessionCollector } from './session-collector.ts';
 
 export type SessionCaptureRequest =

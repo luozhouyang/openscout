@@ -9,7 +9,7 @@ import {
 } from '@product-scout/contracts';
 import { describe, expect, it } from 'vitest';
 
-import { SocialWireValidationError } from '../social/wire.ts';
+import { SocialWireValidationError } from '../src/runtime/social/wire.ts';
 import type { ChannelClient } from './channel-client.ts';
 import { OutboundMessenger } from './outbound.ts';
 

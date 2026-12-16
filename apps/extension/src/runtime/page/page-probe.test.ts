@@ -2,8 +2,8 @@ import { AppError } from '@product-scout/shared';
 import { describe, expect, it } from 'vitest';
 
 import type { PageContext, PageType, PlatformAdapter } from '@product-scout/contracts';
-import { adapterRegistry } from '../../../adapters/base/registry';
-import type { AdapterRegistry } from '../../../adapters/base/registry';
+import { adapterRegistry } from './registry.ts';
+import type { AdapterRegistry } from './registry.ts';
 import {
   isPlatformProbeMessage,
   isPlatformProbeResponse,

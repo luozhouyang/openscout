@@ -18,8 +18,8 @@ import {
 import { JSDOM } from 'jsdom';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { EtsyAdapter } from '../../apps/extension/src/platforms/etsy/page.ts';
-import { TemuAdapter } from '../../apps/extension/src/platforms/temu/page.ts';
+import { EtsyAdapter } from '../../apps/extension/src/platforms/etsy/adapter.ts';
+import { TemuAdapter } from '../../apps/extension/src/platforms/temu/adapter.ts';
 import { createTestDatabase } from '../fixtures/database/seed.ts';
 
 /**

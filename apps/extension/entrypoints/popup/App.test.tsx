@@ -42,7 +42,10 @@ vi.mock('wxt/browser', () => ({
 
 import { browser } from 'wxt/browser';
 
-import { defaultPlatformStatusTable, type PlatformStatusTable } from '../../platforms/status';
+import {
+  defaultPlatformStatusTable,
+  type PlatformStatusTable,
+} from '../../src/platforms/status.ts';
 import { App } from './App';
 
 /** WXT types the callback overload; tests only need the promise form. */

@@ -7,8 +7,8 @@ import {
   type QuickCollectAckPayload,
 } from '@product-scout/contracts';
 
-import type { TaskRecord } from '../storage/db';
-import type { TaskStore } from '../storage/task-store';
+import type { TaskRecord } from '../src/host/storage/db.ts';
+import type { TaskStore } from '../src/host/storage/task-store.ts';
 import type { QuickToastTone } from './toast';
 import { resolveQuickTarget, type CachedTarget } from './target';
 

@@ -8,20 +8,20 @@ import {
   installPlatformStatusReporting,
   isPlatformStatusCheckMessage,
   type PlatformStatusReportMessage,
-} from '../platforms/reporting';
+} from '../src/platforms/reporting.ts';
 import {
   isPlatformEnabled,
   PLATFORM_STATUS_STORAGE_KEY,
   PlatformStatusStore,
-} from '../platforms/status';
+} from '../src/platforms/status.ts';
 import { sendRuntimeMessageQuietly } from '../src/extension-context';
-import { socialAdapterRegistry } from '../social/adapters/registry';
-import { SOCIAL_CAPTURE_MATCHES } from '../social/allowlists';
+import { socialAdapterRegistry } from '../src/runtime/social/adapters/registry.ts';
+import { SOCIAL_CAPTURE_MATCHES } from '../src/runtime/social/allowlists.ts';
 import {
   SOCIAL_SNAPSHOT_REQUEST_ACTION,
   SOCIAL_SNAPSHOT_REQUEST_CHANNEL,
-} from '../social/snapshot';
-import { detectSocialAntiBot } from '../social/anti-bot';
+} from '../src/runtime/social/snapshot.ts';
+import { detectSocialAntiBot } from '../src/runtime/social/anti-bot.ts';
 import {
   buildSocialDebugExport,
   isSocialDebugCaptureEnabled,
@@ -29,23 +29,26 @@ import {
   isSocialDebugStatusRequest,
   SOCIAL_DEBUG_CAPTURE_STORAGE_KEY,
   SocialDebugBuffer,
-} from '../social/debug-capture';
+} from '../src/host/social/debug-capture.ts';
 import {
   isSocialCaptureStop,
   parseHookMessage,
   SOCIAL_CAPTURE_READY_MESSAGE,
-} from '../social/bridge';
-import { parseSocialHookControlEvent, postSocialHookControl } from '../social/hook-control';
-import { createPageNormalizer } from '../social/normalizer';
-import { classifySocialResponseStatus } from '../social/response-status';
-import { createJitteredScroller } from '../social/scroll';
+} from '../src/host/social/bridge.ts';
+import {
+  parseSocialHookControlEvent,
+  postSocialHookControl,
+} from '../src/host/social/hook-control.ts';
+import { createPageNormalizer } from '../src/runtime/social/normalizer.ts';
+import { classifySocialResponseStatus } from '../src/runtime/social/response-status.ts';
+import { createJitteredScroller } from '../src/runtime/social/scroll.ts';
 import {
   createSocialSessionController,
   type SocialSessionExpansionResult,
   type SocialSessionScroll,
   type SocialSessionStepResult,
   type SocialSessionStopReason,
-} from '../social/session-controller';
+} from '../src/runtime/social/session-controller.ts';
 import {
   buildPhaseCompleteMessage,
   createPageBookkeeping,
@@ -62,13 +65,13 @@ import {
   respondToContentPing,
   type SocialArmConfig,
   type SocialBatchSender,
-} from '../social/session-wiring';
+} from '../src/host/social/session-wiring.ts';
 import {
   SOCIAL_CAPTURE_CONTENT_STATUS_MESSAGE,
   SOCIAL_CAPTURE_DETAIL_COMPLETE_MESSAGE,
   SOCIAL_CAPTURE_SEARCH_COMPLETE_MESSAGE,
-} from '../social/task-dispatcher';
-import { isPageVisible, waitForPageVisible } from '../social/visibility';
+} from '../src/runtime/social/task-dispatcher.ts';
+import { isPageVisible, waitForPageVisible } from '../src/runtime/social/visibility.ts';
 
 /**
  * Isolated-world entrypoint for social capture (design §5.3).

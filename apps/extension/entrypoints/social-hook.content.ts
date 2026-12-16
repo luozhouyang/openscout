@@ -1,14 +1,23 @@
 import { defineContentScript } from 'wxt/utils/define-content-script';
 
-import { isAllowlistedSocialResponse, SOCIAL_CAPTURE_MATCHES } from '../social/allowlists';
-import { installSocialHookControl, postSocialHookControl } from '../social/hook-control';
-import { createSocialHook, SOCIAL_HOOK_CHANNEL } from '../social/hook';
-import { resumedFromPageCache, shouldDisposeOnPageHide } from '../social/page-lifecycle';
+import {
+  isAllowlistedSocialResponse,
+  SOCIAL_CAPTURE_MATCHES,
+} from '../src/runtime/social/allowlists.ts';
+import {
+  installSocialHookControl,
+  postSocialHookControl,
+} from '../src/host/social/hook-control.ts';
+import { createSocialHook, SOCIAL_HOOK_CHANNEL } from '../src/host/social/hook.ts';
+import {
+  resumedFromPageCache,
+  shouldDisposeOnPageHide,
+} from '../src/runtime/social/page-lifecycle.ts';
 import {
   readEmbeddedSnapshot,
   SOCIAL_SNAPSHOT_REQUEST_ACTION,
   SOCIAL_SNAPSHOT_REQUEST_CHANNEL,
-} from '../social/snapshot';
+} from '../src/runtime/social/snapshot.ts';
 
 export default defineContentScript({
   matches: [...SOCIAL_CAPTURE_MATCHES],

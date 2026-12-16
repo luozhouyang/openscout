@@ -30,17 +30,17 @@ import {
   type ConnectionStatus,
 } from '../messaging/channel-client';
 import { OutboundMessenger } from '../messaging/outbound';
-import { getPlatformEntry, isPlatformId } from '../platforms/catalog';
+import { getPlatformEntry, isPlatformId } from '../src/platforms/catalog.ts';
 import {
   parsePlatformStatusReport,
   type PlatformStatusReportMessage,
-} from '../platforms/reporting';
+} from '../src/platforms/reporting.ts';
 import {
   PLATFORM_DISABLED_ERROR_CODE,
   PlatformStatusStore,
   isPlatformEnabled,
   type PlatformStatusTable,
-} from '../platforms/status';
+} from '../src/platforms/status.ts';
 import { QUICK_TARGET_MESSAGE, QUICK_TOAST_MESSAGE } from '../quick-add/messages';
 import {
   createQuickAddMenu,
@@ -56,36 +56,36 @@ import {
   createBackgroundSocial,
   isSocialRuntimeMessage,
   type BackgroundSocial,
-} from '../social/background-social';
+} from '../src/host/social/background-social.ts';
 import {
   isSocialDebugCaptureEnabled,
   SOCIAL_DEBUG_CAPTURE_STORAGE_KEY,
-} from '../social/debug-capture';
-import { ScheduleRunner } from '../schedules/schedule-runner';
-import { ScheduleStore } from '../schedules/schedule-store';
-import { ScheduleService } from '../schedules/schedule-service';
-import { CheckpointStore } from '../storage/checkpoint-store';
-import type { TaskRecord } from '../storage/db';
-import { ResultStore } from '../storage/result-store';
-import { TaskStore } from '../storage/task-store';
-import { CaptureSessionReplay } from '../execution/capture-session-replay';
-import { CaptureSessionService } from '../execution/capture-session-service';
+} from '../src/host/social/debug-capture.ts';
+import { ScheduleRunner } from '../src/runtime/schedules/schedule-runner.ts';
+import { ScheduleStore } from '../src/runtime/schedules/schedule-store.ts';
+import { ScheduleService } from '../src/runtime/schedules/schedule-service.ts';
+import { CheckpointStore } from '../src/host/storage/checkpoint-store.ts';
+import type { TaskRecord } from '../src/host/storage/db.ts';
+import { ResultStore } from '../src/host/storage/result-store.ts';
+import { TaskStore } from '../src/host/storage/task-store.ts';
+import { CaptureSessionReplay } from '../src/runtime/task/capture-session-replay.ts';
+import { CaptureSessionService } from '../src/runtime/task/capture-session-service.ts';
 import {
   TaskDispatcher,
   taskCompletedEnvelope,
   type ExtractPageInput,
   type ExtractPageResult,
-} from '../execution/dispatcher';
-import { parsePageCheckpoint } from '../execution/checkpoints';
-import { isSameNavigationTarget, toPageResult } from '../execution/page-runtime';
-import { DEFAULT_PACING_POLICIES, PacingService } from '../execution/pacing';
-import { buildCollectionFailure } from '../execution/task-failure';
-import { PacingStore } from '../execution/pacing-store';
-import { recoverInterruptedTasks } from '../execution/recovery';
-import { Scheduler } from '../execution/scheduler';
-import { shouldCloseTaskTab } from '../execution/tab-scope';
-import { TabManager } from '../execution/tab-manager';
-import { terminalEnvelopeTasks } from '../execution/terminal-replay';
+} from '../src/runtime/task/dispatcher.ts';
+import { parsePageCheckpoint } from '../src/runtime/task/checkpoints.ts';
+import { isSameNavigationTarget, toPageResult } from '../src/runtime/task/page-runtime.ts';
+import { DEFAULT_PACING_POLICIES, PacingService } from '../src/runtime/task/pacing.ts';
+import { buildCollectionFailure } from '../src/runtime/task/task-failure.ts';
+import { PacingStore } from '../src/host/execution/pacing-store.ts';
+import { recoverInterruptedTasks } from '../src/runtime/task/recovery.ts';
+import { Scheduler } from '../src/runtime/task/scheduler.ts';
+import { shouldCloseTaskTab } from '../src/runtime/task/tab-scope.ts';
+import { TabManager } from '../src/host/execution/tab-manager.ts';
+import { terminalEnvelopeTasks } from '../src/runtime/task/terminal-replay.ts';
 
 /** Content-script message that asks the page runtime for one extraction pass. */
 export const COLLECT_PAGE_MESSAGE = 'pi.collect';

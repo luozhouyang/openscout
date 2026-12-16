@@ -2,16 +2,16 @@ import type { MessageEnvelope, SessionCollectPayload } from '@product-scout/cont
 import { AppError } from '@product-scout/shared';
 import { describe, expect, it, vi } from 'vitest';
 
-import { defaultPlatformStatusTable } from './platforms/status';
-import { CheckpointStore } from './storage/checkpoint-store';
-import type { TaskRecord } from './storage/db';
-import { ResultStore } from './storage/result-store';
-import { TaskStore } from './storage/task-store';
+import { defaultPlatformStatusTable } from './src/platforms/status.ts';
+import { CheckpointStore } from './src/host/storage/checkpoint-store.ts';
+import type { TaskRecord } from './src/host/storage/db.ts';
+import { ResultStore } from './src/host/storage/result-store.ts';
+import { TaskStore } from './src/host/storage/task-store.ts';
 import type { ChannelClient, ChannelClientStatus } from './messaging/channel-client';
 import { OutboundMessenger } from './messaging/outbound';
 import { INTERNAL_MESSAGE_TYPE, type ExtensionState } from './messaging/internal';
-import { toPageResult } from './execution/page-runtime';
-import { TaskDispatcher, type ExtractPageInput } from './execution/dispatcher';
+import { toPageResult } from './src/runtime/task/page-runtime.ts';
+import { TaskDispatcher, type ExtractPageInput } from './src/runtime/task/dispatcher.ts';
 import {
   canSendSessionEnvelopes,
   collectionTabPolicy,
