@@ -1,4 +1,4 @@
-import { asc, desc, eq, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, sql } from 'drizzle-orm';
 
 import type {
   JsonObject,
@@ -20,8 +20,9 @@ import {
   researchReports,
   researchRunNotes,
   researchRuns,
-  researchTasks,
+  taskJobs,
 } from '../schema/index.ts';
+import { RESEARCH_COLLECTION_KIND } from './research-repository.ts';
 import { nowIso, parseJson, stringifyJson } from './json.ts';
 
 export interface CreateResearchRunInput {
@@ -282,9 +283,11 @@ export class ResearchRunRepository {
    */
   linkTask(runId: string, taskId: string): boolean {
     const linked = this.db
-      .update(researchTasks)
-      .set({ runId })
-      .where(eq(researchTasks.id, taskId))
+      .update(taskJobs)
+      .set({
+        payloadJson: sql`json_set(${taskJobs.payloadJson}, '$.runId', ${runId})`,
+      })
+      .where(and(eq(taskJobs.id, taskId), eq(taskJobs.kind, RESEARCH_COLLECTION_KIND)))
       .run();
 
     return linked.changes > 0;
@@ -292,10 +295,15 @@ export class ResearchRunRepository {
 
   listTaskIds(runId: string): string[] {
     return this.db
-      .select({ id: researchTasks.id })
-      .from(researchTasks)
-      .where(eq(researchTasks.runId, runId))
-      .orderBy(asc(researchTasks.createdAt), asc(researchTasks.id))
+      .select({ id: taskJobs.id })
+      .from(taskJobs)
+      .where(
+        and(
+          eq(taskJobs.kind, RESEARCH_COLLECTION_KIND),
+          sql`json_extract(${taskJobs.payloadJson}, '$.runId') = ${runId}`,
+        ),
+      )
+      .orderBy(asc(taskJobs.createdAt), asc(taskJobs.id))
       .all()
       .map((row) => row.id);
   }

@@ -13,11 +13,13 @@ import type {
 import type { DatabaseClient } from '../client.ts';
 import {
   researchReports,
-  researchTaskEvents,
-  researchTaskSteps,
-  researchTasks,
+  taskJobEvents,
+  taskJobSteps,
+  taskJobs,
 } from '../schema/index.ts';
 import { nowIso, parseJson, stringifyJson } from './json.ts';
+
+export const RESEARCH_COLLECTION_KIND = 'research.collection';
 
 export interface CreateResearchTaskInput {
   id: string;
@@ -112,15 +114,26 @@ export interface ListReportRecordsOptions {
   offset?: number | undefined;
 }
 
-type ResearchTaskRow = typeof researchTasks.$inferSelect;
-type ResearchTaskStepRow = typeof researchTaskSteps.$inferSelect;
+interface ResearchTaskPayload {
+  input?: ResearchTaskInput | undefined;
+  platforms?: string[] | undefined;
+  runId?: string | null | undefined;
+}
+
+type TaskJobRow = typeof taskJobs.$inferSelect;
+type TaskJobStepRow = typeof taskJobSteps.$inferSelect;
 type ResearchReportRow = typeof researchReports.$inferSelect;
 
+/**
+ * Research-facing projection over the generic task job tables. Every task row
+ * is a `task_jobs` row with kind `research.collection`; its domain-specific
+ * input, platforms and optional run link live in `payload_json`.
+ */
 export class ResearchRepository {
   constructor(private readonly db: DatabaseClient) {}
 
   createTask(input: CreateResearchTaskInput): ResearchTask {
-    const row = this.db.insert(researchTasks).values(taskValues(input)).returning().get();
+    const row = this.db.insert(taskJobs).values(taskValues(input)).returning().get();
 
     return toTask(row);
   }
@@ -135,10 +148,10 @@ export class ResearchRepository {
     steps: CreateResearchTaskStepInput[],
   ): ResearchTask {
     return this.db.transaction((tx) => {
-      const taskRow = tx.insert(researchTasks).values(taskValues(input)).returning().get();
+      const taskRow = tx.insert(taskJobs).values(taskValues(input)).returning().get();
 
       for (const step of steps) {
-        tx.insert(researchTaskSteps).values(stepValues(step)).run();
+        tx.insert(taskJobSteps).values(stepValues(step)).run();
       }
 
       return toTask(taskRow);
@@ -149,8 +162,16 @@ export class ResearchRepository {
     const set: Record<string, unknown> = {};
     if (patch.name !== undefined) set['name'] = patch.name;
     if (patch.status !== undefined) set['status'] = patch.status;
-    if (patch.input !== undefined) set['inputJson'] = stringifyJson(patch.input);
-    if (patch.platforms !== undefined) set['platformsJson'] = JSON.stringify(patch.platforms);
+    if (patch.input !== undefined || patch.platforms !== undefined) {
+      let payload = sql`${taskJobs.payloadJson}`;
+      if (patch.input !== undefined) {
+        payload = sql`json_set(${payload}, '$.input', json(${JSON.stringify(patch.input)}))`;
+      }
+      if (patch.platforms !== undefined) {
+        payload = sql`json_set(${payload}, '$.platforms', json(${JSON.stringify(patch.platforms)}))`;
+      }
+      set['payloadJson'] = payload;
+    }
     if (patch.progress !== undefined) set['progress'] = patch.progress;
     if (patch.startedAt !== undefined) set['startedAt'] = patch.startedAt;
     if (patch.completedAt !== undefined) set['completedAt'] = patch.completedAt;
@@ -172,33 +193,52 @@ export class ResearchRepository {
       return;
     }
 
-    this.db.update(researchTasks).set(set).where(eq(researchTasks.id, id)).run();
+    this.db
+      .update(taskJobs)
+      .set(set)
+      .where(and(eq(taskJobs.id, id), eq(taskJobs.kind, RESEARCH_COLLECTION_KIND)))
+      .run();
   }
 
   findTask(id: string): ResearchTask | undefined {
-    const row = this.db.select().from(researchTasks).where(eq(researchTasks.id, id)).get();
+    const row = this.db
+      .select()
+      .from(taskJobs)
+      .where(and(eq(taskJobs.id, id), eq(taskJobs.kind, RESEARCH_COLLECTION_KIND)))
+      .get();
     return row ? toTask(row) : undefined;
   }
 
   /**
-   * Deletes a task and cascades its steps and generated report records in one
-   * transaction. Returns `false` (and writes nothing) when the task is absent.
-   * Report files on disk are owned by the caller; only database rows go here.
+   * Deletes a task and cascades its steps, events and generated report records
+   * in one transaction. Returns `false` (and writes nothing) when the task is
+   * absent. Report files on disk are owned by the caller; only database rows go
+   * here.
    */
   deleteTask(id: string): boolean {
     return this.db.transaction((tx) => {
+      const existing = tx
+        .select({ id: taskJobs.id })
+        .from(taskJobs)
+        .where(and(eq(taskJobs.id, id), eq(taskJobs.kind, RESEARCH_COLLECTION_KIND)))
+        .get();
+      if (existing === undefined) {
+        return false;
+      }
+
       tx.delete(researchReports).where(eq(researchReports.taskId, id)).run();
-      tx.delete(researchTaskEvents).where(eq(researchTaskEvents.taskId, id)).run();
-      tx.delete(researchTaskSteps).where(eq(researchTaskSteps.taskId, id)).run();
-      return tx.delete(researchTasks).where(eq(researchTasks.id, id)).run().changes > 0;
+      tx.delete(taskJobEvents).where(eq(taskJobEvents.jobId, id)).run();
+      tx.delete(taskJobSteps).where(eq(taskJobSteps.jobId, id)).run();
+      return tx.delete(taskJobs).where(eq(taskJobs.id, id)).run().changes > 0;
     });
   }
 
   listTasks(limit = 50): ResearchTask[] {
     return this.db
       .select()
-      .from(researchTasks)
-      .orderBy(desc(researchTasks.createdAt))
+      .from(taskJobs)
+      .where(eq(taskJobs.kind, RESEARCH_COLLECTION_KIND))
+      .orderBy(desc(taskJobs.createdAt))
       .limit(limit)
       .all()
       .map(toTask);
@@ -208,15 +248,20 @@ export class ResearchRepository {
   listSearchTasks(): ResearchTask[] {
     return this.db
       .select()
-      .from(researchTasks)
-      .where(sql`json_extract(${researchTasks.inputJson}, '$.mode') = 'search'`)
-      .orderBy(desc(researchTasks.createdAt), asc(researchTasks.id))
+      .from(taskJobs)
+      .where(
+        and(
+          eq(taskJobs.kind, RESEARCH_COLLECTION_KIND),
+          sql`json_extract(${taskJobs.payloadJson}, '$.input.mode') = 'search'`,
+        ),
+      )
+      .orderBy(desc(taskJobs.createdAt), asc(taskJobs.id))
       .all()
       .map(toTask);
   }
 
   createStep(input: CreateResearchTaskStepInput): ResearchTaskStep {
-    const row = this.db.insert(researchTaskSteps).values(stepValues(input)).returning().get();
+    const row = this.db.insert(taskJobSteps).values(stepValues(input)).returning().get();
 
     return toStep(row);
   }
@@ -240,20 +285,20 @@ export class ResearchRepository {
       return;
     }
 
-    this.db.update(researchTaskSteps).set(set).where(eq(researchTaskSteps.id, id)).run();
+    this.db.update(taskJobSteps).set(set).where(eq(taskJobSteps.id, id)).run();
   }
 
   findStep(id: string): ResearchTaskStep | undefined {
-    const row = this.db.select().from(researchTaskSteps).where(eq(researchTaskSteps.id, id)).get();
+    const row = this.db.select().from(taskJobSteps).where(eq(taskJobSteps.id, id)).get();
     return row ? toStep(row) : undefined;
   }
 
   listSteps(taskId: string): ResearchTaskStep[] {
     return this.db
       .select()
-      .from(researchTaskSteps)
-      .where(eq(researchTaskSteps.taskId, taskId))
-      .orderBy(asc(researchTaskSteps.createdAt))
+      .from(taskJobSteps)
+      .where(eq(taskJobSteps.jobId, taskId))
+      .orderBy(asc(taskJobSteps.createdAt))
       .all()
       .map(toStep);
   }
@@ -348,12 +393,14 @@ export class ResearchRepository {
 }
 
 function taskValues(input: CreateResearchTaskInput) {
+  const platforms = input.platforms ?? input.input.platforms;
+
   return {
     id: input.id,
+    kind: RESEARCH_COLLECTION_KIND,
     name: input.name,
     status: input.status ?? 'pending',
-    inputJson: stringifyJson(input.input),
-    platformsJson: JSON.stringify(input.platforms ?? input.input.platforms),
+    payloadJson: stringifyJson({ input: input.input, platforms }),
     progress: input.progress ?? 0,
     startedAt: input.startedAt ?? null,
     completedAt: input.completedAt ?? null,
@@ -376,7 +423,7 @@ function taskValues(input: CreateResearchTaskInput) {
 function stepValues(input: CreateResearchTaskStepInput) {
   return {
     id: input.id,
-    taskId: input.taskId,
+    jobId: input.taskId,
     name: input.name,
     status: input.status ?? 'pending',
     inputJson: input.input === undefined ? null : JSON.stringify(input.input),
@@ -392,16 +439,24 @@ function stepValues(input: CreateResearchTaskStepInput) {
   };
 }
 
-function toTask(row: ResearchTaskRow): ResearchTask {
+function toTask(row: TaskJobRow): ResearchTask {
+  const payload = parseJson<ResearchTaskPayload>(row.payloadJson, {});
+  const input =
+    payload.input !== undefined && payload.input !== null
+      ? payload.input
+      : { goal: '', platforms: [] };
+  const platforms = Array.isArray(payload.platforms)
+    ? payload.platforms
+    : Array.isArray(input.platforms)
+      ? input.platforms
+      : [];
+
   return {
     id: row.id,
     name: row.name,
     status: row.status as TaskStatus,
-    input: parseJson<ResearchTaskInput>(row.inputJson, {
-      goal: '',
-      platforms: [],
-    }),
-    platforms: parseJson<string[]>(row.platformsJson, []),
+    input,
+    platforms,
     progress: row.progress,
     startedAt: row.startedAt ?? undefined,
     completedAt: row.completedAt ?? undefined,
@@ -415,10 +470,10 @@ function toTask(row: ResearchTaskRow): ResearchTask {
   };
 }
 
-function toStep(row: ResearchTaskStepRow): ResearchTaskStep {
+function toStep(row: TaskJobStepRow): ResearchTaskStep {
   return {
     id: row.id,
-    taskId: row.taskId,
+    taskId: row.jobId,
     name: row.name,
     status: row.status as TaskStatus,
     input: parseJson<unknown>(row.inputJson, undefined),

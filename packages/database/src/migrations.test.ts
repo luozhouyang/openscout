@@ -214,4 +214,238 @@ describe('migration journal', () => {
       await rm(directory, { recursive: true, force: true });
     }
   });
+
+  it('migrates research tasks, steps and events into generic task jobs when upgrading from before 0022', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'database-migrations-'));
+    const legacyFolder = join(directory, 'legacy-migrations');
+    const databasePath = join(directory, 'db.sqlite');
+
+    try {
+      const journal = await readJournal();
+      const migrationIndex = journal.entries.findIndex(
+        (entry) => entry.tag === '0022_generic_task_jobs',
+      );
+      expect(migrationIndex).toBeGreaterThan(0);
+      const legacyEntries = journal.entries.slice(0, migrationIndex);
+
+      await mkdir(join(legacyFolder, 'meta'), { recursive: true });
+      for (const entry of legacyEntries) {
+        await cp(
+          join(MIGRATIONS_FOLDER, `${entry.tag}.sql`),
+          join(legacyFolder, `${entry.tag}.sql`),
+        );
+      }
+      await writeFile(
+        join(legacyFolder, 'meta', '_journal.json'),
+        JSON.stringify({ ...journal, entries: legacyEntries }),
+        'utf8',
+      );
+
+      const old = createDatabase({
+        path: databasePath,
+        runMigrations: true,
+        migrationsFolder: legacyFolder,
+      });
+      try {
+        expect(migrationCount(old)).toBe(legacyEntries.length);
+
+        const insertTask = old.sqlite.prepare(
+          `INSERT INTO research_tasks (
+            id, run_id, name, status, input_json, platforms_json, progress,
+            started_at, completed_at, last_failure_json, last_stage,
+            last_progress_message, last_activity_at, next_attempt_at,
+            attempt_count, lease_owner, lease_expires_at, heartbeat_at, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        );
+        insertTask.run(
+          'task-legacy',
+          'run-"legacy"',
+          'Legacy wall art',
+          'blocked',
+          JSON.stringify({ goal: 'Wall art', platforms: ['etsy'], mode: 'search' }),
+          JSON.stringify(['etsy', 'amazon']),
+          0.25,
+          '2026-12-01T00:00:00.000Z',
+          null,
+          JSON.stringify({ code: 'CAPTCHA', kind: 'needs_user', message: 'Solve it' }),
+          'collect',
+          'Waiting for captcha',
+          '2026-12-01T00:05:00.000Z',
+          '2026-12-01T00:10:00.000Z',
+          2,
+          'worker-1',
+          '2026-12-01T00:15:00.000Z',
+          '2026-12-01T00:04:00.000Z',
+          '2026-12-01T00:00:00.000Z',
+        );
+        insertTask.run(
+          'task-quick',
+          null,
+          'Quick check',
+          'completed',
+          JSON.stringify({ goal: 'Quick', platforms: [] }),
+          JSON.stringify([]),
+          1,
+          '2026-12-02T00:00:00.000Z',
+          '2026-12-02T00:01:00.000Z',
+          null,
+          null,
+          null,
+          null,
+          null,
+          0,
+          null,
+          null,
+          null,
+          '2026-12-02T00:00:00.000Z',
+        );
+
+        old.sqlite
+          .prepare(
+            `INSERT INTO research_task_steps (
+              id, task_id, name, status, input_json, output_json, started_at, completed_at,
+              error, error_code, failure_json, retry_count, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          )
+          .run(
+            'step-legacy',
+            'task-legacy',
+            'etsy',
+            'failed',
+            JSON.stringify({ page: 1 }),
+            JSON.stringify({ count: 0 }),
+            '2026-12-01T00:00:01.000Z',
+            '2026-12-01T00:00:02.000Z',
+            'Captcha blocked',
+            'CAPTCHA',
+            JSON.stringify({ code: 'CAPTCHA', retryable: false }),
+            3,
+            '2026-12-01T00:00:00.000Z',
+          );
+
+        old.sqlite
+          .prepare(
+            `INSERT INTO research_task_events (
+              id, task_id, attempt_id, at, level, type, code, message, stage, page_index, url,
+              data_json
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          )
+          .run(
+            'event-legacy',
+            'task-legacy',
+            'attempt-2',
+            '2026-12-01T00:04:00.000Z',
+            'warn',
+            'progress',
+            'CAPTCHA',
+            'Waiting for captcha',
+            'collect',
+            1,
+            'https://etsy.com/search?q=wall',
+            JSON.stringify({ attempt: 2 }),
+          );
+
+        expect(migrationCount(old)).toBe(legacyEntries.length);
+      } finally {
+        old.close();
+      }
+
+      const upgraded = createDatabase({ path: databasePath, runMigrations: true });
+      try {
+        expect(migrationCount(upgraded)).toBe(journal.entries.length);
+
+        const jobs = upgraded.sqlite
+          .prepare('SELECT * FROM task_jobs ORDER BY id')
+          .all() as Array<Record<string, unknown>>;
+        expect(jobs).toHaveLength(2);
+
+        const legacyJob = jobs[0] as Record<string, unknown>;
+        expect(legacyJob['id']).toBe('task-legacy');
+        expect(legacyJob['kind']).toBe('research.collection');
+        expect(legacyJob['name']).toBe('Legacy wall art');
+        expect(legacyJob['status']).toBe('blocked');
+        expect(legacyJob['progress']).toBe(0.25);
+        expect(legacyJob['last_stage']).toBe('collect');
+        expect(legacyJob['last_progress_message']).toBe('Waiting for captcha');
+        expect(legacyJob['last_activity_at']).toBe('2026-12-01T00:05:00.000Z');
+        expect(legacyJob['next_attempt_at']).toBe('2026-12-01T00:10:00.000Z');
+        expect(legacyJob['attempt_count']).toBe(2);
+        expect(legacyJob['lease_owner']).toBe('worker-1');
+        expect(legacyJob['lease_expires_at']).toBe('2026-12-01T00:15:00.000Z');
+        expect(legacyJob['heartbeat_at']).toBe('2026-12-01T00:04:00.000Z');
+        expect(JSON.parse(String(legacyJob['last_failure_json']))).toEqual({
+          code: 'CAPTCHA',
+          kind: 'needs_user',
+          message: 'Solve it',
+        });
+        expect(JSON.parse(String(legacyJob['payload_json']))).toEqual({
+          input: { goal: 'Wall art', platforms: ['etsy'], mode: 'search' },
+          platforms: ['etsy', 'amazon'],
+          runId: 'run-"legacy"',
+        });
+
+        const quickJob = jobs[1] as Record<string, unknown>;
+        expect(quickJob['id']).toBe('task-quick');
+        expect(quickJob['kind']).toBe('research.collection');
+        expect(JSON.parse(String(quickJob['payload_json']))).toEqual({
+          input: { goal: 'Quick', platforms: [] },
+          platforms: [],
+          runId: null,
+        });
+
+        const steps = upgraded.sqlite
+          .prepare('SELECT * FROM task_job_steps ORDER BY id')
+          .all() as Array<Record<string, unknown>>;
+        expect(steps).toHaveLength(1);
+        expect(steps[0]).toMatchObject({
+          id: 'step-legacy',
+          job_id: 'task-legacy',
+          name: 'etsy',
+          status: 'failed',
+          error: 'Captcha blocked',
+          error_code: 'CAPTCHA',
+          retry_count: 3,
+          created_at: '2026-12-01T00:00:00.000Z',
+        });
+        expect(JSON.parse(String(steps[0]?.['input_json']))).toEqual({ page: 1 });
+        expect(JSON.parse(String(steps[0]?.['output_json']))).toEqual({ count: 0 });
+        expect(JSON.parse(String(steps[0]?.['failure_json']))).toEqual({
+          code: 'CAPTCHA',
+          retryable: false,
+        });
+
+        const events = upgraded.sqlite
+          .prepare('SELECT * FROM task_job_events ORDER BY id')
+          .all() as Array<Record<string, unknown>>;
+        expect(events).toHaveLength(1);
+        expect(events[0]).toMatchObject({
+          id: 'event-legacy',
+          job_id: 'task-legacy',
+          attempt_id: 'attempt-2',
+          at: '2026-12-01T00:04:00.000Z',
+          level: 'warn',
+          type: 'progress',
+          code: 'CAPTCHA',
+          message: 'Waiting for captcha',
+          stage: 'collect',
+          page_index: 1,
+          url: 'https://etsy.com/search?q=wall',
+        });
+        expect(JSON.parse(String(events[0]?.['data_json']))).toEqual({ attempt: 2 });
+
+        const legacyTables = upgraded.sqlite
+          .prepare(
+            `SELECT name FROM sqlite_master
+             WHERE type = 'table' AND name IN ('research_tasks', 'research_task_steps', 'research_task_events')
+             ORDER BY name`,
+          )
+          .all();
+        expect(legacyTables).toEqual([]);
+      } finally {
+        upgraded.close();
+      }
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
 });

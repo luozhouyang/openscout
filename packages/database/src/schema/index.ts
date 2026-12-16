@@ -18,4 +18,5 @@ export * from './review.ts';
 export * from './review-analysis.ts';
 export * from './seller.ts';
 export * from './social.ts';
+export * from './task.ts';
 export * from './tracking.ts';

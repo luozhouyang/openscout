@@ -4,12 +4,13 @@ import type { CollectionTaskEvent } from '@product-scout/contracts';
 import { and, asc, desc, eq, sql } from 'drizzle-orm';
 
 import type { DatabaseClient } from '../client.ts';
-import { researchTaskEvents } from '../schema/index.ts';
+import { taskJobEvents } from '../schema/index.ts';
 import { nowIso, parseJson, stringifyJson } from './json.ts';
 
-export const RESEARCH_TASK_EVENT_RETENTION = 200;
+export const TASK_JOB_EVENT_RETENTION = 200;
+export const RESEARCH_TASK_EVENT_RETENTION = TASK_JOB_EVENT_RETENTION;
 
-export interface AppendResearchTaskEventInput {
+export interface AppendTaskJobEventInput {
   /** Optional caller-provided id; defaults to a generated unique id. */
   id?: string | undefined;
   taskId: string;
@@ -25,7 +26,9 @@ export interface AppendResearchTaskEventInput {
   data?: CollectionTaskEvent['data'] | undefined;
 }
 
-type ResearchTaskEventRow = typeof researchTaskEvents.$inferSelect;
+export type AppendResearchTaskEventInput = AppendTaskJobEventInput;
+
+type TaskJobEventRow = typeof taskJobEvents.$inferSelect;
 
 let eventSequence = 0;
 
@@ -40,15 +43,15 @@ function normalizeEventTimestamp(at: string | undefined): string {
   }
   const date = new Date(at);
   if (Number.isNaN(date.getTime())) {
-    throw new TypeError('ResearchTaskEventRepository.append received an invalid timestamp');
+    throw new TypeError('TaskJobEventRepository.append received an invalid timestamp');
   }
   return date.toISOString();
 }
 
-function toEvent(row: ResearchTaskEventRow): CollectionTaskEvent {
+function toEvent(row: TaskJobEventRow): CollectionTaskEvent {
   return {
     id: row.id,
-    taskId: row.taskId,
+    taskId: row.jobId,
     ...(row.attemptId === null ? {} : { attemptId: row.attemptId }),
     at: row.at,
     level: row.level as CollectionTaskEvent['level'],
@@ -63,19 +66,21 @@ function toEvent(row: ResearchTaskEventRow): CollectionTaskEvent {
 }
 
 /**
- * Append-only persisted timeline for research tasks. Each append also prunes
- * the task's history to the latest 200 rows so the table stays bounded.
+ * Append-only persisted timeline over `task_job_events` for any job kind.
+ * Each append also prunes the job's history to the latest 200 rows so the
+ * table stays bounded. Public method names keep the `taskId` vocabulary while
+ * the underlying column is `job_id`.
  */
-export class ResearchTaskEventRepository {
+export class TaskJobEventRepository {
   constructor(private readonly db: DatabaseClient) {}
 
-  append(input: AppendResearchTaskEventInput): CollectionTaskEvent {
+  append(input: AppendTaskJobEventInput): CollectionTaskEvent {
     const at = normalizeEventTimestamp(input.at);
     const row = this.db
-      .insert(researchTaskEvents)
+      .insert(taskJobEvents)
       .values({
         id: input.id ?? nextEventId(at),
-        taskId: input.taskId,
+        jobId: input.taskId,
         attemptId: input.attemptId ?? null,
         at,
         level: input.level,
@@ -95,38 +100,37 @@ export class ResearchTaskEventRepository {
   }
 
   /**
-   * Returns the latest `limit` events for a task (default 200), ordered
+   * Returns the latest `limit` events for a job (default 200), ordered
    * chronologically (`at asc, id asc`).
    */
-  listByTask(taskId: string, limit = RESEARCH_TASK_EVENT_RETENTION): CollectionTaskEvent[] {
+  listByTask(taskId: string, limit = TASK_JOB_EVENT_RETENTION): CollectionTaskEvent[] {
     if (limit <= 0) {
       return [];
     }
 
     return this.db
       .select()
-      .from(researchTaskEvents)
-      .where(eq(researchTaskEvents.taskId, taskId))
-      .orderBy(desc(researchTaskEvents.at), desc(researchTaskEvents.id))
+      .from(taskJobEvents)
+      .where(eq(taskJobEvents.jobId, taskId))
+      .orderBy(desc(taskJobEvents.at), desc(taskJobEvents.id))
       .limit(limit)
       .all()
       .reverse()
       .map(toEvent);
   }
 
-  /** Deletes events older than the latest `keep` rows for a task. */
-  prune(taskId: string, keep = RESEARCH_TASK_EVENT_RETENTION): number {
+  /** Deletes events older than the latest `keep` rows for a job. */
+  prune(taskId: string, keep = TASK_JOB_EVENT_RETENTION): number {
     if (keep <= 0) {
-      return this.db.delete(researchTaskEvents).where(eq(researchTaskEvents.taskId, taskId)).run()
-        .changes;
+      return this.db.delete(taskJobEvents).where(eq(taskJobEvents.jobId, taskId)).run().changes;
     }
 
     const result = this.db.run(sql`
-      DELETE FROM research_task_events
-      WHERE task_id = ${taskId}
+      DELETE FROM task_job_events
+      WHERE job_id = ${taskId}
         AND id NOT IN (
-          SELECT id FROM research_task_events
-          WHERE task_id = ${taskId}
+          SELECT id FROM task_job_events
+          WHERE job_id = ${taskId}
           ORDER BY at DESC, id DESC
           LIMIT ${keep}
         )
@@ -135,30 +139,33 @@ export class ResearchTaskEventRepository {
     return Number(result.changes);
   }
 
-  listByTaskDetail(taskId: string, limit = RESEARCH_TASK_EVENT_RETENTION): CollectionTaskEvent[] {
+  listByTaskDetail(taskId: string, limit = TASK_JOB_EVENT_RETENTION): CollectionTaskEvent[] {
     return this.listByTask(taskId, limit);
   }
 
   countByTask(taskId: string): number {
     const row = this.db
       .select({ count: sql<number>`count(*)` })
-      .from(researchTaskEvents)
-      .where(and(eq(researchTaskEvents.taskId, taskId)))
+      .from(taskJobEvents)
+      .where(and(eq(taskJobEvents.jobId, taskId)))
       .get();
     return row?.count ?? 0;
   }
 
   listByType(
     type: CollectionTaskEvent['type'],
-    limit = RESEARCH_TASK_EVENT_RETENTION,
+    limit = TASK_JOB_EVENT_RETENTION,
   ): CollectionTaskEvent[] {
     return this.db
       .select()
-      .from(researchTaskEvents)
-      .where(eq(researchTaskEvents.type, type))
-      .orderBy(asc(researchTaskEvents.at), asc(researchTaskEvents.id))
+      .from(taskJobEvents)
+      .where(eq(taskJobEvents.type, type))
+      .orderBy(asc(taskJobEvents.at), asc(taskJobEvents.id))
       .limit(limit)
       .all()
       .map(toEvent);
   }
 }
+
+/** Backward-compatible alias; new code should use TaskJobEventRepository. */
+export { TaskJobEventRepository as ResearchTaskEventRepository };

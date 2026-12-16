@@ -837,9 +837,6 @@ describe('database', () => {
       'research_reports',
       'research_run_notes',
       'research_runs',
-      'research_task_events',
-      'research_task_steps',
-      'research_tasks',
       'review_analysis_jobs',
       'review_aspect_extractions',
       'review_aspect_mentions',
@@ -858,6 +855,9 @@ describe('database', () => {
       'stored_images',
       'supplier_quotes',
       'suppliers',
+      'task_job_events',
+      'task_job_steps',
+      'task_jobs',
       'trend_observations',
     ];
 

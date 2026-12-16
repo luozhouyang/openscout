@@ -5,16 +5,16 @@ import type { CollectionFailure } from '@product-scout/contracts';
 import { createDatabase } from '../client.ts';
 import { CollectionChunkRepository } from './collection-chunk-repository.ts';
 import { ResearchRepository } from './research-repository.ts';
-import { ResearchTaskEventRepository } from './research-task-event-repository.ts';
+import { TaskJobEventRepository } from './task-job-event-repository.ts';
 
 let handle: ReturnType<typeof createDatabase>;
 let research: ResearchRepository;
-let events: ResearchTaskEventRepository;
+let events: TaskJobEventRepository;
 
 beforeEach(() => {
   handle = createDatabase({ path: ':memory:', runMigrations: true });
   research = new ResearchRepository(handle.db);
-  events = new ResearchTaskEventRepository(handle.db);
+  events = new TaskJobEventRepository(handle.db);
 });
 
 afterEach(() => {
@@ -32,7 +32,7 @@ const failure: CollectionFailure = {
   platform: 'etsy',
 };
 
-describe('ResearchTaskEventRepository', () => {
+describe('TaskJobEventRepository', () => {
   it('keeps the latest 200 events in chronological order', () => {
     research.createTask({
       id: 'task-1',
@@ -118,7 +118,7 @@ describe('ResearchTaskEventRepository', () => {
 
     const runtimeColumns = handle.sqlite
       .prepare(
-        'SELECT lease_owner, lease_expires_at, heartbeat_at FROM research_tasks WHERE id = ?',
+        'SELECT lease_owner, lease_expires_at, heartbeat_at FROM task_jobs WHERE id = ?',
       )
       .get('task-runtime') as {
       lease_owner: string | null;
