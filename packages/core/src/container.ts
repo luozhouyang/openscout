@@ -86,6 +86,7 @@ import { EntryStrategyService } from './services/entry-strategy-service.ts';
 import { KeywordBackfillService } from './services/keyword-backfill-service.ts';
 import { KeywordService } from './services/keyword-service.ts';
 import { KeywordTrendService } from './services/keyword-trend-service.ts';
+import { ListingTrendService } from './services/listing-trend-service.ts';
 import { ProductAnalysisService } from './services/product-analysis-service.ts';
 import { ProductReportService } from './services/product-report-service.ts';
 import { ProductService } from './services/product-service.ts';
@@ -261,6 +262,8 @@ export interface CoreContainer {
   keywordService: KeywordService;
   /** Evidence-backed keyword/trend observation writer and reader. */
   keywordTrendService: KeywordTrendService;
+  /** Evidence-backed listing observation trend read model. */
+  listingTrendService: ListingTrendService;
   /** Evidence-backed dimension assessments and opportunity score recomputation. */
   opportunityScoring: OpportunityScoringService;
   /** Demand, competition and customer analysis over the product scope. */
@@ -390,6 +393,13 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
       socialTrends: new SocialTrendRepository(database.db),
       tracking: new TrackingRepository(database.db),
     };
+
+    const listingTrendService = new ListingTrendService({
+      listings: repositories.listings,
+      observations: repositories.observations,
+      evidence: repositories.evidence,
+      ...(options.now === undefined ? {} : { now: () => options.now!().toISOString() }),
+    });
 
     const keywordService = new KeywordService({
       keywords: repositories.keywords,
@@ -649,6 +659,7 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
       keywordBackfill,
       keywordService,
       keywordTrendService,
+      listingTrendService,
       opportunityScoring,
       productAnalysis,
       reviewAnalysis,
