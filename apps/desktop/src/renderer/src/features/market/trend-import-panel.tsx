@@ -1,4 +1,8 @@
-import type { TrendImportResult, TrendSourceType } from '@product-scout/contracts';
+import type {
+  TrendImportRequest,
+  TrendImportResult,
+  TrendSourceType,
+} from '@product-scout/contracts';
 import { Alert, AlertDescription } from '@product-scout/ui/components/alert';
 import { Button } from '@product-scout/ui/components/button';
 import {
@@ -14,17 +18,46 @@ import { useState, type ChangeEvent } from 'react';
 
 import { useT } from '../../i18n';
 import { invokeIpc } from '../../lib/ipc';
+import { convertGoogleTrendsCsv, convertKeywordPlannerCsv } from './trend-export-presets';
+
+type ImportPreset = 'manual' | 'google-trends' | 'keyword-planner';
+
+function todayDateOnly(): string {
+  return new Date().toISOString().slice(0, 10);
+}
 
 export function TrendImportPanel({ onImported }: { onImported?: (() => void) | undefined }) {
   const t = useT();
+  const [preset, setPreset] = useState<ImportPreset>('manual');
   const [sourceId, setSourceId] = useState('manual');
   const [sourceType, setSourceType] = useState<TrendSourceType>('user_provided');
+  const [keyword, setKeyword] = useState('');
+  const [marketId, setMarketId] = useState('');
+  const [observedAt, setObservedAt] = useState(todayDateOnly);
   const [fileName, setFileName] = useState<string | undefined>();
   const [content, setContent] = useState('');
   const [format, setFormat] = useState<'json' | 'csv'>('json');
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState<TrendImportResult | undefined>();
   const [error, setError] = useState<string | undefined>();
+
+  const buildPresetRequest = (rawContent: string): TrendImportRequest => {
+    if (preset === 'google-trends') {
+      return convertGoogleTrendsCsv({ keyword, marketId, content: rawContent });
+    }
+    return convertKeywordPlannerCsv({ sourceId, content: rawContent, observedAt });
+  };
+
+  const changePreset = (next: ImportPreset): void => {
+    setPreset(next);
+    setResult(undefined);
+    setError(undefined);
+    if (next === 'keyword-planner' && sourceId === 'manual') {
+      setSourceId('keyword-planner-export');
+    } else if (next === 'manual' && sourceId === 'keyword-planner-export') {
+      setSourceId('manual');
+    }
+  };
 
   const onFile = async (event: ChangeEvent<HTMLInputElement>): Promise<void> => {
     const file = event.target.files?.[0];
@@ -35,7 +68,8 @@ export function TrendImportPanel({ onImported }: { onImported?: (() => void) | u
       const text = await file.text();
       setFileName(file.name);
       setContent(text);
-      setFormat(file.name.toLowerCase().endsWith('.csv') ? 'csv' : 'json');
+      setFormat(preset === 'manual' && !file.name.toLowerCase().endsWith('.csv') ? 'json' : 'csv');
+      if (preset !== 'manual') buildPresetRequest(text);
     } catch (caught) {
       setFileName(undefined);
       setContent('');
@@ -48,11 +82,15 @@ export function TrendImportPanel({ onImported }: { onImported?: (() => void) | u
     setResult(undefined);
     setError(undefined);
     try {
-      const response = await invokeIpc('trends.import', {
-        format,
-        content,
-        source: { id: sourceId.trim(), type: sourceType },
-      });
+      const request: TrendImportRequest =
+        preset === 'manual'
+          ? {
+              format,
+              content,
+              source: { id: sourceId.trim(), type: sourceType },
+            }
+          : buildPresetRequest(content);
+      const response = await invokeIpc('trends.import', request);
       setResult(response);
       if (response.status !== 'failed') onImported?.();
     } catch (caught) {
@@ -62,6 +100,11 @@ export function TrendImportPanel({ onImported }: { onImported?: (() => void) | u
     }
   };
 
+  const canSubmit =
+    content.length > 0 &&
+    (preset !== 'google-trends' || keyword.trim() !== '') &&
+    (preset !== 'keyword-planner' || sourceId.trim() !== '');
+
   return (
     <Card size="sm">
       <CardHeader>
@@ -69,28 +112,88 @@ export function TrendImportPanel({ onImported }: { onImported?: (() => void) | u
         <CardDescription>{t('market.trend.import.description')}</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="trend-source-id">{t('market.trend.import.sourceId')}</Label>
-            <Input
-              id="trend-source-id"
-              value={sourceId}
-              onChange={(event) => setSourceId(event.target.value)}
-            />
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="trend-source-type">{t('market.trend.import.sourceType')}</Label>
-            <select
-              id="trend-source-type"
-              className="h-9 rounded-md border bg-background px-3 text-sm"
-              value={sourceType}
-              onChange={(event) => setSourceType(event.target.value as TrendSourceType)}
-            >
-              <option value="user_provided">{t('market.trend.import.userProvided')}</option>
-              <option value="third_party">{t('market.trend.import.thirdParty')}</option>
-            </select>
-          </div>
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="trend-import-preset">{t('market.trend.import.preset')}</Label>
+          <select
+            id="trend-import-preset"
+            className="h-9 rounded-md border bg-background px-3 text-sm"
+            value={preset}
+            onChange={(event) => changePreset(event.target.value as ImportPreset)}
+          >
+            <option value="manual">{t('market.trend.import.preset.manual')}</option>
+            <option value="google-trends">{t('market.trend.import.preset.googleTrends')}</option>
+            <option value="keyword-planner">
+              {t('market.trend.import.preset.keywordPlanner')}
+            </option>
+          </select>
         </div>
+        {preset === 'manual' ? (
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="trend-source-id">{t('market.trend.import.sourceId')}</Label>
+              <Input
+                id="trend-source-id"
+                value={sourceId}
+                onChange={(event) => setSourceId(event.target.value)}
+              />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="trend-source-type">{t('market.trend.import.sourceType')}</Label>
+              <select
+                id="trend-source-type"
+                className="h-9 rounded-md border bg-background px-3 text-sm"
+                value={sourceType}
+                onChange={(event) => setSourceType(event.target.value as TrendSourceType)}
+              >
+                <option value="user_provided">{t('market.trend.import.userProvided')}</option>
+                <option value="third_party">{t('market.trend.import.thirdParty')}</option>
+              </select>
+            </div>
+          </div>
+        ) : null}
+        {preset === 'google-trends' ? (
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="trend-import-keyword">{t('market.trend.import.keyword')}</Label>
+              <Input
+                id="trend-import-keyword"
+                value={keyword}
+                onChange={(event) => setKeyword(event.target.value)}
+              />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="trend-import-market">{t('market.trend.import.market')}</Label>
+              <Input
+                id="trend-import-market"
+                value={marketId}
+                onChange={(event) => setMarketId(event.target.value)}
+              />
+            </div>
+          </div>
+        ) : null}
+        {preset === 'keyword-planner' ? (
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="trend-planner-source-id">{t('market.trend.import.sourceId')}</Label>
+              <Input
+                id="trend-planner-source-id"
+                value={sourceId}
+                onChange={(event) => setSourceId(event.target.value)}
+              />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="trend-planner-observed-at">
+                {t('market.trend.import.observedAt')}
+              </Label>
+              <Input
+                id="trend-planner-observed-at"
+                type="date"
+                value={observedAt}
+                onChange={(event) => setObservedAt(event.target.value)}
+              />
+            </div>
+          </div>
+        ) : null}
         <Input
           type="file"
           accept=".json,.csv,application/json,text/csv"
@@ -102,7 +205,7 @@ export function TrendImportPanel({ onImported }: { onImported?: (() => void) | u
         <Button
           type="button"
           size="sm"
-          disabled={submitting || content.length === 0}
+          disabled={submitting || !canSubmit}
           onClick={() => void submit()}
         >
           {submitting ? t('market.trend.import.importing') : t('market.trend.import.action')}

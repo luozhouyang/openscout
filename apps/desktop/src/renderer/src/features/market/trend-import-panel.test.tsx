@@ -1,5 +1,5 @@
 import type { TrendImportResult } from '@product-scout/contracts';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactElement } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -142,6 +142,99 @@ describe('TrendImportPanel', () => {
       errors: [{ message: 'Second attempt failed' }],
     });
     expect(await screen.findByText('Second attempt failed')).toBeInTheDocument();
+  });
+
+  it('converts a Google Trends export into canonical CSV before importing', async () => {
+    invokeIpcMock.mockResolvedValue(RESULT);
+    const { container } = renderEn(<TrendImportPanel />);
+
+    await userEvent.selectOptions(screen.getByLabelText('Import preset'), 'google-trends');
+    await userEvent.type(screen.getByLabelText('Keyword'), 'ceramic mug');
+    await userEvent.type(screen.getByLabelText('Market (optional)'), 'US');
+
+    const fileInput = container.querySelector('input[type="file"]') as HTMLInputElement;
+    await userEvent.upload(
+      fileInput,
+      new File(['Week,mug\n2026-01-04,42\n2026-01-11,55\n'], 'trends.csv', {
+        type: 'text/csv',
+      }),
+    );
+
+    const button = screen.getByRole('button', { name: 'Import' });
+    await waitFor(() => expect(button).toBeEnabled());
+    await userEvent.click(button);
+
+    await waitFor(() =>
+      expect(invokeIpcMock).toHaveBeenCalledWith('trends.import', {
+        format: 'csv',
+        content: [
+          'kind,keyword,market,observedAt,periodStart,periodEnd,searchVolume,trendIndex,value',
+          'keyword,"ceramic mug",US,2026-01-04T00:00:00.000Z,,,,"42",',
+          'keyword,"ceramic mug",US,2026-01-11T00:00:00.000Z,,,,"55",',
+        ].join('\n'),
+        source: {
+          id: 'google-trends-export',
+          type: 'third_party',
+          methodology: expect.stringContaining('Google Trends'),
+        },
+      }),
+    );
+  });
+
+  it('shows an error for a Google Trends export with an unrecognized header', async () => {
+    const { container } = renderEn(<TrendImportPanel />);
+
+    await userEvent.selectOptions(screen.getByLabelText('Import preset'), 'google-trends');
+    await userEvent.type(screen.getByLabelText('Keyword'), 'ceramic mug');
+
+    const fileInput = container.querySelector('input[type="file"]') as HTMLInputElement;
+    await userEvent.upload(
+      fileInput,
+      new File(['foo,bar\n1,2\n'], 'unknown.csv', { type: 'text/csv' }),
+    );
+
+    expect(await screen.findByText(/Google Trends CSV header/)).toBeInTheDocument();
+    expect(invokeIpcMock).not.toHaveBeenCalled();
+  });
+
+  it('converts a Keyword Planner export with the configured source id and observed date', async () => {
+    invokeIpcMock.mockResolvedValue(RESULT);
+    const { container } = renderEn(<TrendImportPanel />);
+
+    await userEvent.selectOptions(screen.getByLabelText('Import preset'), 'keyword-planner');
+    expect(screen.getByLabelText('Source ID')).toHaveValue('keyword-planner-export');
+    fireEvent.change(screen.getByLabelText('Observed at'), {
+      target: { value: '2026-12-15' },
+    });
+
+    const fileInput = container.querySelector('input[type="file"]') as HTMLInputElement;
+    await userEvent.upload(
+      fileInput,
+      new File(
+        ['"Keyword","Avg. monthly searches","Competition"\n"ceramic mug","1,200","Low"\n'],
+        'planner.csv',
+        { type: 'text/csv' },
+      ),
+    );
+
+    const button = screen.getByRole('button', { name: 'Import' });
+    await waitFor(() => expect(button).toBeEnabled());
+    await userEvent.click(button);
+
+    await waitFor(() =>
+      expect(invokeIpcMock).toHaveBeenCalledWith('trends.import', {
+        format: 'csv',
+        content: [
+          'kind,keyword,market,observedAt,periodStart,periodEnd,searchVolume,trendIndex,value',
+          'keyword,"ceramic mug",,2026-12-15T00:00:00.000Z,,,"1200",,',
+        ].join('\n'),
+        source: {
+          id: 'keyword-planner-export',
+          type: 'third_party',
+          methodology: expect.stringContaining('Keyword Planner'),
+        },
+      }),
+    );
   });
 
   it('shows an error state when the selected file cannot be read', async () => {
