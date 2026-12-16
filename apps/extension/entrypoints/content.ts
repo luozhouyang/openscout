@@ -4,39 +4,43 @@ import { browser, type Browser } from 'wxt/browser';
 import { createShadowRootUi } from 'wxt/utils/content-script-ui/shadow-root';
 import { defineContentScript } from 'wxt/utils/define-content-script';
 
-import type { PageType, SearchPagination } from '../adapters/base/adapter';
+import type { PageType, SearchPagination } from '@product-scout/contracts';
 import { adapterRegistry } from '../adapters/base/registry';
-import { CheckpointCache } from '../extractors/checkpoint-cache';
+import { CheckpointCache } from '../src/runtime/page/checkpoint-cache.ts';
 import {
   COLLECT_MESSAGE_TYPE,
   parseCollectRequest,
   type CollectRequest,
-} from '../extractors/collect-request';
-import { ScrollCollector } from '../extractors/scroll-collector';
-import { runAmazonPlatformCollect } from '../extractors/platform-task';
-import { resolveSearchPaginationAction } from '../extractors/search-pagination';
+} from '../src/messaging/collect-request.ts';
+import { ScrollCollector } from '../src/runtime/page/scroll-collector.ts';
+import { runAmazonPlatformCollect } from '../src/runtime/page/platform-task.ts';
+import { TASK_DRIVERS } from '../src/platforms/task-drivers.ts';
+import { resolveSearchPaginationAction } from '../src/runtime/page/search-pagination.ts';
 import {
   appErrorFromExtractionFailure,
   runExtraction,
   type ExtractionFailure,
   type ExtractionOutcome,
   type ExtractionSuccess,
-} from '../extractors/extraction-runtime';
-import { evaluateCollectGate } from '../extractors/collect-gate';
-import { NavigationWatcher } from '../extractors/navigation';
+} from '../src/runtime/page/extraction-runtime.ts';
+import { evaluateCollectGate } from '../src/runtime/page/collect-gate.ts';
+import { NavigationWatcher } from '../src/runtime/page/navigation.ts';
 import {
   isPlatformProbeMessage,
   probeCurrentPage,
   type PlatformProbeResponse,
-} from '../extractors/page-probe';
+} from '../src/runtime/page/page-probe.ts';
 import {
   actionForPageType,
   detectPage,
   waitForDocumentReady,
   type PageDetection,
-} from '../extractors/page-detector';
-import { PageObserver } from '../extractors/page-observer';
-import { SessionCaptureController, type SessionCaptureState } from '../extractors/session-capture';
+} from '../src/runtime/page/page-detector.ts';
+import { PageObserver } from '../src/runtime/page/page-observer.ts';
+import {
+  SessionCaptureController,
+  type SessionCaptureState,
+} from '../src/host/session/session-capture.ts';
 import { INTERNAL_MESSAGE_TYPE, sendInternalRequest } from '../messaging/internal';
 import {
   QUICK_TARGET_MESSAGE,
@@ -948,6 +952,7 @@ export default defineContentScript({
       const extracted =
         request.platform !== undefined && current !== undefined
           ? await runAmazonPlatformCollect({
+              getDriver: (platform) => TASK_DRIVERS.get(platform as never) as never,
               request,
               detection: current,
               document,

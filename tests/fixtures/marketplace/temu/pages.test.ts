@@ -23,7 +23,7 @@ import {
   parseTemuGoodsId,
   parseTemuPrice,
   temuAdapter,
-} from '@product-scout/platform-temu/page';
+} from '../../../../apps/extension/src/platforms/temu/page.ts';
 
 type SearchResult = ExtractionResult<NormalizedListing>;
 type DetailResult = ExtractionResult<ListingDetail>;

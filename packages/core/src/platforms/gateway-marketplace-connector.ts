@@ -11,7 +11,7 @@ import {
   type NormalizedReview,
   type SellerDetail,
 } from '@product-scout/contracts';
-import type { PlatformManifest } from '@product-scout/platform-contract';
+import type { PlatformManifest } from '@product-scout/contracts';
 
 import type {
   ConnectorError,

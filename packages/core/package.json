@@ -16,8 +16,6 @@
     "@product-scout/data-engine": "workspace:*",
     "@product-scout/database": "workspace:*",
     "@product-scout/intelligence": "workspace:*",
-    "@product-scout/platform-catalog": "workspace:*",
-    "@product-scout/platform-contract": "workspace:*",
     "@product-scout/profit-engine": "workspace:*",
     "@product-scout/report-engine": "workspace:*",
     "@product-scout/shared": "workspace:*",

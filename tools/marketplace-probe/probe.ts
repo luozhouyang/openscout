@@ -7,10 +7,13 @@ import { isAppError } from '@product-scout/shared';
 import { JSDOM } from 'jsdom';
 import { chromium, type BrowserContext, type Page } from 'playwright';
 
-import type { PageType, PlatformAdapter } from '../../apps/extension/adapters/base/adapter.ts';
-import { AmazonAdapter, detectAmazonPageType } from '@product-scout/platform-amazon/page';
-import { EtsyAdapter, detectEtsyPageType } from '../../apps/extension/adapters/etsy/index.ts';
-import { TemuAdapter, detectTemuPageType } from '../../apps/extension/adapters/temu/index.ts';
+import type { PageType, PlatformAdapter } from '@product-scout/contracts';
+import {
+  AmazonAdapter,
+  detectAmazonPageType,
+} from '../../apps/extension/src/platforms/amazon/page.ts';
+import { EtsyAdapter, detectEtsyPageType } from '../../apps/extension/src/platforms/etsy/page.ts';
+import { TemuAdapter, detectTemuPageType } from '../../apps/extension/src/platforms/temu/page.ts';
 import { readinessSelectors } from '../../apps/extension/platform-manifest.ts';
 
 /**

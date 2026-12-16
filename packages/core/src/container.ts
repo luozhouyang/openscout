@@ -1,5 +1,5 @@
 import type { ResearchTask, ResearchTaskInput, ResearchTaskStep } from '@product-scout/contracts';
-import { platformRegistry } from '@product-scout/platform-catalog';
+import { MARKETPLACE_MANIFESTS } from './platforms/marketplace-manifests.ts';
 import { GatewayMarketplaceConnector } from './platforms/gateway-marketplace-connector.ts';
 import {
   runDataPipeline,
@@ -738,10 +738,7 @@ function createDefaultConnectorRegistry(options: CoreContainerOptions): Connecto
 
   for (const connector of createSourcingConnectors(runtimeOptions.now))
     registry.registerSourcing(connector);
-  for (const manifest of platformRegistry.listByKind('marketplace')) {
-    const routes = Object.values(manifest.routes).flat();
-    const pageOnly = routes.length > 0 && routes.every((route) => route?.transport === 'page');
-    if (!pageOnly) continue;
+  for (const manifest of MARKETPLACE_MANIFESTS) {
     registry.registerMarketplace(
       new GatewayMarketplaceConnector({
         manifest,

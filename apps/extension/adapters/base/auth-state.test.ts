@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { EtsyAdapter } from '@product-scout/platform-etsy/page';
-import { detectPage } from '../../extractors/page-detector';
+import { EtsyAdapter } from '../../src/platforms/etsy/adapter.ts';
+import { detectPage } from '../../src/runtime/page/page-detector.ts';
 import { detectAuthState } from './auth-state';
 import { AdapterRegistry } from './registry';
 

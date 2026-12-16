@@ -14,7 +14,7 @@ import {
   type NormalizedListing,
 } from '@product-scout/contracts';
 
-import { EtsyAdapter } from '@product-scout/platform-etsy/page';
+import { EtsyAdapter } from '../../../../apps/extension/src/platforms/etsy/page.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SEARCH_URL = 'https://www.etsy.com/search?q=wall+art+print';

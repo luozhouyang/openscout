@@ -12,13 +12,13 @@ export {
   type SocialObservationSource,
   type SocialPageKind,
   type SocialPlatformAdapter,
-} from '@product-scout/platform-contract';
+} from '@product-scout/contracts';
 
 import {
   UNSUPPORTED_ADAPTER_VERSION,
   type SocialAdapterCapabilities,
   type SocialPlatformAdapter,
-} from '@product-scout/platform-contract';
+} from '@product-scout/contracts';
 
 const NO_CAPABILITIES: SocialAdapterCapabilities = Object.freeze({
   search: false,

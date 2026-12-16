@@ -12,7 +12,7 @@ export const zh: Record<string, string> = {
   'dimension.profitability': '利润',
   'dimension.entryFeasibility': '入场可行性',
 
-  'page.title': '产品发现',
+  'page.title': '发现',
   'page.description': '在同一处浏览机会池、新兴细分、市场与趋势、社媒信号。',
   'page.tabs.aria': '发现视图',
   'page.tabs.niches': '细分市场',

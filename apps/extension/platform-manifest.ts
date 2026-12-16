@@ -1,18 +1,12 @@
 import type { CollectPlatform } from '@product-scout/contracts';
 
-import type { PageType } from './adapters/base/adapter';
+import type { PageType } from '@product-scout/contracts';
 import {
   AMAZON_MANIFEST as AMAZON_PLATFORM,
   AMAZON_READINESS,
-} from '@product-scout/platform-amazon/manifest';
-import {
-  ETSY_MANIFEST as ETSY_PLATFORM,
-  ETSY_READINESS,
-} from '@product-scout/platform-etsy/manifest';
-import {
-  TEMU_MANIFEST as TEMU_PLATFORM,
-  TEMU_READINESS,
-} from '@product-scout/platform-temu/manifest';
+} from './src/platforms/amazon/manifest.ts';
+import { ETSY_MANIFEST as ETSY_PLATFORM, ETSY_READINESS } from './src/platforms/etsy/manifest.ts';
+import { TEMU_MANIFEST as TEMU_PLATFORM, TEMU_READINESS } from './src/platforms/temu/manifest.ts';
 
 /**
  * One platform's extension-facing registration data.

@@ -21,7 +21,7 @@ import {
   PROBE_FIELDS,
   type PlatformProbeFailure,
   type PlatformProbeSuccess,
-} from '../../extractors/page-probe';
+} from '../../src/runtime/page/page-probe.ts';
 import { describeResponseError, describeUiError } from '../../src/errors';
 import { useExtensionI18n, type Translate } from '../../src/i18n';
 import {

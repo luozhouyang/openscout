@@ -26,8 +26,6 @@
     "@product-scout/database": "workspace:*",
     "@product-scout/mcp-client": "workspace:*",
     "@product-scout/mcp-server": "workspace:*",
-    "@product-scout/platform-catalog": "workspace:*",
-    "@product-scout/platform-contract": "workspace:*",
     "@product-scout/report-engine": "workspace:*",
     "@product-scout/shared": "workspace:*",
     "@product-scout/ui": "workspace:*",

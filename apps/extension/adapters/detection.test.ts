@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import { detectAmazonPageType } from '@product-scout/platform-amazon/page';
+import { detectAmazonPageType } from '../src/platforms/amazon/adapter.ts';
 import { adapterRegistry } from './base/registry';
-import { detectEtsyPageType } from '@product-scout/platform-etsy/page';
-import { detectTemuPageType } from '@product-scout/platform-temu/page';
+import { detectEtsyPageType } from '../src/platforms/etsy/adapter.ts';
+import { detectTemuPageType } from '../src/platforms/temu/adapter.ts';
 
 describe('adapter page detection', () => {
   it('classifies Etsy pages and ignores lookalike hosts', () => {
