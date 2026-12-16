@@ -5,6 +5,19 @@ export const zh: Record<string, string> = {
   'nav.group.about': '关于',
   'nav.aria': '设置导航',
 
+  'nav.general': '通用',
+
+  'general.title': '通用',
+  'general.description': '桌面应用的基础行为。这些设置保存在本地。',
+  'general.closeToTray.title': '关闭窗口',
+  'general.closeToTray.description': '决定点击窗口关闭按钮时发生什么。',
+  'general.closeToTray.label': '关闭时最小化到托盘',
+  'general.closeToTray.hint':
+    '窗口隐藏到系统托盘，采集和任务继续在后台运行。可从托盘菜单重新打开或退出。',
+  'general.error.title': '设置更新失败',
+  'general.error.update': '无法保存该设置。',
+  'general.error.retry': '重试',
+
   'platforms.title': '平台',
   'platforms.description': '选择此工作区在采集和研究时可以请求哪些市场。该列表保存在本地。',
   'platforms.badge.enabledCount': '已启用 {enabled}/{total}',
@@ -304,6 +317,19 @@ export const en: Record<string, string> = {
   'nav.group.ai': 'AI',
   'nav.group.about': 'About',
   'nav.aria': 'Settings navigation',
+
+  'nav.general': 'General',
+
+  'general.title': 'General',
+  'general.description': 'Basic desktop behaviour. These settings are stored locally.',
+  'general.closeToTray.title': 'Closing the window',
+  'general.closeToTray.description': 'Choose what the window close button does.',
+  'general.closeToTray.label': 'Minimize to tray on close',
+  'general.closeToTray.hint':
+    'The window hides to the system tray and collection keeps running in the background. Reopen or quit from the tray menu.',
+  'general.error.title': 'Settings update failed',
+  'general.error.update': 'The setting could not be saved.',
+  'general.error.retry': 'Retry',
 
   'platforms.title': 'Platforms',
   'platforms.description':

@@ -19,6 +19,7 @@ import { AiProvidersSettingsPage } from '../routes/settings/ai-providers';
 import { DatabaseSettingsPage } from '../routes/settings/database';
 import { DataSourcesSettingsPage } from '../routes/settings/data-sources';
 import { ExtensionSettingsPage } from '../routes/settings/extension';
+import { GeneralSettingsPage } from '../routes/settings/general';
 import { McpServersSettingsPage } from '../routes/settings/mcp-servers';
 import { PlatformsSettingsPage } from '../routes/settings/platforms';
 import { SkillsSettingsPage } from '../routes/settings/skills';
@@ -54,6 +55,7 @@ const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/research/new': () => <RedirectTo to="/research" />,
   '/research/running': () => <RedirectTo to="/research" />,
   '/research/history': () => <RedirectTo to="/research" />,
+  '/settings/general': GeneralSettingsPage,
   '/settings/platforms': PlatformsSettingsPage,
   '/settings/data-sources': DataSourcesSettingsPage,
   '/settings/extension': ExtensionSettingsPage,

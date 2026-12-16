@@ -11,6 +11,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   {
     label: 'settings.nav.group.general',
     items: [
+      { to: '/settings/general', label: 'settings.nav.general' },
       { to: '/settings/platforms', label: 'common.nav.platforms' },
       { to: '/settings/data-sources', label: 'common.nav.dataSources' },
       { to: '/settings/extension', label: 'common.nav.extension' },
