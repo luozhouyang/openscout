@@ -538,4 +538,39 @@ describe('SqliteResearchTaskStore', () => {
       nextAttemptAt: '2026-12-16T00:00:02.000Z',
     });
   });
+  it('lists only research collection jobs and deletes them with their steps', () => {
+    store.createTask({
+      id: 'research-search',
+      name: 'Search',
+      input: { goal: 'search', platforms: ['etsy'], mode: 'search' },
+      createdAt: '2026-12-16T00:00:00.000Z',
+    });
+    store.createTask({
+      id: 'research-link',
+      name: 'Link',
+      input: { goal: 'link', platforms: ['etsy'], mode: 'link' },
+      createdAt: '2026-12-16T00:00:01.000Z',
+    });
+    store.createStep({
+      id: 'research-step',
+      taskId: 'research-search',
+      name: 'collect',
+    });
+    handle.sqlite
+      .prepare(
+        `INSERT INTO task_jobs (id, kind, name, status, payload_json, created_at)
+         VALUES ('other-job', 'review.analysis', 'Other', 'pending',
+           '{"input":{"goal":"x","platforms":[],"mode":"search"},"platforms":[]}',
+           '2026-12-16T00:00:00.000Z')`,
+      )
+      .run();
+
+    expect(store.listTasks().map((task) => task.id)).toEqual(['research-link', 'research-search']);
+    expect(store.listSearchTasks().map((task) => task.id)).toEqual(['research-search']);
+    expect(store.deleteTask('other-job')).toBe(false);
+    expect(store.deleteTask('research-search')).toBe(true);
+    expect(store.getTask('research-search')).toBeUndefined();
+    expect(store.listSteps('research-search')).toEqual([]);
+    expect(store.getTask('research-link')).toBeDefined();
+  });
 });

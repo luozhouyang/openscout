@@ -8,7 +8,7 @@ import type {
 import type {
   ListingRepository,
   ProductRepository,
-  ResearchRepository,
+  ResearchReportRepository,
   TaskJobEventRepository,
 } from '@product-scout/database';
 import { AppError } from '@product-scout/shared';
@@ -19,7 +19,7 @@ import type { ResearchTaskStore } from './research-task-store.ts';
 
 export interface ResearchServiceOptions {
   tasks: ResearchTaskStore;
-  research: ResearchRepository;
+  research: ResearchReportRepository;
   collection: CollectionService;
   /** Listing/product reads used to resolve a review capture target. */
   listings?: Pick<ListingRepository, 'findById'> | undefined;
@@ -54,7 +54,7 @@ export interface ResearchDeleteOptions {
  */
 export class ResearchService {
   private readonly tasks: ResearchTaskStore;
-  private readonly repository: ResearchRepository;
+  private readonly reports: ResearchReportRepository;
   private readonly collection: CollectionService;
   private readonly listings: Pick<ListingRepository, 'findById'> | undefined;
   private readonly products: Pick<ProductRepository, 'findById'> | undefined;
@@ -62,7 +62,7 @@ export class ResearchService {
 
   constructor(options: ResearchServiceOptions) {
     this.tasks = options.tasks;
-    this.repository = options.research;
+    this.reports = options.research;
     this.collection = options.collection;
     this.listings = options.listings;
     this.products = options.products;
@@ -187,12 +187,15 @@ export class ResearchService {
       await this.collection.cancel(taskId);
     }
 
-    const reportFilePaths = this.repository.listReports(taskId).map((report) => report.filePath);
+    const reportFilePaths = this.reports.listReports(taskId).map((report) => report.filePath);
     const removeReportFiles = options.removeReportFiles;
     if (removeReportFiles !== undefined) {
       await removeReportFiles(reportFilePaths);
     }
-    const deleted = this.repository.deleteTask(taskId);
+    const deleted = this.tasks.deleteTask(taskId);
+    if (deleted) {
+      this.reports.deleteReportsForTask(taskId);
+    }
     return { deleted, reportFilePaths: deleted ? reportFilePaths : [] };
   }
 
@@ -221,7 +224,7 @@ export class ResearchService {
     // The repository does not expose a status-filtered query, so fetch the
     // local history and filter *before* paginating. Filtering after slicing
     // produced short/empty pages whenever many tasks shared other statuses.
-    const rows = this.repository.listTasks(100_000);
+    const rows = this.tasks.listTasks(100_000);
     let filtered =
       input.status === undefined ? rows : rows.filter((task) => task.status === input.status);
     if (input.collectionOnly === true) {

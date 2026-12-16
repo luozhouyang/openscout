@@ -1,4 +1,4 @@
-import type { ResearchRepository } from '@product-scout/database';
+import type { ResearchReportRepository } from '@product-scout/database';
 import type { CollectionTaskEvent, ResearchTask } from '@product-scout/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -20,9 +20,9 @@ function createService(
   overrides: {
     getTask?: ResearchTaskStore['getTask'];
     updateTask?: ResearchTaskStore['updateTask'];
-    deleteTask?: ResearchRepository['deleteTask'];
-    listReports?: ResearchRepository['listReports'];
-    listTasks?: ResearchRepository['listTasks'];
+    deleteTask?: ResearchTaskStore['deleteTask'];
+    listReports?: ResearchReportRepository['listReports'];
+    listTasks?: ResearchTaskStore['listTasks'];
     cancel?: CollectionService['cancel'];
     calls?: string[];
   } = {},
@@ -79,14 +79,27 @@ function createService(
   );
 
   const listTasks = vi.fn(overrides.listTasks ?? (() => [TASK]));
+  const deleteReportsForTask = vi.fn(() => 1);
 
   const service = new ResearchService({
-    tasks: { getTask, updateTask } as unknown as ResearchTaskStore,
-    research: { deleteTask, listReports, listTasks } as unknown as ResearchRepository,
+    tasks: { getTask, updateTask, deleteTask, listTasks } as unknown as ResearchTaskStore,
+    research: {
+      listReports,
+      deleteReportsForTask,
+    } as unknown as ResearchReportRepository,
     collection: { cancel } as unknown as CollectionService,
   });
 
-  return { service, getTask, updateTask, deleteTask, listReports, cancel, calls };
+  return {
+    service,
+    getTask,
+    updateTask,
+    deleteTask,
+    listReports,
+    deleteReportsForTask,
+    cancel,
+    calls,
+  };
 }
 
 describe('ResearchService review collection', () => {
@@ -95,7 +108,7 @@ describe('ResearchService review collection', () => {
     const start = vi.fn(async () => ({ ...TASK, status: 'running' as const }));
     const service = new ResearchService({
       tasks: {} as unknown as ResearchTaskStore,
-      research: {} as unknown as ResearchRepository,
+      research: {} as unknown as ResearchReportRepository,
       collection: { createTask, start } as unknown as CollectionService,
       listings: {
         findById: () => ({
@@ -142,7 +155,7 @@ describe('ResearchService review collection', () => {
     const start = vi.fn(async () => ({ ...TASK, status: 'running' as const }));
     const service = new ResearchService({
       tasks: {} as unknown as ResearchTaskStore,
-      research: {} as unknown as ResearchRepository,
+      research: {} as unknown as ResearchReportRepository,
       collection: { createTask, start } as unknown as CollectionService,
       listings: {
         findById: () => ({
@@ -185,7 +198,7 @@ describe('ResearchService review collection', () => {
     const createTask = vi.fn(async () => TASK);
     const service = new ResearchService({
       tasks: {} as unknown as ResearchTaskStore,
-      research: {} as unknown as ResearchRepository,
+      research: {} as unknown as ResearchReportRepository,
       collection: { createTask, start: vi.fn() } as unknown as CollectionService,
       listings: {
         findById: () => ({
@@ -225,7 +238,7 @@ describe('ResearchService review collection', () => {
     const createTask = vi.fn(async () => TASK);
     const service = new ResearchService({
       tasks: {} as unknown as ResearchTaskStore,
-      research: {} as unknown as ResearchRepository,
+      research: {} as unknown as ResearchReportRepository,
       collection: { createTask, start: vi.fn() } as unknown as CollectionService,
       listings: {
         findById: () => ({
@@ -279,7 +292,8 @@ describe('ResearchService crud', () => {
   });
 
   it('cancels a non-terminal task before deleting its rows and reports', async () => {
-    const { service, deleteTask, listReports, cancel, calls } = createService();
+    const { service, deleteTask, listReports, deleteReportsForTask, cancel, calls } =
+      createService();
 
     await expect(service.delete('task-1')).resolves.toEqual({
       deleted: true,
@@ -288,6 +302,7 @@ describe('ResearchService crud', () => {
     expect(cancel).toHaveBeenCalledWith('task-1');
     expect(listReports).toHaveBeenCalledWith('task-1');
     expect(deleteTask).toHaveBeenCalledWith('task-1');
+    expect(deleteReportsForTask).toHaveBeenCalledWith('task-1');
     // Cancellation and report capture must happen before the rows disappear.
     expect(calls).toEqual(['cancel', 'listReports', 'deleteTask']);
   });
@@ -384,7 +399,7 @@ describe('ResearchService timeline', () => {
     const listByTask = vi.fn(() => [event]);
     const service = new ResearchService({
       tasks: { getTask: vi.fn(), updateTask: vi.fn() } as unknown as ResearchTaskStore,
-      research: {} as unknown as ResearchRepository,
+      research: {} as unknown as ResearchReportRepository,
       collection: {} as unknown as CollectionService,
       taskEvents: { listByTask },
     });
@@ -398,7 +413,7 @@ describe('ResearchService timeline', () => {
   it('returns an empty timeline when no event repository is wired', () => {
     const service = new ResearchService({
       tasks: { getTask: vi.fn(), updateTask: vi.fn() } as unknown as ResearchTaskStore,
-      research: {} as unknown as ResearchRepository,
+      research: {} as unknown as ResearchReportRepository,
       collection: {} as unknown as CollectionService,
     });
 

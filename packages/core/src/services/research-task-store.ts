@@ -1,5 +1,9 @@
 import type { ResearchTask, ResearchTaskInput, ResearchTaskStep } from '@product-scout/contracts';
-import { RESEARCH_COLLECTION_KIND } from '@product-scout/database';
+import {
+  RESEARCH_COLLECTION_KIND,
+  type TaskJobRecord,
+  TaskJobRepository,
+} from '@product-scout/database';
 import {
   SqliteTaskStore,
   type CreateStepInput,
@@ -15,7 +19,18 @@ import {
 } from '@product-scout/task-engine';
 
 /** Domain-specialized task store for research/collection tasks. */
-export type ResearchTaskStore = TaskStore<ResearchTask, ResearchTaskStep, ResearchTaskInput>;
+export interface ResearchTaskStore extends TaskStore<
+  ResearchTask,
+  ResearchTaskStep,
+  ResearchTaskInput
+> {
+  /** Research collection tasks, newest first. */
+  listTasks(limit?: number): ResearchTask[];
+  /** Search-mode tasks used as keyword-backfill sources. */
+  listSearchTasks(): ResearchTask[];
+  /** Deletes a research task and its generic steps/events; returns false if absent. */
+  deleteTask(id: string): boolean;
+}
 
 export interface SqliteResearchTaskStoreOptions {
   /** Clock used for due-time checks and claim timestamps; defaults to the system clock. */
@@ -38,12 +53,14 @@ interface ResearchTaskPayload {
  */
 export class SqliteResearchTaskStore implements ResearchTaskStore {
   private readonly tasks: SqliteTaskStore;
+  private readonly jobs: TaskJobRepository;
 
   constructor(
     db: ConstructorParameters<typeof SqliteTaskStore>[0],
     options: SqliteResearchTaskStoreOptions = {},
   ) {
     this.tasks = new SqliteTaskStore(db, options);
+    this.jobs = new TaskJobRepository(db);
   }
 
   createTask(input: CreateTaskInput<ResearchTaskInput>): ResearchTask {
@@ -118,6 +135,24 @@ export class SqliteResearchTaskStore implements ResearchTaskStore {
     return this.tasks.recoverTask(taskId, options);
   }
 
+  listTasks(limit = 100): ResearchTask[] {
+    return this.jobs
+      .listJobs({ kind: RESEARCH_COLLECTION_KIND, limit })
+      .map(toResearchTaskFromRecord);
+  }
+
+  listSearchTasks(): ResearchTask[] {
+    return this.jobs
+      .listJobs({ kind: RESEARCH_COLLECTION_KIND })
+      .map(toResearchTaskFromRecord)
+      .filter((task) => task.input.mode === 'search');
+  }
+
+  deleteTask(id: string): boolean {
+    const existing = this.jobs.findJob(id, { kind: RESEARCH_COLLECTION_KIND });
+    return existing === undefined ? false : this.jobs.deleteJob(id);
+  }
+
   private createInput(input: CreateTaskInput<ResearchTaskInput>): CreateTaskInput<unknown> {
     const platforms = readPlatforms(input) ?? input.input.platforms ?? [];
     const payload = encodePayload(input.input, platforms, readRunId(input));
@@ -129,6 +164,33 @@ export class SqliteResearchTaskStore implements ResearchTaskStore {
       ...taskRuntimeFields(input),
     };
   }
+}
+
+function toResearchTaskFromRecord(record: TaskJobRecord): ResearchTask {
+  return toResearchTask({
+    id: record.id,
+    kind: record.kind,
+    name: record.name,
+    status: record.status,
+    input: record.payload,
+    progress: record.progress,
+    ...(record.startedAt === undefined ? {} : { startedAt: record.startedAt }),
+    ...(record.completedAt === undefined ? {} : { completedAt: record.completedAt }),
+    createdAt: record.createdAt,
+    ...(record.lastFailure === undefined
+      ? {}
+      : { lastFailure: record.lastFailure as ResearchTask['lastFailure'] }),
+    ...(record.lastStage === undefined ? {} : { lastStage: record.lastStage }),
+    ...(record.lastProgressMessage === undefined
+      ? {}
+      : { lastProgressMessage: record.lastProgressMessage }),
+    ...(record.lastActivityAt === undefined ? {} : { lastActivityAt: record.lastActivityAt }),
+    ...(record.nextAttemptAt === undefined ? {} : { nextAttemptAt: record.nextAttemptAt }),
+    attemptCount: record.attemptCount,
+    ...(record.leaseOwner === undefined ? {} : { leaseOwner: record.leaseOwner }),
+    ...(record.leaseExpiresAt === undefined ? {} : { leaseExpiresAt: record.leaseExpiresAt }),
+    ...(record.heartbeatAt === undefined ? {} : { heartbeatAt: record.heartbeatAt }),
+  });
 }
 
 function toResearchTask(job: TaskJob): ResearchTask {

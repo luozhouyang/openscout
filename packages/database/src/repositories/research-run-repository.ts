@@ -22,7 +22,7 @@ import {
   researchRuns,
   taskJobs,
 } from '../schema/index.ts';
-import { RESEARCH_COLLECTION_KIND } from './research-repository.ts';
+import { RESEARCH_COLLECTION_KIND } from './research-report-repository.ts';
 import { nowIso, parseJson, stringifyJson } from './json.ts';
 
 export interface CreateResearchRunInput {

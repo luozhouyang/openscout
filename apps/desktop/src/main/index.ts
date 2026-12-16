@@ -427,7 +427,7 @@ async function bootstrap(): Promise<void> {
     evidence: container.core.repositories.evidence,
     research: container.core.researchService,
     runs: researchRuns,
-    reports: container.core.repositories.research,
+    reports: container.core.repositories.researchReports,
     sellers: container.core.repositories.sellers,
     // One adapter over two services: the product tools list/get/merge/promote
     // through `ProductService` and read the analysis tabs through
@@ -749,7 +749,7 @@ async function bootstrap(): Promise<void> {
         profits: container.core.repositories.profits,
       }),
       reports: createReportsIpcHandlers({
-        research: container.core.repositories.research,
+        research: container.core.repositories.researchReports,
         opportunities: container.core.repositories.opportunities,
         evidence: container.core.repositories.evidence,
         productReports: container.core.productReports,

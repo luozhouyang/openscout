@@ -1,7 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createDatabase } from '../client.ts';
-import { ResearchRepository } from './research-repository.ts';
+import {
+  RESEARCH_COLLECTION_KIND,
+  ResearchReportRepository,
+} from './research-report-repository.ts';
+import { TaskJobRepository } from './task-job-repository.ts';
 import { ResearchRunRepository } from './research-run-repository.ts';
 
 let handle: ReturnType<typeof createDatabase>;
@@ -102,11 +106,12 @@ describe('ResearchRunRepository', () => {
       constraints: {},
       createdAt: '2026-12-10T00:00:00.000Z',
     });
-    const research = new ResearchRepository(handle.db);
-    research.createTask({
+    const jobs = new TaskJobRepository(handle.db);
+    jobs.createJob({
       id: 'task-1',
+      kind: RESEARCH_COLLECTION_KIND,
       name: 'collect wall art',
-      input: { goal: 'collect wall art', platforms: ['etsy'] },
+      payload: { input: { goal: 'collect wall art', platforms: ['etsy'] }, platforms: ['etsy'] },
     });
     runs.appendEvent({
       researchId: run.id,
@@ -120,7 +125,7 @@ describe('ResearchRunRepository', () => {
     expect(runs.linkTask(run.id, 'task-1')).toBe(true);
     expect(runs.listTaskIds(run.id)).toEqual(['task-1']);
     expect(runs.linkTask(run.id, 'task-unknown')).toBe(false);
-    expect(research.findTask('task-unknown')).toBeUndefined();
+    expect(jobs.findJob('task-unknown')).toBeUndefined();
     expect(runs.listTaskIds(run.id)).toEqual(['task-1']);
   });
 
@@ -164,7 +169,7 @@ describe('ResearchRunRepository', () => {
       evidenceIds: [],
       document: { title: 'run report', profit: 'kept' },
     });
-    expect(new ResearchRepository(handle.db).findReportDocument('rep2')).toEqual({
+    expect(new ResearchReportRepository(handle.db).findReportDocument('rep2')).toEqual({
       title: 'run report',
       profit: 'kept',
     });

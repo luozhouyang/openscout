@@ -25,7 +25,7 @@ import {
   ProductLinkRepository,
   ProductRepository,
   ProfitRepository,
-  ResearchRepository,
+  ResearchReportRepository,
   ResearchRunRepository,
   TaskJobEventRepository,
   ReviewAspectRepository,
@@ -222,7 +222,7 @@ export interface CoreRepositories {
   productLinks: ProductLinkRepository;
   products: ProductRepository;
   profits: ProfitRepository;
-  research: ResearchRepository;
+  researchReports: ResearchReportRepository;
   reviews: ReviewRepository;
   reviewAspects: ReviewAspectRepository;
   sellers: SellerRepository;
@@ -379,7 +379,7 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
       productLinks: new ProductLinkRepository(database.db),
       products: new ProductRepository(database.db),
       profits: new ProfitRepository(database.db),
-      research: new ResearchRepository(database.db),
+      researchReports: new ResearchReportRepository(database.db),
       reviews: new ReviewRepository(database.db),
       reviewAspects: new ReviewAspectRepository(database.db),
       sellers: new SellerRepository(database.db),
@@ -421,7 +421,7 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
 
     const researchService = new ResearchService({
       tasks: taskStore,
-      research: repositories.research,
+      research: repositories.researchReports,
       collection: collectionService,
       listings: repositories.listings,
       products: repositories.products,
@@ -523,7 +523,7 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
       ...(options.now === undefined ? {} : { now: options.now }),
     });
     const keywordBackfill = new KeywordBackfillService({
-      research: repositories.research,
+      research: taskStore,
       chunks: repositories.collectionChunks,
       products: productService,
     });
@@ -606,7 +606,7 @@ export function createCoreContainer(options: CoreContainerOptions = {}): CoreCon
       sellers: repositories.sellers,
       reviews: repositories.reviews,
       opportunities: repositories.opportunities,
-      research: repositories.research,
+      research: taskStore,
     });
 
     const entryStrategy = new EntryStrategyService({

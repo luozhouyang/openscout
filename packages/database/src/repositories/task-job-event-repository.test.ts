@@ -4,16 +4,20 @@ import type { CollectionFailure } from '@product-scout/contracts';
 
 import { createDatabase } from '../client.ts';
 import { CollectionChunkRepository } from './collection-chunk-repository.ts';
-import { ResearchRepository } from './research-repository.ts';
+import { RESEARCH_COLLECTION_KIND } from './research-report-repository.ts';
+import { TaskJobRepository } from './task-job-repository.ts';
+import { TaskJobStepRepository } from './task-job-step-repository.ts';
 import { TaskJobEventRepository } from './task-job-event-repository.ts';
 
 let handle: ReturnType<typeof createDatabase>;
-let research: ResearchRepository;
+let jobs: TaskJobRepository;
+let steps: TaskJobStepRepository;
 let events: TaskJobEventRepository;
 
 beforeEach(() => {
   handle = createDatabase({ path: ':memory:', runMigrations: true });
-  research = new ResearchRepository(handle.db);
+  jobs = new TaskJobRepository(handle.db);
+  steps = new TaskJobStepRepository(handle.db);
   events = new TaskJobEventRepository(handle.db);
 });
 
@@ -34,10 +38,11 @@ const failure: CollectionFailure = {
 
 describe('TaskJobEventRepository', () => {
   it('keeps the latest 200 events in chronological order', () => {
-    research.createTask({
+    jobs.createJob({
+      kind: RESEARCH_COLLECTION_KIND,
       id: 'task-1',
       name: 'Collect Etsy listings',
-      input: { goal: 'Wall art', platforms: ['etsy'] },
+      payload: { input: { goal: 'Wall art', platforms: ['etsy'] }, platforms: ['etsy'] },
     });
 
     const base = Date.parse('2026-12-16T00:00:00.000Z');
@@ -64,10 +69,11 @@ describe('TaskJobEventRepository', () => {
   });
 
   it('prunes older events explicitly while preserving the newest rows', () => {
-    research.createTask({
+    jobs.createJob({
+      kind: RESEARCH_COLLECTION_KIND,
       id: 'task-prune',
       name: 'Prune test',
-      input: { goal: 'Wall art', platforms: ['etsy'] },
+      payload: { input: { goal: 'Wall art', platforms: ['etsy'] }, platforms: ['etsy'] },
     });
     for (let index = 0; index < 5; index += 1) {
       events.append({
@@ -86,15 +92,16 @@ describe('TaskJobEventRepository', () => {
     ]);
   });
 
-  it('maps task and step runtime failure fields through the research repository', () => {
-    const created = research.createTask({
+  it('maps task and step runtime failure fields through generic task repositories', () => {
+    const created = jobs.createJob({
+      kind: RESEARCH_COLLECTION_KIND,
       id: 'task-runtime',
       name: 'Runtime fields',
-      input: { goal: 'Wall art', platforms: ['etsy'] },
+      payload: { input: { goal: 'Wall art', platforms: ['etsy'] }, platforms: ['etsy'] },
     });
     expect(created.attemptCount).toBe(0);
 
-    research.updateTask('task-runtime', {
+    jobs.updateJob('task-runtime', {
       status: 'blocked',
       lastFailure: failure,
       lastStage: 'collect',
@@ -107,7 +114,7 @@ describe('TaskJobEventRepository', () => {
       heartbeatAt: '2026-12-16T00:00:30.000Z',
     });
 
-    const task = research.findTask('task-runtime');
+    const task = jobs.findJob('task-runtime');
     expect(task?.status).toBe('blocked');
     expect(task?.lastFailure).toEqual(failure);
     expect(task?.lastStage).toBe('collect');
@@ -129,27 +136,29 @@ describe('TaskJobEventRepository', () => {
       heartbeat_at: '2026-12-16T00:00:30.000Z',
     });
 
-    research.createStep({
+    steps.createStep({
       id: 'step-runtime',
-      taskId: 'task-runtime',
+      jobId: 'task-runtime',
       name: 'etsy',
       errorCode: 'CAPTCHA',
       failure,
     });
-    const createdStep = research.findStep('step-runtime');
+    const createdStep = steps.findStep('step-runtime');
     expect(createdStep?.errorCode).toBe('CAPTCHA');
     expect(createdStep?.failure).toEqual(failure);
 
-    research.updateStep('step-runtime', {
+    steps.updateStep('step-runtime', {
       status: 'failed',
       error: 'blocked',
       errorCode: 'FORBIDDEN',
       failure: { ...failure, code: 'FORBIDDEN', message: 'Access denied' },
       retryCount: 3,
     });
-    const updatedStep = research.findStep('step-runtime');
+    const updatedStep = steps.findStep('step-runtime');
     expect(updatedStep?.errorCode).toBe('FORBIDDEN');
-    expect(updatedStep?.failure?.message).toBe('Access denied');
+    expect((updatedStep?.failure as { message?: string } | undefined)?.message).toBe(
+      'Access denied',
+    );
     expect(updatedStep?.retryCount).toBe(3);
   });
 
@@ -192,10 +201,11 @@ describe('TaskJobEventRepository', () => {
   });
 
   it('normalizes appended event timestamps to UTC ISO and rejects invalid timestamps', () => {
-    research.createTask({
+    jobs.createJob({
+      kind: RESEARCH_COLLECTION_KIND,
       id: 'task-offset',
       name: 'Offset timestamps',
-      input: { goal: 'Wall art', platforms: ['etsy'] },
+      payload: { input: { goal: 'Wall art', platforms: ['etsy'] }, platforms: ['etsy'] },
     });
 
     const first = events.append({
