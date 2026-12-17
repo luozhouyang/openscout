@@ -1,46 +1,44 @@
 version: '3'
 
 vars:
-  APP_NAME: OpenScout
-  BIN_DIR: bin
+  APP_NAME: "openscout"
+  BIN_DIR: "bin"
+  PACKAGE_MANAGER: '{{.PACKAGE_MANAGER | default "pnpm"}}'
+  VITE_PORT: '{{.WAILS_VITE_PORT | default 9245}}'
+  GOOS: '{{.GOOS | default OS}}'
+
+includes:
+  common: ./build/Taskfile.yml
+  windows: ./build/windows/Taskfile.yml
+  darwin: ./build/darwin/Taskfile.yml
+  linux: ./build/linux/Taskfile.yml
 
 tasks:
-  dev:
-    desc: Run the Wails v3 app in development mode
-    deps:
-      - build:frontend
-    cmds:
-      - wails3 dev
-
-  build:frontend:
-    desc: Build the Vite frontend into frontend/dist
-    dir: frontend
-    cmds:
-      - pnpm run build
-
   build:
-    desc: Build the desktop application
-    deps:
-      - build:frontend
+    summary: Builds the application
     cmds:
-      - wails3 build
-
+      - task: "{{.GOOS}}:build"
+  package:
+    summary: Packages the application
+    cmds:
+      - task: "{{.GOOS}}:package"
+  run:
+    summary: Runs the application
+    cmds:
+      - task: "{{.GOOS}}:run"
+  dev:
+    summary: Runs the application in development mode
+    cmds:
+      - wails3 dev -config ./build/config.yml -port {{.VITE_PORT}}
   generate:
-    desc: Generate TypeScript bindings
+    summary: Generate TypeScript bindings
     cmds:
       - wails3 generate bindings -ts
-
   test:
-    desc: Run Go tests
+    summary: Run Go tests
     cmds:
       - go test ./...
-
-  test:packages:
-    desc: Run Go tests for the foundation packages
-    cmds:
-      - go test ./internal/apperr ./internal/events ./internal/paths ./internal/autostart ./internal/system ./internal/app ./services
-
   vet:
-    desc: Vet Go packages
+    summary: Vet Go packages
     cmds:
       - go vet ./...
