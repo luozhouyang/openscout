@@ -48,9 +48,6 @@ jobs:
     name: Go desktop backend
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    defaults:
-      run:
-        working-directory: apps/desktop
     steps:
       - uses: actions/checkout@v7
         with:
@@ -63,13 +60,28 @@ jobs:
             build-essential pkg-config \
             libgtk-4-dev libwebkitgtk-6.0-dev
 
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
       - uses: actions/setup-go@v5
         with:
           go-version-file: apps/desktop/go.mod
           cache-dependency-path: apps/desktop/go.sum
 
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build frontend assets for embed
+        run: pnpm --filter @openscout/web build
+
       - name: Vet
+        working-directory: apps/desktop
         run: go vet ./...
 
       - name: Test with race detector
+        working-directory: apps/desktop
         run: go test ./... -race -count=1

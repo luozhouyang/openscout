@@ -4,17 +4,17 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 DESKTOP="$ROOT/apps/desktop"
 
+echo "==> Frontend tests"
+pnpm --filter @openscout/web test
+
+echo "==> Frontend build (required for embedded assets)"
+pnpm --filter @openscout/web build
+
 echo "==> Go vet"
 (cd "$DESKTOP" && go vet ./...)
 
 echo "==> Go tests (race)"
 (cd "$DESKTOP" && go test ./... -race -count=1)
-
-echo "==> Frontend tests"
-pnpm --filter @openscout/web test
-
-echo "==> Frontend build"
-pnpm --filter @openscout/web build
 
 echo "==> Extension tests"
 pnpm --filter @openscout/extension test

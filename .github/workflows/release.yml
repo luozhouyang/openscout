@@ -296,6 +296,7 @@ jobs:
     timeout-minutes: 60
     env:
       VERSION: ${{ needs.verify.outputs.version }}
+      GOARCH: amd64
     steps:
       - uses: actions/checkout@v7
         with:
@@ -394,4 +395,4 @@ jobs:
           if [[ "$GITHUB_REF_NAME" == *-* ]]; then
             args+=(--prerelease)
           fi
-          gh release create "$GITHUB_REF_NAME" dist/* "${args[@]}"
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" "${args[@]}"
