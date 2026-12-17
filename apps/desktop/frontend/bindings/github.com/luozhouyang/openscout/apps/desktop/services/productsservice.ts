@@ -23,12 +23,42 @@ export function ArchiveProduct(input: $models.ProductIDInput): $CancellablePromi
     });
 }
 
+export function BackfillKeywords(input: $models.BackfillKeywordsInput): $CancellablePromise<$models.ProductBackfillKeywordsResult> {
+    return $Call.ByID(2210185034, input).then(($result: any) => {
+        return $$createType1($result);
+    });
+}
+
 /**
  * DeleteProduct permanently removes a product and its owned rows.
  */
 export function DeleteProduct(input: $models.ProductIDInput): $CancellablePromise<$models.DeleteProductResult> {
     return $Call.ByID(3183460246, input).then(($result: any) => {
-        return $$createType1($result);
+        return $$createType2($result);
+    });
+}
+
+export function GetCompetitionAnalysis(input: $models.GetCompetitionAnalysisInput): $CancellablePromise<$models.ProductCompetitionAnalysis> {
+    return $Call.ByID(2934803433, input).then(($result: any) => {
+        return $$createType3($result);
+    });
+}
+
+export function GetCustomerAnalysis(input: $models.GetCustomerAnalysisInput): $CancellablePromise<$models.ProductCustomerAnalysis> {
+    return $Call.ByID(2813730434, input).then(($result: any) => {
+        return $$createType4($result);
+    });
+}
+
+export function GetDemandAnalysis(input: $models.GetDemandAnalysisInput): $CancellablePromise<$models.ProductDemandAnalysis> {
+    return $Call.ByID(3176532557, input).then(($result: any) => {
+        return $$createType5($result);
+    });
+}
+
+export function GetEntryStrategy(input: $models.GetEntryStrategyInput): $CancellablePromise<$models.ProductEntryStrategy> {
+    return $Call.ByID(1208490913, input).then(($result: any) => {
+        return $$createType6($result);
     });
 }
 
@@ -37,7 +67,7 @@ export function DeleteProduct(input: $models.ProductIDInput): $CancellablePromis
  */
 export function GetEvidence(input: $models.GetProductEvidenceInput): $CancellablePromise<$models.ProductEvidence[]> {
     return $Call.ByID(2636926269, input).then(($result: any) => {
-        return $$createType3($result);
+        return $$createType8($result);
     });
 }
 
@@ -46,7 +76,7 @@ export function GetEvidence(input: $models.GetProductEvidenceInput): $Cancellabl
  */
 export function GetProduct(input: $models.ProductIDInput): $CancellablePromise<$models.ProductDetail> {
     return $Call.ByID(665057959, input).then(($result: any) => {
-        return $$createType4($result);
+        return $$createType9($result);
     });
 }
 
@@ -55,7 +85,19 @@ export function GetProduct(input: $models.ProductIDInput): $CancellablePromise<$
  */
 export function GetProductEvidence(input: $models.GetProductEvidenceInput): $CancellablePromise<$models.ProductEvidence[]> {
     return $Call.ByID(2386888578, input).then(($result: any) => {
-        return $$createType3($result);
+        return $$createType8($result);
+    });
+}
+
+export function GetReviewSummary(input: $models.GetReviewSummaryInput): $CancellablePromise<$models.ProductReviewSummary> {
+    return $Call.ByID(3720161476, input).then(($result: any) => {
+        return $$createType10($result);
+    });
+}
+
+export function GetReviews(input: $models.GetReviewsInput): $CancellablePromise<$models.ProductReviewListResult> {
+    return $Call.ByID(1558190493, input).then(($result: any) => {
+        return $$createType11($result);
     });
 }
 
@@ -64,7 +106,7 @@ export function GetProductEvidence(input: $models.GetProductEvidenceInput): $Can
  */
 export function ListKeywordFacets(): $CancellablePromise<$models.ProductKeywordFacet[]> {
     return $Call.ByID(1941294559).then(($result: any) => {
-        return $$createType6($result);
+        return $$createType13($result);
     });
 }
 
@@ -73,7 +115,7 @@ export function ListKeywordFacets(): $CancellablePromise<$models.ProductKeywordF
  */
 export function ListMatches(input: $models.ListProductMatchesInput): $CancellablePromise<$models.ProductMatchListResult> {
     return $Call.ByID(1046016561, input).then(($result: any) => {
-        return $$createType7($result);
+        return $$createType14($result);
     });
 }
 
@@ -82,7 +124,7 @@ export function ListMatches(input: $models.ListProductMatchesInput): $Cancellabl
  */
 export function ListProductKeywordFacets(): $CancellablePromise<$models.ProductKeywordFacet[]> {
     return $Call.ByID(885504598).then(($result: any) => {
-        return $$createType6($result);
+        return $$createType13($result);
     });
 }
 
@@ -91,7 +133,7 @@ export function ListProductKeywordFacets(): $CancellablePromise<$models.ProductK
  */
 export function ListProductMatches(input: $models.ListProductMatchesInput): $CancellablePromise<$models.ProductMatchListResult> {
     return $Call.ByID(2098510472, input).then(($result: any) => {
-        return $$createType7($result);
+        return $$createType14($result);
     });
 }
 
@@ -100,7 +142,7 @@ export function ListProductMatches(input: $models.ListProductMatchesInput): $Can
  */
 export function ListProducts(input: $models.ProductListInput): $CancellablePromise<$models.ProductListResult> {
     return $Call.ByID(3121023272, input).then(($result: any) => {
-        return $$createType8($result);
+        return $$createType15($result);
     });
 }
 
@@ -122,12 +164,18 @@ export function MergeProducts(input: $models.MergeProductsInput): $CancellablePr
     });
 }
 
+export function PromoteOpportunity(input: $models.PromoteOpportunityInput): $CancellablePromise<$models.ProductRecord> {
+    return $Call.ByID(1402901237, input).then(($result: any) => {
+        return $$createType0($result);
+    });
+}
+
 /**
  * ResolveMatch is an alias for ResolveProductMatch.
  */
 export function ResolveMatch(input: $models.ResolveProductMatchInput): $CancellablePromise<$models.ResolveProductMatchResult> {
     return $Call.ByID(130641113, input).then(($result: any) => {
-        return $$createType9($result);
+        return $$createType16($result);
     });
 }
 
@@ -136,7 +184,7 @@ export function ResolveMatch(input: $models.ResolveProductMatchInput): $Cancella
  */
 export function ResolveProductMatch(input: $models.ResolveProductMatchInput): $CancellablePromise<$models.ResolveProductMatchResult> {
     return $Call.ByID(2048307024, input).then(($result: any) => {
-        return $$createType9($result);
+        return $$createType16($result);
     });
 }
 
@@ -158,12 +206,24 @@ export function SplitProduct(input: $models.SplitProductInput): $CancellableProm
     });
 }
 
+export function SuggestCompetitors(input: $models.SuggestCompetitorsInput): $CancellablePromise<$models.ProductSuggestion[]> {
+    return $Call.ByID(905717441, input).then(($result: any) => {
+        return $$createType18($result);
+    });
+}
+
+export function SuggestKeywords(input: $models.SuggestKeywordsInput): $CancellablePromise<$models.ProductSuggestion[]> {
+    return $Call.ByID(1785825874, input).then(($result: any) => {
+        return $$createType18($result);
+    });
+}
+
 /**
  * UpdateCompetitors is an alias for UpdateProductCompetitors.
  */
 export function UpdateCompetitors(input: $models.ProductUpdateCompetitorsInput): $CancellablePromise<$models.ProductCompetitorLink[]> {
     return $Call.ByID(3669346880, input).then(($result: any) => {
-        return $$createType11($result);
+        return $$createType20($result);
     });
 }
 
@@ -172,7 +232,7 @@ export function UpdateCompetitors(input: $models.ProductUpdateCompetitorsInput):
  */
 export function UpdateKeywords(input: $models.ProductUpdateKeywordsInput): $CancellablePromise<$models.ProductKeywordLink[]> {
     return $Call.ByID(2523788877, input).then(($result: any) => {
-        return $$createType13($result);
+        return $$createType22($result);
     });
 }
 
@@ -181,7 +241,7 @@ export function UpdateKeywords(input: $models.ProductUpdateKeywordsInput): $Canc
  */
 export function UpdateOpportunities(input: $models.ProductUpdateOpportunitiesInput): $CancellablePromise<$models.ProductOpportunityLink[]> {
     return $Call.ByID(3211691890, input).then(($result: any) => {
-        return $$createType15($result);
+        return $$createType24($result);
     });
 }
 
@@ -199,7 +259,7 @@ export function UpdateProduct(input: $models.ProductUpdateInput): $CancellablePr
  */
 export function UpdateProductCompetitors(input: $models.ProductUpdateCompetitorsInput): $CancellablePromise<$models.ProductCompetitorLink[]> {
     return $Call.ByID(2986524695, input).then(($result: any) => {
-        return $$createType11($result);
+        return $$createType20($result);
     });
 }
 
@@ -208,7 +268,7 @@ export function UpdateProductCompetitors(input: $models.ProductUpdateCompetitors
  */
 export function UpdateProductKeywords(input: $models.ProductUpdateKeywordsInput): $CancellablePromise<$models.ProductKeywordLink[]> {
     return $Call.ByID(1551716148, input).then(($result: any) => {
-        return $$createType13($result);
+        return $$createType22($result);
     });
 }
 
@@ -217,24 +277,33 @@ export function UpdateProductKeywords(input: $models.ProductUpdateKeywordsInput)
  */
 export function UpdateProductOpportunities(input: $models.ProductUpdateOpportunitiesInput): $CancellablePromise<$models.ProductOpportunityLink[]> {
     return $Call.ByID(3168755357, input).then(($result: any) => {
-        return $$createType15($result);
+        return $$createType24($result);
     });
 }
 
 // Private type creation functions
 const $$createType0 = $models.ProductRecord.createFrom;
-const $$createType1 = $models.DeleteProductResult.createFrom;
-const $$createType2 = $models.ProductEvidence.createFrom;
-const $$createType3 = $Create.Array($$createType2);
-const $$createType4 = $models.ProductDetail.createFrom;
-const $$createType5 = $models.ProductKeywordFacet.createFrom;
-const $$createType6 = $Create.Array($$createType5);
-const $$createType7 = $models.ProductMatchListResult.createFrom;
-const $$createType8 = $models.ProductListResult.createFrom;
-const $$createType9 = $models.ResolveProductMatchResult.createFrom;
-const $$createType10 = $models.ProductCompetitorLink.createFrom;
-const $$createType11 = $Create.Array($$createType10);
-const $$createType12 = $models.ProductKeywordLink.createFrom;
+const $$createType1 = $models.ProductBackfillKeywordsResult.createFrom;
+const $$createType2 = $models.DeleteProductResult.createFrom;
+const $$createType3 = $models.ProductCompetitionAnalysis.createFrom;
+const $$createType4 = $models.ProductCustomerAnalysis.createFrom;
+const $$createType5 = $models.ProductDemandAnalysis.createFrom;
+const $$createType6 = $models.ProductEntryStrategy.createFrom;
+const $$createType7 = $models.ProductEvidence.createFrom;
+const $$createType8 = $Create.Array($$createType7);
+const $$createType9 = $models.ProductDetail.createFrom;
+const $$createType10 = $models.ProductReviewSummary.createFrom;
+const $$createType11 = $models.ProductReviewListResult.createFrom;
+const $$createType12 = $models.ProductKeywordFacet.createFrom;
 const $$createType13 = $Create.Array($$createType12);
-const $$createType14 = $models.ProductOpportunityLink.createFrom;
-const $$createType15 = $Create.Array($$createType14);
+const $$createType14 = $models.ProductMatchListResult.createFrom;
+const $$createType15 = $models.ProductListResult.createFrom;
+const $$createType16 = $models.ResolveProductMatchResult.createFrom;
+const $$createType17 = $models.ProductSuggestion.createFrom;
+const $$createType18 = $Create.Array($$createType17);
+const $$createType19 = $models.ProductCompetitorLink.createFrom;
+const $$createType20 = $Create.Array($$createType19);
+const $$createType21 = $models.ProductKeywordLink.createFrom;
+const $$createType22 = $Create.Array($$createType21);
+const $$createType23 = $models.ProductOpportunityLink.createFrom;
+const $$createType24 = $Create.Array($$createType23);

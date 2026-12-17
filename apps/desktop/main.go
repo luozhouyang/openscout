@@ -104,6 +104,10 @@ func run() error {
 	keywordsService := services.NewKeywordsService(desktopApp.DB())
 	socialService := services.NewSocialService(desktopApp.DB())
 	trendsService := services.NewTrendsService(desktopApp.DB())
+	discoveryService := services.NewDiscoveryService(desktopApp.DB())
+	listingsService := services.NewListingsService(desktopApp.DB())
+	sellersService := services.NewSellersService(desktopApp.DB())
+	evidenceService := services.NewEvidenceService(desktopApp.DB())
 	trackingService := services.NewTrackingServiceWithOptions(services.TrackingServiceOptions{
 		DB:       desktopApp.DB(),
 		Enqueuer: desktopApp.TaskEngine(),
@@ -134,6 +138,10 @@ func run() error {
 			application.NewService(keywordsService),
 			application.NewService(socialService),
 			application.NewService(trendsService),
+			application.NewService(discoveryService),
+			application.NewService(listingsService),
+			application.NewService(sellersService),
+			application.NewService(evidenceService),
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
