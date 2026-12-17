@@ -69,7 +69,7 @@ export function TrackingPage() {
     {
       refetchInterval: (query) => {
         const data = query.state.data;
-        return data?.items.some((item) => item.tracking.lastRefreshStatus === 'running')
+        return (data?.items ?? []).some((item) => item.tracking.lastRefreshStatus === 'running')
           ? 5000
           : false;
       },

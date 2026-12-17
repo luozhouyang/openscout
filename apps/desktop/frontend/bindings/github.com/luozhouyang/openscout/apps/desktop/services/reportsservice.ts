@@ -8,7 +8,7 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Create } from "@wailsio/runtime";
+import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -18,27 +18,21 @@ import * as $models from "./models.js";
  * Delete is an alias for DeleteReport.
  */
 export function Delete(input: $models.ReportsReportIDInput): $CancellablePromise<$models.ReportsDeleteOutput> {
-    return $Call.ByID(1010035710, input).then(($result: any) => {
-        return $$createType0($result);
-    });
+    return $Call.ByID(1010035710, input);
 }
 
 /**
  * DeleteReport mirrors the frontend reports.delete operation.
  */
 export function DeleteReport(input: $models.ReportsReportIDInput): $CancellablePromise<$models.ReportsDeleteOutput> {
-    return $Call.ByID(2182873228, input).then(($result: any) => {
-        return $$createType0($result);
-    });
+    return $Call.ByID(2182873228, input);
 }
 
 /**
  * Export is an alias for ExportReport.
  */
 export function Export(input: $models.ReportsExportInput): $CancellablePromise<$models.ResearchReport> {
-    return $Call.ByID(1488916879, input).then(($result: any) => {
-        return $$createType1($result);
-    });
+    return $Call.ByID(1488916879, input);
 }
 
 /**
@@ -46,54 +40,42 @@ export function Export(input: $models.ReportsExportInput): $CancellablePromise<$
  * file in the requested format and returns the new report record.
  */
 export function ExportReport(input: $models.ReportsExportInput): $CancellablePromise<$models.ResearchReport> {
-    return $Call.ByID(1259192753, input).then(($result: any) => {
-        return $$createType1($result);
-    });
+    return $Call.ByID(1259192753, input);
 }
 
 /**
  * GenerateForProduct mirrors the frontend reports.generateForProduct operation.
  */
 export function GenerateForProduct(input: $models.ReportsGenerateForProductInput): $CancellablePromise<$models.ResearchReport> {
-    return $Call.ByID(393252676, input).then(($result: any) => {
-        return $$createType1($result);
-    });
+    return $Call.ByID(393252676, input);
 }
 
 /**
  * GenerateProductReport is an alias for GenerateForProduct.
  */
 export function GenerateProductReport(input: $models.ReportsGenerateForProductInput): $CancellablePromise<$models.ResearchReport> {
-    return $Call.ByID(3837580979, input).then(($result: any) => {
-        return $$createType1($result);
-    });
+    return $Call.ByID(3837580979, input);
 }
 
 /**
  * List is an alias for ListReports.
  */
-export function List(input: $models.ReportsListInput): $CancellablePromise<$models.ResearchReport[]> {
-    return $Call.ByID(682343813, input).then(($result: any) => {
-        return $$createType2($result);
-    });
+export function List(input: $models.ReportsListInput): $CancellablePromise<$models.ResearchReport[] | null> {
+    return $Call.ByID(682343813, input);
 }
 
 /**
  * ListReports mirrors the frontend reports.list operation.
  */
-export function ListReports(input: $models.ReportsListInput): $CancellablePromise<$models.ResearchReport[]> {
-    return $Call.ByID(87296936, input).then(($result: any) => {
-        return $$createType2($result);
-    });
+export function ListReports(input: $models.ReportsListInput): $CancellablePromise<$models.ResearchReport[] | null> {
+    return $Call.ByID(87296936, input);
 }
 
 /**
  * Open is an alias for OpenReport.
  */
 export function Open(input: $models.ReportsReportIDInput): $CancellablePromise<$models.ReportsOpenOutput> {
-    return $Call.ByID(1104532069, input).then(($result: any) => {
-        return $$createType3($result);
-    });
+    return $Call.ByID(1104532069, input);
 }
 
 /**
@@ -101,13 +83,5 @@ export function Open(input: $models.ReportsReportIDInput): $CancellablePromise<$
  * to stay inside the reports directory before being handed to the opener.
  */
 export function OpenReport(input: $models.ReportsReportIDInput): $CancellablePromise<$models.ReportsOpenOutput> {
-    return $Call.ByID(2919679339, input).then(($result: any) => {
-        return $$createType3($result);
-    });
+    return $Call.ByID(2919679339, input);
 }
-
-// Private type creation functions
-const $$createType0 = $models.ReportsDeleteOutput.createFrom;
-const $$createType1 = $models.ResearchReport.createFrom;
-const $$createType2 = $Create.Array($$createType1);
-const $$createType3 = $models.ReportsOpenOutput.createFrom;

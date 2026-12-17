@@ -75,9 +75,8 @@ function emitPairingRequest(request = REQUEST): void {
 }
 
 function statusChecks(): number {
-  return invokeBindingMock.mock.calls.filter(
-    ([method]) => method === 'ExtensionService.GetStatus',
-  ).length;
+  return invokeBindingMock.mock.calls.filter(([method]) => method === 'ExtensionService.GetStatus')
+    .length;
 }
 
 function renderDialog(locale: Locale = 'en') {

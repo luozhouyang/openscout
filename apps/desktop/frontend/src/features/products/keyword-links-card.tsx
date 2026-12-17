@@ -94,7 +94,7 @@ export function KeywordLinksCard({
     void run({ remove: [keywordId] });
   };
 
-  const suggestions = suggestionsQuery.data;
+  const suggestions = suggestionsQuery.data ?? undefined;
 
   return (
     <Card size="sm">

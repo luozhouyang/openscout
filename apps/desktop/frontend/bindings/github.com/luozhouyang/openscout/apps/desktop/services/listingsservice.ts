@@ -8,7 +8,7 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Create } from "@wailsio/runtime";
+import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -18,10 +18,5 @@ import * as $models from "./models.js";
  * List returns one page of persisted listings filtered by platform and title.
  */
 export function List(input: $models.ListingsListInput): $CancellablePromise<$models.ListingsListResult> {
-    return $Call.ByID(794633365, input).then(($result: any) => {
-        return $$createType0($result);
-    });
+    return $Call.ByID(794633365, input);
 }
-
-// Private type creation functions
-const $$createType0 = $models.ListingsListResult.createFrom;

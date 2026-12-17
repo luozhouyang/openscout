@@ -8,7 +8,7 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Create } from "@wailsio/runtime";
+import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -18,48 +18,33 @@ import * as $models from "./models.js";
  * List returns tracked products for the requested stage with tab counts.
  */
 export function List(input: $models.TrackingListInput): $CancellablePromise<$models.TrackingListResult> {
-    return $Call.ByID(3548060001, input).then(($result: any) => {
-        return $$createType0($result);
-    });
+    return $Call.ByID(3548060001, input);
 }
 
 /**
  * ListTrackedProducts is an alias for List.
  */
 export function ListTrackedProducts(input: $models.TrackingListInput): $CancellablePromise<$models.TrackingListResult> {
-    return $Call.ByID(3407885089, input).then(($result: any) => {
-        return $$createType0($result);
-    });
+    return $Call.ByID(3407885089, input);
 }
 
 /**
  * Refresh reconciles stale state and requests a tracking refresh task.
  */
 export function Refresh(input: $models.TrackingRefreshInput): $CancellablePromise<$models.TrackingRefreshResult> {
-    return $Call.ByID(663205268, input).then(($result: any) => {
-        return $$createType1($result);
-    });
+    return $Call.ByID(663205268, input);
 }
 
 /**
  * UpdateSettings changes a tracked product's cadence and returns the row.
  */
 export function UpdateSettings(input: $models.TrackingUpdateSettingsInput): $CancellablePromise<$models.TrackedProduct> {
-    return $Call.ByID(3436614969, input).then(($result: any) => {
-        return $$createType2($result);
-    });
+    return $Call.ByID(3436614969, input);
 }
 
 /**
  * UpdateTrackingSettings is an alias for UpdateSettings.
  */
 export function UpdateTrackingSettings(input: $models.TrackingUpdateSettingsInput): $CancellablePromise<$models.TrackedProduct> {
-    return $Call.ByID(2786593776, input).then(($result: any) => {
-        return $$createType2($result);
-    });
+    return $Call.ByID(2786593776, input);
 }
-
-// Private type creation functions
-const $$createType0 = $models.TrackingListResult.createFrom;
-const $$createType1 = $models.TrackingRefreshResult.createFrom;
-const $$createType2 = $models.TrackedProduct.createFrom;

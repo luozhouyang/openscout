@@ -8,7 +8,7 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Create } from "@wailsio/runtime";
+import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -19,72 +19,56 @@ import * as $models from "./models.js";
  * stop the matching task. Already-terminal runs are returned unchanged.
  */
 export function CancelCapture(input: $models.SocialCancelCaptureInput): $CancellablePromise<$models.SocialCaptureRunSummary> {
-    return $Call.ByID(2407262437, input).then(($result: any) => {
-        return $$createType0($result);
-    });
+    return $Call.ByID(2407262437, input);
 }
 
 /**
  * GetCapture returns one capture run with bounded posts and comments.
  */
 export function GetCapture(input: $models.SocialGetCaptureInput): $CancellablePromise<$models.SocialGetCaptureOutput> {
-    return $Call.ByID(1877763781, input).then(($result: any) => {
-        return $$createType1($result);
-    });
+    return $Call.ByID(1877763781, input);
 }
 
 /**
  * ListAuthors lists persisted social authors with optional filters.
  */
 export function ListAuthors(input: $models.SocialListAuthorsInput): $CancellablePromise<$models.SocialListAuthorsOutput> {
-    return $Call.ByID(4128969457, input).then(($result: any) => {
-        return $$createType2($result);
-    });
+    return $Call.ByID(4128969457, input);
 }
 
 /**
  * ListCaptures returns capture run summaries filtered by lifecycle status.
  */
 export function ListCaptures(input: $models.SocialListCapturesInput): $CancellablePromise<$models.SocialListCapturesOutput> {
-    return $Call.ByID(2933092596, input).then(($result: any) => {
-        return $$createType3($result);
-    });
+    return $Call.ByID(2933092596, input);
 }
 
 /**
  * ListComments returns comments for one post, newest published first.
  */
 export function ListComments(input: $models.SocialListCommentsInput): $CancellablePromise<$models.SocialListCommentsOutput> {
-    return $Call.ByID(3424522633, input).then(($result: any) => {
-        return $$createType4($result);
-    });
+    return $Call.ByID(3424522633, input);
 }
 
 /**
  * ListPosts returns the bounded recent-posts feed (newest observation first).
  */
 export function ListPosts(input: $models.SocialListPostsInput): $CancellablePromise<$models.SocialListPostsOutput> {
-    return $Call.ByID(4128936014, input).then(($result: any) => {
-        return $$createType5($result);
-    });
+    return $Call.ByID(4128936014, input);
 }
 
 /**
  * ListSignals lists persisted social signals with optional filters.
  */
 export function ListSignals(input: $models.SocialListSignalsInput): $CancellablePromise<$models.SocialListSignalsOutput> {
-    return $Call.ByID(1033490772, input).then(($result: any) => {
-        return $$createType6($result);
-    });
+    return $Call.ByID(1033490772, input);
 }
 
 /**
  * ListTrends lists persisted social trend points with optional filters.
  */
 export function ListTrends(input: $models.SocialListTrendsInput): $CancellablePromise<$models.SocialListTrendsOutput> {
-    return $Call.ByID(2454156143, input).then(($result: any) => {
-        return $$createType7($result);
-    });
+    return $Call.ByID(2454156143, input);
 }
 
 /**
@@ -93,9 +77,7 @@ export function ListTrends(input: $models.SocialListTrendsInput): $CancellablePr
  * BROWSER_DISCONNECTED before writing any row.
  */
 export function StartCapture(input: $models.SocialStartCaptureInput): $CancellablePromise<$models.SocialCaptureRunSummary> {
-    return $Call.ByID(2330040145, input).then(($result: any) => {
-        return $$createType0($result);
-    });
+    return $Call.ByID(2330040145, input);
 }
 
 /**
@@ -103,18 +85,5 @@ export function StartCapture(input: $models.SocialStartCaptureInput): $Cancellab
  * is created here; the run appears only after the extension's first batch.
  */
 export function StartSession(input: $models.SocialStartSessionInput): $CancellablePromise<$models.SocialStartSessionResult> {
-    return $Call.ByID(2485854247, input).then(($result: any) => {
-        return $$createType8($result);
-    });
+    return $Call.ByID(2485854247, input);
 }
-
-// Private type creation functions
-const $$createType0 = $models.SocialCaptureRunSummary.createFrom;
-const $$createType1 = $models.SocialGetCaptureOutput.createFrom;
-const $$createType2 = $models.SocialListAuthorsOutput.createFrom;
-const $$createType3 = $models.SocialListCapturesOutput.createFrom;
-const $$createType4 = $models.SocialListCommentsOutput.createFrom;
-const $$createType5 = $models.SocialListPostsOutput.createFrom;
-const $$createType6 = $models.SocialListSignalsOutput.createFrom;
-const $$createType7 = $models.SocialListTrendsOutput.createFrom;
-const $$createType8 = $models.SocialStartSessionResult.createFrom;

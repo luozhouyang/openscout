@@ -161,7 +161,7 @@ export function DataSourcesSettingsPage() {
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | undefined>(undefined);
   const [deletingId, setDeletingId] = useState<string | undefined>(undefined);
 
-  const sources = data ?? [];
+  const sources = (data ?? []) as DataSource[];
   const enabledCount = sources.filter((source) => source.enabled).length;
   const editingSource =
     formMode?.kind === 'edit'

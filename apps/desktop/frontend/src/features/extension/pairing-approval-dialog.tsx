@@ -35,7 +35,11 @@ export function PairingApprovalDialog() {
       if (!active) {
         return;
       }
-      if (status.auth === 'pending' && status.pendingRequest !== undefined && status.pendingRequest !== null) {
+      if (
+        status.auth === 'pending' &&
+        status.pendingRequest !== undefined &&
+        status.pendingRequest !== null
+      ) {
         const next = status.pendingRequest;
         setRequest((current) => (current?.requestId === next.requestId ? current : next));
         return;

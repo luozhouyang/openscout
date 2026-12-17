@@ -55,7 +55,7 @@ export function KeywordBackfillAlert({ onCompleted }: KeywordBackfillAlertProps)
     setError(undefined);
     try {
       const result = await ProductsService.BackfillKeywords({ dryRun: true });
-      setStats(result);
+      setStats({ ...result, warnings: result.warnings ?? [] });
       setResultKind('preview');
       setPreviewed(true);
     } catch (cause) {
@@ -71,7 +71,7 @@ export function KeywordBackfillAlert({ onCompleted }: KeywordBackfillAlertProps)
     setError(undefined);
     try {
       const result = await ProductsService.BackfillKeywords({ dryRun: false });
-      setStats(result);
+      setStats({ ...result, warnings: result.warnings ?? [] });
       setResultKind('execution');
       onCompleted?.();
     } catch (cause) {

@@ -268,6 +268,7 @@ export function PlatformSettings() {
   const { data, error, isLoading, refetch } = useBindingQuery(['platforms', 'list'], () =>
     PlatformsService.ListPlatforms(),
   );
+  const platforms = data ?? [];
   const [pendingIds, setPendingIds] = useState<ReadonlySet<string>>(() => new Set());
   const [renamePendingIds, setRenamePendingIds] = useState<ReadonlySet<string>>(() => new Set());
   const [actionError, setActionError] = useState<ActionError | undefined>(undefined);
@@ -321,7 +322,7 @@ export function PlatformSettings() {
     }
   };
 
-  const enabledCount = data?.filter((platform) => platform.enabled).length ?? 0;
+  const enabledCount = platforms.filter((platform) => platform.enabled).length;
 
   return (
     <PageShell>
@@ -329,11 +330,11 @@ export function PlatformSettings() {
         title={t('settings.platforms.title')}
         description={t('settings.platforms.description')}
         actions={
-          data === undefined ? null : (
+          data === undefined || data === null ? null : (
             <Badge variant="outline">
               {t('settings.platforms.badge.enabledCount', {
                 enabled: enabledCount,
-                total: data.length,
+                total: platforms.length,
               })}
             </Badge>
           )
@@ -360,12 +361,12 @@ export function PlatformSettings() {
         </Alert>
       ) : null}
 
-      {isLoading && data === undefined ? (
+      {isLoading && (data === undefined || data === null) ? (
         <div className="flex flex-col gap-3">
           <Skeleton className="h-24 w-full rounded-xl" />
           <Skeleton className="h-24 w-full rounded-xl" />
         </div>
-      ) : data === undefined ? null : data.length === 0 ? (
+      ) : data === undefined || data === null ? null : platforms.length === 0 ? (
         <EmptyState
           icon={Store}
           title={t('settings.platforms.empty.title')}
@@ -373,7 +374,7 @@ export function PlatformSettings() {
         />
       ) : (
         <section aria-label={t('settings.platforms.status.aria')} className="flex flex-col gap-3">
-          {data.map((platform) => (
+          {platforms.map((platform) => (
             <PlatformRow
               key={platform.id}
               platform={platform}

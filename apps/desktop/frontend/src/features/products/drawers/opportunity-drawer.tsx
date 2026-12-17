@@ -39,6 +39,7 @@ export function OpportunityDrawer({ productId }: { productId: string }) {
   if (data === undefined) {
     return null;
   }
+  const opportunities = data.opportunities ?? [];
   return (
     <div className="flex flex-col gap-4">
       <div>
@@ -53,7 +54,7 @@ export function OpportunityDrawer({ productId }: { productId: string }) {
           )}
         </p>
       </div>
-      {data.opportunities.length === 0 ? (
+      {opportunities.length === 0 ? (
         <EmptyState
           title={t('products.drawer.opportunity.empty.title')}
           description={t('products.drawer.opportunity.empty.description')}
@@ -68,7 +69,7 @@ export function OpportunityDrawer({ productId }: { productId: string }) {
         />
       ) : (
         <ul className="flex flex-col gap-2">
-          {data.opportunities.map((opportunity) => {
+          {opportunities.map((opportunity) => {
             const statusKey = STATUS_KEY[opportunity.status];
             return (
               <li key={opportunity.opportunityId} className="rounded-md border border-border p-3">

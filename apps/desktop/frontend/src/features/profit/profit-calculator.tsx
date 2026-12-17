@@ -990,7 +990,7 @@ export function ProfitCalculator({
         const rows = await ProfitService.SimulatePricing(
           input as Parameters<typeof ProfitService.SimulatePricing>[0],
         );
-        setSimulationRows(rows);
+        setSimulationRows((rows ?? []) as unknown as readonly ProfitSimulationResult[]);
       } catch (error) {
         setSimulationError(describeActionError(error, t('profit.error.simulationFailed')).message);
       } finally {

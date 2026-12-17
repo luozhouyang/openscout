@@ -8,7 +8,7 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Create } from "@wailsio/runtime";
+import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -18,10 +18,5 @@ import * as $models from "./models.js";
  * Get returns one seller with local listing/review stats.
  */
 export function Get(input: $models.SellerIDInput): $CancellablePromise<$models.SellerDetailOutput> {
-    return $Call.ByID(2429496094, input).then(($result: any) => {
-        return $$createType0($result);
-    });
+    return $Call.ByID(2429496094, input);
 }
-
-// Private type creation functions
-const $$createType0 = $models.SellerDetailOutput.createFrom;

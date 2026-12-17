@@ -180,7 +180,7 @@ export function ProductDetailPage({ productId }: ProductDetailPageProps = {}) {
   );
   const marketId =
     selectedMarketId ??
-    normalizeAnalysisMarketId(opportunityQuery.data?.opportunity.targetMarkets[0]);
+    normalizeAnalysisMarketId((opportunityQuery.data?.opportunity.targetMarkets ?? [])[0]);
 
   const renderTab = (product: ProductDetail): ReactNode => {
     switch (tab) {

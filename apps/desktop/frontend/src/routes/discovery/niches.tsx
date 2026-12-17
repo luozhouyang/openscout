@@ -74,15 +74,15 @@ export function NichesTab() {
           <AlertDescription className="flex flex-col gap-1">
             <span>
               {t('discovery.niches.stats', {
-                niches: lastRunSummary.nicheIds.length,
+                niches: (lastRunSummary.nicheIds ?? []).length,
                 scanned: lastRunSummary.stats.listingsScanned,
                 withEvidence: lastRunSummary.stats.listingsWithEvidence,
                 linked: lastRunSummary.stats.productLinksAdded,
               })}
             </span>
-            {lastRunSummary.warnings.length === 0 ? null : (
+            {(lastRunSummary.warnings ?? []).length === 0 ? null : (
               <ul className="list-disc pl-4">
-                {lastRunSummary.warnings.map((warning) => (
+                {(lastRunSummary.warnings ?? []).map((warning) => (
                   <li key={warning}>
                     {DISCOVERY_WARNING_KEYS[warning] === undefined
                       ? warning

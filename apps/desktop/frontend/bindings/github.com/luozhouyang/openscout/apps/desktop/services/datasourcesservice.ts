@@ -8,7 +8,7 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Create } from "@wailsio/runtime";
+import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -18,66 +18,47 @@ import * as $models from "./models.js";
  * Delete is an alias for DeleteDataSource.
  */
 export function Delete(input: $models.DataSourceIDInput): $CancellablePromise<$models.DeleteDataSourceOutput> {
-    return $Call.ByID(2449293971, input).then(($result: any) => {
-        return $$createType0($result);
-    });
+    return $Call.ByID(2449293971, input);
 }
 
 /**
  * DeleteDataSource removes a data source; missing ids report deleted=false.
  */
 export function DeleteDataSource(input: $models.DataSourceIDInput): $CancellablePromise<$models.DeleteDataSourceOutput> {
-    return $Call.ByID(142689438, input).then(($result: any) => {
-        return $$createType0($result);
-    });
+    return $Call.ByID(142689438, input);
 }
 
 /**
  * GetDataSource loads one data source by id.
  */
 export function GetDataSource(input: $models.DataSourceIDInput): $CancellablePromise<$models.DataSource> {
-    return $Call.ByID(3888619401, input).then(($result: any) => {
-        return $$createType1($result);
-    });
+    return $Call.ByID(3888619401, input);
 }
 
 /**
  * List is an alias for ListDataSources.
  */
-export function List(): $CancellablePromise<$models.DataSource[]> {
-    return $Call.ByID(1709953872).then(($result: any) => {
-        return $$createType2($result);
-    });
+export function List(): $CancellablePromise<$models.DataSource[] | null> {
+    return $Call.ByID(1709953872);
 }
 
 /**
  * ListDataSources returns all data sources ordered by name then id.
  */
-export function ListDataSources(): $CancellablePromise<$models.DataSource[]> {
-    return $Call.ByID(193644858).then(($result: any) => {
-        return $$createType2($result);
-    });
+export function ListDataSources(): $CancellablePromise<$models.DataSource[] | null> {
+    return $Call.ByID(193644858);
 }
 
 /**
  * Save is an alias for SaveDataSource.
  */
 export function Save(input: $models.DataSourceSaveInput): $CancellablePromise<$models.DataSource> {
-    return $Call.ByID(794350181, input).then(($result: any) => {
-        return $$createType1($result);
-    });
+    return $Call.ByID(794350181, input);
 }
 
 /**
  * SaveDataSource creates or updates a data source connector configuration.
  */
 export function SaveDataSource(input: $models.DataSourceSaveInput): $CancellablePromise<$models.DataSource> {
-    return $Call.ByID(1900741656, input).then(($result: any) => {
-        return $$createType1($result);
-    });
+    return $Call.ByID(1900741656, input);
 }
-
-// Private type creation functions
-const $$createType0 = $models.DeleteDataSourceOutput.createFrom;
-const $$createType1 = $models.DataSource.createFrom;
-const $$createType2 = $Create.Array($$createType1);

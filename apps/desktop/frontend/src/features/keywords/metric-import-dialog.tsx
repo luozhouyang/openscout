@@ -112,7 +112,7 @@ export function MetricImportDialog() {
       const response = await KeywordsService.ImportMetrics(
         input as unknown as Parameters<typeof KeywordsService.ImportMetrics>[0],
       );
-      setResult(response);
+      setResult({ ...response, warnings: response.warnings ?? [] });
       void queryClient.invalidateQueries({ queryKey: ['keywords'] });
     } catch (cause) {
       const raw = cause instanceof Error ? cause.message : undefined;

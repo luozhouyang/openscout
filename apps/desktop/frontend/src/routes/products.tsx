@@ -435,12 +435,13 @@ export function ProductsPage() {
           limit: 100,
           offset,
         } as Parameters<typeof ProductsService.ListProducts>[0]);
-        exported.push(...(page.items as unknown as ProductSummary[]));
+        const items = page.items ?? [];
+        exported.push(...(items as unknown as ProductSummary[]));
         resultTotal = page.total;
-        if (page.items.length === 0) {
+        if (items.length === 0) {
           break;
         }
-        offset += page.items.length;
+        offset += items.length;
       }
 
       const header = [

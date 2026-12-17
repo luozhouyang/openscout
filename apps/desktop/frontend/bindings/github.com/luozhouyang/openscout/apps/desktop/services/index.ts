@@ -48,7 +48,7 @@ export {
     TrendsService
 };
 
-export {
+export type {
     ActionItem,
     AnalysisScope,
     AppInfo,
@@ -130,6 +130,7 @@ export {
     OpportunityIDInput,
     OpportunityScore,
     Platform,
+    PlatformFeeSummary,
     PlatformIDInput,
     PlatformListing,
     PlatformSetEnabledInput,
@@ -178,11 +179,15 @@ export {
     ProductUpdateInput,
     ProductUpdateKeywordsInput,
     ProductUpdateOpportunitiesInput,
+    ProfitCalculationResult,
     ProfitDeleteScenarioOutput,
     ProfitListScenariosInput,
+    ProfitPaybackResult,
     ProfitSaveScenarioInput,
+    ProfitScenario,
     ProfitScenarioIDInput,
     ProfitSimulationInput,
+    ProfitSimulationScenario,
     PromoteOpportunityInput,
     ReportsDeleteOutput,
     ReportsExportInput,
@@ -318,12 +323,4 @@ export {
     UpdateInstallResult,
     WindowSettings,
     WindowSettingsUpdateInput
-} from "./models.js";
-
-export type {
-    PlatformFeeSummary,
-    ProfitCalculationResult,
-    ProfitPaybackResult,
-    ProfitScenario,
-    ProfitSimulationScenario
 } from "./models.js";

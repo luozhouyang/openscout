@@ -47,12 +47,13 @@ export function ListingsDrawer({
   if (data === undefined) {
     return null;
   }
-  if (data.listings.length === 0) {
+  const listingsData = data.listings ?? [];
+  if (listingsData.length === 0) {
     return <EmptyState title={t('products.drawer.listings.empty')} />;
   }
   return (
     <div className="flex flex-col gap-4">
-      {[...groupByPlatform(data.listings as unknown as PlatformListing[])].map(
+      {[...groupByPlatform(listingsData as unknown as PlatformListing[])].map(
         ([platform, listings]) => (
           <section key={platform} className="flex flex-col gap-2">
             <h3 className="text-sm font-medium">
