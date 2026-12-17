@@ -25,7 +25,7 @@
     "serve": "tsx apps/daemon/src/cli.ts serve",
     "status": "tsx apps/daemon/src/cli.ts status",
     "openscout": "tsx apps/daemon/src/cli.ts",
-    "desktop": "cd apps/desktop && wails3 dev"
+    "desktop": "cd apps/desktop && wails3 dev -config ./build/config.yml"
   },
   "devDependencies": {
     "@openscout/daemon": "workspace:*",
