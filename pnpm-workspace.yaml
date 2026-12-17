@@ -2,7 +2,6 @@ packages:
   - apps/desktop/frontend
   - apps/docs
   - apps/extension
-  - packages/api-schema
   - packages/contracts
   - packages/shared
   - packages/ui

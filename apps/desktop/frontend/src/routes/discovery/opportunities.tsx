@@ -1,4 +1,3 @@
-import { apiClient } from '../../lib/api-client';
 import { Alert, AlertDescription, AlertTitle } from '@openscout/ui/components/alert';
 import { Badge } from '@openscout/ui/components/badge';
 import { Button, buttonVariants } from '@openscout/ui/components/button';
@@ -19,7 +18,8 @@ import {
 import { OpportunityTable } from '../../features/discovery/opportunity-table';
 import { OpportunityTabs } from '../../features/discovery/opportunity-tabs';
 import { PromoteOpportunityButton } from '../../features/discovery/promote-opportunity';
-import { useApiQuery } from '../../hooks/use-api-query';
+import { OpportunitiesService } from '../../lib/bindings';
+import { useBindingQuery } from '../../hooks/use-binding-query';
 import { useT } from '../../i18n';
 
 const EMPTY_OPPORTUNITIES: readonly Opportunity[] = [];
@@ -79,9 +79,10 @@ function OpportunityDetailPanel({
   onPromoted: (productId: string) => void;
 }) {
   const t = useT();
-  const { data, error, isLoading, refetch } = useApiQuery('opportunities.get', {
-    id: opportunityId,
-  });
+  const { data, error, isLoading, refetch } = useBindingQuery(
+    ['opportunities', 'get', { id: opportunityId }],
+    () => OpportunitiesService.GetOpportunity({ id: opportunityId }),
+  );
   const detail = isOpportunityDetail(data) ? data : undefined;
   const [recomputing, setRecomputing] = useState(false);
   const [recomputeError, setRecomputeError] = useState<string | undefined>(undefined);
@@ -103,7 +104,7 @@ function OpportunityDetailPanel({
     setRecomputeError(undefined);
     setRecomputeSuccess(false);
     try {
-      await apiClient.opportunities.recomputeScore({ id: opportunityId });
+      await OpportunitiesService.RecomputeScore({ id: opportunityId });
       await refetch();
       setRecomputeSuccess(true);
     } catch (recomputeFailure) {
@@ -215,10 +216,13 @@ function OpportunityDetailPanel({
 export function OpportunityExplorerBody() {
   const t = useT();
   const [nicheId, setNicheId] = useState<string | undefined>(readNicheIdFromHash);
-  const listQuery = useApiQuery('opportunities.list', {
+  const listInput = {
     limit: 50,
     ...(nicheId === undefined ? {} : { nicheId }),
-  });
+  };
+  const listQuery = useBindingQuery(['opportunities', 'list', listInput], () =>
+    OpportunitiesService.ListOpportunities(listInput),
+  );
   const [filters, setFilters] = useState<OpportunityFilterValues>(INITIAL_FILTERS);
   const [selectedId, setSelectedId] = useState<string | undefined>(undefined);
   const [scores, setScores] = useState<Readonly<Record<string, OpportunityScore | undefined>>>({});
@@ -235,7 +239,8 @@ export function OpportunityExplorerBody() {
     };
   }, []);
 
-  const opportunities = listQuery.data ?? EMPTY_OPPORTUNITIES;
+  const opportunities: readonly Opportunity[] =
+    (listQuery.data as unknown as readonly Opportunity[] | undefined) ?? EMPTY_OPPORTUNITIES;
   const visible = useMemo(
     () => applyOpportunityFilters(opportunities, filters),
     [opportunities, filters],

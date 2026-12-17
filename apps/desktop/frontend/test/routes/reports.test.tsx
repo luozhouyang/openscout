@@ -6,35 +6,22 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider, type Locale } from '../../src/i18n';
 import { ReportsPage } from '../../src/routes/reports';
 
-const { useIpcQueryMock, invokeIpcMock } = vi.hoisted(() => ({
+const { useIpcQueryMock, bindingInvokeMock } = vi.hoisted(() => ({
   useIpcQueryMock: vi.fn(),
-  invokeIpcMock: vi.fn(),
+  bindingInvokeMock: vi.fn(),
 }));
 
-vi.mock('../../src/hooks/use-api-query', () => ({
-  useApiQuery: (...args: unknown[]) => useIpcQueryMock(...args),
+vi.mock('../../src/hooks/use-binding-query', () => ({
+  useBindingQuery: (...args: unknown[]) => useIpcQueryMock(...args),
 }));
 
-vi.mock('../../src/lib/ipc', () => ({
-  invokeIpc: (...args: unknown[]) => invokeIpcMock(...args),
-  isIpcClientError: (value: unknown) =>
+vi.mock('../../src/lib/errors', () => ({
+  isBindingError: (value: unknown) =>
     typeof value === 'object' && value !== null && 'code' in value,
 }));
-vi.mock('../../src/lib/api-client', async () => {
-  const ipc = await import('../../src/lib/ipc');
-  const invoke = (ipc as { invokeIpc?: (channel: string, ...args: unknown[]) => unknown })
-    .invokeIpc;
-  const createProxy = (path: string[] = []): unknown =>
-    new Proxy(() => undefined, {
-      get(_target, property) {
-        if (typeof property !== 'string' || property === 'then') return undefined;
-        return createProxy([...path, property]);
-      },
-      apply(_target, _thisArg, args: unknown[]) {
-        return invoke?.(path.join('.'), ...args);
-      },
-    });
-  return { apiClient: createProxy() };
+vi.mock('../../src/lib/bindings', async () => {
+  const { createBindingsMock } = await import('../../src/test-support/bindings-mock');
+  return createBindingsMock((path: string, ...args: unknown[]) => bindingInvokeMock(path, ...args));
 });
 
 const REPORT: ResearchReport = {
@@ -90,7 +77,7 @@ function reportRow(reportId: string): HTMLElement {
 describe('ReportsPage', () => {
   beforeEach(() => {
     useIpcQueryMock.mockReset();
-    invokeIpcMock.mockReset();
+    bindingInvokeMock.mockReset();
     window.localStorage.clear();
   });
 
@@ -99,7 +86,10 @@ describe('ReportsPage', () => {
 
     renderPage();
 
-    expect(useIpcQueryMock).toHaveBeenCalledWith('reports.list', { limit: 50 });
+    expect(useIpcQueryMock).toHaveBeenCalledWith(
+      ['reports', 'list', { limit: 50 }],
+      expect.any(Function),
+    );
     expect(screen.getByText('opp-1')).toBeInTheDocument();
     expect(screen.getByText('2 条证据')).toBeInTheDocument();
     expect(screen.getByText('/reports/report-1.md')).toBeInTheDocument();
@@ -108,13 +98,16 @@ describe('ReportsPage', () => {
   it('exports a report and shows the real output path', async () => {
     const user = userEvent.setup();
     mockList([REPORT]);
-    invokeIpcMock.mockResolvedValue({ ...REPORT, filePath: '/reports/regenerated-report-1.md' });
+    bindingInvokeMock.mockResolvedValue({
+      ...REPORT,
+      filePath: '/reports/regenerated-report-1.md',
+    });
 
     renderPage();
     await user.click(screen.getByRole('button', { name: '导出 Markdown' }));
 
     await waitFor(() =>
-      expect(invokeIpcMock).toHaveBeenCalledWith('reports.export', {
+      expect(bindingInvokeMock).toHaveBeenCalledWith('ReportsService.ExportReport', {
         reportId: 'report-1',
         format: 'markdown',
       }),
@@ -139,7 +132,7 @@ describe('ReportsPage', () => {
     const user = userEvent.setup();
     mockList([REPORT, PDF_REPORT]);
     let resolveExport: ((value: ResearchReport) => void) | undefined;
-    invokeIpcMock.mockReturnValue(
+    bindingInvokeMock.mockReturnValue(
       new Promise<ResearchReport>((resolve) => {
         resolveExport = resolve;
       }),
@@ -160,7 +153,7 @@ describe('ReportsPage', () => {
   it('redacts a failed export and never claims success', async () => {
     const user = userEvent.setup();
     mockList([REPORT]);
-    invokeIpcMock.mockRejectedValue({
+    bindingInvokeMock.mockRejectedValue({
       code: 'RATE_LIMITED',
       message: 'Bearer super-secret-token was rejected while rendering',
     });
@@ -177,16 +170,18 @@ describe('ReportsPage', () => {
   it('requires confirmation before deleting, then refetches the list', async () => {
     const user = userEvent.setup();
     const refetch = mockList([REPORT]);
-    invokeIpcMock.mockResolvedValue({ deleted: true });
+    bindingInvokeMock.mockResolvedValue({ deleted: true });
 
     renderPage();
     await user.click(screen.getByRole('button', { name: '删除' }));
 
-    expect(invokeIpcMock).not.toHaveBeenCalled();
+    expect(bindingInvokeMock).not.toHaveBeenCalled();
     await user.click(screen.getByRole('button', { name: '确认删除' }));
 
     await waitFor(() =>
-      expect(invokeIpcMock).toHaveBeenCalledWith('reports.delete', { reportId: 'report-1' }),
+      expect(bindingInvokeMock).toHaveBeenCalledWith('ReportsService.DeleteReport', {
+        reportId: 'report-1',
+      }),
     );
     expect(await screen.findByText('报告已删除')).toBeInTheDocument();
     expect(screen.getByText('已删除报告 report-1。')).toBeInTheDocument();
@@ -197,7 +192,7 @@ describe('ReportsPage', () => {
     const user = userEvent.setup();
     mockList([REPORT, PDF_REPORT]);
     let resolveDelete: ((value: { deleted: boolean }) => void) | undefined;
-    invokeIpcMock.mockReturnValue(
+    bindingInvokeMock.mockReturnValue(
       new Promise<{ deleted: boolean }>((resolve) => {
         resolveDelete = resolve;
       }),
@@ -223,7 +218,7 @@ describe('ReportsPage', () => {
   it('reports a delete that did not happen without claiming success', async () => {
     const user = userEvent.setup();
     mockList([REPORT]);
-    invokeIpcMock.mockResolvedValue({ deleted: false });
+    bindingInvokeMock.mockResolvedValue({ deleted: false });
 
     renderPage();
     await user.click(screen.getByRole('button', { name: '删除' }));
@@ -236,13 +231,15 @@ describe('ReportsPage', () => {
   it('opens a report through the IPC contract', async () => {
     const user = userEvent.setup();
     mockList([REPORT]);
-    invokeIpcMock.mockResolvedValue({ opened: true });
+    bindingInvokeMock.mockResolvedValue({ opened: true });
 
     renderPage();
     await user.click(screen.getByRole('button', { name: '打开' }));
 
     await waitFor(() =>
-      expect(invokeIpcMock).toHaveBeenCalledWith('reports.open', { reportId: 'report-1' }),
+      expect(bindingInvokeMock).toHaveBeenCalledWith('ReportsService.OpenReport', {
+        reportId: 'report-1',
+      }),
     );
     expect(screen.queryByText('打开失败')).not.toBeInTheDocument();
   });
@@ -250,7 +247,7 @@ describe('ReportsPage', () => {
   it('shows an error when the report was not opened', async () => {
     const user = userEvent.setup();
     mockList([REPORT]);
-    invokeIpcMock.mockResolvedValue({ opened: false });
+    bindingInvokeMock.mockResolvedValue({ opened: false });
 
     renderPage();
     await user.click(screen.getByRole('button', { name: '打开' }));
@@ -262,7 +259,7 @@ describe('ReportsPage', () => {
     const user = userEvent.setup();
     mockList([REPORT, PDF_REPORT]);
     let resolveOpen: ((value: { opened: boolean }) => void) | undefined;
-    invokeIpcMock.mockReturnValue(
+    bindingInvokeMock.mockReturnValue(
       new Promise<{ opened: boolean }>((resolve) => {
         resolveOpen = resolve;
       }),

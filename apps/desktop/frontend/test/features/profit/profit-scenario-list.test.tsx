@@ -13,35 +13,22 @@ import {
   formatCreatedAt,
 } from '../../../src/features/profit/profit-scenario-list';
 
-const { useIpcQueryMock, invokeIpcMock } = vi.hoisted(() => ({
+const { useIpcQueryMock, bindingInvokeMock } = vi.hoisted(() => ({
   useIpcQueryMock: vi.fn(),
-  invokeIpcMock: vi.fn(),
+  bindingInvokeMock: vi.fn(),
 }));
 
-vi.mock('../../../src/hooks/use-api-query', () => ({
-  useApiQuery: (...args: unknown[]) => useIpcQueryMock(...args),
+vi.mock('../../../src/hooks/use-binding-query', () => ({
+  useBindingQuery: (...args: unknown[]) => useIpcQueryMock(...args),
 }));
 
-vi.mock('../../../src/lib/ipc', () => ({
-  invokeIpc: (...args: unknown[]) => invokeIpcMock(...args),
-  isIpcClientError: (value: unknown) =>
+vi.mock('../../../src/lib/errors', () => ({
+  isBindingError: (value: unknown) =>
     typeof value === 'object' && value !== null && 'code' in value,
 }));
-vi.mock('../../../src/lib/api-client', async () => {
-  const ipc = await import('../../../src/lib/ipc');
-  const invoke = (ipc as { invokeIpc?: (channel: string, ...args: unknown[]) => unknown })
-    .invokeIpc;
-  const createProxy = (path: string[] = []): unknown =>
-    new Proxy(() => undefined, {
-      get(_target, property) {
-        if (typeof property !== 'string' || property === 'then') return undefined;
-        return createProxy([...path, property]);
-      },
-      apply(_target, _thisArg, args: unknown[]) {
-        return invoke?.(path.join('.'), ...args);
-      },
-    });
-  return { apiClient: createProxy() };
+vi.mock('../../../src/lib/bindings', async () => {
+  const { createBindingsMock } = await import('../../../src/test-support/bindings-mock');
+  return createBindingsMock((path: string, ...args: unknown[]) => bindingInvokeMock(path, ...args));
 });
 
 const INPUT: ProfitCalculationInput = {
@@ -110,7 +97,7 @@ function mockList(
 
 beforeEach(() => {
   useIpcQueryMock.mockReset();
-  invokeIpcMock.mockReset();
+  bindingInvokeMock.mockReset();
 });
 
 function renderList(onLoad: (scenario: ProfitScenario) => void) {
@@ -127,7 +114,10 @@ describe('ProfitScenarioList', () => {
 
     renderList(vi.fn());
 
-    expect(useIpcQueryMock).toHaveBeenCalledWith('profit.listScenarios', { limit: 50 });
+    expect(useIpcQueryMock).toHaveBeenCalledWith(
+      ['profit', 'listScenarios', { limit: 50 }],
+      expect.any(Function),
+    );
     expect(screen.getByText('Q4 plan')).toBeInTheDocument();
     expect(screen.getByText('Spring test')).toBeInTheDocument();
     expect(screen.getByText(formatCreatedAt(SCENARIO.createdAt))).toBeInTheDocument();
@@ -149,25 +139,25 @@ describe('ProfitScenarioList', () => {
 
     expect(onLoad).toHaveBeenCalledOnce();
     expect(onLoad).toHaveBeenCalledWith(SCENARIO);
-    expect(invokeIpcMock).not.toHaveBeenCalled();
+    expect(bindingInvokeMock).not.toHaveBeenCalled();
   });
 
   it('requires confirmation before deleting a scenario and refetches afterwards', async () => {
     const user = userEvent.setup();
     const { refetch } = mockList([SCENARIO]);
-    invokeIpcMock.mockResolvedValue({ deleted: true });
+    bindingInvokeMock.mockResolvedValue({ deleted: true });
 
     renderList(vi.fn());
 
     await user.click(screen.getByRole('button', { name: 'Delete scenario Q4 plan' }));
 
     expect(screen.getByText('Delete "Q4 plan"?')).toBeInTheDocument();
-    expect(invokeIpcMock).not.toHaveBeenCalled();
+    expect(bindingInvokeMock).not.toHaveBeenCalled();
 
     await user.click(screen.getByRole('button', { name: 'Confirm delete' }));
 
     await waitFor(() =>
-      expect(invokeIpcMock).toHaveBeenCalledWith('profit.deleteScenario', {
+      expect(bindingInvokeMock).toHaveBeenCalledWith('ProfitService.DeleteScenario', {
         id: 'scenario-1',
       }),
     );
@@ -179,7 +169,7 @@ describe('ProfitScenarioList', () => {
   it('reports an already-deleted scenario without claiming success', async () => {
     const user = userEvent.setup();
     const { refetch } = mockList([SCENARIO]);
-    invokeIpcMock.mockResolvedValue({ deleted: false });
+    bindingInvokeMock.mockResolvedValue({ deleted: false });
 
     renderList(vi.fn());
 
@@ -204,14 +194,14 @@ describe('ProfitScenarioList', () => {
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
 
     expect(screen.queryByText('Delete "Q4 plan"?')).not.toBeInTheDocument();
-    expect(invokeIpcMock).not.toHaveBeenCalled();
+    expect(bindingInvokeMock).not.toHaveBeenCalled();
     expect(refetch).not.toHaveBeenCalled();
   });
 
   it('reports a failed delete without claiming success', async () => {
     const user = userEvent.setup();
     mockList([SCENARIO]);
-    invokeIpcMock.mockRejectedValue({
+    bindingInvokeMock.mockRejectedValue({
       code: 'INTERNAL_ERROR',
       message: 'Bearer super-secret-token was rejected',
     });

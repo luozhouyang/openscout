@@ -9,38 +9,24 @@ import { I18nProvider } from '../../../src/i18n';
 import { chooseOption } from '../../../src/test-support/select';
 import { SocialCapturePage } from '../../../src/routes/social/page';
 
-const { useIpcQueryMock, useIpcEventMock, invokeIpcMock } = vi.hoisted(() => ({
+const { useIpcQueryMock, useIpcEventMock, invokeBindingMock } = vi.hoisted(() => ({
   useIpcQueryMock: vi.fn(),
   useIpcEventMock: vi.fn(),
-  invokeIpcMock: vi.fn(),
+  invokeBindingMock: vi.fn(),
 }));
 
-vi.mock('../../../src/hooks/use-api-query', () => ({
-  useApiQuery: (...args: unknown[]) => useIpcQueryMock(...args),
+vi.mock('../../../src/hooks/use-binding-query', () => ({
+  useBindingQuery: (...args: unknown[]) => useIpcQueryMock(...args),
 }));
 
-vi.mock('../../../src/hooks/use-ipc-event', () => ({
-  useIpcEvent: (...args: unknown[]) => useIpcEventMock(...args),
+vi.mock('../../../src/hooks/use-wails-event', () => ({
+  useWailsEvent: (...args: unknown[]) => useIpcEventMock(...args),
+  subscribeWailsEvent: vi.fn(() => vi.fn()),
 }));
 
-vi.mock('../../../src/lib/ipc', () => ({
-  invokeIpc: (...args: unknown[]) => invokeIpcMock(...args),
-}));
-vi.mock('../../../src/lib/api-client', async () => {
-  const ipc = await import('../../../src/lib/ipc');
-  const invoke = (ipc as { invokeIpc?: (channel: string, ...args: unknown[]) => unknown })
-    .invokeIpc;
-  const createProxy = (path: string[] = []): unknown =>
-    new Proxy(() => undefined, {
-      get(_target, property) {
-        if (typeof property !== 'string' || property === 'then') return undefined;
-        return createProxy([...path, property]);
-      },
-      apply(_target, _thisArg, args: unknown[]) {
-        return invoke?.(path.join('.'), ...args);
-      },
-    });
-  return { apiClient: createProxy() };
+vi.mock('../../../src/lib/bindings', async () => {
+  const { createBindingsMock } = await import('../../../src/test-support/bindings-mock');
+  return createBindingsMock((path: string, ...args: unknown[]) => invokeBindingMock(path, ...args));
 });
 
 const RUN: SocialCaptureRunSummary = {
@@ -75,7 +61,9 @@ function mockQueries(): {
 } {
   const runsRefetch = vi.fn().mockResolvedValue(undefined);
   const postsRefetch = vi.fn().mockResolvedValue(undefined);
-  useIpcQueryMock.mockImplementation((channel: unknown) => {
+  useIpcQueryMock.mockImplementation((queryKey: unknown) => {
+    const key = queryKey as unknown[];
+    const channel = `${String(key[0])}.${String(key[1])}`;
     if (channel === 'social.listCaptures') {
       return {
         data: { runs: [], truncated: false },
@@ -108,14 +96,14 @@ function renderPage(locale: 'zh-CN' | 'en' = 'en'): ReturnType<typeof render> {
 beforeEach(() => {
   useIpcQueryMock.mockReset();
   useIpcEventMock.mockReset();
-  invokeIpcMock.mockReset();
+  invokeBindingMock.mockReset();
 });
 
 describe('SocialCapturePage', () => {
   it('starts a capture with the selected platform, depth and subject', async () => {
     const user = userEvent.setup();
     mockQueries();
-    invokeIpcMock.mockResolvedValue(RUN);
+    invokeBindingMock.mockResolvedValue(RUN);
 
     renderPage();
 
@@ -126,9 +114,9 @@ describe('SocialCapturePage', () => {
     await user.click(screen.getByRole('button', { name: 'Start capture' }));
 
     await waitFor(() => {
-      expect(invokeIpcMock).toHaveBeenCalledTimes(1);
+      expect(invokeBindingMock).toHaveBeenCalledTimes(1);
     });
-    expect(invokeIpcMock).toHaveBeenCalledWith('social.startCapture', {
+    expect(invokeBindingMock).toHaveBeenCalledWith('SocialService.StartCapture', {
       platform: 'reddit',
       target: { kind: 'search', query: 'ceramic mug' },
       depth: 'posts_metrics',
@@ -139,7 +127,7 @@ describe('SocialCapturePage', () => {
   it('shows inline validation errors and never sends an invalid task', async () => {
     const user = userEvent.setup();
     mockQueries();
-    invokeIpcMock.mockResolvedValue(RUN);
+    invokeBindingMock.mockResolvedValue(RUN);
 
     renderPage();
 
@@ -147,7 +135,7 @@ describe('SocialCapturePage', () => {
 
     expect(screen.getByText('Enter a keyword to search.')).toBeInTheDocument();
     expect(screen.getByText('Enter a subject ID.')).toBeInTheDocument();
-    expect(invokeIpcMock).not.toHaveBeenCalled();
+    expect(invokeBindingMock).not.toHaveBeenCalled();
 
     await chooseOption(user, screen.getByLabelText('Target type'), 'Specific URL');
     await user.type(screen.getByLabelText('Page URL'), 'not-a-url');
@@ -155,7 +143,7 @@ describe('SocialCapturePage', () => {
     await user.click(screen.getByRole('button', { name: 'Start capture' }));
 
     expect(screen.getByText('Enter a valid http(s) URL.')).toBeInTheDocument();
-    expect(invokeIpcMock).not.toHaveBeenCalled();
+    expect(invokeBindingMock).not.toHaveBeenCalled();
   });
 
   it('renders the Chinese workspace copy by default', () => {

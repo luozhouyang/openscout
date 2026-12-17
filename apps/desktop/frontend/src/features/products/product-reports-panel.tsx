@@ -1,4 +1,4 @@
-import { apiClient } from '../../lib/api-client';
+import { ReportsService } from '../../lib/bindings';
 import type { ResearchReport } from '@openscout/contracts';
 import { Button } from '@openscout/ui/components/button';
 import { useState } from 'react';
@@ -13,7 +13,7 @@ import {
 
 import { EmptyState } from '../../components/empty-state';
 import { LoadingState } from '../../components/loading-state';
-import { useApiQuery } from '../../hooks/use-api-query';
+import { useBindingQuery } from '../../hooks/use-binding-query';
 import { useT } from '../../i18n';
 
 function formatGeneratedAt(value: string): string {
@@ -54,8 +54,13 @@ function ReportTable({ reports }: { reports: readonly ResearchReport[] }) {
  */
 function OpportunityReports({ opportunityId }: { opportunityId: string }) {
   const t = useT();
-  const query = useApiQuery('reports.list', { opportunityId, limit: 50 });
-  const reports: readonly ResearchReport[] = Array.isArray(query.data) ? query.data : [];
+  const input = { opportunityId, limit: 50 };
+  const query = useBindingQuery(['reports', 'list', input], () =>
+    ReportsService.ListReports(input),
+  );
+  const reports: readonly ResearchReport[] = Array.isArray(query.data)
+    ? (query.data as unknown as ResearchReport[])
+    : [];
   if (reports.length === 0) {
     return null;
   }
@@ -84,8 +89,13 @@ export function ProductReportsPanel({
   opportunityIds = [],
 }: ProductReportsPanelProps) {
   const t = useT();
-  const query = useApiQuery('reports.list', { productId, limit: 50 });
-  const reports: readonly ResearchReport[] = Array.isArray(query.data) ? query.data : [];
+  const input = { productId, limit: 50 };
+  const query = useBindingQuery(['reports', 'list', input], () =>
+    ReportsService.ListReports(input),
+  );
+  const reports: readonly ResearchReport[] = Array.isArray(query.data)
+    ? (query.data as unknown as ResearchReport[])
+    : [];
   const [generating, setGenerating] = useState(false);
   const [generated, setGenerated] = useState<ResearchReport | undefined>(undefined);
   const [generateError, setGenerateError] = useState<string | undefined>(undefined);
@@ -95,11 +105,11 @@ export function ProductReportsPanel({
     setGenerateError(undefined);
     void (async () => {
       try {
-        const report = await apiClient.reports.generateForProduct({
+        const report = (await ReportsService.GenerateForProduct({
           productId,
           marketId: marketId ?? 'US',
           format: 'markdown',
-        });
+        })) as unknown as ResearchReport;
         setGenerated(report);
         await query.refetch();
       } catch (caught) {

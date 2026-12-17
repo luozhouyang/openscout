@@ -5,25 +5,23 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PairingApprovalDialog } from '../../../src/features/extension/pairing-approval-dialog';
 import { I18nProvider, type Locale } from '../../../src/i18n';
 
-const { onMock, invokeMock } = vi.hoisted(() => ({
-  onMock: vi.fn(),
-  invokeMock: vi.fn(),
+const { invokeBindingMock } = vi.hoisted(() => ({
+  invokeBindingMock: vi.fn(),
 }));
 
 const listeners = new Map<string, (payload: unknown) => void>();
 
-vi.mock('../../../src/lib/api-client', () => {
-  const createProxy = (path: string[] = []): unknown =>
-    new Proxy(() => undefined, {
-      get(_target, property) {
-        if (typeof property !== 'string' || property === 'then') return undefined;
-        return createProxy([...path, property]);
-      },
-      apply(_target, _thisArg, args: unknown[]) {
-        return invokeMock(path.join('.'), ...args);
-      },
-    });
-  return { apiClient: createProxy() };
+vi.mock('../../../src/hooks/use-wails-event', () => ({
+  subscribeWailsEvent: (event: string, listener: (payload: unknown) => void) => {
+    listeners.set(event, listener);
+    return vi.fn();
+  },
+  useWailsEvent: vi.fn(),
+}));
+
+vi.mock('../../../src/lib/bindings', async () => {
+  const { createBindingsMock } = await import('../../../src/test-support/bindings-mock');
+  return createBindingsMock((path: string, ...args: unknown[]) => invokeBindingMock(path, ...args));
 });
 
 const EXTENSION_ID = 'a'.repeat(32);
@@ -45,24 +43,15 @@ interface ExtensionStatusPayload {
 let currentStatus: ExtensionStatusPayload;
 
 beforeEach(() => {
-  onMock.mockReset();
-  invokeMock.mockReset();
+  invokeBindingMock.mockReset();
   listeners.clear();
   currentStatus = { installed: false, connected: false, auth: 'unpaired' };
-  onMock.mockImplementation((event: string, listener: (payload: unknown) => void) => {
-    listeners.set(event, listener);
-    return vi.fn();
-  });
-  invokeMock.mockImplementation((method: string) => {
-    if (method === 'extension.getStatus') {
+  invokeBindingMock.mockImplementation((method: string) => {
+    if (method === 'ExtensionService.GetStatus') {
       return Promise.resolve(currentStatus);
     }
     return Promise.resolve({ ok: true });
   });
-  window.openscout = {
-    on: onMock,
-    invoke: invokeMock,
-  } as unknown as Window['openscout'];
 });
 
 function emit(event: string, payload: unknown): void {
@@ -86,7 +75,9 @@ function emitPairingRequest(request = REQUEST): void {
 }
 
 function statusChecks(): number {
-  return invokeMock.mock.calls.filter(([method]) => method === 'extension.getStatus').length;
+  return invokeBindingMock.mock.calls.filter(
+    ([method]) => method === 'ExtensionService.GetStatus',
+  ).length;
 }
 
 function renderDialog(locale: Locale = 'en') {
@@ -116,7 +107,7 @@ describe('PairingApprovalDialog', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Allow' }));
 
     await waitFor(() =>
-      expect(invokeMock).toHaveBeenCalledWith('extension.respondPairing', {
+      expect(invokeBindingMock).toHaveBeenCalledWith('ExtensionService.RespondPairing', {
         requestId: 'request-1',
         approve: true,
       }),
@@ -131,7 +122,7 @@ describe('PairingApprovalDialog', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Deny' }));
 
     await waitFor(() =>
-      expect(invokeMock).toHaveBeenCalledWith('extension.respondPairing', {
+      expect(invokeBindingMock).toHaveBeenCalledWith('ExtensionService.RespondPairing', {
         requestId: 'request-1',
         approve: false,
       }),
@@ -140,8 +131,8 @@ describe('PairingApprovalDialog', () => {
 
   it('ignores repeated Allow clicks while the request is in flight', async () => {
     let resolveRespond: ((value: unknown) => void) | undefined;
-    invokeMock.mockImplementation((method: string) => {
-      if (method === 'extension.getStatus') {
+    invokeBindingMock.mockImplementation((method: string) => {
+      if (method === 'ExtensionService.GetStatus') {
         return Promise.resolve(currentStatus);
       }
       return new Promise((resolve) => {
@@ -157,9 +148,13 @@ describe('PairingApprovalDialog', () => {
     fireEvent.click(allow);
     fireEvent.click(allow);
 
-    expect(
-      invokeMock.mock.calls.filter(([method]) => method === 'extension.respondPairing'),
-    ).toHaveLength(1);
+    await waitFor(() =>
+      expect(
+        invokeBindingMock.mock.calls.filter(
+          ([method]) => method === 'ExtensionService.RespondPairing',
+        ),
+      ).toHaveLength(1),
+    );
 
     await act(async () => {
       resolveRespond?.({ ok: true });
@@ -242,7 +237,7 @@ describe('PairingApprovalDialog', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Allow' }));
     await waitFor(() =>
-      expect(invokeMock).toHaveBeenCalledWith('extension.respondPairing', {
+      expect(invokeBindingMock).toHaveBeenCalledWith('ExtensionService.RespondPairing', {
         requestId: 'request-1',
         approve: true,
       }),

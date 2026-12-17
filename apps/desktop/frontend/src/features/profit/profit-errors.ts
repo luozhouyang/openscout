@@ -1,5 +1,5 @@
 import { redactFailureReason } from '../../components/task-diagnostics';
-import { isIpcClientError } from '../../lib/ipc';
+import { isBindingError } from '../../lib/errors';
 
 export interface ActionError {
   code?: string | undefined;
@@ -15,7 +15,7 @@ export interface ActionError {
  */
 export function describeActionError(error: unknown, fallback: string): ActionError {
   const rawMessage =
-    isIpcClientError(error) || error instanceof Error
+    isBindingError(error) || error instanceof Error
       ? error.message
       : typeof error === 'object' &&
           error !== null &&
@@ -25,7 +25,7 @@ export function describeActionError(error: unknown, fallback: string): ActionErr
         : '';
   const message = redactFailureReason(rawMessage === '' ? undefined : rawMessage) ?? fallback;
 
-  if (isIpcClientError(error)) {
+  if (isBindingError(error)) {
     return { code: error.code, message };
   }
   const code = (error as { code?: unknown } | null | undefined)?.code;

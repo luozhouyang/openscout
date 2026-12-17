@@ -12,38 +12,24 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../../../src/i18n';
 import { CollectionTaskTable } from '../../../src/features/collection/task-table';
 
-const { useIpcQueryMock, useIpcEventMock, invokeIpcMock } = vi.hoisted(() => ({
+const { useIpcQueryMock, useIpcEventMock, invokeBindingMock } = vi.hoisted(() => ({
   useIpcQueryMock: vi.fn(),
   useIpcEventMock: vi.fn(),
-  invokeIpcMock: vi.fn(),
+  invokeBindingMock: vi.fn(),
 }));
 
-vi.mock('../../../src/hooks/use-api-query', () => ({
-  useApiQuery: (...args: unknown[]) => useIpcQueryMock(...args),
+vi.mock('../../../src/hooks/use-binding-query', () => ({
+  useBindingQuery: (...args: unknown[]) => useIpcQueryMock(...args),
 }));
 
-vi.mock('../../../src/hooks/use-ipc-event', () => ({
-  useIpcEvent: (...args: unknown[]) => useIpcEventMock(...args),
+vi.mock('../../../src/hooks/use-wails-event', () => ({
+  useWailsEvent: (...args: unknown[]) => useIpcEventMock(...args),
+  subscribeWailsEvent: vi.fn(() => vi.fn()),
 }));
 
-vi.mock('../../../src/lib/ipc', () => ({
-  invokeIpc: (...args: unknown[]) => invokeIpcMock(...args),
-}));
-vi.mock('../../../src/lib/api-client', async () => {
-  const ipc = await import('../../../src/lib/ipc');
-  const invoke = (ipc as { invokeIpc?: (channel: string, ...args: unknown[]) => unknown })
-    .invokeIpc;
-  const createProxy = (path: string[] = []): unknown =>
-    new Proxy(() => undefined, {
-      get(_target, property) {
-        if (typeof property !== 'string' || property === 'then') return undefined;
-        return createProxy([...path, property]);
-      },
-      apply(_target, _thisArg, args: unknown[]) {
-        return invoke?.(path.join('.'), ...args);
-      },
-    });
-  return { apiClient: createProxy() };
+vi.mock('../../../src/lib/bindings', async () => {
+  const { createBindingsMock } = await import('../../../src/test-support/bindings-mock');
+  return createBindingsMock((path: string, ...args: unknown[]) => invokeBindingMock(path, ...args));
 });
 
 const TASK: ResearchTask = {
@@ -80,7 +66,10 @@ interface MockOptions {
 }
 
 function mockQueries({ tasks = {}, runs = {}, detail }: MockOptions = {}): void {
-  useIpcQueryMock.mockImplementation((channel: unknown, input?: unknown) => {
+  useIpcQueryMock.mockImplementation((queryKey: unknown) => {
+    const key = queryKey as unknown[];
+    const channel = `${String(key[0])}.${String(key[1])}`;
+    const input = key[2];
     const refetch = vi.fn().mockResolvedValue(undefined);
     if (channel === 'research.list') {
       return { data: tasks.data ?? [], isLoading: false, error: tasks.error ?? null, refetch };
@@ -119,7 +108,7 @@ function renderTable(
 beforeEach(() => {
   useIpcQueryMock.mockReset();
   useIpcEventMock.mockReset();
-  invokeIpcMock.mockReset();
+  invokeBindingMock.mockReset();
 });
 
 describe('CollectionTaskTable', () => {
@@ -167,28 +156,30 @@ describe('CollectionTaskTable', () => {
   it('pauses a marketplace task through the shared action map', async () => {
     const user = userEvent.setup();
     mockQueries({ tasks: { data: [TASK] } });
-    invokeIpcMock.mockResolvedValue({ ...TASK, status: 'paused' });
+    invokeBindingMock.mockResolvedValue({ ...TASK, status: 'paused' });
 
     renderTable();
 
     await user.click(screen.getByRole('button', { name: 'Pause task-1' }));
 
     await waitFor(() => {
-      expect(invokeIpcMock).toHaveBeenCalledWith('research.pause', { id: 'task-1' });
+      expect(invokeBindingMock).toHaveBeenCalledWith('ResearchService.Pause', { id: 'task-1' });
     });
   });
 
   it('cancels a social run with its own channel', async () => {
     const user = userEvent.setup();
     mockQueries({ runs: { data: { runs: [ACTIVE_RUN], truncated: false } } });
-    invokeIpcMock.mockResolvedValue({ ...RUN, status: 'cancelled' });
+    invokeBindingMock.mockResolvedValue({ ...RUN, status: 'cancelled' });
 
     renderTable();
 
     await user.click(screen.getByRole('button', { name: 'Cancel run-1' }));
 
     await waitFor(() => {
-      expect(invokeIpcMock).toHaveBeenCalledWith('social.cancelCapture', { runId: 'run-1' });
+      expect(invokeBindingMock).toHaveBeenCalledWith('SocialService.CancelCapture', {
+        runId: 'run-1',
+      });
     });
   });
 
@@ -264,7 +255,7 @@ describe('CollectionTaskTable', () => {
       status: 'blocked',
     };
     mockQueries({ tasks: { data: [scheduled, failed, blocked] } });
-    invokeIpcMock.mockResolvedValue(TASK);
+    invokeBindingMock.mockResolvedValue(TASK);
 
     renderTable();
 
@@ -274,7 +265,7 @@ describe('CollectionTaskTable', () => {
 
     await user.click(screen.getByRole('button', { name: 'Rerun from start task-4' }));
     await waitFor(() => {
-      expect(invokeIpcMock).toHaveBeenLastCalledWith('research.retry', {
+      expect(invokeBindingMock).toHaveBeenLastCalledWith('ResearchService.Retry', {
         id: 'task-4',
         mode: 'rerun',
       });
@@ -282,7 +273,7 @@ describe('CollectionTaskTable', () => {
 
     await user.click(screen.getByRole('button', { name: 'Handled — continue task-5' }));
     await waitFor(() => {
-      expect(invokeIpcMock).toHaveBeenLastCalledWith('research.retry', {
+      expect(invokeBindingMock).toHaveBeenLastCalledWith('ResearchService.Retry', {
         id: 'task-5',
         mode: 'resume',
       });
@@ -290,7 +281,7 @@ describe('CollectionTaskTable', () => {
 
     await user.click(screen.getByRole('button', { name: 'Retry now task-3' }));
     await waitFor(() => {
-      expect(invokeIpcMock).toHaveBeenLastCalledWith('research.retry', {
+      expect(invokeBindingMock).toHaveBeenLastCalledWith('ResearchService.Retry', {
         id: 'task-3',
         mode: 'resume',
       });
@@ -321,6 +312,9 @@ describe('CollectionTaskTable', () => {
     await user.click(screen.getByRole('button', { name: 'Details task-1' }));
 
     expect(await screen.findByRole('heading', { name: 'Task details' })).toBeInTheDocument();
-    expect(useIpcQueryMock).toHaveBeenCalledWith('research.get', { id: 'task-1' });
+    expect(useIpcQueryMock).toHaveBeenCalledWith(
+      ['research', 'get', { id: 'task-1' }],
+      expect.any(Function),
+    );
   });
 });

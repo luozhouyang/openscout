@@ -1,4 +1,3 @@
-import { apiClient } from '../../lib/api-client';
 import { Alert, AlertDescription, AlertTitle } from '@openscout/ui/components/alert';
 import { Badge } from '@openscout/ui/components/badge';
 import { Button } from '@openscout/ui/components/button';
@@ -27,9 +26,10 @@ import { useId, useState } from 'react';
 import { EmptyState } from '../../components/empty-state';
 import { PageHeader } from '../../components/page-header';
 import { PageShell } from '../../components/page-shell';
-import { useApiQuery } from '../../hooks/use-api-query';
+import { useBindingQuery } from '../../hooks/use-binding-query';
 import { useT } from '../../i18n';
-import { isIpcClientError } from '../../lib/ipc';
+import { PlatformsService } from '../../lib/bindings';
+import { isBindingError } from '../../lib/errors';
 
 const CAPABILITY_COLUMNS = [
   'searchProducts',
@@ -104,7 +104,7 @@ interface ActionError {
 }
 
 function toActionError(error: unknown, fallback: string): ActionError {
-  if (isIpcClientError(error)) {
+  if (isBindingError(error)) {
     return {
       code: error.code,
       message: error.message === '' ? error.code : error.message,
@@ -265,7 +265,9 @@ function PlatformRow({
 
 export function PlatformSettings() {
   const t = useT();
-  const { data, error, isLoading, refetch } = useApiQuery('platforms.list');
+  const { data, error, isLoading, refetch } = useBindingQuery(['platforms', 'list'], () =>
+    PlatformsService.ListPlatforms(),
+  );
   const [pendingIds, setPendingIds] = useState<ReadonlySet<string>>(() => new Set());
   const [renamePendingIds, setRenamePendingIds] = useState<ReadonlySet<string>>(() => new Set());
   const [actionError, setActionError] = useState<ActionError | undefined>(undefined);
@@ -279,7 +281,7 @@ export function PlatformSettings() {
     setActionError(undefined);
     void (async () => {
       try {
-        await apiClient.platforms.setEnabled({
+        await PlatformsService.SetPlatformEnabled({
           id: platform.id,
           enabled: !platform.enabled,
         });
@@ -304,7 +306,7 @@ export function PlatformSettings() {
     });
     setActionError(undefined);
     try {
-      await apiClient.platforms.update({ id: platform.id, displayName });
+      await PlatformsService.UpdatePlatform({ id: platform.id, displayName });
       await refetch();
       return true;
     } catch (caught) {

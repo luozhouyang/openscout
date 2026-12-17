@@ -9,38 +9,24 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../../../src/i18n';
 import { TaskDetailDrawer } from '../../../src/features/collection/task-detail-drawer';
 
-const { useIpcQueryMock, useIpcEventMock, invokeIpcMock } = vi.hoisted(() => ({
+const { useIpcQueryMock, useIpcEventMock, invokeBindingMock } = vi.hoisted(() => ({
   useIpcQueryMock: vi.fn(),
   useIpcEventMock: vi.fn(),
-  invokeIpcMock: vi.fn(),
+  invokeBindingMock: vi.fn(),
 }));
 
-vi.mock('../../../src/hooks/use-api-query', () => ({
-  useApiQuery: (...args: unknown[]) => useIpcQueryMock(...args),
+vi.mock('../../../src/hooks/use-binding-query', () => ({
+  useBindingQuery: (...args: unknown[]) => useIpcQueryMock(...args),
 }));
 
-vi.mock('../../../src/hooks/use-ipc-event', () => ({
-  useIpcEvent: (...args: unknown[]) => useIpcEventMock(...args),
+vi.mock('../../../src/hooks/use-wails-event', () => ({
+  useWailsEvent: (...args: unknown[]) => useIpcEventMock(...args),
+  subscribeWailsEvent: vi.fn(() => vi.fn()),
 }));
 
-vi.mock('../../../src/lib/ipc', () => ({
-  invokeIpc: (...args: unknown[]) => invokeIpcMock(...args),
-}));
-vi.mock('../../../src/lib/api-client', async () => {
-  const ipc = await import('../../../src/lib/ipc');
-  const invoke = (ipc as { invokeIpc?: (channel: string, ...args: unknown[]) => unknown })
-    .invokeIpc;
-  const createProxy = (path: string[] = []): unknown =>
-    new Proxy(() => undefined, {
-      get(_target, property) {
-        if (typeof property !== 'string' || property === 'then') return undefined;
-        return createProxy([...path, property]);
-      },
-      apply(_target, _thisArg, args: unknown[]) {
-        return invoke?.(path.join('.'), ...args);
-      },
-    });
-  return { apiClient: createProxy() };
+vi.mock('../../../src/lib/bindings', async () => {
+  const { createBindingsMock } = await import('../../../src/test-support/bindings-mock');
+  return createBindingsMock((path: string, ...args: unknown[]) => invokeBindingMock(path, ...args));
 });
 
 const FAILURE = {
@@ -148,7 +134,7 @@ function renderDrawer(ui: ReactElement) {
 beforeEach(() => {
   useIpcQueryMock.mockReset();
   useIpcEventMock.mockReset();
-  invokeIpcMock.mockReset();
+  invokeBindingMock.mockReset();
 });
 
 describe('TaskDetailDrawer', () => {
@@ -157,7 +143,10 @@ describe('TaskDetailDrawer', () => {
 
     renderDrawer(<TaskDetailDrawer taskId="task-1" onClose={vi.fn()} />);
 
-    expect(useIpcQueryMock).toHaveBeenCalledWith('research.get', { id: 'task-1' });
+    expect(useIpcQueryMock).toHaveBeenCalledWith(
+      ['research', 'get', { id: 'task-1' }],
+      expect.any(Function),
+    );
     expect(screen.getByRole('heading', { name: 'Task details' })).toBeInTheDocument();
     expect(screen.getAllByText('Blocked').length).toBeGreaterThan(0);
     expect(screen.getByText('etsy-search')).toBeInTheDocument();
@@ -217,7 +206,7 @@ describe('TaskDetailDrawer', () => {
     await user.click(continueButton);
 
     await waitFor(() => {
-      expect(invokeIpcMock).toHaveBeenCalledWith('research.retry', {
+      expect(invokeBindingMock).toHaveBeenCalledWith('ResearchService.Retry', {
         id: 'task-1',
         mode: 'resume',
       });
@@ -249,7 +238,7 @@ describe('TaskDetailDrawer', () => {
     await user.click(screen.getByRole('button', { name: 'Rerun from start' }));
 
     await waitFor(() => {
-      expect(invokeIpcMock).toHaveBeenCalledWith('research.retry', {
+      expect(invokeBindingMock).toHaveBeenCalledWith('ResearchService.Retry', {
         id: 'task-1',
         mode: 'rerun',
       });

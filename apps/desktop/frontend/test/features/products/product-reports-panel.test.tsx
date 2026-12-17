@@ -13,27 +13,12 @@ const { useIpcQueryMock, invokeIpcMock, refetchMock } = vi.hoisted(() => ({
   refetchMock: vi.fn(),
 }));
 
-vi.mock('../../../src/hooks/use-api-query', () => ({
-  useApiQuery: (...args: unknown[]) => useIpcQueryMock(...args),
+vi.mock('../../../src/hooks/use-binding-query', () => ({
+  useBindingQuery: (...args: unknown[]) => useIpcQueryMock(...args),
 }));
-vi.mock('../../../src/lib/ipc', () => ({
-  invokeIpc: (...args: unknown[]) => invokeIpcMock(...args),
-}));
-vi.mock('../../../src/lib/api-client', async () => {
-  const ipc = await import('../../../src/lib/ipc');
-  const invoke = (ipc as { invokeIpc?: (channel: string, ...args: unknown[]) => unknown })
-    .invokeIpc;
-  const createProxy = (path: string[] = []): unknown =>
-    new Proxy(() => undefined, {
-      get(_target, property) {
-        if (typeof property !== 'string' || property === 'then') return undefined;
-        return createProxy([...path, property]);
-      },
-      apply(_target, _thisArg, args: unknown[]) {
-        return invoke?.(path.join('.'), ...args);
-      },
-    });
-  return { apiClient: createProxy() };
+vi.mock('../../../src/lib/bindings', async () => {
+  const { createBindingsMock } = await import('../../../src/test-support/bindings-mock');
+  return createBindingsMock((path: string, ...args: unknown[]) => invokeIpcMock(path, ...args));
 });
 
 beforeEach(() => {
@@ -75,7 +60,7 @@ describe('ProductReportsPanel', () => {
     await user.click(screen.getByRole('button', { name: 'Generate six-question report' }));
 
     await waitFor(() => {
-      expect(invokeIpcMock).toHaveBeenCalledWith('reports.generateForProduct', {
+      expect(invokeIpcMock).toHaveBeenCalledWith('ReportsService.GenerateForProduct', {
         productId: 'p1',
         marketId: 'US',
         format: 'markdown',
@@ -103,7 +88,7 @@ describe('ProductReportsPanel', () => {
     await user.click(screen.getByRole('button', { name: 'Generate six-question report' }));
 
     await waitFor(() => {
-      expect(invokeIpcMock).toHaveBeenCalledWith('reports.generateForProduct', {
+      expect(invokeIpcMock).toHaveBeenCalledWith('ReportsService.GenerateForProduct', {
         productId: 'p1',
         marketId: 'SG',
         format: 'markdown',

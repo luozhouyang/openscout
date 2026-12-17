@@ -1,4 +1,4 @@
-import { apiClient } from '../../lib/api-client';
+import { ProductsService } from '../../lib/bindings';
 import type { ProductDecision, ProductRecord, ProductStatus } from '@openscout/contracts';
 import { Alert, AlertDescription, AlertTitle } from '@openscout/ui/components/alert';
 import { Button, buttonVariants } from '@openscout/ui/components/button';
@@ -40,7 +40,7 @@ export function ProductDetailHeader({ product, onChanged }: ProductDetailHeaderP
     setError(undefined);
     void (async () => {
       try {
-        await apiClient.products.update({ id: product.id, ...input });
+        await ProductsService.UpdateProduct({ id: product.id, ...input });
         onChanged?.();
       } catch (cause) {
         const fallback = t('products.detail.header.saveError');
@@ -58,7 +58,7 @@ export function ProductDetailHeader({ product, onChanged }: ProductDetailHeaderP
     setError(undefined);
     void (async () => {
       try {
-        await apiClient.products.archive({ id: product.id });
+        await ProductsService.ArchiveProduct({ id: product.id });
         setArchived(true);
         onChanged?.();
       } catch (cause) {

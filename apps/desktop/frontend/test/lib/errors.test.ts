@@ -1,9 +1,9 @@
 import { serializeIpcError } from '@openscout/contracts';
 import { describe, expect, it } from 'vitest';
 
-import { IpcClientError, normalizeIpcError } from '../../src/lib/ipc';
+import { BindingError, normalizeBindingError } from '../../src/lib/errors';
 
-describe('normalizeIpcError', () => {
+describe('normalizeBindingError', () => {
   it.each([
     {
       code: 'INVALID_INPUT',
@@ -23,9 +23,9 @@ describe('normalizeIpcError', () => {
     },
   ] as const)('preserves $code and retryable=$retryable for the web client', (payload) => {
     const encoded = serializeIpcError(payload);
-    const error = normalizeIpcError(new Error(encoded));
+    const error = normalizeBindingError(new Error(encoded));
 
-    expect(error).toBeInstanceOf(IpcClientError);
+    expect(error).toBeInstanceOf(BindingError);
     expect(error).toMatchObject({
       code: payload.code,
       message: payload.message,
@@ -37,9 +37,9 @@ describe('normalizeIpcError', () => {
   });
 
   it('maps an unmarked error to an opaque INTERNAL_ERROR', () => {
-    const error = normalizeIpcError(new Error('raw transport failure'));
+    const error = normalizeBindingError(new Error('raw transport failure'));
 
     expect(error).toMatchObject({ code: 'INTERNAL_ERROR', retryable: false });
-    expect(error).toBeInstanceOf(IpcClientError);
+    expect(error).toBeInstanceOf(BindingError);
   });
 });

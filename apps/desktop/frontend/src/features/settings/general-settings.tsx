@@ -1,4 +1,3 @@
-import { apiClient } from '../../lib/api-client';
 import { Alert, AlertDescription, AlertTitle } from '@openscout/ui/components/alert';
 import { Button } from '@openscout/ui/components/button';
 import {
@@ -15,12 +14,13 @@ import { useState } from 'react';
 
 import { PageHeader } from '../../components/page-header';
 import { PageShell } from '../../components/page-shell';
-import { useApiQuery } from '../../hooks/use-api-query';
+import { useBindingQuery } from '../../hooks/use-binding-query';
 import { useT } from '../../i18n';
-import { isIpcClientError } from '../../lib/ipc';
+import { SystemService } from '../../lib/bindings';
+import { isBindingError } from '../../lib/errors';
 
 function describeError(error: unknown, fallback: string): string {
-  if (isIpcClientError(error)) {
+  if (isBindingError(error)) {
     return error.message === '' ? error.code : error.message;
   }
   if (error instanceof Error && error.message !== '') {
@@ -31,7 +31,9 @@ function describeError(error: unknown, fallback: string): string {
 
 export function GeneralSettings() {
   const t = useT();
-  const { data, error, isLoading, refetch } = useApiQuery('autostart.get');
+  const { data, error, isLoading, refetch } = useBindingQuery(['autostart', 'get'], () =>
+    SystemService.GetAutostart(),
+  );
   const [pending, setPending] = useState(false);
   const [actionError, setActionError] = useState<string | undefined>(undefined);
 
@@ -44,7 +46,7 @@ export function GeneralSettings() {
     setPending(true);
     setActionError(undefined);
     try {
-      await apiClient.autostart.set({ enabled: next });
+      await SystemService.SetAutostart({ enabled: next });
       await refetch();
     } catch (caught) {
       setActionError(describeError(caught, t('settings.general.error.update')));

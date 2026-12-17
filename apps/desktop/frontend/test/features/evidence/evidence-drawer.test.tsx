@@ -15,8 +15,8 @@ const { useIpcQueryMock } = vi.hoisted(() => ({
   useIpcQueryMock: vi.fn(),
 }));
 
-vi.mock('../../../src/hooks/use-api-query', () => ({
-  useApiQuery: (...args: unknown[]) => useIpcQueryMock(...args),
+vi.mock('../../../src/hooks/use-binding-query', () => ({
+  useBindingQuery: (...args: unknown[]) => useIpcQueryMock(...args),
 }));
 
 function renderEn(ui: ReactElement) {
@@ -59,7 +59,10 @@ describe('EvidenceDrawer', () => {
 
     renderEn(<EvidenceDrawer open evidenceId="ev-1" onOpenChange={vi.fn()} />);
 
-    expect(useIpcQueryMock).toHaveBeenCalledWith('evidence.get', { evidenceId: 'ev-1' });
+    expect(useIpcQueryMock).toHaveBeenCalledWith(
+      ['evidence', 'get', { evidenceId: 'ev-1' }],
+      expect.any(Function),
+    );
     expect(screen.getByText('marketplace')).toBeInTheDocument();
     expect(screen.getByText('https://www.etsy.com/listing/123')).toBeInTheDocument();
     expect(screen.getByText('$24.99')).toBeInTheDocument();
@@ -121,14 +124,17 @@ describe('EvidenceDrawer', () => {
   });
 
   it('lists multiple evidence items and loads the selected detail', async () => {
-    useIpcQueryMock.mockImplementation((_channel: string, input: { evidenceId: string }) => ({
-      data:
-        input.evidenceId === 'ev-2'
-          ? { ...EVIDENCE, id: 'ev-2', sourceType: 'manual-note', sourceUrl: undefined }
-          : EVIDENCE,
-      isLoading: false,
-      error: null,
-    }));
+    useIpcQueryMock.mockImplementation((queryKey: unknown[]) => {
+      const input = queryKey[2] as { evidenceId: string };
+      return {
+        data:
+          input.evidenceId === 'ev-2'
+            ? { ...EVIDENCE, id: 'ev-2', sourceType: 'manual-note', sourceUrl: undefined }
+            : EVIDENCE,
+        isLoading: false,
+        error: null,
+      };
+    });
     const user = userEvent.setup();
 
     renderEn(
@@ -145,13 +151,19 @@ describe('EvidenceDrawer', () => {
     expect(screen.getByRole('list', { name: 'Evidence list' })).toBeInTheDocument();
     expect(screen.getByText('Demand · 80%')).toBeInTheDocument();
     expect(screen.getByText('Growth · 60%')).toBeInTheDocument();
-    expect(useIpcQueryMock).toHaveBeenCalledWith('evidence.get', { evidenceId: 'ev-1' });
+    expect(useIpcQueryMock).toHaveBeenCalledWith(
+      ['evidence', 'get', { evidenceId: 'ev-1' }],
+      expect.any(Function),
+    );
     expect(screen.getByRole('button', { name: /ev-1/ })).toHaveAttribute('aria-pressed', 'true');
 
     await user.click(screen.getByRole('button', { name: /ev-2/ }));
 
     expect(screen.getByRole('button', { name: /ev-2/ })).toHaveAttribute('aria-pressed', 'true');
-    expect(useIpcQueryMock).toHaveBeenCalledWith('evidence.get', { evidenceId: 'ev-2' });
+    expect(useIpcQueryMock).toHaveBeenCalledWith(
+      ['evidence', 'get', { evidenceId: 'ev-2' }],
+      expect.any(Function),
+    );
     expect(screen.getByText('manual-note')).toBeInTheDocument();
   });
 

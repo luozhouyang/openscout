@@ -1,4 +1,3 @@
-import { apiClient } from '../../lib/api-client';
 import type { PlatformListing, ProductReviewSummary } from '@openscout/contracts';
 import { Alert, AlertDescription, AlertTitle } from '@openscout/ui/components/alert';
 import { Button } from '@openscout/ui/components/button';
@@ -7,8 +6,9 @@ import { Star } from 'lucide-react';
 import { EmptyState } from '../../components/empty-state';
 import { LoadingState } from '../../components/loading-state';
 import { redactFailureReason } from '../../components/task-diagnostics';
-import { useIpcEvent } from '../../hooks/use-ipc-event';
-import { useApiQuery } from '../../hooks/use-api-query';
+import { useBindingQuery } from '../../hooks/use-binding-query';
+import { useWailsEvent } from '../../hooks/use-wails-event';
+import { ProductsService } from '../../lib/bindings';
 import { useT } from '../../i18n';
 import { ANALYSIS_WARNING_KEYS } from './analysis/analysis-ui';
 import { MISSING_VALUE, formatDate } from './format';
@@ -29,13 +29,20 @@ export interface ProductReviewsPanelProps {
  */
 export function ProductReviewsPanel({ productId, listings }: ProductReviewsPanelProps) {
   const t = useT();
-  const summaryQuery = useApiQuery('products.getReviewSummary', { productId });
-  const reviewsQuery = useApiQuery('products.getReviews', { productId, limit: 50, offset: 0 });
-  const summary: ProductReviewSummary | undefined = summaryQuery.data;
+  const summaryQuery = useBindingQuery(['products', 'getReviewSummary', { productId }], () =>
+    ProductsService.GetReviewSummary({ productId }),
+  );
+  const reviewsQuery = useBindingQuery(
+    ['products', 'getReviews', { productId, limit: 50, offset: 0 }],
+    () => ProductsService.GetReviews({ productId, limit: 50, offset: 0 }),
+  );
+  const summary: ProductReviewSummary | undefined = summaryQuery.data as unknown as
+    | ProductReviewSummary
+    | undefined;
   const reviews = reviewsQuery.data?.items ?? [];
   // A background aspect pass finishes after the page loaded. Refetch only this
   // tab's query; the rest of the product page stays untouched.
-  useIpcEvent('products.reviewAnalysis.updated', () => {
+  useWailsEvent('products.reviewAnalysis.updated', () => {
     void summaryQuery.refetch();
   });
   const totalRated =

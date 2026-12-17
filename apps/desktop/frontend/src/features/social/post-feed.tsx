@@ -1,4 +1,3 @@
-import { apiClient } from '../../lib/api-client';
 import type { SocialCommentSummary, SocialPostSummary } from '@openscout/contracts';
 import { Alert, AlertDescription, AlertTitle } from '@openscout/ui/components/alert';
 import { Badge } from '@openscout/ui/components/badge';
@@ -8,8 +7,9 @@ import { useState } from 'react';
 
 import { EmptyState } from '../../components/empty-state';
 import { LoadingState } from '../../components/loading-state';
-import { useApiQuery } from '../../hooks/use-api-query';
+import { useBindingQuery } from '../../hooks/use-binding-query';
 import { useT } from '../../i18n';
+import { SocialService } from '../../lib/bindings';
 import { EvidenceButton } from '../evidence/evidence-button';
 import { describeCaptureError } from './capture-errors';
 import { formatSocialDate } from './format';
@@ -65,8 +65,11 @@ function CommentRow({ comment }: { comment: SocialCommentSummary }) {
 
 function PostComments({ postId }: { postId: string }) {
   const t = useT();
-  const query = useApiQuery('social.listComments', { postId, limit: COMMENT_LIMIT });
-  const comments = query.data?.comments ?? [];
+  const input = { postId, limit: COMMENT_LIMIT };
+  const query = useBindingQuery(['social', 'listComments', input], () =>
+    SocialService.ListComments(input),
+  );
+  const comments = (query.data?.comments ?? []) as unknown as SocialCommentSummary[];
   const truncated = query.data?.truncated ?? false;
   const errorText = queryErrorText(query.error, t('social.posts.comments.errorFallback'));
 
@@ -194,10 +197,13 @@ function PostRow({
  */
 export function SocialPostFeed() {
   const t = useT();
-  const query = useApiQuery('social.listPosts', { limit: POST_LIMIT });
+  const input = { limit: POST_LIMIT };
+  const query = useBindingQuery(['social', 'listPosts', input], () =>
+    SocialService.ListPosts(input),
+  );
   const [selectedPostId, setSelectedPostId] = useState<string | undefined>(undefined);
 
-  const posts = query.data?.items ?? [];
+  const posts = (query.data?.items ?? []) as unknown as SocialPostSummary[];
   const total = query.data?.total ?? 0;
   const warnings = query.data?.warnings ?? [];
   const errorText = queryErrorText(query.error, t('social.posts.error.fallback'));

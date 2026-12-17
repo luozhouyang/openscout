@@ -6,8 +6,8 @@ import { I18nProvider } from '../../../src/i18n';
 import { ProductQuotesPanel } from '../../../src/features/products/product-quotes-panel';
 
 const { useIpcQueryMock } = vi.hoisted(() => ({ useIpcQueryMock: vi.fn() }));
-vi.mock('../../../src/hooks/use-api-query', () => ({
-  useApiQuery: (...args: unknown[]) => useIpcQueryMock(...args),
+vi.mock('../../../src/hooks/use-binding-query', () => ({
+  useBindingQuery: (...args: unknown[]) => useIpcQueryMock(...args),
 }));
 
 beforeEach(() => {

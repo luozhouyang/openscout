@@ -1,4 +1,10 @@
-import { apiClient } from '../../lib/api-client';
+import type {
+  CompetitionAnalysis as CompetitionAnalysisData,
+  CustomerAnalysis as CustomerAnalysisData,
+  MarketOverview as MarketOverviewData,
+  TrendMarketView,
+  TrendSourceDescriptor,
+} from '@openscout/contracts';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@openscout/ui/components/tabs';
 import { useEffect, useState } from 'react';
 
@@ -14,7 +20,8 @@ import {
   normalizeMarketError,
   type MarketCode,
 } from '../../features/market/market-charts';
-import { useApiQuery } from '../../hooks/use-api-query';
+import { MarketService, TrendsService } from '../../lib/bindings';
+import { useBindingQuery } from '../../hooks/use-binding-query';
 import { useT } from '../../i18n';
 
 const MARKET_TABS = ['overview', 'customer', 'competition', 'trend'] as const;
@@ -45,11 +52,13 @@ export function writeMarketTab(value: MarketTabValue): void {
 
 function MarketOverviewTab({ marketId }: { marketId: MarketCode }) {
   const t = useT();
-  const query = useApiQuery('market.getOverview', { marketId });
+  const query = useBindingQuery(['market', 'getOverview', { marketId }], () =>
+    MarketService.GetOverview({ marketId }),
+  );
 
   return (
     <MarketOverview
-      overview={query.data}
+      overview={query.data as unknown as MarketOverviewData | undefined}
       isLoading={query.isLoading}
       error={normalizeMarketError(query.error, t('market.error.fallback'))}
     />
@@ -58,11 +67,13 @@ function MarketOverviewTab({ marketId }: { marketId: MarketCode }) {
 
 function CustomerAnalysisTab({ marketId }: { marketId: MarketCode }) {
   const t = useT();
-  const query = useApiQuery('market.getCustomer', { marketId });
+  const query = useBindingQuery(['market', 'getCustomer', { marketId }], () =>
+    MarketService.GetCustomer({ marketId }),
+  );
 
   return (
     <CustomerAnalysis
-      analysis={query.data}
+      analysis={query.data as unknown as CustomerAnalysisData | undefined}
       isLoading={query.isLoading}
       error={normalizeMarketError(query.error, t('market.error.fallback'))}
     />
@@ -71,11 +82,13 @@ function CustomerAnalysisTab({ marketId }: { marketId: MarketCode }) {
 
 function CompetitionAnalysisTab({ marketId }: { marketId: MarketCode }) {
   const t = useT();
-  const query = useApiQuery('market.getCompetition', { marketId });
+  const query = useBindingQuery(['market', 'getCompetition', { marketId }], () =>
+    MarketService.GetCompetition({ marketId }),
+  );
 
   return (
     <CompetitionAnalysis
-      analysis={query.data}
+      analysis={query.data as unknown as CompetitionAnalysisData | undefined}
       isLoading={query.isLoading}
       error={normalizeMarketError(query.error, t('market.error.fallback'))}
       currency={marketCurrency(marketId)}
@@ -85,13 +98,15 @@ function CompetitionAnalysisTab({ marketId }: { marketId: MarketCode }) {
 
 function TrendAnalysisTab({ marketId }: { marketId: MarketCode }) {
   const t = useT();
-  const query = useApiQuery('trends.getMarketView', { marketId, limit: 200 });
-  const sources = useApiQuery('trends.listSources');
+  const query = useBindingQuery(['trends', 'getMarketView', { marketId, limit: 200 }], () =>
+    TrendsService.GetMarketView({ marketId, limit: 200 }),
+  );
+  const sources = useBindingQuery(['trends', 'listSources'], () => TrendsService.ListSources());
   return (
     <div className="flex flex-col gap-4">
       <TrendAnalysis
-        view={query.data}
-        sources={sources.data}
+        view={query.data as unknown as TrendMarketView | undefined}
+        sources={sources.data as unknown as TrendSourceDescriptor[] | undefined}
         isLoading={query.isLoading}
         error={normalizeMarketError(query.error, t('market.error.fallback'))}
         onImported={() => {
@@ -100,7 +115,7 @@ function TrendAnalysisTab({ marketId }: { marketId: MarketCode }) {
         }}
       />
       <ListingTrendSourcesCard
-        sources={sources.data}
+        sources={sources.data as unknown as TrendSourceDescriptor[] | undefined}
         isLoading={sources.isLoading}
         error={sources.error?.message}
       />

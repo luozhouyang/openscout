@@ -13,28 +13,12 @@ const { useIpcQueryMock, invokeIpcMock } = vi.hoisted(() => ({
   useIpcQueryMock: vi.fn(),
   invokeIpcMock: vi.fn(),
 }));
-vi.mock('../../src/hooks/use-api-query', () => ({
-  useApiQuery: (...args: unknown[]) => useIpcQueryMock(...args),
+vi.mock('../../src/hooks/use-binding-query', () => ({
+  useBindingQuery: (...args: unknown[]) => useIpcQueryMock(...args),
 }));
-vi.mock('../../src/lib/ipc', () => ({
-  invokeIpc: (...args: unknown[]) => invokeIpcMock(...args),
-  subscribeIpcEvent: vi.fn(() => () => {}),
-}));
-vi.mock('../../src/lib/api-client', async () => {
-  const ipc = await import('../../src/lib/ipc');
-  const invoke = (ipc as { invokeIpc?: (channel: string, ...args: unknown[]) => unknown })
-    .invokeIpc;
-  const createProxy = (path: string[] = []): unknown =>
-    new Proxy(() => undefined, {
-      get(_target, property) {
-        if (typeof property !== 'string' || property === 'then') return undefined;
-        return createProxy([...path, property]);
-      },
-      apply(_target, _thisArg, args: unknown[]) {
-        return invoke?.(path.join('.'), ...args);
-      },
-    });
-  return { apiClient: createProxy() };
+vi.mock('../../src/lib/bindings', async () => {
+  const { createBindingsMock } = await import('../../src/test-support/bindings-mock');
+  return createBindingsMock((path: string, ...args: unknown[]) => invokeIpcMock(path, ...args));
 });
 
 const detail = {
@@ -71,11 +55,12 @@ beforeEach(() => {
   window.location.hash = '';
   useIpcQueryMock.mockReset();
   invokeIpcMock.mockReset();
-  useIpcQueryMock.mockImplementation((channel: string) =>
-    channel === 'products.get'
+  useIpcQueryMock.mockImplementation((queryKey: readonly unknown[]) => {
+    const channel = [queryKey[0], queryKey[1]].join('.');
+    return channel === 'products.get'
       ? { data: detail, isLoading: false, error: null, refetch: vi.fn() }
-      : { data: undefined, isLoading: false, error: null, refetch: vi.fn() },
-  );
+      : { data: undefined, isLoading: false, error: null, refetch: vi.fn() };
+  });
 });
 
 describe('ProductDetailPage', () => {
@@ -121,7 +106,8 @@ describe('ProductDetailPage', () => {
       firstSeenAt: '2026-12-01T00:00:00.000Z',
       lastSeenAt: '2026-12-09T00:00:00.000Z',
     };
-    useIpcQueryMock.mockImplementation((channel: string) => {
+    useIpcQueryMock.mockImplementation((queryKey: readonly unknown[]) => {
+      const channel = [queryKey[0], queryKey[1]].join('.');
       if (channel === 'products.get') {
         return {
           data: { ...detail, listings: [listing] },
@@ -204,7 +190,7 @@ describe('ProductDetailPage', () => {
     expect(screen.getByText('Beautiful stitching.')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Collect reviews' }));
 
-    expect(invokeIpcMock).toHaveBeenCalledWith('research.collectReviews', {
+    expect(invokeIpcMock).toHaveBeenCalledWith('ResearchService.CollectReviews', {
       productId: 'p1',
       listingId: 'l1',
     });
@@ -248,11 +234,12 @@ describe('ProductDetailPage', () => {
       ...detail,
       product: { ...detail.product, status: 'archived' },
     };
-    useIpcQueryMock.mockImplementation((channel: string) =>
-      channel === 'products.get'
+    useIpcQueryMock.mockImplementation((queryKey: readonly unknown[]) => {
+      const channel = [queryKey[0], queryKey[1]].join('.');
+      return channel === 'products.get'
         ? { data: archivedDetail, isLoading: false, error: null, refetch: vi.fn() }
-        : { data: undefined, isLoading: false, error: null, refetch: vi.fn() },
-    );
+        : { data: undefined, isLoading: false, error: null, refetch: vi.fn() };
+    });
 
     render(
       <I18nProvider initialLocale="en">
@@ -292,7 +279,8 @@ describe('ProductDetailPage', () => {
 
   it('renders the keywords tab with grouped product keywords', async () => {
     const user = userEvent.setup();
-    useIpcQueryMock.mockImplementation((channel: string) => {
+    useIpcQueryMock.mockImplementation((queryKey: readonly unknown[]) => {
+      const channel = [queryKey[0], queryKey[1]].join('.');
       if (channel === 'products.get') {
         return { data: detail, isLoading: false, error: null, refetch: vi.fn() };
       }
@@ -331,9 +319,10 @@ describe('ProductDetailPage', () => {
 
     expect(screen.getByText('Source search terms')).toBeInTheDocument();
     expect(screen.getByText('linen tote')).toBeInTheDocument();
-    expect(useIpcQueryMock).toHaveBeenCalledWith('keywords.getProductKeywords', {
-      productId: 'p1',
-    });
+    expect(useIpcQueryMock).toHaveBeenCalledWith(
+      ['keywords', 'getProductKeywords', { productId: 'p1' }],
+      expect.any(Function),
+    );
   });
 
   it('shows an honest missing state when the product does not exist', () => {
@@ -433,16 +422,17 @@ describe('product detail profit tab', () => {
 
   it('hides the unmeasured state once a saved margin exists', async () => {
     const user = userEvent.setup();
-    useIpcQueryMock.mockImplementation((channel: string) =>
-      channel === 'products.get'
+    useIpcQueryMock.mockImplementation((queryKey: readonly unknown[]) => {
+      const channel = [queryKey[0], queryKey[1]].join('.');
+      return channel === 'products.get'
         ? {
             data: { ...detail, summary: { ...detail.summary, profitMargin: 0.32 } },
             isLoading: false,
             error: null,
             refetch: vi.fn(),
           }
-        : { data: undefined, isLoading: false, error: null, refetch: vi.fn() },
-    );
+        : { data: undefined, isLoading: false, error: null, refetch: vi.fn() };
+    });
     renderDetail();
 
     await user.click(screen.getByRole('tab', { name: 'Profit & sourcing' }));
@@ -460,16 +450,17 @@ describe('product detail profit tab', () => {
       price: 40,
       firstSeenAt: '2026-12-05T00:00:00.000Z',
     });
-    useIpcQueryMock.mockImplementation((channel: string) =>
-      channel === 'products.get'
+    useIpcQueryMock.mockImplementation((queryKey: readonly unknown[]) => {
+      const channel = [queryKey[0], queryKey[1]].join('.');
+      return channel === 'products.get'
         ? {
             data: { ...detail, listings: [newer, listing()] },
             isLoading: false,
             error: null,
             refetch: vi.fn(),
           }
-        : { data: undefined, isLoading: false, error: null, refetch: vi.fn() },
-    );
+        : { data: undefined, isLoading: false, error: null, refetch: vi.fn() };
+    });
     renderDetail();
 
     await user.click(screen.getByRole('tab', { name: 'Profit & sourcing' }));
@@ -483,8 +474,9 @@ describe('product detail profit tab', () => {
 
   it('falls back to the price-range currency when no listing exists', async () => {
     const user = userEvent.setup();
-    useIpcQueryMock.mockImplementation((channel: string) =>
-      channel === 'products.get'
+    useIpcQueryMock.mockImplementation((queryKey: readonly unknown[]) => {
+      const channel = [queryKey[0], queryKey[1]].join('.');
+      return channel === 'products.get'
         ? {
             data: {
               ...detail,
@@ -497,8 +489,8 @@ describe('product detail profit tab', () => {
             error: null,
             refetch: vi.fn(),
           }
-        : { data: undefined, isLoading: false, error: null, refetch: vi.fn() },
-    );
+        : { data: undefined, isLoading: false, error: null, refetch: vi.fn() };
+    });
     renderDetail();
 
     await user.click(screen.getByRole('tab', { name: 'Profit & sourcing' }));
@@ -510,7 +502,8 @@ describe('product detail profit tab', () => {
 
   it('fills the calculator from a product quote action', async () => {
     const user = userEvent.setup();
-    useIpcQueryMock.mockImplementation((channel: string) => {
+    useIpcQueryMock.mockImplementation((queryKey: readonly unknown[]) => {
+      const channel = [queryKey[0], queryKey[1]].join('.');
       if (channel === 'products.get') {
         return {
           data: { ...detail, listings: [listing()] },
@@ -535,7 +528,8 @@ describe('product detail profit tab', () => {
 
   it('re-applies the quote when the user clicks use quote again after a manual edit', async () => {
     const user = userEvent.setup();
-    useIpcQueryMock.mockImplementation((channel: string) => {
+    useIpcQueryMock.mockImplementation((queryKey: readonly unknown[]) => {
+      const channel = [queryKey[0], queryKey[1]].join('.');
       if (channel === 'products.get') {
         return {
           data: { ...detail, listings: [listing()] },
@@ -600,11 +594,12 @@ describe('product detail profit tab', () => {
       },
       createdAt: '2026-12-08T00:00:00.000Z',
     });
-    useIpcQueryMock.mockImplementation((channel: string) =>
-      channel === 'products.get'
+    useIpcQueryMock.mockImplementation((queryKey: readonly unknown[]) => {
+      const channel = [queryKey[0], queryKey[1]].join('.');
+      return channel === 'products.get'
         ? { data: detail, isLoading: false, error: null, refetch }
-        : { data: undefined, isLoading: false, error: null, refetch: vi.fn() },
-    );
+        : { data: undefined, isLoading: false, error: null, refetch: vi.fn() };
+    });
     window.location.hash = '#/products/p1?tab=profit';
     renderDetail();
 
@@ -617,7 +612,7 @@ describe('product detail profit tab', () => {
 
     await waitFor(() => {
       expect(invokeIpcMock).toHaveBeenCalledWith(
-        'profit.saveScenario',
+        'ProfitService.SaveScenario',
         expect.objectContaining({ productId: 'p1' }),
       );
     });
@@ -642,11 +637,12 @@ describe('product drawer empty-state CTAs', () => {
   });
 
   it('links the profit drawer empty state to the product profit tab', () => {
-    useIpcQueryMock.mockImplementation((channel: string) =>
-      channel === 'profit.listScenarios'
+    useIpcQueryMock.mockImplementation((queryKey: readonly unknown[]) => {
+      const channel = [queryKey[0], queryKey[1]].join('.');
+      return channel === 'profit.listScenarios'
         ? { data: [], isLoading: false, error: null, refetch: vi.fn() }
-        : { data: undefined, isLoading: false, error: null, refetch: vi.fn() },
-    );
+        : { data: undefined, isLoading: false, error: null, refetch: vi.fn() };
+    });
     render(
       <I18nProvider initialLocale="en">
         <ProfitDrawer productId="p1" />

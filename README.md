@@ -23,7 +23,6 @@
 ├── packages/
 │   ├── contracts/               # 领域 schema 与扩展共享类型
 │   ├── shared/                  # 错误、脱敏等基础工具
-│   ├── api-schema/              # 前端操作输入/输出类型
 │   └── ui/                      # UI 组件库
 ├── tests/                       # 扩展与共享测试 setup / fixtures
 └── tools/                       # 扩展采集与 marketplace 调试工具

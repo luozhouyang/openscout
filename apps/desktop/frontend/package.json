@@ -12,7 +12,6 @@
     "test": "vp test"
   },
   "dependencies": {
-    "@openscout/api-schema": "workspace:*",
     "@openscout/contracts": "workspace:*",
     "@openscout/shared": "workspace:*",
     "@openscout/ui": "workspace:*",

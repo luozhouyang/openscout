@@ -11,8 +11,8 @@ import {
 
 const { useIpcQueryMock } = vi.hoisted(() => ({ useIpcQueryMock: vi.fn() }));
 
-vi.mock('../../../src/hooks/use-api-query', () => ({
-  useApiQuery: (...args: unknown[]) => useIpcQueryMock(...args),
+vi.mock('../../../src/hooks/use-binding-query', () => ({
+  useBindingQuery: (...args: unknown[]) => useIpcQueryMock(...args),
 }));
 
 const INSUFFICIENT: TrendListingViewResult = {
@@ -149,7 +149,10 @@ describe('ListingTrendCard', () => {
     useIpcQueryMock.mockReturnValue({ data: INSUFFICIENT, isLoading: false, error: null });
     renderEn(<ListingTrendCard productId="p1" />);
 
-    expect(useIpcQueryMock).toHaveBeenCalledWith('trends.getListingView', { productId: 'p1' });
+    expect(useIpcQueryMock).toHaveBeenCalledWith(
+      ['trends', 'getListingView', { productId: 'p1' }],
+      expect.any(Function),
+    );
   });
 
   it('shows a needs-another-capture empty state and draws no chart for one observation', () => {
@@ -184,7 +187,10 @@ describe('ListingTrendCard', () => {
     useIpcQueryMock.mockReturnValue({ data: POPULATED, isLoading: false, error: null });
     renderEn(<ListingTrendCard listingId="l1" />);
 
-    expect(useIpcQueryMock).toHaveBeenCalledWith('trends.getListingView', { listingId: 'l1' });
+    expect(useIpcQueryMock).toHaveBeenCalledWith(
+      ['trends', 'getListingView', { listingId: 'l1' }],
+      expect.any(Function),
+    );
   });
 
   it('renders loading and error states honestly', () => {

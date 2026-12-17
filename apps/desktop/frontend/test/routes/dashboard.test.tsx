@@ -5,8 +5,8 @@ import { DashboardPage } from '../../src/routes/dashboard';
 
 const { useIpcQueryMock } = vi.hoisted(() => ({ useIpcQueryMock: vi.fn() }));
 
-vi.mock('../../src/hooks/use-api-query', () => ({
-  useApiQuery: (...args: unknown[]) => useIpcQueryMock(...args),
+vi.mock('../../src/hooks/use-binding-query', () => ({
+  useBindingQuery: (...args: unknown[]) => useIpcQueryMock(...args),
 }));
 
 function mockSummary(summary: unknown, options: { isLoading?: boolean; error?: unknown } = {}) {
@@ -47,7 +47,7 @@ describe('DashboardPage', () => {
   it('queries the dashboard summary through the IPC contract', () => {
     mockSummary(emptySummary);
     render(<DashboardPage />);
-    expect(useIpcQueryMock).toHaveBeenCalledWith('dashboard.getSummary');
+    expect(useIpcQueryMock).toHaveBeenCalledWith(['dashboard', 'getSummary'], expect.any(Function));
   });
 
   it('shows empty states instead of fake metrics', () => {

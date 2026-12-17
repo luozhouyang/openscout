@@ -5,40 +5,31 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../../../src/i18n';
 import { AboutSettingsPage } from '../../../src/routes/settings/about';
 
-const { updateMock, useIpcQueryMock, invokeIpcMock } = vi.hoisted(() => ({
+const { updateMock, useIpcQueryMock, bindingInvokeMock } = vi.hoisted(() => ({
   updateMock: vi.fn(),
   useIpcQueryMock: vi.fn(),
-  invokeIpcMock: vi.fn(),
+  bindingInvokeMock: vi.fn(),
 }));
 
 vi.mock('../../../src/features/updates/use-update-status', () => ({
   useUpdateStatus: () => updateMock(),
 }));
 
-vi.mock('../../../src/hooks/use-api-query', () => ({
-  useApiQuery: (...args: unknown[]) => useIpcQueryMock(...args),
+vi.mock('@wailsio/runtime', () => ({
+  Browser: { OpenURL: vi.fn() },
 }));
 
-vi.mock('../../../src/lib/ipc', () => ({
-  invokeIpc: (...args: unknown[]) => invokeIpcMock(...args),
-  isIpcClientError: (value: unknown) =>
+vi.mock('../../../src/hooks/use-binding-query', () => ({
+  useBindingQuery: (...args: unknown[]) => useIpcQueryMock(...args),
+}));
+
+vi.mock('../../../src/lib/errors', () => ({
+  isBindingError: (value: unknown) =>
     typeof value === 'object' && value !== null && 'code' in value,
 }));
-vi.mock('../../../src/lib/api-client', async () => {
-  const ipc = await import('../../../src/lib/ipc');
-  const invoke = (ipc as { invokeIpc?: (channel: string, ...args: unknown[]) => unknown })
-    .invokeIpc;
-  const createProxy = (path: string[] = []): unknown =>
-    new Proxy(() => undefined, {
-      get(_target, property) {
-        if (typeof property !== 'string' || property === 'then') return undefined;
-        return createProxy([...path, property]);
-      },
-      apply(_target, _thisArg, args: unknown[]) {
-        return invoke?.(path.join('.'), ...args);
-      },
-    });
-  return { apiClient: createProxy() };
+vi.mock('../../../src/lib/bindings', async () => {
+  const { createBindingsMock } = await import('../../../src/test-support/bindings-mock');
+  return createBindingsMock((path: string, ...args: unknown[]) => bindingInvokeMock(path, ...args));
 });
 
 const STATUS = {
@@ -72,9 +63,9 @@ function renderPage() {
 beforeEach(() => {
   updateMock.mockReset();
   useIpcQueryMock.mockReset();
-  invokeIpcMock.mockReset();
+  bindingInvokeMock.mockReset();
   useIpcQueryMock.mockReturnValue({ data: undefined, isLoading: false, error: null });
-  invokeIpcMock.mockResolvedValue({ ok: true });
+  bindingInvokeMock.mockResolvedValue({ ok: true });
 });
 
 describe('AboutSettingsPage', () => {
@@ -136,7 +127,7 @@ describe('AboutSettingsPage', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Open store page' }));
     await waitFor(() =>
-      expect(invokeIpcMock).toHaveBeenCalledWith('extension.openStorePage', undefined),
+      expect(bindingInvokeMock).toHaveBeenCalledWith('ExtensionService.OpenStorePage'),
     );
   });
 

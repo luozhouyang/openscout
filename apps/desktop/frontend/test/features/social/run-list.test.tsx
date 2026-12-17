@@ -9,38 +9,24 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../../../src/i18n';
 import { SocialRunList } from '../../../src/features/social/run-list';
 
-const { useIpcQueryMock, useIpcEventMock, invokeIpcMock } = vi.hoisted(() => ({
+const { useIpcQueryMock, useIpcEventMock, invokeBindingMock } = vi.hoisted(() => ({
   useIpcQueryMock: vi.fn(),
   useIpcEventMock: vi.fn(),
-  invokeIpcMock: vi.fn(),
+  invokeBindingMock: vi.fn(),
 }));
 
-vi.mock('../../../src/hooks/use-api-query', () => ({
-  useApiQuery: (...args: unknown[]) => useIpcQueryMock(...args),
+vi.mock('../../../src/hooks/use-binding-query', () => ({
+  useBindingQuery: (...args: unknown[]) => useIpcQueryMock(...args),
 }));
 
-vi.mock('../../../src/hooks/use-ipc-event', () => ({
-  useIpcEvent: (...args: unknown[]) => useIpcEventMock(...args),
+vi.mock('../../../src/hooks/use-wails-event', () => ({
+  useWailsEvent: (...args: unknown[]) => useIpcEventMock(...args),
+  subscribeWailsEvent: vi.fn(() => vi.fn()),
 }));
 
-vi.mock('../../../src/lib/ipc', () => ({
-  invokeIpc: (...args: unknown[]) => invokeIpcMock(...args),
-}));
-vi.mock('../../../src/lib/api-client', async () => {
-  const ipc = await import('../../../src/lib/ipc');
-  const invoke = (ipc as { invokeIpc?: (channel: string, ...args: unknown[]) => unknown })
-    .invokeIpc;
-  const createProxy = (path: string[] = []): unknown =>
-    new Proxy(() => undefined, {
-      get(_target, property) {
-        if (typeof property !== 'string' || property === 'then') return undefined;
-        return createProxy([...path, property]);
-      },
-      apply(_target, _thisArg, args: unknown[]) {
-        return invoke?.(path.join('.'), ...args);
-      },
-    });
-  return { apiClient: createProxy() };
+vi.mock('../../../src/lib/bindings', async () => {
+  const { createBindingsMock } = await import('../../../src/test-support/bindings-mock');
+  return createBindingsMock((path: string, ...args: unknown[]) => invokeBindingMock(path, ...args));
 });
 
 const RUNNING: SocialCaptureRunSummary = {
@@ -82,7 +68,9 @@ interface RunsState {
 
 function mockRuns(state: RunsState = {}): { refetch: ReturnType<typeof vi.fn> } {
   const refetch = vi.fn().mockResolvedValue(undefined);
-  useIpcQueryMock.mockImplementation((channel: unknown) => {
+  useIpcQueryMock.mockImplementation((queryKey: unknown) => {
+    const key = queryKey as unknown[];
+    const channel = `${String(key[0])}.${String(key[1])}`;
     if (channel !== 'social.listCaptures') {
       throw new Error(`unexpected channel: ${String(channel)}`);
     }
@@ -107,13 +95,13 @@ function renderRuns(): ReturnType<typeof render> {
 beforeEach(() => {
   useIpcQueryMock.mockReset();
   useIpcEventMock.mockReset();
-  invokeIpcMock.mockReset();
+  invokeBindingMock.mockReset();
 });
 
 describe('SocialRunList', () => {
   it('renders status, counts, warnings, errors and cancel only for active runs', () => {
     mockRuns();
-    invokeIpcMock.mockResolvedValue({ ...RUNNING, status: 'cancelled' });
+    invokeBindingMock.mockResolvedValue({ ...RUNNING, status: 'cancelled' });
 
     renderRuns();
 
@@ -131,13 +119,15 @@ describe('SocialRunList', () => {
   it('cancels an active run and refreshes the list', async () => {
     const user = userEvent.setup();
     const { refetch } = mockRuns();
-    invokeIpcMock.mockResolvedValue({ ...RUNNING, status: 'cancelled' });
+    invokeBindingMock.mockResolvedValue({ ...RUNNING, status: 'cancelled' });
 
     renderRuns();
     await user.click(screen.getByRole('button', { name: 'Cancel run run-1' }));
 
     await waitFor(() => {
-      expect(invokeIpcMock).toHaveBeenCalledWith('social.cancelCapture', { runId: 'run-1' });
+      expect(invokeBindingMock).toHaveBeenCalledWith('SocialService.CancelCapture', {
+        runId: 'run-1',
+      });
     });
     expect(refetch).toHaveBeenCalledTimes(1);
   });
@@ -185,7 +175,7 @@ describe('SocialRunList', () => {
   it('shows a cancel failure instead of pretending the run stopped', async () => {
     const user = userEvent.setup();
     mockRuns();
-    invokeIpcMock.mockRejectedValue(
+    invokeBindingMock.mockRejectedValue(
       Object.assign(new Error('extension is not connected'), { code: 'EXTENSION_OFFLINE' }),
     );
 

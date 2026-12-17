@@ -16,8 +16,8 @@ const { useIpcQueryMock } = vi.hoisted(() => ({
   useIpcQueryMock: vi.fn(),
 }));
 
-vi.mock('../../../src/hooks/use-api-query', () => ({
-  useApiQuery: (...args: unknown[]) => useIpcQueryMock(...args),
+vi.mock('../../../src/hooks/use-binding-query', () => ({
+  useBindingQuery: (...args: unknown[]) => useIpcQueryMock(...args),
 }));
 
 function renderEn(ui: ReactElement) {
@@ -80,11 +80,14 @@ const DETAIL: OpportunityDetail = {
 describe('OpportunityTabs', () => {
   beforeEach(() => {
     useIpcQueryMock.mockReset();
-    useIpcQueryMock.mockImplementation((_channel: string, input: { evidenceId: string }) => ({
-      data: { ...EVIDENCE, id: input.evidenceId },
-      isLoading: false,
-      error: null,
-    }));
+    useIpcQueryMock.mockImplementation((queryKey: unknown[]) => {
+      const input = queryKey[2] as { evidenceId: string };
+      return {
+        data: { ...EVIDENCE, id: input.evidenceId },
+        isLoading: false,
+        error: null,
+      };
+    });
   });
 
   it('shows score, coverage, missing data and confidence in Overview', () => {
@@ -147,7 +150,10 @@ describe('OpportunityTabs', () => {
 
     await user.click(demandButtons[0]!);
 
-    expect(useIpcQueryMock).toHaveBeenCalledWith('evidence.get', { evidenceId: 'ev-1' });
+    expect(useIpcQueryMock).toHaveBeenCalledWith(
+      ['evidence', 'get', { evidenceId: 'ev-1' }],
+      expect.any(Function),
+    );
     expect(await screen.findByRole('heading', { name: 'Evidence' })).toBeInTheDocument();
     const list = screen.getByRole('list', { name: 'Evidence list' });
     expect(within(list).getByText('ev-1')).toBeInTheDocument();
@@ -158,7 +164,10 @@ describe('OpportunityTabs', () => {
 
     await user.click(within(list).getByRole('button', { name: /ev-5/ }));
 
-    expect(useIpcQueryMock).toHaveBeenCalledWith('evidence.get', { evidenceId: 'ev-5' });
+    expect(useIpcQueryMock).toHaveBeenCalledWith(
+      ['evidence', 'get', { evidenceId: 'ev-5' }],
+      expect.any(Function),
+    );
     expect(within(list).getByRole('button', { name: /ev-5/ })).toHaveAttribute(
       'aria-pressed',
       'true',

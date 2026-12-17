@@ -1,4 +1,3 @@
-import { apiClient } from '../../lib/api-client';
 import {
   Card,
   CardContent,
@@ -15,8 +14,9 @@ import { ClipboardCheck, Eye, GitMerge, Rocket } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 
-import { useApiQuery } from '../../hooks/use-api-query';
+import { useBindingQuery } from '../../hooks/use-binding-query';
 import { useT } from '../../i18n';
+import { ProductsService } from '../../lib/bindings';
 
 /**
  * Product counts on the dashboard. Every number comes from `products.list` or
@@ -151,10 +151,22 @@ function ProductCountCard({
  */
 export function ProductCards() {
   const t = useT();
-  const provisional = useApiQuery('products.list', { status: 'provisional', limit: 5 });
-  const matches = useApiQuery('products.listMatches', { limit: 5 });
-  const watch = useApiQuery('products.list', { decision: 'watch', limit: 5 });
-  const pursue = useApiQuery('products.list', { decision: 'pursue', limit: 5 });
+  const provisionalInput = { status: 'provisional', limit: 5 };
+  const matchesInput = { limit: 5 };
+  const watchInput = { decision: 'watch', limit: 5 };
+  const pursueInput = { decision: 'pursue', limit: 5 };
+  const provisional = useBindingQuery(['products', 'list', provisionalInput], () =>
+    ProductsService.ListProducts(provisionalInput),
+  );
+  const matches = useBindingQuery(['products', 'listMatches', matchesInput], () =>
+    ProductsService.ListProductMatches(matchesInput),
+  );
+  const watch = useBindingQuery(['products', 'list', watchInput], () =>
+    ProductsService.ListProducts(watchInput),
+  );
+  const pursue = useBindingQuery(['products', 'list', pursueInput], () =>
+    ProductsService.ListProducts(pursueInput),
+  );
 
   const provisionalList = readProductList(provisional.data);
   const matchList = readMatchList(matches.data);

@@ -11,8 +11,8 @@ const { useIpcQueryMock } = vi.hoisted(() => ({
   useIpcQueryMock: vi.fn(),
 }));
 
-vi.mock('../../../src/hooks/use-api-query', () => ({
-  useApiQuery: (...args: unknown[]) => useIpcQueryMock(...args),
+vi.mock('../../../src/hooks/use-binding-query', () => ({
+  useBindingQuery: (...args: unknown[]) => useIpcQueryMock(...args),
 }));
 
 function renderEn(ui: ReactElement) {
@@ -32,11 +32,14 @@ const EVIDENCE: Evidence = {
 describe('EvidenceButton', () => {
   beforeEach(() => {
     useIpcQueryMock.mockReset();
-    useIpcQueryMock.mockImplementation((_channel: string, input: { evidenceId: string }) => ({
-      data: { ...EVIDENCE, id: input.evidenceId },
-      isLoading: false,
-      error: null,
-    }));
+    useIpcQueryMock.mockImplementation((queryKey: unknown[]) => {
+      const input = queryKey[2] as { evidenceId: string };
+      return {
+        data: { ...EVIDENCE, id: input.evidenceId },
+        isLoading: false,
+        error: null,
+      };
+    });
   });
 
   it('renders one button for multiple evidence items and opens a list-plus-detail drawer', async () => {
@@ -65,7 +68,10 @@ describe('EvidenceButton', () => {
     expect(screen.getByText('Demand · 80%')).toBeInTheDocument();
     expect(screen.getByText('Growth · 60%')).toBeInTheDocument();
     expect(screen.getByText('Demand · 40%')).toBeInTheDocument();
-    expect(useIpcQueryMock).toHaveBeenCalledWith('evidence.get', { evidenceId: 'ev-1' });
+    expect(useIpcQueryMock).toHaveBeenCalledWith(
+      ['evidence', 'get', { evidenceId: 'ev-1' }],
+      expect.any(Function),
+    );
   });
 
   it('disables the button when there are no evidence items', () => {

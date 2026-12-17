@@ -1,5 +1,4 @@
-import { invalidateApiOperation } from '../../lib/api-query';
-import { apiClient } from '../../lib/api-client';
+import { KeywordsService, ProductsService } from '../../lib/bindings';
 import type {
   KeywordSourceKind,
   ProductKeywordInsight,
@@ -16,7 +15,7 @@ import { useState, type ReactNode } from 'react';
 import { EmptyState } from '../../components/empty-state';
 import { LoadingState } from '../../components/loading-state';
 import { redactFailureReason } from '../../components/task-diagnostics';
-import { useApiQuery } from '../../hooks/use-api-query';
+import { useBindingQuery } from '../../hooks/use-binding-query';
 import { useT } from '../../i18n';
 
 import { EvidenceButton } from '../evidence/evidence-button';
@@ -220,16 +219,20 @@ function ObservedKeywordRow({ observed }: { observed: ProductObservedKeyword }) 
 export function ProductKeywordsTab({ productId }: ProductKeywordsTabProps) {
   const t = useT();
   const queryClient = useQueryClient();
-  const query = useApiQuery('keywords.getProductKeywords', { productId });
-  const data: ProductKeywordsResult | undefined = query.data;
+  const query = useBindingQuery(['keywords', 'getProductKeywords', { productId }], () =>
+    KeywordsService.GetProductKeywords({ productId }),
+  );
+  const data: ProductKeywordsResult | undefined = query.data as unknown as
+    | ProductKeywordsResult
+    | undefined;
   const [extracting, setExtracting] = useState(false);
   const [extractError, setExtractError] = useState<string | undefined>(undefined);
   const [pendingKeywordId, setPendingKeywordId] = useState<string | undefined>(undefined);
   const [actionError, setActionError] = useState<string | undefined>(undefined);
 
   const refreshKeywords = (): void => {
-    void invalidateApiOperation(queryClient, 'keywords.getProductKeywords');
-    void invalidateApiOperation(queryClient, 'products.get');
+    void queryClient.invalidateQueries({ queryKey: ['keywords', 'getProductKeywords'] });
+    void queryClient.invalidateQueries({ queryKey: ['products', 'get'] });
     void query.refetch();
   };
 
@@ -237,7 +240,7 @@ export function ProductKeywordsTab({ productId }: ProductKeywordsTabProps) {
     setExtracting(true);
     setExtractError(undefined);
     try {
-      await apiClient.keywords.extractProductKeywords({ productId });
+      await KeywordsService.ExtractProductKeywords({ productId });
       refreshKeywords();
     } catch (cause) {
       const raw = cause instanceof Error ? cause.message : undefined;
@@ -252,9 +255,9 @@ export function ProductKeywordsTab({ productId }: ProductKeywordsTabProps) {
     setActionError(undefined);
     try {
       if (action === 'confirm') {
-        await apiClient.products.updateKeywords({ productId, confirm: [keywordId] });
+        await ProductsService.UpdateProductKeywords({ productId, confirm: [keywordId] });
       } else {
-        await apiClient.products.updateKeywords({ productId, ignore: [keywordId] });
+        await ProductsService.UpdateProductKeywords({ productId, ignore: [keywordId] });
       }
       refreshKeywords();
     } catch (cause) {

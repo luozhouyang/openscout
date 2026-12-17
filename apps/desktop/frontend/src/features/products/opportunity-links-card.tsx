@@ -1,4 +1,4 @@
-import { apiClient } from '../../lib/api-client';
+import { OpportunitiesService, ProductsService } from '../../lib/bindings';
 import type { ProductOpportunityLink } from '@openscout/contracts';
 import { Alert, AlertDescription, AlertTitle } from '@openscout/ui/components/alert';
 import { Badge } from '@openscout/ui/components/badge';
@@ -16,7 +16,7 @@ import { CircleAlert } from 'lucide-react';
 import { useState } from 'react';
 
 import { redactFailureReason } from '../../components/task-diagnostics';
-import { useApiQuery } from '../../hooks/use-api-query';
+import { useBindingQuery } from '../../hooks/use-binding-query';
 import { useT } from '../../i18n';
 
 const ORIGIN_KEY: Record<string, string> = {
@@ -63,9 +63,10 @@ export function OpportunityLinksCard({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | undefined>(undefined);
 
-  const pickerQuery = useApiQuery(
-    'opportunities.list',
-    { limit: 100 },
+  const pickerInput = { limit: 100 };
+  const pickerQuery = useBindingQuery(
+    ['opportunities', 'list', pickerInput],
+    () => OpportunitiesService.ListOpportunities(pickerInput),
     { enabled: !readOnly && pickerOpen },
   );
 
@@ -76,7 +77,7 @@ export function OpportunityLinksCard({
     setSaving(true);
     setError(undefined);
     try {
-      await apiClient.products.updateOpportunities({ productId, ...input });
+      await ProductsService.UpdateProductOpportunities({ productId, ...input });
       onSuccess();
       onChanged?.();
     } catch (cause) {

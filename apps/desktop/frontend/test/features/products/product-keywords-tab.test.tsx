@@ -10,28 +10,12 @@ const { useIpcQueryMock, invokeIpcMock } = vi.hoisted(() => ({
   useIpcQueryMock: vi.fn(),
   invokeIpcMock: vi.fn(),
 }));
-vi.mock('../../../src/hooks/use-api-query', () => ({
-  useApiQuery: (...args: unknown[]) => useIpcQueryMock(...args),
+vi.mock('../../../src/hooks/use-binding-query', () => ({
+  useBindingQuery: (...args: unknown[]) => useIpcQueryMock(...args),
 }));
-vi.mock('../../../src/lib/ipc', () => ({
-  invokeIpc: (...args: unknown[]) => invokeIpcMock(...args),
-  subscribeIpcEvent: vi.fn(() => () => {}),
-}));
-vi.mock('../../../src/lib/api-client', async () => {
-  const ipc = await import('../../../src/lib/ipc');
-  const invoke = (ipc as { invokeIpc?: (channel: string, ...args: unknown[]) => unknown })
-    .invokeIpc;
-  const createProxy = (path: string[] = []): unknown =>
-    new Proxy(() => undefined, {
-      get(_target, property) {
-        if (typeof property !== 'string' || property === 'then') return undefined;
-        return createProxy([...path, property]);
-      },
-      apply(_target, _thisArg, args: unknown[]) {
-        return invoke?.(path.join('.'), ...args);
-      },
-    });
-  return { apiClient: createProxy() };
+vi.mock('../../../src/lib/bindings', async () => {
+  const { createBindingsMock } = await import('../../../src/test-support/bindings-mock');
+  return createBindingsMock((path: string, ...args: unknown[]) => invokeIpcMock(path, ...args));
 });
 
 const result = {
@@ -106,11 +90,12 @@ function queryResult<T>(data: T, refetch = vi.fn()) {
 function renderTab(refetch = vi.fn()) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const invalidateSpy = vi.spyOn(client, 'invalidateQueries').mockResolvedValue();
-  useIpcQueryMock.mockImplementation((channel: string) =>
-    channel === 'keywords.getProductKeywords'
+  useIpcQueryMock.mockImplementation((queryKey: readonly unknown[]) => {
+    const channel = [queryKey[0], queryKey[1]].join('.');
+    return channel === 'keywords.getProductKeywords'
       ? queryResult(result, refetch)
-      : queryResult(undefined),
-  );
+      : queryResult(undefined);
+  });
   render(
     <QueryClientProvider client={client}>
       <I18nProvider initialLocale="en">
@@ -180,20 +165,20 @@ describe('ProductKeywordsTab', () => {
     const { invalidateSpy, refetch } = renderTab();
 
     await user.click(screen.getByRole('button', { name: 'Confirm keyword canvas tote' }));
-    expect(invokeIpcMock).toHaveBeenCalledWith('products.updateKeywords', {
+    expect(invokeIpcMock).toHaveBeenCalledWith('ProductsService.UpdateProductKeywords', {
       productId: 'p1',
       confirm: ['k2'],
     });
     await waitFor(() => {
       expect(invalidateSpy).toHaveBeenCalledWith({
-        queryKey: ['api', 'keywords', 'getProductKeywords'],
+        queryKey: ['keywords', 'getProductKeywords'],
       });
-      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['api', 'products', 'get'] });
+      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['products', 'get'] });
       expect(refetch).toHaveBeenCalled();
     });
 
     await user.click(screen.getByRole('button', { name: 'Ignore keyword serp linked term' }));
-    expect(invokeIpcMock).toHaveBeenCalledWith('products.updateKeywords', {
+    expect(invokeIpcMock).toHaveBeenCalledWith('ProductsService.UpdateProductKeywords', {
       productId: 'p1',
       ignore: ['k4'],
     });
@@ -206,12 +191,12 @@ describe('ProductKeywordsTab', () => {
 
     await user.click(screen.getByRole('button', { name: 'Extract candidate keywords' }));
 
-    expect(invokeIpcMock).toHaveBeenCalledWith('keywords.extractProductKeywords', {
+    expect(invokeIpcMock).toHaveBeenCalledWith('KeywordsService.ExtractProductKeywords', {
       productId: 'p1',
     });
     await waitFor(() => {
       expect(invalidateSpy).toHaveBeenCalledWith({
-        queryKey: ['api', 'keywords', 'getProductKeywords'],
+        queryKey: ['keywords', 'getProductKeywords'],
       });
       expect(refetch).toHaveBeenCalled();
     });

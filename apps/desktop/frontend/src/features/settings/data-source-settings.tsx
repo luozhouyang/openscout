@@ -18,7 +18,7 @@ import { useState, type FormEvent } from 'react';
 
 import { SelectField } from '../../components/select-field';
 import { useT } from '../../i18n';
-import { isIpcClientError } from '../../lib/ipc';
+import { isBindingError } from '../../lib/errors';
 
 /** Source types understood by the connector SDK. */
 const SOURCE_TYPES = ['marketplace', 'trend', 'sourcing', 'consumer_research'] as const;
@@ -31,7 +31,7 @@ export function summarizeConfig(config: JsonObject): string {
 }
 
 function describeError(error: unknown, fallback: string): string {
-  if (isIpcClientError(error)) {
+  if (isBindingError(error)) {
     return error.message === '' ? error.code : error.message;
   }
   if (error instanceof Error && error.message !== '') {

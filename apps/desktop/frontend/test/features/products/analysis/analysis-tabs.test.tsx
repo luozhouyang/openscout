@@ -8,26 +8,9 @@ import { CustomerTab } from '../../../../src/features/products/analysis/customer
 import { DemandTab } from '../../../../src/features/products/analysis/demand-tab';
 
 const { useIpcQueryMock } = vi.hoisted(() => ({ useIpcQueryMock: vi.fn() }));
-vi.mock('../../../../src/hooks/use-api-query', () => ({
-  useApiQuery: (...args: unknown[]) => useIpcQueryMock(...args),
+vi.mock('../../../../src/hooks/use-binding-query', () => ({
+  useBindingQuery: (...args: unknown[]) => useIpcQueryMock(...args),
 }));
-vi.mock('../../../../src/lib/ipc', () => ({ invokeIpc: vi.fn() }));
-vi.mock('../../../../src/lib/api-client', async () => {
-  const ipc = await import('../../../../src/lib/ipc');
-  const invoke = (ipc as { invokeIpc?: (channel: string, ...args: unknown[]) => unknown })
-    .invokeIpc;
-  const createProxy = (path: string[] = []): unknown =>
-    new Proxy(() => undefined, {
-      get(_target, property) {
-        if (typeof property !== 'string' || property === 'then') return undefined;
-        return createProxy([...path, property]);
-      },
-      apply(_target, _thisArg, args: unknown[]) {
-        return invoke?.(path.join('.'), ...args);
-      },
-    });
-  return { apiClient: createProxy() };
-});
 
 const PERIOD = { start: '2026-09-01T00:00:00.000Z', end: '2026-12-01T00:00:00.000Z' };
 
@@ -150,8 +133,10 @@ describe('DemandTab', () => {
       warnings: [],
       evidenceIds: ['ev-1', 'ev-2'],
     };
-    useIpcQueryMock.mockImplementation((channel: string, input?: { evidenceId?: string }) =>
-      channel === 'evidence.get'
+    useIpcQueryMock.mockImplementation((queryKey: readonly unknown[]) => {
+      const channel = [queryKey[0], queryKey[1]].join('.');
+      const input = queryKey[2] as { evidenceId?: string } | undefined;
+      return channel === 'evidence.get'
         ? {
             data: {
               id: input?.evidenceId ?? 'ev-1',
@@ -164,8 +149,8 @@ describe('DemandTab', () => {
             isLoading: false,
             error: null,
           }
-        : { data, isLoading: false, error: null },
-    );
+        : { data, isLoading: false, error: null };
+    });
     render(
       <I18nProvider initialLocale="en">
         <DemandTab productId="p1" marketId="US" period={PERIOD} />
@@ -180,7 +165,10 @@ describe('DemandTab', () => {
     expect(screen.getByRole('list', { name: 'Evidence list' })).toBeInTheDocument();
     expect(screen.getAllByText('ev-1').length).toBeGreaterThan(0);
     expect(screen.getAllByText('ev-2').length).toBeGreaterThan(0);
-    expect(useIpcQueryMock).toHaveBeenCalledWith('evidence.get', { evidenceId: 'ev-1' });
+    expect(useIpcQueryMock).toHaveBeenCalledWith(
+      ['evidence', 'get', { evidenceId: 'ev-1' }],
+      expect.any(Function),
+    );
   });
 
   it('localizes known warnings inside the Chinese UI', () => {

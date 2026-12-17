@@ -7,35 +7,22 @@ import { I18nProvider } from '../../src/i18n';
 import { chooseOption } from '../../src/test-support/select';
 import { SourcingPage } from '../../src/routes/sourcing';
 
-const { useIpcQueryMock, invokeIpcMock } = vi.hoisted(() => ({
+const { useIpcQueryMock, bindingInvokeMock } = vi.hoisted(() => ({
   useIpcQueryMock: vi.fn(),
-  invokeIpcMock: vi.fn(),
+  bindingInvokeMock: vi.fn(),
 }));
 
-vi.mock('../../src/hooks/use-api-query', () => ({
-  useApiQuery: (...args: unknown[]) => useIpcQueryMock(...args),
+vi.mock('../../src/hooks/use-binding-query', () => ({
+  useBindingQuery: (...args: unknown[]) => useIpcQueryMock(...args),
 }));
 
-vi.mock('../../src/lib/ipc', () => ({
-  invokeIpc: (...args: unknown[]) => invokeIpcMock(...args),
-  isIpcClientError: (value: unknown) =>
+vi.mock('../../src/lib/errors', () => ({
+  isBindingError: (value: unknown) =>
     typeof value === 'object' && value !== null && 'code' in value,
 }));
-vi.mock('../../src/lib/api-client', async () => {
-  const ipc = await import('../../src/lib/ipc');
-  const invoke = (ipc as { invokeIpc?: (channel: string, ...args: unknown[]) => unknown })
-    .invokeIpc;
-  const createProxy = (path: string[] = []): unknown =>
-    new Proxy(() => undefined, {
-      get(_target, property) {
-        if (typeof property !== 'string' || property === 'then') return undefined;
-        return createProxy([...path, property]);
-      },
-      apply(_target, _thisArg, args: unknown[]) {
-        return invoke?.(path.join('.'), ...args);
-      },
-    });
-  return { apiClient: createProxy() };
+vi.mock('../../src/lib/bindings', async () => {
+  const { createBindingsMock } = await import('../../src/test-support/bindings-mock');
+  return createBindingsMock((path: string, ...args: unknown[]) => bindingInvokeMock(path, ...args));
 });
 
 const SUPPLIER: Supplier = {
@@ -79,7 +66,8 @@ function mockQueries(options: QueryOptions = {}): {
 } {
   const supplierRefetch = vi.fn().mockResolvedValue(undefined);
   const quoteRefetch = vi.fn().mockResolvedValue(undefined);
-  useIpcQueryMock.mockImplementation((channel: unknown) => {
+  useIpcQueryMock.mockImplementation((queryKey: unknown[]) => {
+    const channel = [queryKey[0], queryKey[1]].join('.');
     if (channel === 'sourcing.listSuppliers') {
       const state = options.suppliers ?? { data: [SUPPLIER] };
       return {
@@ -110,7 +98,7 @@ function renderPage(locale: 'zh-CN' | 'en' = 'en'): ReturnType<typeof render> {
 
 beforeEach(() => {
   useIpcQueryMock.mockReset();
-  invokeIpcMock.mockReset();
+  bindingInvokeMock.mockReset();
 });
 
 describe('SourcingPage', () => {
@@ -119,8 +107,14 @@ describe('SourcingPage', () => {
 
     renderPage();
 
-    expect(useIpcQueryMock).toHaveBeenCalledWith('sourcing.listSuppliers', { limit: 100 });
-    expect(useIpcQueryMock).toHaveBeenCalledWith('sourcing.getQuotes', {});
+    expect(useIpcQueryMock).toHaveBeenCalledWith(
+      ['sourcing', 'listSuppliers', { limit: 100 }],
+      expect.any(Function),
+    );
+    expect(useIpcQueryMock).toHaveBeenCalledWith(
+      ['sourcing', 'getQuotes', {}],
+      expect.any(Function),
+    );
     expect(screen.getAllByText('Shenzhen Example Co.').length).toBeGreaterThan(0);
     expect(screen.getByText('USD 4.25')).toBeInTheDocument();
     expect(screen.getByText('Current')).toBeInTheDocument();
@@ -192,7 +186,7 @@ describe('SourcingPage', () => {
   it('adds a supplier, reports success and refetches the list', async () => {
     const user = userEvent.setup();
     const { supplierRefetch } = mockQueries();
-    invokeIpcMock.mockResolvedValue({ ...SUPPLIER, id: 'supplier-9', name: 'New Co.' });
+    bindingInvokeMock.mockResolvedValue({ ...SUPPLIER, id: 'supplier-9', name: 'New Co.' });
 
     renderPage();
 
@@ -203,8 +197,8 @@ describe('SourcingPage', () => {
     await user.click(screen.getByRole('button', { name: 'Save supplier' }));
 
     await waitFor(() =>
-      expect(invokeIpcMock).toHaveBeenCalledWith(
-        'sourcing.saveSupplier',
+      expect(bindingInvokeMock).toHaveBeenCalledWith(
+        'SourcingService.SaveSupplier',
         expect.objectContaining({
           name: 'New Co.',
           platform: 'alibaba',
@@ -229,13 +223,13 @@ describe('SourcingPage', () => {
     await user.click(screen.getByRole('button', { name: 'Save supplier' }));
 
     expect(screen.getByText('Name is required.')).toBeInTheDocument();
-    expect(invokeIpcMock).not.toHaveBeenCalled();
+    expect(bindingInvokeMock).not.toHaveBeenCalled();
   });
 
   it('edits an existing supplier with its id', async () => {
     const user = userEvent.setup();
     mockQueries();
-    invokeIpcMock.mockResolvedValue({ ...SUPPLIER, name: 'Renamed Co.' });
+    bindingInvokeMock.mockResolvedValue({ ...SUPPLIER, name: 'Renamed Co.' });
 
     renderPage();
 
@@ -246,8 +240,8 @@ describe('SourcingPage', () => {
     await user.click(screen.getByRole('button', { name: 'Save supplier' }));
 
     await waitFor(() =>
-      expect(invokeIpcMock).toHaveBeenCalledWith(
-        'sourcing.saveSupplier',
+      expect(bindingInvokeMock).toHaveBeenCalledWith(
+        'SourcingService.SaveSupplier',
         expect.objectContaining({ id: 'supplier-1', name: 'Renamed Co.' }),
       ),
     );
@@ -257,16 +251,16 @@ describe('SourcingPage', () => {
   it('confirms before deleting a supplier and refetches both lists', async () => {
     const user = userEvent.setup();
     const { supplierRefetch, quoteRefetch } = mockQueries();
-    invokeIpcMock.mockResolvedValue({ deleted: true });
+    bindingInvokeMock.mockResolvedValue({ deleted: true });
 
     renderPage();
 
     await user.click(screen.getByRole('button', { name: 'Delete Shenzhen Example Co.' }));
-    expect(invokeIpcMock).not.toHaveBeenCalled();
+    expect(bindingInvokeMock).not.toHaveBeenCalled();
     await user.click(screen.getByRole('button', { name: 'Confirm delete' }));
 
     await waitFor(() =>
-      expect(invokeIpcMock).toHaveBeenCalledWith('sourcing.deleteSupplier', {
+      expect(bindingInvokeMock).toHaveBeenCalledWith('SourcingService.DeleteSupplier', {
         id: 'supplier-1',
       }),
     );
@@ -278,7 +272,7 @@ describe('SourcingPage', () => {
   it('reports an already-deleted supplier without claiming success', async () => {
     const user = userEvent.setup();
     const { supplierRefetch, quoteRefetch } = mockQueries();
-    invokeIpcMock.mockResolvedValue({ deleted: false });
+    bindingInvokeMock.mockResolvedValue({ deleted: false });
 
     renderPage();
 
@@ -297,7 +291,7 @@ describe('SourcingPage', () => {
   it('surfaces a failed supplier delete with its code', async () => {
     const user = userEvent.setup();
     mockQueries();
-    invokeIpcMock.mockRejectedValue(
+    bindingInvokeMock.mockRejectedValue(
       Object.assign(new Error('Supplier is referenced by a quote.'), { code: 'CONFLICT' }),
     );
 
@@ -313,15 +307,16 @@ describe('SourcingPage', () => {
   it('scopes quotes to the selected supplier and adds a quote', async () => {
     const user = userEvent.setup();
     mockQueries();
-    invokeIpcMock.mockResolvedValue({ ...QUOTE, id: 'quote-9', unitPrice: 3.5 });
+    bindingInvokeMock.mockResolvedValue({ ...QUOTE, id: 'quote-9', unitPrice: 3.5 });
 
     renderPage();
 
     expect(screen.getByRole('button', { name: 'Add quote' })).toBeDisabled();
     await chooseOption(user, screen.getByLabelText('Filter by supplier'), 'Shenzhen Example Co.');
-    expect(useIpcQueryMock).toHaveBeenCalledWith('sourcing.getQuotes', {
-      supplierId: 'supplier-1',
-    });
+    expect(useIpcQueryMock).toHaveBeenCalledWith(
+      ['sourcing', 'getQuotes', { supplierId: 'supplier-1' }],
+      expect.any(Function),
+    );
     expect(screen.getByRole('button', { name: 'Add quote' })).toBeEnabled();
 
     await user.click(screen.getByRole('button', { name: 'Add quote' }));
@@ -331,8 +326,8 @@ describe('SourcingPage', () => {
     await user.click(screen.getByRole('button', { name: 'Save quote' }));
 
     await waitFor(() =>
-      expect(invokeIpcMock).toHaveBeenCalledWith(
-        'sourcing.saveQuote',
+      expect(bindingInvokeMock).toHaveBeenCalledWith(
+        'SourcingService.SaveQuote',
         expect.objectContaining({
           supplierId: 'supplier-1',
           unitPrice: 3.5,
@@ -347,7 +342,7 @@ describe('SourcingPage', () => {
   it('edits an existing quote from the table', async () => {
     const user = userEvent.setup();
     mockQueries();
-    invokeIpcMock.mockResolvedValue({ ...QUOTE, unitPrice: 3.75 });
+    bindingInvokeMock.mockResolvedValue({ ...QUOTE, unitPrice: 3.75 });
 
     renderPage();
 
@@ -358,8 +353,8 @@ describe('SourcingPage', () => {
     await user.click(screen.getByRole('button', { name: 'Save quote' }));
 
     await waitFor(() =>
-      expect(invokeIpcMock).toHaveBeenCalledWith(
-        'sourcing.saveQuote',
+      expect(bindingInvokeMock).toHaveBeenCalledWith(
+        'SourcingService.SaveQuote',
         expect.objectContaining({ id: 'quote-1', unitPrice: 3.75 }),
       ),
     );
@@ -368,16 +363,18 @@ describe('SourcingPage', () => {
   it('confirms before deleting a quote and refetches the quotes', async () => {
     const user = userEvent.setup();
     const { quoteRefetch } = mockQueries();
-    invokeIpcMock.mockResolvedValue({ deleted: true });
+    bindingInvokeMock.mockResolvedValue({ deleted: true });
 
     renderPage();
 
     await user.click(screen.getByRole('button', { name: 'Delete quote for supplier-1' }));
-    expect(invokeIpcMock).not.toHaveBeenCalled();
+    expect(bindingInvokeMock).not.toHaveBeenCalled();
     await user.click(screen.getByRole('button', { name: 'Confirm delete' }));
 
     await waitFor(() =>
-      expect(invokeIpcMock).toHaveBeenCalledWith('sourcing.deleteQuote', { id: 'quote-1' }),
+      expect(bindingInvokeMock).toHaveBeenCalledWith('SourcingService.DeleteQuote', {
+        id: 'quote-1',
+      }),
     );
     expect(await screen.findByText('The quote was deleted.')).toBeInTheDocument();
     await waitFor(() => expect(quoteRefetch).toHaveBeenCalled());
@@ -386,7 +383,7 @@ describe('SourcingPage', () => {
   it('reports an already-deleted quote without claiming success', async () => {
     const user = userEvent.setup();
     const { quoteRefetch } = mockQueries();
-    invokeIpcMock.mockResolvedValue({ deleted: false });
+    bindingInvokeMock.mockResolvedValue({ deleted: false });
 
     renderPage();
 

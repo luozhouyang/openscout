@@ -1,5 +1,4 @@
-import { apiClient } from '../lib/api-client';
-import type { KeywordListInput } from '@openscout/contracts';
+import type { KeywordListInput, KeywordListResult } from '@openscout/contracts';
 import { Button } from '@openscout/ui/components/button';
 import { Input } from '@openscout/ui/components/input';
 import { Label } from '@openscout/ui/components/label';
@@ -15,7 +14,8 @@ import { redactFailureReason } from '../components/task-diagnostics';
 import { KeywordDetailDrawer } from '../features/keywords/keyword-detail-drawer';
 import { KeywordSummaryTable } from '../features/keywords/keyword-summary-table';
 import { MetricImportDialog } from '../features/keywords/metric-import-dialog';
-import { useApiQuery } from '../hooks/use-api-query';
+import { KeywordsService } from '../lib/bindings';
+import { useBindingQuery } from '../hooks/use-binding-query';
 import { useT } from '../i18n';
 
 const PAGE_SIZE = 50;
@@ -46,7 +46,13 @@ export function KeywordsPage() {
     ...(marketId === undefined ? {} : { marketId }),
     ...(platformId === '' ? {} : { platformId }),
   };
-  const listQuery = useApiQuery('keywords.list', listInput);
+  const listQuery = useBindingQuery(
+    ['keywords', 'list', listInput],
+    () =>
+      KeywordsService.ListKeywords(
+        listInput as unknown as Parameters<typeof KeywordsService.ListKeywords>[0],
+      ) as unknown as Promise<KeywordListResult>,
+  );
   const items = listQuery.data?.items ?? [];
   const total = listQuery.data?.total ?? 0;
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));

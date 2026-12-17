@@ -1,4 +1,3 @@
-import { apiClient } from '../../lib/api-client';
 import {
   Dialog,
   DialogContent,
@@ -8,13 +7,16 @@ import {
   DialogTitle,
 } from '@openscout/ui/components/dialog';
 import { Button } from '@openscout/ui/components/button';
-import type { UiEventPayload } from '@openscout/api-schema';
+import type {} from '../../../bindings/github.com/wailsapp/wails/v3/internal/eventdata.js';
+import type { Events } from '@wailsio/runtime';
 import { useEffect, useRef, useState } from 'react';
 
+import { subscribeWailsEvent } from '../../hooks/use-wails-event';
 import { useT } from '../../i18n';
+import { ExtensionService } from '../../lib/bindings';
 
-type PairingRequest = UiEventPayload<'extension.pairingRequest'>;
-type ExtensionStatus = Awaited<ReturnType<typeof apiClient.extension.getStatus>>;
+type PairingRequest = Events.CustomEvents['extension.pairingRequest'];
+type ExtensionStatus = Awaited<ReturnType<typeof ExtensionService.GetStatus>>;
 
 const PAIRING_REFRESH_DEBOUNCE_MS = 150;
 
@@ -33,7 +35,7 @@ export function PairingApprovalDialog() {
       if (!active) {
         return;
       }
-      if (status.auth === 'pending' && status.pendingRequest !== undefined) {
+      if (status.auth === 'pending' && status.pendingRequest !== undefined && status.pendingRequest !== null) {
         const next = status.pendingRequest;
         setRequest((current) => (current?.requestId === next.requestId ? current : next));
         return;
@@ -45,8 +47,7 @@ export function PairingApprovalDialog() {
 
     const refresh = (): void => {
       const generation = ++generationRef.current;
-      void apiClient.extension
-        .getStatus(undefined)
+      void ExtensionService.GetStatus()
         .then((status) => {
           if (!active || generation !== generationRef.current) {
             return;
@@ -71,8 +72,9 @@ export function PairingApprovalDialog() {
       }, PAIRING_REFRESH_DEBOUNCE_MS);
     };
 
-    const unsubscribePairing = window.openscout.on('extension.pairingRequest', scheduleRefresh);
-    const unsubscribeStatus = window.openscout.on('extension.statusChanged', scheduleRefresh);
+    const unsubscribePairing = subscribeWailsEvent('extension.pairingRequest', scheduleRefresh);
+    const unsubscribeStatus = subscribeWailsEvent('extension.statusChanged', scheduleRefresh);
+
     refresh();
     return () => {
       active = false;
@@ -93,7 +95,7 @@ export function PairingApprovalDialog() {
     pendingRef.current = true;
     setPending(true);
     try {
-      await apiClient.extension.respondPairing({
+      await ExtensionService.RespondPairing({
         requestId: request.requestId,
         approve,
       });

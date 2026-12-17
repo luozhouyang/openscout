@@ -1,4 +1,4 @@
-import { isIpcClientError } from '../../lib/ipc';
+import { isBindingError } from '../../lib/errors';
 import { redactFailureReason } from '../../components/task-diagnostics';
 
 /** True for a well-formed http(s) URL; other schemes are rejected client-side. */
@@ -52,6 +52,6 @@ export function parseOptionalInteger(value: string): number | undefined | null {
 }
 
 export function describeFormError(error: unknown, fallback: string): string {
-  const raw = isIpcClientError(error) || error instanceof Error ? error.message : '';
+  const raw = isBindingError(error) || error instanceof Error ? error.message : '';
   return redactFailureReason(raw) ?? fallback;
 }

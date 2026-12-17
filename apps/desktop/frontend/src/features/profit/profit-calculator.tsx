@@ -1,4 +1,3 @@
-import { apiClient } from '../../lib/api-client';
 import type {
   PlatformFeeRule,
   ProductCostProfile,
@@ -26,6 +25,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 
 import { SelectField } from '../../components/select-field';
 import { useT, type TranslateFunction } from '../../i18n';
+import { ProfitService } from '../../lib/bindings';
 
 import { describeActionError, type ActionError } from './profit-errors';
 import { ProfitScenarioList } from './profit-scenario-list';
@@ -800,7 +800,9 @@ export function ProfitCalculator({
     setCalculating(true);
     void (async () => {
       try {
-        const calculated = await apiClient.profit.calculate(input);
+        const calculated = await ProfitService.CalculateUnitEconomics(
+          input as Parameters<typeof ProfitService.CalculateUnitEconomics>[0],
+        );
         setResult(calculated);
         setResultCurrency(input.costs.currency);
         setPayback(undefined);
@@ -899,7 +901,7 @@ export function ProfitCalculator({
     setCalculatingPayback(true);
     void (async () => {
       try {
-        const computed = await apiClient.profit.calculatePayback(paybackInput);
+        const computed = await ProfitService.CalculatePayback(paybackInput);
         setPayback(computed);
         setPaybackReportingRate(rateTrimmed === '' ? undefined : rateTrimmed);
       } catch (error) {
@@ -985,7 +987,9 @@ export function ProfitCalculator({
     setSimulating(true);
     void (async () => {
       try {
-        const rows = await apiClient.profit.simulate(input);
+        const rows = await ProfitService.SimulatePricing(
+          input as Parameters<typeof ProfitService.SimulatePricing>[0],
+        );
         setSimulationRows(rows);
       } catch (error) {
         setSimulationError(describeActionError(error, t('profit.error.simulationFailed')).message);
@@ -1024,11 +1028,11 @@ export function ProfitCalculator({
           };
     void (async () => {
       try {
-        const scenario = await apiClient.profit.saveScenario({
+        const scenario = await ProfitService.SaveScenario({
           name,
           input,
           ...(productId === undefined ? {} : { productId }),
-        });
+        } as Parameters<typeof ProfitService.SaveScenario>[0]);
         setSavedScenarioName(scenario.name);
         setScenarioListVersion((current) => current + 1);
         onSaved?.();

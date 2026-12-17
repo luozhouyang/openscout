@@ -1,4 +1,3 @@
-import { apiClient } from '../../lib/api-client';
 import type { NicheSummary } from '@openscout/contracts';
 import { Alert, AlertDescription, AlertTitle } from '@openscout/ui/components/alert';
 import { Badge } from '@openscout/ui/components/badge';
@@ -15,7 +14,8 @@ import {
   DISCOVERY_WARNING_KEYS,
   RunDiscoveryPanel,
 } from '../../features/discovery/run-discovery-panel';
-import { useApiQuery } from '../../hooks/use-api-query';
+import { DiscoveryService } from '../../lib/bindings';
+import { useBindingQuery } from '../../hooks/use-binding-query';
 import { useT } from '../../i18n';
 
 const ABSOLUTE_PATH_PATTERN = /\/(?:Users|home|private|var|tmp|opt|etc)\/[^\s'"]+/gi;
@@ -37,10 +37,12 @@ function wantsRunFromHash(): boolean {
 /** Emerging-niches body shared by the discovery tab and the legacy route. */
 export function NichesTab() {
   const t = useT();
-  const query = useApiQuery('discovery.getNiches');
-  const lastRun = useApiQuery('discovery.getLastRun');
+  const query = useBindingQuery(['discovery', 'getNiches'], () => DiscoveryService.GetNiches());
+  const lastRun = useBindingQuery(['discovery', 'getLastRun'], () => DiscoveryService.GetLastRun());
   const panelRef = useRef<HTMLDivElement | null>(null);
-  const niches: readonly NicheSummary[] = Array.isArray(query.data) ? query.data : [];
+  const niches: readonly NicheSummary[] = Array.isArray(query.data)
+    ? (query.data as unknown as NicheSummary[])
+    : [];
 
   useEffect(() => {
     if (wantsRunFromHash()) {

@@ -6,8 +6,8 @@ import { I18nProvider } from '../../../src/i18n';
 import { EntryStrategyTab } from '../../../src/features/products/entry-strategy-tab';
 
 const { useIpcQueryMock } = vi.hoisted(() => ({ useIpcQueryMock: vi.fn() }));
-vi.mock('../../../src/hooks/use-api-query', () => ({
-  useApiQuery: (...args: unknown[]) => useIpcQueryMock(...args),
+vi.mock('../../../src/hooks/use-binding-query', () => ({
+  useBindingQuery: (...args: unknown[]) => useIpcQueryMock(...args),
 }));
 
 const EVIDENCE = {
@@ -20,18 +20,22 @@ const EVIDENCE = {
 };
 
 function mockData(data: unknown) {
-  useIpcQueryMock.mockImplementation((channel: string, input?: { evidenceId?: string }) =>
-    channel === 'evidence.get'
+  useIpcQueryMock.mockImplementation((queryKey: readonly unknown[]) => {
+    const channel = [queryKey[0], queryKey[1]].join('.');
+    const input = queryKey[2] as { evidenceId?: string } | undefined;
+    return channel === 'evidence.get'
       ? {
           data: { ...EVIDENCE, id: input?.evidenceId ?? EVIDENCE.id },
           isLoading: false,
           error: null,
         }
-      : { data, isLoading: false, error: null },
-  );
+      : { data, isLoading: false, error: null };
+  });
 }
 
-beforeEach(() => useIpcQueryMock.mockReset());
+beforeEach(() => {
+  useIpcQueryMock.mockReset();
+});
 
 describe('EntryStrategyTab', () => {
   it('shows missing inputs and one shared evidence button for a conditional strategy', async () => {

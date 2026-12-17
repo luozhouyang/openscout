@@ -1,6 +1,6 @@
-import { apiClient } from '../../lib/api-client';
 import type { SupplierQuote } from '@openscout/contracts';
-import { useApiQuery } from '../../hooks/use-api-query';
+import { useBindingQuery } from '../../hooks/use-binding-query';
+import { SourcingService } from '../../lib/bindings';
 import { useT } from '../../i18n';
 import { SupplierQuoteTable } from '../sourcing/supplier-quote-table';
 
@@ -17,8 +17,12 @@ export interface ProductQuotesPanelProps {
  */
 export function ProductQuotesPanel({ productId, onUseQuote }: ProductQuotesPanelProps) {
   const t = useT();
-  const query = useApiQuery('sourcing.getQuotes', { productId });
-  const quotes: readonly SupplierQuote[] = Array.isArray(query.data) ? query.data : [];
+  const query = useBindingQuery(['sourcing', 'getQuotes', { productId }], () =>
+    SourcingService.GetQuotes({ productId }),
+  );
+  const quotes: readonly SupplierQuote[] = Array.isArray(query.data)
+    ? (query.data as unknown as SupplierQuote[])
+    : [];
 
   return (
     <section className="flex flex-col gap-3">

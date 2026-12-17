@@ -1,14 +1,43 @@
-import { apiClient } from '../../lib/api-client';
+import type {} from '../../../bindings/github.com/wailsapp/wails/v3/internal/eventdata.js';
+import type { UpdateStatus as GeneratedUpdateStatus } from '../../../bindings/github.com/luozhouyang/openscout/apps/desktop/internal/system/models';
 import type { UpdateStatus } from '@openscout/contracts';
 import { useCallback, useEffect, useState } from 'react';
 
-import { isIpcClientError } from '../../lib/ipc';
+import { subscribeWailsEvent } from '../../hooks/use-wails-event';
+import { SystemService } from '../../lib/bindings';
+import { isBindingError } from '../../lib/errors';
 
 function messageOf(error: unknown): string {
-  if (isIpcClientError(error)) {
+  if (isBindingError(error)) {
     return error.message === '' ? error.code : error.message;
   }
   return error instanceof Error ? error.message : String(error);
+}
+
+function mapUpdateStatus(raw: GeneratedUpdateStatus): UpdateStatus {
+  const currentVersion = raw.currentVersion ?? raw.version ?? '';
+  const status: UpdateStatus = {
+    state: raw.state as UpdateStatus['state'],
+    currentVersion,
+    installable: Boolean(raw.installable),
+    channel: 'stable',
+  };
+  if (raw.disabledReason !== undefined && raw.disabledReason !== '') {
+    status.disabledReason = raw.disabledReason as UpdateStatus['disabledReason'];
+  }
+  if (raw.availableVersion !== undefined && raw.availableVersion !== '') {
+    status.availableVersion = raw.availableVersion;
+  }
+  if (raw.releaseUrl !== undefined && raw.releaseUrl !== '') {
+    status.releaseUrl = raw.releaseUrl;
+  }
+  if (raw.releaseNotes !== undefined) {
+    status.releaseNotes = raw.releaseNotes;
+  }
+  if (raw.checkedAt !== undefined && raw.checkedAt !== '') {
+    status.checkedAt = raw.checkedAt;
+  }
+  return status;
 }
 
 type ActionResult = UpdateStatus | { ok: boolean };
@@ -29,17 +58,16 @@ export function useUpdateStatus(): UseUpdateStatusResult {
 
   useEffect(() => {
     let active = true;
-    const unsubscribe = window.openscout.on('update.statusChanged', (next) => {
+    const unsubscribe = subscribeWailsEvent('update.statusChanged', (next) => {
       if (active) {
-        setStatus(next);
+        setStatus(mapUpdateStatus(next));
       }
     });
 
-    void apiClient.update
-      .getStatus(undefined)
+    void SystemService.GetUpdateStatus()
       .then((next) => {
         if (active) {
-          setStatus(next);
+          setStatus(mapUpdateStatus(next));
         }
       })
       .catch((caught: unknown) => {
@@ -73,8 +101,9 @@ export function useUpdateStatus(): UseUpdateStatusResult {
     status,
     error,
     pending,
-    check: () => run(() => apiClient.update.check(undefined)),
-    install: () => run(() => apiClient.update.install(undefined)),
-    openReleasePage: () => run(() => apiClient.update.openReleasePage(undefined)),
+    check: () => run(async () => mapUpdateStatus(await SystemService.CheckUpdate())),
+    install: () => run(async () => ({ ok: Boolean((await SystemService.InstallUpdate()).ok) })),
+    openReleasePage: () =>
+      run(async () => ({ ok: Boolean((await SystemService.OpenReleasePage()).ok) })),
   };
 }

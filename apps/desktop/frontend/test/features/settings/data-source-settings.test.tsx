@@ -8,8 +8,8 @@ import { I18nProvider } from '../../../src/i18n';
 import { chooseOption } from '../../../src/test-support/select';
 import { DataSourceForm } from '../../../src/features/settings/data-source-settings';
 
-vi.mock('../../../src/lib/ipc', () => ({
-  isIpcClientError: (value: unknown) =>
+vi.mock('../../../src/lib/errors', () => ({
+  isBindingError: (value: unknown) =>
     typeof value === 'object' && value !== null && 'code' in value,
 }));
 

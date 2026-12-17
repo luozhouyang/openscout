@@ -1,5 +1,3 @@
-import { invalidateApiResource } from '../../lib/api-query';
-import { apiClient } from '../../lib/api-client';
 import type { KeywordMetricImportRequest } from '@openscout/contracts';
 import { Alert, AlertDescription, AlertTitle } from '@openscout/ui/components/alert';
 import { Button } from '@openscout/ui/components/button';
@@ -15,6 +13,8 @@ import { Input } from '@openscout/ui/components/input';
 import { Label } from '@openscout/ui/components/label';
 import { Textarea } from '@openscout/ui/components/textarea';
 import { useQueryClient } from '@tanstack/react-query';
+
+import { KeywordsService } from '../../lib/bindings';
 import { CircleAlert } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 
@@ -109,9 +109,11 @@ export function MetricImportDialog() {
     }
     setPending(true);
     try {
-      const response = await apiClient.keywords.importMetrics(input);
+      const response = await KeywordsService.ImportMetrics(
+        input as unknown as Parameters<typeof KeywordsService.ImportMetrics>[0],
+      );
       setResult(response);
-      void invalidateApiResource(queryClient, 'keywords');
+      void queryClient.invalidateQueries({ queryKey: ['keywords'] });
     } catch (cause) {
       const raw = cause instanceof Error ? cause.message : undefined;
       setError(redactFailureReason(raw) ?? t('keywords.import.errorFallback'));

@@ -11,28 +11,12 @@ const { useIpcQueryMock, invokeIpcMock } = vi.hoisted(() => ({
   useIpcQueryMock: vi.fn(),
   invokeIpcMock: vi.fn(),
 }));
-vi.mock('../../src/hooks/use-api-query', () => ({
-  useApiQuery: (...args: unknown[]) => useIpcQueryMock(...args),
+vi.mock('../../src/hooks/use-binding-query', () => ({
+  useBindingQuery: (...args: unknown[]) => useIpcQueryMock(...args),
 }));
-vi.mock('../../src/lib/ipc', () => ({
-  invokeIpc: (...args: unknown[]) => invokeIpcMock(...args),
-  subscribeIpcEvent: vi.fn(() => () => {}),
-}));
-vi.mock('../../src/lib/api-client', async () => {
-  const ipc = await import('../../src/lib/ipc');
-  const invoke = (ipc as { invokeIpc?: (channel: string, ...args: unknown[]) => unknown })
-    .invokeIpc;
-  const createProxy = (path: string[] = []): unknown =>
-    new Proxy(() => undefined, {
-      get(_target, property) {
-        if (typeof property !== 'string' || property === 'then') return undefined;
-        return createProxy([...path, property]);
-      },
-      apply(_target, _thisArg, args: unknown[]) {
-        return invoke?.(path.join('.'), ...args);
-      },
-    });
-  return { apiClient: createProxy() };
+vi.mock('../../src/lib/bindings', async () => {
+  const { createBindingsMock } = await import('../../src/test-support/bindings-mock');
+  return createBindingsMock((path: string, ...args: unknown[]) => invokeIpcMock(path, ...args));
 });
 
 const summary = {
@@ -173,7 +157,8 @@ beforeAll(() => {
 beforeEach(() => {
   useIpcQueryMock.mockReset();
   invokeIpcMock.mockReset();
-  useIpcQueryMock.mockImplementation((channel: string) => {
+  useIpcQueryMock.mockImplementation((queryKey: unknown[]) => {
+    const channel = [queryKey[0], queryKey[1]].join('.');
     if (channel === 'keywords.list') {
       return queryResult({ items: [summary], total: 1 });
     }
@@ -195,10 +180,10 @@ describe('KeywordsPage', () => {
     expect(screen.getByText('US')).toBeInTheDocument();
     expect(screen.getByText('etsy')).toBeInTheDocument();
     expect(screen.queryByText('0')).not.toBeInTheDocument();
-    expect(useIpcQueryMock).toHaveBeenCalledWith('keywords.list', {
-      limit: 50,
-      offset: 0,
-    });
+    expect(useIpcQueryMock).toHaveBeenCalledWith(
+      ['keywords', 'list', { limit: 50, offset: 0 }],
+      expect.any(Function),
+    );
   });
 
   it('queries only defined filters and resets them', async () => {
@@ -211,21 +196,22 @@ describe('KeywordsPage', () => {
     await user.click(screen.getByRole('button', { name: 'Search' }));
 
     await waitFor(() => {
-      expect(useIpcQueryMock).toHaveBeenCalledWith('keywords.list', {
-        limit: 50,
-        offset: 0,
-        query: 'linen',
-        marketId: 'US',
-        platformId: 'etsy',
-      });
+      expect(useIpcQueryMock).toHaveBeenCalledWith(
+        [
+          'keywords',
+          'list',
+          { limit: 50, offset: 0, query: 'linen', marketId: 'US', platformId: 'etsy' },
+        ],
+        expect.any(Function),
+      );
     });
 
     await user.click(screen.getByRole('button', { name: 'Reset' }));
     await waitFor(() => {
-      expect(useIpcQueryMock).toHaveBeenCalledWith('keywords.list', {
-        limit: 50,
-        offset: 0,
-      });
+      expect(useIpcQueryMock).toHaveBeenCalledWith(
+        ['keywords', 'list', { limit: 50, offset: 0 }],
+        expect.any(Function),
+      );
     });
   });
 
@@ -236,8 +222,8 @@ describe('KeywordsPage', () => {
     await user.click(screen.getByRole('button', { name: 'Open keyword linen tote details' }));
 
     expect(useIpcQueryMock).toHaveBeenCalledWith(
-      'keywords.get',
-      { id: 'k1' },
+      ['keywords', 'get', { id: 'k1' }],
+      expect.any(Function),
       expect.objectContaining({ enabled: true }),
     );
     expect(screen.getByRole('heading', { name: 'SERP snapshots' })).toBeInTheDocument();
@@ -274,16 +260,19 @@ describe('KeywordsPage', () => {
     const closeButtons = screen.getAllByRole('button', { name: 'Close' });
     await user.click(closeButtons[closeButtons.length - 1]!);
     await waitFor(() => {
-      const calls = useIpcQueryMock.mock.calls.filter(([channel]) => channel === 'keywords.get');
+      const calls = useIpcQueryMock.mock.calls.filter(
+        ([queryKey]) => queryKey[0] === 'keywords' && queryKey[1] === 'get',
+      );
       const lastCall = calls[calls.length - 1];
-      expect(lastCall?.[1]).toEqual({ id: '' });
+      expect(lastCall?.[0]?.[2]).toEqual({ id: '' });
       expect(lastCall?.[2]).toEqual(expect.objectContaining({ enabled: false }));
     });
   });
 
   it('shows empty section copy for missing metrics in the detail drawer', async () => {
     const user = userEvent.setup();
-    useIpcQueryMock.mockImplementation((channel: string) => {
+    useIpcQueryMock.mockImplementation((queryKey: unknown[]) => {
+      const channel = [queryKey[0], queryKey[1]].join('.');
       if (channel === 'keywords.list') {
         return queryResult({ items: [summary], total: 1 });
       }
@@ -343,7 +332,7 @@ describe('KeywordsPage', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Import' }));
 
     await waitFor(() => {
-      expect(invokeIpcMock).toHaveBeenCalledWith('keywords.importMetrics', {
+      expect(invokeIpcMock).toHaveBeenCalledWith('KeywordsService.ImportMetrics', {
         format: 'csv',
         content: 'term,metric,value\nlinen tote,search_volume,1200',
         source: {

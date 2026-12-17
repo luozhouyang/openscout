@@ -8,9 +8,15 @@ import { ListingsPage } from '../../src/routes/listings';
 
 const { useIpcQueryMock } = vi.hoisted(() => ({ useIpcQueryMock: vi.fn() }));
 
-vi.mock('../../src/hooks/use-api-query', () => ({
-  useApiQuery: (...args: unknown[]) => useIpcQueryMock(...args),
+vi.mock('../../src/hooks/use-binding-query', () => ({
+  useBindingQuery: (...args: unknown[]) => useIpcQueryMock(...args),
 }));
+
+function mockByChannel(impl: (channel: string) => unknown): void {
+  useIpcQueryMock.mockImplementation((queryKey: unknown[]) =>
+    impl([queryKey[0], queryKey[1]].join('.')),
+  );
+}
 
 const PLATFORMS = [
   { id: 'etsy', name: 'etsy', displayName: 'Etsy', enabled: true },
@@ -48,7 +54,7 @@ function renderPage() {
 }
 
 function mockListings(overrides: Partial<PlatformListing> = {}): void {
-  useIpcQueryMock.mockImplementation((channel: string) =>
+  mockByChannel((channel) =>
     channel === 'platforms.list'
       ? queryResult(PLATFORMS)
       : queryResult<ListingsListResult>({ items: [listing(overrides)], total: 1 }),
@@ -74,7 +80,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   useIpcQueryMock.mockReset();
-  useIpcQueryMock.mockImplementation((channel: string) => {
+  mockByChannel((channel) => {
     switch (channel) {
       case 'platforms.list':
         return queryResult(PLATFORMS);
@@ -108,7 +114,7 @@ describe('ListingsPage', () => {
         shopUrl: 'https://www.etsy.com/shop/LinenStudio',
       },
     });
-    useIpcQueryMock.mockImplementation((channel: string) => {
+    mockByChannel((channel) => {
       if (channel === 'platforms.list') return queryResult(PLATFORMS);
       if (channel === 'listings.list') {
         return queryResult<ListingsListResult>({
@@ -155,7 +161,7 @@ describe('ListingsPage', () => {
 
   it('prefers the platform-declared review count over a zero local stat', async () => {
     const user = userEvent.setup();
-    useIpcQueryMock.mockImplementation((channel: string) => {
+    mockByChannel((channel) => {
       if (channel === 'platforms.list') return queryResult(PLATFORMS);
       if (channel === 'listings.list') {
         return queryResult<ListingsListResult>({
@@ -186,7 +192,7 @@ describe('ListingsPage', () => {
 
   it('shows a dash when there is no review count at all', async () => {
     const user = userEvent.setup();
-    useIpcQueryMock.mockImplementation((channel: string) => {
+    mockByChannel((channel) => {
       if (channel === 'platforms.list') return queryResult(PLATFORMS);
       if (channel === 'listings.list') {
         return queryResult<ListingsListResult>({
@@ -215,7 +221,7 @@ describe('ListingsPage', () => {
   });
 
   it('shows the honest empty state when nothing is persisted', () => {
-    useIpcQueryMock.mockImplementation((channel: string) =>
+    mockByChannel((channel) =>
       channel === 'platforms.list'
         ? queryResult(PLATFORMS)
         : queryResult<ListingsListResult>({ items: [], total: 0 }),
@@ -228,7 +234,7 @@ describe('ListingsPage', () => {
   });
 
   it('surfaces a load error with a retry action', () => {
-    useIpcQueryMock.mockImplementation((channel: string) =>
+    mockByChannel((channel) =>
       channel === 'platforms.list'
         ? queryResult(PLATFORMS)
         : queryResult<ListingsListResult>(undefined as never, new Error('database unavailable')),
@@ -249,10 +255,10 @@ describe('ListingsPage', () => {
     await user.click(screen.getByRole('button', { name: 'Search' }));
 
     await waitFor(() => {
-      expect(useIpcQueryMock).toHaveBeenCalledWith('listings.list', {
-        limit: 100,
-        query: 'linen',
-      });
+      expect(useIpcQueryMock).toHaveBeenCalledWith(
+        ['listings', 'list', { limit: 100, query: 'linen' }],
+        expect.any(Function),
+      );
     });
   });
 });

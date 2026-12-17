@@ -1,10 +1,11 @@
-import { apiClient } from '../../../lib/api-client';
+import type { PlatformListing, ProductReviewSummary } from '@openscout/contracts';
 import { Alert, AlertDescription } from '@openscout/ui/components/alert';
 import { Badge } from '@openscout/ui/components/badge';
 
 import { EmptyState } from '../../../components/empty-state';
-import { useIpcEvent } from '../../../hooks/use-ipc-event';
-import { useApiQuery } from '../../../hooks/use-api-query';
+import { useBindingQuery } from '../../../hooks/use-binding-query';
+import { useWailsEvent } from '../../../hooks/use-wails-event';
+import { ProductsService } from '../../../lib/bindings';
 import { useT } from '../../../i18n';
 import { EvidenceButton } from '../../evidence/evidence-button';
 import { ANALYSIS_WARNING_KEYS } from '../analysis/analysis-ui';
@@ -21,18 +22,23 @@ const SENTIMENT_KEY: Record<string, string> = {
 
 export function ReviewSummaryDrawer({ productId }: { productId: string }) {
   const t = useT();
-  const query = useApiQuery('products.getReviewSummary', { productId });
+  const query = useBindingQuery(['products', 'getReviewSummary', { productId }], () =>
+    ProductsService.GetReviewSummary({ productId }),
+  );
   // The drawer can start a collection without leaving the table, so it needs
   // the product's listings; this query is shared with the detail page cache.
-  const detailQuery = useApiQuery('products.get', { id: productId });
-  useIpcEvent('products.reviewAnalysis.updated', () => {
+  const detailQuery = useBindingQuery(['products', 'get', { id: productId }], () =>
+    ProductsService.GetProduct({ id: productId }),
+  );
+  useWailsEvent('products.reviewAnalysis.updated', () => {
     void query.refetch();
   });
 
+  const listings = detailQuery.data?.listings as unknown as readonly PlatformListing[] | undefined;
   const collector = (
     <ReviewCollectCard
       productId={productId}
-      listings={detailQuery.data?.listings}
+      listings={listings}
       listingsLoading={detailQuery.isLoading}
       layout="stacked"
       onCollected={() => {
@@ -59,7 +65,7 @@ export function ReviewSummaryDrawer({ productId }: { productId: string }) {
       </div>
     );
   }
-  const data = query.data;
+  const data = query.data as unknown as ProductReviewSummary | undefined;
   if (data === undefined) {
     return (
       <div className="flex flex-col gap-5">

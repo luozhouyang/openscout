@@ -1,4 +1,3 @@
-import { apiClient } from '../lib/api-client';
 import type { ResearchReport } from '@openscout/contracts';
 import { Alert, AlertDescription, AlertTitle } from '@openscout/ui/components/alert';
 import { CircleAlert, CircleCheck } from 'lucide-react';
@@ -8,9 +7,10 @@ import { PageHeader } from '../components/page-header';
 import { PageShell } from '../components/page-shell';
 import { redactFailureReason } from '../components/task-diagnostics';
 import { ReportHistory } from '../features/reports/report-history';
-import { useApiQuery } from '../hooks/use-api-query';
+import { useBindingQuery } from '../hooks/use-binding-query';
 import { useT } from '../i18n';
-import { isIpcClientError } from '../lib/ipc';
+import { ReportsService } from '../lib/bindings';
+import { isBindingError } from '../lib/errors';
 
 interface ReportActionError {
   code?: string;
@@ -23,10 +23,10 @@ interface ExportedReport {
 }
 
 function toReportError(error: unknown, fallback: string): ReportActionError {
-  const rawMessage = isIpcClientError(error) || error instanceof Error ? error.message : fallback;
+  const rawMessage = isBindingError(error) || error instanceof Error ? error.message : fallback;
   const message = redactFailureReason(rawMessage) ?? fallback;
 
-  if (isIpcClientError(error)) {
+  if (isBindingError(error)) {
     return { code: error.code, message };
   }
   const code = (error as { code?: unknown } | null | undefined)?.code;
@@ -57,7 +57,10 @@ function listErrorText(error: Error | null, fallback: string): string | null {
  */
 export function ReportsPage() {
   const t = useT();
-  const listQuery = useApiQuery('reports.list', { limit: 50 });
+  const listInput = { limit: 50 };
+  const listQuery = useBindingQuery(['reports', 'list', listInput], () =>
+    ReportsService.ListReports(listInput),
+  );
   const [exported, setExported] = useState<ExportedReport | undefined>(undefined);
   const [exportError, setExportError] = useState<ReportActionError | undefined>(undefined);
   const [deleted, setDeleted] = useState<ResearchReport | undefined>(undefined);
@@ -74,12 +77,12 @@ export function ReportsPage() {
     setExportError(undefined);
     void (async () => {
       try {
-        const result = await apiClient.reports.export({
+        const result = await ReportsService.ExportReport({
           reportId: report.id,
           format: report.format,
         });
         setExported({
-          report: result,
+          report: result as ResearchReport,
           durationMs: Math.max(0, Math.round(performance.now() - startedAt)),
         });
       } catch (error) {
@@ -100,7 +103,7 @@ export function ReportsPage() {
     setDeleteError(undefined);
     void (async () => {
       try {
-        const result = await apiClient.reports.delete({ reportId: report.id });
+        const result = await ReportsService.DeleteReport({ reportId: report.id });
         if (!result.deleted) {
           setDeleteError({ message: t('reports.delete.notDeleted') });
           return;
@@ -124,7 +127,7 @@ export function ReportsPage() {
     setOpenError(undefined);
     void (async () => {
       try {
-        const result = await apiClient.reports.open({ reportId: report.id });
+        const result = await ReportsService.OpenReport({ reportId: report.id });
         if (!result.opened) {
           setOpenError({ message: t('reports.open.notOpened') });
         }
@@ -193,7 +196,7 @@ export function ReportsPage() {
       )}
 
       <ReportHistory
-        reports={listQuery.data ?? []}
+        reports={(listQuery.data ?? []) as ResearchReport[]}
         isLoading={listQuery.isLoading}
         error={listErrorText(listQuery.error, t('reports.list.fallbackError'))}
         pendingReportIds={pendingReportIds}

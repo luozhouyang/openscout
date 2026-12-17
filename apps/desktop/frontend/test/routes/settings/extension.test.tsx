@@ -4,36 +4,23 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ExtensionSettingsPage } from '../../../src/routes/settings/extension';
 
-const { useIpcQueryMock, invokeIpcMock, onMock } = vi.hoisted(() => ({
+const { useIpcQueryMock, invokeBindingMock } = vi.hoisted(() => ({
   useIpcQueryMock: vi.fn(),
-  invokeIpcMock: vi.fn(),
-  onMock: vi.fn(),
+  invokeBindingMock: vi.fn(),
 }));
 
-vi.mock('../../../src/hooks/use-api-query', () => ({
-  useApiQuery: (...args: unknown[]) => useIpcQueryMock(...args),
+vi.mock('../../../src/hooks/use-binding-query', () => ({
+  useBindingQuery: (...args: unknown[]) => useIpcQueryMock(...args),
 }));
 
-vi.mock('../../../src/lib/ipc', () => ({
-  invokeIpc: (...args: unknown[]) => invokeIpcMock(...args),
-  isIpcClientError: (value: unknown) =>
-    typeof value === 'object' && value !== null && 'code' in value,
+vi.mock('../../../src/hooks/use-wails-event', () => ({
+  useWailsEvent: vi.fn(),
+  subscribeWailsEvent: vi.fn(() => vi.fn()),
 }));
-vi.mock('../../../src/lib/api-client', async () => {
-  const ipc = await import('../../../src/lib/ipc');
-  const invoke = (ipc as { invokeIpc?: (channel: string, ...args: unknown[]) => unknown })
-    .invokeIpc;
-  const createProxy = (path: string[] = []): unknown =>
-    new Proxy(() => undefined, {
-      get(_target, property) {
-        if (typeof property !== 'string' || property === 'then') return undefined;
-        return createProxy([...path, property]);
-      },
-      apply(_target, _thisArg, args: unknown[]) {
-        return invoke?.(path.join('.'), ...args);
-      },
-    });
-  return { apiClient: createProxy() };
+
+vi.mock('../../../src/lib/bindings', async () => {
+  const { createBindingsMock } = await import('../../../src/test-support/bindings-mock');
+  return createBindingsMock((path: string, ...args: unknown[]) => invokeBindingMock(path, ...args));
 });
 
 const EXTENSION_ID = 'a'.repeat(32);
@@ -49,13 +36,7 @@ function mockStatus(status: unknown, options: { error?: unknown } = {}) {
 
 beforeEach(() => {
   useIpcQueryMock.mockReset();
-  invokeIpcMock.mockReset();
-  onMock.mockReset();
-  onMock.mockReturnValue(vi.fn());
-  window.openscout = {
-    on: onMock,
-    invoke: vi.fn(),
-  } as unknown as Window['openscout'];
+  invokeBindingMock.mockReset();
 });
 
 describe('ExtensionSettingsPage', () => {
@@ -64,7 +45,7 @@ describe('ExtensionSettingsPage', () => {
 
     render(<ExtensionSettingsPage />);
 
-    expect(useIpcQueryMock).toHaveBeenCalledWith('extension.getStatus');
+    expect(useIpcQueryMock).toHaveBeenCalledWith(['extension', 'getStatus'], expect.any(Function));
     expect(screen.getByText(/Open the OpenScout extension in your browser/)).toBeInTheDocument();
     expect(screen.queryByText('Revoke authorization')).not.toBeInTheDocument();
   });
@@ -95,13 +76,13 @@ describe('ExtensionSettingsPage', () => {
       extensionId: EXTENSION_ID,
       extensionVersion: '0.1.0',
     });
-    invokeIpcMock.mockResolvedValue({ revoked: true });
+    invokeBindingMock.mockResolvedValue({ revoked: true });
 
     render(<ExtensionSettingsPage />);
     await userEvent.click(screen.getByRole('button', { name: 'Revoke authorization' }));
 
     await waitFor(() =>
-      expect(invokeIpcMock).toHaveBeenCalledWith('extension.revokePairing', undefined),
+      expect(invokeBindingMock).toHaveBeenCalledWith('ExtensionService.RevokePairing'),
     );
   });
 });

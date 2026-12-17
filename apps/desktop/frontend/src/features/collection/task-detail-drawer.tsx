@@ -1,4 +1,4 @@
-import { apiClient } from '../../lib/api-client';
+import type {} from '../../../bindings/github.com/wailsapp/wails/v3/internal/eventdata.js';
 import type {
   CollectionTaskEvent,
   CollectionTaskEventType,
@@ -22,8 +22,9 @@ import { useState, type ReactNode } from 'react';
 import { EmptyState } from '../../components/empty-state';
 import { LoadingState } from '../../components/loading-state';
 import { redactFailureReason } from '../../components/task-diagnostics';
-import { useIpcEvent } from '../../hooks/use-ipc-event';
-import { useApiQuery } from '../../hooks/use-api-query';
+import { useBindingQuery } from '../../hooks/use-binding-query';
+import { useWailsEvent } from '../../hooks/use-wails-event';
+import { ResearchService } from '../../lib/bindings';
 import { useT, type TranslateFunction } from '../../i18n';
 import { describeCaptureError } from '../social/capture-errors';
 import { formatCollectionDate } from './format';
@@ -434,10 +435,12 @@ function TaskDetailContent({
 
 function TaskDetailBody({ taskId }: { taskId: string }) {
   const t = useT();
-  const query = useApiQuery('research.get', { id: taskId });
+  const query = useBindingQuery(['research', 'get', { id: taskId }], () =>
+    ResearchService.Get({ id: taskId }),
+  );
   const refetch = query.refetch;
 
-  useIpcEvent('research.task.updated', (payload) => {
+  useWailsEvent('research.task.updated', (payload) => {
     if (payload.id === taskId) {
       void refetch();
     }
@@ -461,7 +464,7 @@ function TaskDetailBody({ taskId }: { taskId: string }) {
   } else {
     content = (
       <TaskDetailContent
-        task={query.data}
+        task={query.data as unknown as ResearchTaskDetail}
         onUpdated={async () => {
           await refetch();
         }}

@@ -1,4 +1,3 @@
-import { apiClient } from '../../lib/api-client';
 import type {
   TrendListingViewResult,
   TrendObservation,
@@ -16,7 +15,8 @@ import {
 
 import { EmptyState } from '../../components/empty-state';
 import { LoadingState } from '../../components/loading-state';
-import { useApiQuery } from '../../hooks/use-api-query';
+import { TrendsService } from '../../lib/bindings';
+import { useBindingQuery } from '../../hooks/use-binding-query';
 import { useT, type TranslateFunction } from '../../i18n';
 import { TrendLineChart, buildTrendSeries } from './market-charts';
 
@@ -164,11 +164,11 @@ function ListingTrendCardQuery({
   listingId: string | undefined;
 }) {
   const t = useT();
-  const query = useApiQuery(
-    'trends.getListingView',
-    productId ? { productId } : { listingId: listingId ?? '' },
+  const input = productId ? { productId } : { listingId: listingId ?? '' };
+  const query = useBindingQuery(['trends', 'getListingView', input], () =>
+    TrendsService.GetListingView(input),
   );
-  const data = query.data;
+  const data = query.data as unknown as TrendListingViewResult | undefined;
 
   if (query.isLoading && data === undefined) {
     return <LoadingState label={t('market.listingTrend.loading')} rows={2} />;

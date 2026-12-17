@@ -1,4 +1,3 @@
-import { apiClient } from '../lib/api-client';
 import { Alert, AlertDescription, AlertTitle } from '@openscout/ui/components/alert';
 import { Badge } from '@openscout/ui/components/badge';
 import { Button } from '@openscout/ui/components/button';
@@ -12,7 +11,8 @@ import {
   type DashboardSummaryData,
 } from '../features/dashboard/dashboard-summary';
 import { ProductCards } from '../features/dashboard/product-cards';
-import { useApiQuery } from '../hooks/use-api-query';
+import { useBindingQuery } from '../hooks/use-binding-query';
+import { DashboardService } from '../lib/bindings';
 import { useT } from '../i18n';
 
 const NO_DATA_SUMMARY: DashboardSummaryData = { available: false };
@@ -58,7 +58,9 @@ function LoadingDashboard() {
  */
 export function DashboardPage() {
   const t = useT();
-  const { data, error, isLoading, refetch } = useApiQuery('dashboard.getSummary');
+  const { data, error, isLoading, refetch } = useBindingQuery(['dashboard', 'getSummary'], () =>
+    DashboardService.GetSummary(),
+  );
 
   const summary = (data as DashboardSummaryData | undefined) ?? NO_DATA_SUMMARY;
   const code = errorCode(error);

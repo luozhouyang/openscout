@@ -1,4 +1,3 @@
-import { apiClient } from '../../../lib/api-client';
 import type { ProductCompetitionAnalysis } from '@openscout/contracts';
 import { Badge } from '@openscout/ui/components/badge';
 import {
@@ -13,7 +12,8 @@ import type { ReactNode } from 'react';
 import { EmptyState } from '../../../components/empty-state';
 import { LoadingState } from '../../../components/loading-state';
 import { redactFailureReason } from '../../../components/task-diagnostics';
-import { useApiQuery } from '../../../hooks/use-api-query';
+import { useBindingQuery } from '../../../hooks/use-binding-query';
+import { ProductsService } from '../../../lib/bindings';
 import { useT } from '../../../i18n';
 import {
   AnalysisEvidence,
@@ -53,8 +53,13 @@ function TextList({ items, empty }: { items: readonly string[]; empty: string })
  */
 export function CompetitionTab({ productId, marketId }: CompetitionTabProps) {
   const t = useT();
-  const query = useApiQuery('products.getCompetitionAnalysis', { productId, marketId });
-  const data: ProductCompetitionAnalysis | undefined = query.data;
+  const query = useBindingQuery(
+    ['products', 'getCompetitionAnalysis', { productId, marketId }],
+    () => ProductsService.GetCompetitionAnalysis({ productId, marketId }),
+  );
+  const data: ProductCompetitionAnalysis | undefined = query.data as unknown as
+    | ProductCompetitionAnalysis
+    | undefined;
 
   const body = (): ReactNode => {
     if (query.isLoading && data === undefined) {

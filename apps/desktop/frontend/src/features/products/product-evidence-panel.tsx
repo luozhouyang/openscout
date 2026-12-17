@@ -1,4 +1,3 @@
-import { apiClient } from '../../lib/api-client';
 import type { Evidence } from '@openscout/contracts';
 import {
   Table,
@@ -11,7 +10,8 @@ import {
 
 import { EmptyState } from '../../components/empty-state';
 import { LoadingState } from '../../components/loading-state';
-import { useApiQuery } from '../../hooks/use-api-query';
+import { useBindingQuery } from '../../hooks/use-binding-query';
+import { ProductsService } from '../../lib/bindings';
 import { useT } from '../../i18n';
 import { EvidenceButton } from '../evidence/evidence-button';
 
@@ -27,8 +27,13 @@ export interface ProductEvidencePanelProps {
 /** Persisted evidence for one product, opening the shared evidence drawer. */
 export function ProductEvidencePanel({ productId }: ProductEvidencePanelProps) {
   const t = useT();
-  const query = useApiQuery('products.getEvidence', { productId, limit: 200 });
-  const rows: readonly Evidence[] = Array.isArray(query.data) ? query.data : [];
+  const evidenceInput = { productId, limit: 200 };
+  const query = useBindingQuery(['products', 'getEvidence', evidenceInput], () =>
+    ProductsService.GetProductEvidence(evidenceInput),
+  );
+  const rows: readonly Evidence[] = Array.isArray(query.data)
+    ? (query.data as unknown as Evidence[])
+    : [];
 
   return (
     <section className="flex flex-col gap-3">

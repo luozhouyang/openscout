@@ -1,4 +1,4 @@
-import { apiClient } from '../lib/api-client';
+import { OpportunitiesService, ProductsService } from '../lib/bindings';
 import type { ProductDetail, SupplierQuote } from '@openscout/contracts';
 import { Alert, AlertDescription, AlertTitle } from '@openscout/ui/components/alert';
 import { Button, buttonVariants } from '@openscout/ui/components/button';
@@ -28,7 +28,7 @@ import { ProductQuotesPanel } from '../features/products/product-quotes-panel';
 import { ProductReportsPanel } from '../features/products/product-reports-panel';
 import { ProductReviewsPanel } from '../features/products/product-reviews-panel';
 import { ProductSocialPanel } from '../features/products/product-social-panel';
-import { useApiQuery } from '../hooks/use-api-query';
+import { useBindingQuery } from '../hooks/use-binding-query';
 import { useT } from '../i18n';
 import { sellerDisplayName } from '../features/products/seller-display';
 import { ProfitCalculator } from '../features/profit/profit-calculator';
@@ -150,13 +150,14 @@ export function ProductDetailPage({ productId }: ProductDetailPageProps = {}) {
     readProductDetailTab(typeof window === 'undefined' ? '' : window.location.hash),
   );
   const resolvedId = productId ?? currentProductId();
-  const query = useApiQuery(
-    'products.get',
-    { id: resolvedId ?? '' },
+  const detailInput = { id: resolvedId ?? '' };
+  const query = useBindingQuery(
+    ['products', 'get', detailInput],
+    () => ProductsService.GetProduct(detailInput),
     { enabled: resolvedId !== undefined },
   );
 
-  const detail: ProductDetail | undefined = query.data;
+  const detail: ProductDetail | undefined = query.data as unknown as ProductDetail | undefined;
   const refetch = (): void => {
     void query.refetch();
   };
@@ -171,9 +172,10 @@ export function ProductDetailPage({ productId }: ProductDetailPageProps = {}) {
   // the opportunity carries one; otherwise it falls back to US. A user pick
   // always wins over the derived default.
   const firstOpportunityId = detail?.opportunities[0]?.opportunityId;
-  const opportunityQuery = useApiQuery(
-    'opportunities.get',
-    { id: firstOpportunityId ?? '' },
+  const opportunityInput = { id: firstOpportunityId ?? '' };
+  const opportunityQuery = useBindingQuery(
+    ['opportunities', 'get', opportunityInput],
+    () => OpportunitiesService.GetOpportunity(opportunityInput),
     { enabled: firstOpportunityId !== undefined },
   );
   const marketId =

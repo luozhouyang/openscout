@@ -5,35 +5,22 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider, type Locale } from '../../../src/i18n';
 import { DatabaseSettings, formatBytes } from '../../../src/features/settings/database-settings';
 
-const { useIpcQueryMock, invokeIpcMock } = vi.hoisted(() => ({
+const { useIpcQueryMock, bindingInvokeMock } = vi.hoisted(() => ({
   useIpcQueryMock: vi.fn(),
-  invokeIpcMock: vi.fn(),
+  bindingInvokeMock: vi.fn(),
 }));
 
-vi.mock('../../../src/hooks/use-api-query', () => ({
-  useApiQuery: (...args: unknown[]) => useIpcQueryMock(...args),
+vi.mock('../../../src/hooks/use-binding-query', () => ({
+  useBindingQuery: (...args: unknown[]) => useIpcQueryMock(...args),
 }));
 
-vi.mock('../../../src/lib/ipc', () => ({
-  invokeIpc: (...args: unknown[]) => invokeIpcMock(...args),
-  isIpcClientError: (value: unknown) =>
+vi.mock('../../../src/lib/errors', () => ({
+  isBindingError: (value: unknown) =>
     typeof value === 'object' && value !== null && 'code' in value,
 }));
-vi.mock('../../../src/lib/api-client', async () => {
-  const ipc = await import('../../../src/lib/ipc');
-  const invoke = (ipc as { invokeIpc?: (channel: string, ...args: unknown[]) => unknown })
-    .invokeIpc;
-  const createProxy = (path: string[] = []): unknown =>
-    new Proxy(() => undefined, {
-      get(_target, property) {
-        if (typeof property !== 'string' || property === 'then') return undefined;
-        return createProxy([...path, property]);
-      },
-      apply(_target, _thisArg, args: unknown[]) {
-        return invoke?.(path.join('.'), ...args);
-      },
-    });
-  return { apiClient: createProxy() };
+vi.mock('../../../src/lib/bindings', async () => {
+  const { createBindingsMock } = await import('../../../src/test-support/bindings-mock');
+  return createBindingsMock((path: string, ...args: unknown[]) => bindingInvokeMock(path, ...args));
 });
 
 const DATABASE_PATH = '/Users/test/Library/Application Support/OpenScout/store.sqlite';
@@ -76,7 +63,7 @@ function renderSettings(locale: Locale = 'zh-CN') {
 
 beforeEach(() => {
   useIpcQueryMock.mockReset();
-  invokeIpcMock.mockReset();
+  bindingInvokeMock.mockReset();
   window.localStorage.clear();
 });
 
@@ -95,7 +82,7 @@ describe('DatabaseSettings', () => {
 
     renderSettings();
 
-    expect(useIpcQueryMock).toHaveBeenCalledWith('database.getInfo');
+    expect(useIpcQueryMock).toHaveBeenCalledWith(['database', 'getInfo'], expect.any(Function));
     expect(screen.getByText(DATABASE_PATH)).toBeInTheDocument();
     expect(screen.getByText('200 KB')).toBeInTheDocument();
     expect(screen.getAllByText('已启用 WAL').length).toBeGreaterThan(0);
@@ -119,12 +106,14 @@ describe('DatabaseSettings', () => {
 
   it('creates a backup through IPC and shows the resulting file', async () => {
     mockInfo(INFO);
-    invokeIpcMock.mockResolvedValue(BACKUP_RESULT);
+    bindingInvokeMock.mockResolvedValue(BACKUP_RESULT);
 
     renderSettings();
     await userEvent.click(screen.getByRole('button', { name: '立即备份' }));
 
-    await waitFor(() => expect(invokeIpcMock).toHaveBeenCalledWith('database.backup', {}));
+    await waitFor(() =>
+      expect(bindingInvokeMock).toHaveBeenCalledWith('DatabaseService.Backup', {}),
+    );
     expect(await screen.findByText('备份已创建')).toBeInTheDocument();
     expect(screen.getByText(BACKUP_RESULT.filePath)).toBeInTheDocument();
     expect(screen.getByText(/5 MB/)).toBeInTheDocument();
@@ -133,7 +122,7 @@ describe('DatabaseSettings', () => {
   it('disables the button while the backup is running', async () => {
     mockInfo(INFO);
     let resolveBackup: ((value: unknown) => void) | undefined;
-    invokeIpcMock.mockImplementation(
+    bindingInvokeMock.mockImplementation(
       () =>
         new Promise((resolve) => {
           resolveBackup = resolve;
@@ -155,7 +144,7 @@ describe('DatabaseSettings', () => {
 
   it('shows a backup error instead of a success state', async () => {
     mockInfo(INFO);
-    invokeIpcMock.mockRejectedValue({
+    bindingInvokeMock.mockRejectedValue({
       code: 'DATABASE_ERROR',
       message: 'No space left on device',
     });

@@ -10,27 +10,12 @@ const { useIpcQueryMock, invokeIpcMock, refetchMock } = vi.hoisted(() => ({
   invokeIpcMock: vi.fn(),
   refetchMock: vi.fn(),
 }));
-vi.mock('../../../src/hooks/use-api-query', () => ({
-  useApiQuery: (...args: unknown[]) => useIpcQueryMock(...args),
+vi.mock('../../../src/hooks/use-binding-query', () => ({
+  useBindingQuery: (...args: unknown[]) => useIpcQueryMock(...args),
 }));
-vi.mock('../../../src/lib/ipc', () => ({
-  invokeIpc: (...args: unknown[]) => invokeIpcMock(...args),
-}));
-vi.mock('../../../src/lib/api-client', async () => {
-  const ipc = await import('../../../src/lib/ipc');
-  const invoke = (ipc as { invokeIpc?: (channel: string, ...args: unknown[]) => unknown })
-    .invokeIpc;
-  const createProxy = (path: string[] = []): unknown =>
-    new Proxy(() => undefined, {
-      get(_target, property) {
-        if (typeof property !== 'string' || property === 'then') return undefined;
-        return createProxy([...path, property]);
-      },
-      apply(_target, _thisArg, args: unknown[]) {
-        return invoke?.(path.join('.'), ...args);
-      },
-    });
-  return { apiClient: createProxy() };
+vi.mock('../../../src/lib/bindings', async () => {
+  const { createBindingsMock } = await import('../../../src/test-support/bindings-mock');
+  return createBindingsMock((path: string, ...args: unknown[]) => invokeIpcMock(path, ...args));
 });
 
 beforeEach(() => {
@@ -41,7 +26,8 @@ beforeEach(() => {
 });
 
 it('shows persisted niches and refreshes after a manual run with no keyword', async () => {
-  useIpcQueryMock.mockImplementation((channel: unknown) => {
+  useIpcQueryMock.mockImplementation((queryKey: unknown[]) => {
+    const channel = [queryKey[0], queryKey[1]].join('.');
     if (channel === 'platforms.list') {
       return { data: [], isLoading: false, error: null, refetch: refetchMock };
     }
@@ -105,12 +91,15 @@ it('shows persisted niches and refreshes after a manual run with no keyword', as
 });
 
 it('shows an empty state with an action instead of the old placeholder', () => {
-  useIpcQueryMock.mockImplementation((channel: unknown) => ({
-    data: channel === 'discovery.getLastRun' || channel === 'platforms.list' ? null : [],
-    isLoading: false,
-    error: null,
-    refetch: refetchMock,
-  }));
+  useIpcQueryMock.mockImplementation((queryKey: unknown[]) => {
+    const channel = [queryKey[0], queryKey[1]].join('.');
+    return {
+      data: channel === 'discovery.getLastRun' || channel === 'platforms.list' ? null : [],
+      isLoading: false,
+      error: null,
+      refetch: refetchMock,
+    };
+  });
   render(
     <I18nProvider initialLocale="en">
       <NichesTab />
@@ -122,7 +111,8 @@ it('shows an empty state with an action instead of the old placeholder', () => {
 });
 
 it('redacts a niche loading error before rendering it', () => {
-  useIpcQueryMock.mockImplementation((channel: unknown) => {
+  useIpcQueryMock.mockImplementation((queryKey: unknown[]) => {
+    const channel = [queryKey[0], queryKey[1]].join('.');
     if (channel === 'platforms.list') {
       return { data: [], isLoading: false, error: null, refetch: refetchMock };
     }

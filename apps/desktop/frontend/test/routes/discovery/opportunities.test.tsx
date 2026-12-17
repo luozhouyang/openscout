@@ -17,30 +17,12 @@ const { useIpcQueryMock, invokeIpcMock } = vi.hoisted(() => ({
   invokeIpcMock: vi.fn(),
 }));
 
-vi.mock('../../../src/hooks/use-api-query', () => ({
-  useApiQuery: (...args: unknown[]) => useIpcQueryMock(...args),
+vi.mock('../../../src/hooks/use-binding-query', () => ({
+  useBindingQuery: (...args: unknown[]) => useIpcQueryMock(...args),
 }));
-
-vi.mock('../../../src/lib/ipc', () => ({
-  invokeIpc: (...args: unknown[]) => invokeIpcMock(...args),
-  isIpcClientError: (value: unknown) =>
-    typeof value === 'object' && value !== null && 'code' in value,
-}));
-vi.mock('../../../src/lib/api-client', async () => {
-  const ipc = await import('../../../src/lib/ipc');
-  const invoke = (ipc as { invokeIpc?: (channel: string, ...args: unknown[]) => unknown })
-    .invokeIpc;
-  const createProxy = (path: string[] = []): unknown =>
-    new Proxy(() => undefined, {
-      get(_target, property) {
-        if (typeof property !== 'string' || property === 'then') return undefined;
-        return createProxy([...path, property]);
-      },
-      apply(_target, _thisArg, args: unknown[]) {
-        return invoke?.(path.join('.'), ...args);
-      },
-    });
-  return { apiClient: createProxy() };
+vi.mock('../../../src/lib/bindings', async () => {
+  const { createBindingsMock } = await import('../../../src/test-support/bindings-mock');
+  return createBindingsMock((path: string, ...args: unknown[]) => invokeIpcMock(path, ...args));
 });
 
 interface QueryResult {
@@ -53,7 +35,8 @@ interface QueryResult {
 const IDLE: QueryResult = { data: undefined, isLoading: false, error: null };
 
 function mockQueries(results: { list: QueryResult; detail?: QueryResult; evidence?: QueryResult }) {
-  useIpcQueryMock.mockImplementation((channel: string) => {
+  useIpcQueryMock.mockImplementation((queryKey: unknown[]) => {
+    const channel = [queryKey[0], queryKey[1]].join('.');
     if (channel === 'opportunities.list') {
       return results.list;
     }
@@ -144,7 +127,10 @@ describe('OpportunityExplorerPage', () => {
 
     renderEn(<OpportunityExplorerPage />);
 
-    expect(useIpcQueryMock).toHaveBeenCalledWith('opportunities.list', { limit: 50 });
+    expect(useIpcQueryMock).toHaveBeenCalledWith(
+      ['opportunities', 'list', { limit: 50 }],
+      expect.any(Function),
+    );
     expect(screen.getByText('Portable blender')).toBeInTheDocument();
     const table = screen.getByRole('table', { name: 'Opportunities' });
     for (const heading of [
@@ -231,14 +217,20 @@ describe('OpportunityExplorerPage', () => {
     renderEn(<OpportunityExplorerPage />);
     await user.click(screen.getByRole('row', { name: 'Open Portable blender' }));
 
-    expect(useIpcQueryMock).toHaveBeenCalledWith('opportunities.get', { id: 'opp-1' });
+    expect(useIpcQueryMock).toHaveBeenCalledWith(
+      ['opportunities', 'get', { id: 'opp-1' }],
+      expect.any(Function),
+    );
     expect(await screen.findByRole('region', { name: 'Opportunity detail' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Overview' })).toBeInTheDocument();
     expect(screen.getByText('opportunity-v1')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Demand Evidence' }));
 
-    expect(useIpcQueryMock).toHaveBeenCalledWith('evidence.get', { evidenceId: 'ev-1' });
+    expect(useIpcQueryMock).toHaveBeenCalledWith(
+      ['evidence', 'get', { evidenceId: 'ev-1' }],
+      expect.any(Function),
+    );
     expect(await screen.findByText('https://www.etsy.com/listing/123')).toBeInTheDocument();
     const drawer = await screen.findByRole('dialog');
     expect(within(drawer).getByText('72%')).toBeInTheDocument();
@@ -287,10 +279,10 @@ describe('OpportunityExplorerPage', () => {
 
     renderEn(<OpportunityExplorerPage />);
 
-    expect(useIpcQueryMock).toHaveBeenCalledWith('opportunities.list', {
-      limit: 50,
-      nicheId: 'niche-1',
-    });
+    expect(useIpcQueryMock).toHaveBeenCalledWith(
+      ['opportunities', 'list', { limit: 50, nicheId: 'niche-1' }],
+      expect.any(Function),
+    );
     expect(screen.getByText(/Showing only this niche/i)).toBeInTheDocument();
     const clear = screen.getByRole('link', { name: /Clear niche filter/i });
     expect(clear).toHaveAttribute('href', '#/discovery/opportunities');
@@ -320,7 +312,9 @@ describe('OpportunityExplorerPage recompute', () => {
     expect(button).toBeEnabled();
     await user.click(button);
 
-    expect(invokeIpcMock).toHaveBeenCalledWith('opportunities.recomputeScore', { id: 'opp-1' });
+    expect(invokeIpcMock).toHaveBeenCalledWith('OpportunitiesService.RecomputeScore', {
+      id: 'opp-1',
+    });
     await waitFor(() => expect(refetch).toHaveBeenCalledTimes(1));
     expect(await screen.findByText('Score recomputed.')).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Opportunity detail' })).toBeInTheDocument();
