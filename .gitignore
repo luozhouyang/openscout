@@ -67,3 +67,6 @@ docs/verification/social-live-*.md
 # Wails build outputs
 apps/desktop/bin/
 apps/desktop/desktop
+
+# go-task cache
+.task/

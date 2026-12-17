@@ -94,7 +94,9 @@ jobs:
   macos:
     name: macOS (universal)
     needs: verify
-    runs-on: macos-latest
+    # macos-latest is arm64-only and frequently capacity-constrained; the
+    # universal build cross-compiles both architectures on an Intel runner.
+    runs-on: macos-15-intel
     timeout-minutes: 90
     env:
       VERSION: ${{ needs.verify.outputs.version }}
