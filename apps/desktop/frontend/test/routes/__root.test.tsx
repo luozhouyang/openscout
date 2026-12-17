@@ -35,6 +35,7 @@ describe('RootLayout', () => {
 
     expect(screen.getAllByRole('main')).toHaveLength(1);
     expect(screen.getByText('route content')).toBeInTheDocument();
+    expect(screen.getByRole('banner').closest('main')).toBeNull();
   });
 
   it('renders Chinese shell copy by default and switches to English', async () => {

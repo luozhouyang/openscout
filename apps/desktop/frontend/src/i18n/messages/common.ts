@@ -40,6 +40,10 @@ export const zh: Record<string, string> = {
   'update.restartNow': '重启并安装',
   'update.later': '稍后',
   'update.dismiss': '关闭更新提示',
+  'window.minimize': '最小化窗口',
+  'window.maximize': '最大化窗口',
+  'window.restore': '还原窗口',
+  'window.close': '关闭窗口',
   'sidebar.primary': '主导航',
   'sidebar.toggle': '切换侧边栏',
 
@@ -189,6 +193,10 @@ export const en: Record<string, string> = {
   'update.restartNow': 'Restart and install',
   'update.later': 'Later',
   'update.dismiss': 'Dismiss update notice',
+  'window.minimize': 'Minimize window',
+  'window.maximize': 'Maximize window',
+  'window.restore': 'Restore window',
+  'window.close': 'Close window',
   'sidebar.primary': 'Primary',
   'sidebar.toggle': 'Toggle sidebar',
 

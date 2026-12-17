@@ -166,15 +166,7 @@ func run() error {
 		log.Printf("runtime start warning: %v", err)
 	}
 
-	mainWindow = wailsApp.Window.NewWithOptions(application.WebviewWindowOptions{
-		Title:            "OpenScout",
-		Width:            1440,
-		Height:           900,
-		MinWidth:         1024,
-		MinHeight:        680,
-		BackgroundColour: application.NewRGB(15, 23, 42),
-		URL:              "/",
-	})
+	mainWindow = wailsApp.Window.NewWithOptions(mainWindowOptions(runtime.GOOS))
 	mainWindow.RegisterHook(wailsevents.Common.WindowClosing, func(e *application.WindowEvent) {
 		if closeBehavior.ShouldHideOnClose(isQuitting.Load()) {
 			mainWindow.Hide()

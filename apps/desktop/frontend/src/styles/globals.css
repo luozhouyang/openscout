@@ -1,6 +1,7 @@
 @import '@openscout/ui/globals.css';
 
 :root {
+  --app-titlebar-height: 44px;
   --success: var(--chart-2);
 }
 
