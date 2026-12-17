@@ -1,4 +1,4 @@
-import { apiClient } from '../../lib/api-client';
+import { ProductsService } from '../../lib/bindings';
 import { Badge } from '@openscout/ui/components/badge';
 import { Button } from '@openscout/ui/components/button';
 import { CircleAlert } from 'lucide-react';
@@ -59,7 +59,7 @@ export function PromoteOpportunityButton({
     setPromoting(true);
     setError(undefined);
     try {
-      const product = await apiClient.products.promoteOpportunity({ opportunityId });
+      const product = await ProductsService.PromoteOpportunity({ opportunityId });
       onPromoted?.(product.id);
       window.location.hash = `#/products/${product.id}`;
     } catch (promotionError) {

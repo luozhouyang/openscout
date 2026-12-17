@@ -5,35 +5,22 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider, type Locale } from '../../../src/i18n';
 import { GeneralSettings } from '../../../src/features/settings/general-settings';
 
-const { useIpcQueryMock, invokeIpcMock } = vi.hoisted(() => ({
+const { useIpcQueryMock, bindingInvokeMock } = vi.hoisted(() => ({
   useIpcQueryMock: vi.fn(),
-  invokeIpcMock: vi.fn(),
+  bindingInvokeMock: vi.fn(),
 }));
 
-vi.mock('../../../src/hooks/use-api-query', () => ({
-  useApiQuery: (...args: unknown[]) => useIpcQueryMock(...args),
+vi.mock('../../../src/hooks/use-binding-query', () => ({
+  useBindingQuery: (...args: unknown[]) => useIpcQueryMock(...args),
 }));
 
-vi.mock('../../../src/lib/ipc', () => ({
-  invokeIpc: (...args: unknown[]) => invokeIpcMock(...args),
-  isIpcClientError: (value: unknown) =>
+vi.mock('../../../src/lib/errors', () => ({
+  isBindingError: (value: unknown) =>
     typeof value === 'object' && value !== null && 'code' in value,
 }));
-vi.mock('../../../src/lib/api-client', async () => {
-  const ipc = await import('../../../src/lib/ipc');
-  const invoke = (ipc as { invokeIpc?: (channel: string, ...args: unknown[]) => unknown })
-    .invokeIpc;
-  const createProxy = (path: string[] = []): unknown =>
-    new Proxy(() => undefined, {
-      get(_target, property) {
-        if (typeof property !== 'string' || property === 'then') return undefined;
-        return createProxy([...path, property]);
-      },
-      apply(_target, _thisArg, args: unknown[]) {
-        return invoke?.(path.join('.'), ...args);
-      },
-    });
-  return { apiClient: createProxy() };
+vi.mock('../../../src/lib/bindings', async () => {
+  const { createBindingsMock } = await import('../../../src/test-support/bindings-mock');
+  return createBindingsMock((path: string, ...args: unknown[]) => bindingInvokeMock(path, ...args));
 });
 
 function mockSettings(
@@ -60,7 +47,7 @@ function renderSettings(locale: Locale = 'zh-CN') {
 
 beforeEach(() => {
   useIpcQueryMock.mockReset();
-  invokeIpcMock.mockReset();
+  bindingInvokeMock.mockReset();
 });
 
 describe('GeneralSettings', () => {
@@ -73,20 +60,22 @@ describe('GeneralSettings', () => {
 
   it('persists a toggle through autostart.set', async () => {
     const { refetch } = mockSettings({ enabled: true, supported: true });
-    invokeIpcMock.mockResolvedValue({ enabled: false, supported: true });
+    bindingInvokeMock.mockResolvedValue({ enabled: false, supported: true });
     renderSettings();
 
     await userEvent.click(screen.getByRole('switch', { name: '开机自动启动 OpenScout' }));
 
     await waitFor(() => {
-      expect(invokeIpcMock).toHaveBeenCalledWith('autostart.set', { enabled: false });
+      expect(bindingInvokeMock).toHaveBeenCalledWith('SystemService.SetAutostart', {
+        enabled: false,
+      });
     });
     expect(refetch).toHaveBeenCalled();
   });
 
   it('reports a failed update without leaving the switch pending', async () => {
     mockSettings({ enabled: true, supported: true });
-    invokeIpcMock.mockRejectedValue({ code: 'INTERNAL', message: 'boom' });
+    bindingInvokeMock.mockRejectedValue({ code: 'INTERNAL', message: 'boom' });
     renderSettings();
 
     await userEvent.click(screen.getByRole('switch', { name: '开机自动启动 OpenScout' }));

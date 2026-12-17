@@ -1,5 +1,4 @@
-import { apiClient } from '../../lib/api-client';
-import type { SocialPostSummary } from '@openscout/contracts';
+import type { SocialCommentSummary, SocialPostSummary } from '@openscout/contracts';
 import { Badge } from '@openscout/ui/components/badge';
 import { Button } from '@openscout/ui/components/button';
 import { MessageSquare } from 'lucide-react';
@@ -7,7 +6,8 @@ import { useState } from 'react';
 
 import { EmptyState } from '../../components/empty-state';
 import { LoadingState } from '../../components/loading-state';
-import { useApiQuery } from '../../hooks/use-api-query';
+import { useBindingQuery } from '../../hooks/use-binding-query';
+import { SocialService } from '../../lib/bindings';
 import { useT } from '../../i18n';
 import { formatSocialDate } from '../social/format';
 
@@ -18,11 +18,11 @@ export const PRODUCT_SOCIAL_COMMENT_LIMIT = 50;
 
 function Comments({ postId }: { postId: string }) {
   const t = useT();
-  const query = useApiQuery('social.listComments', {
-    postId,
-    limit: PRODUCT_SOCIAL_COMMENT_LIMIT,
-  });
-  const comments = query.data?.comments ?? [];
+  const input = { postId, limit: PRODUCT_SOCIAL_COMMENT_LIMIT };
+  const query = useBindingQuery(['social', 'listComments', input], () =>
+    SocialService.ListComments(input),
+  );
+  const comments = (query.data?.comments ?? []) as unknown as SocialCommentSummary[];
 
   return (
     <div className="rounded-lg border border-border bg-muted/30 p-3">
@@ -156,11 +156,11 @@ export interface ProductSocialPanelProps {
  */
 export function ProductSocialPanel({ productId }: ProductSocialPanelProps) {
   const t = useT();
-  const query = useApiQuery('social.listPosts', {
-    productId,
-    limit: PRODUCT_SOCIAL_POST_LIMIT,
-  });
-  const posts = query.data?.items ?? [];
+  const input = { productId, limit: PRODUCT_SOCIAL_POST_LIMIT };
+  const query = useBindingQuery(['social', 'listPosts', input], () =>
+    SocialService.ListPosts(input),
+  );
+  const posts = (query.data?.items ?? []) as unknown as SocialPostSummary[];
 
   return (
     <section aria-labelledby="product-social-heading" className="flex flex-col gap-3">

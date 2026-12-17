@@ -1,5 +1,5 @@
-import { apiClient } from '../../lib/api-client';
-import type { SocialCaptureRunStatus } from '@openscout/contracts';
+import type {} from '../../../bindings/github.com/wailsapp/wails/v3/internal/eventdata.js';
+import type { SocialCaptureRunStatus, SocialCaptureRunSummary } from '@openscout/contracts';
 import { Alert, AlertDescription, AlertTitle } from '@openscout/ui/components/alert';
 import { Badge } from '@openscout/ui/components/badge';
 import { Button } from '@openscout/ui/components/button';
@@ -8,9 +8,10 @@ import { useEffect, useState } from 'react';
 
 import { EmptyState } from '../../components/empty-state';
 import { LoadingState } from '../../components/loading-state';
-import { useIpcEvent } from '../../hooks/use-ipc-event';
-import { useApiQuery } from '../../hooks/use-api-query';
+import { useBindingQuery } from '../../hooks/use-binding-query';
+import { useWailsEvent } from '../../hooks/use-wails-event';
 import { useT } from '../../i18n';
+import { SocialService } from '../../lib/bindings';
 import { describeCaptureError } from './capture-errors';
 import { formatSocialDate } from './format';
 import { useCancelCapture } from './use-social-capture';
@@ -46,10 +47,13 @@ export function SocialRunList({ refreshToken, limit = RUN_LIMIT }: SocialRunList
   const t = useT();
   const { cancel, cancellingRunId } = useCancelCapture();
   const [cancelError, setCancelError] = useState<string | undefined>(undefined);
-  const query = useApiQuery('social.listCaptures', { limit });
+  const input = { limit };
+  const query = useBindingQuery(['social', 'listCaptures', input], () =>
+    SocialService.ListCaptures(input),
+  );
   const { refetch } = query;
 
-  useIpcEvent('social.capture.updated', () => {
+  useWailsEvent('social.capture.updated', () => {
     void refetch();
   });
 
@@ -60,7 +64,7 @@ export function SocialRunList({ refreshToken, limit = RUN_LIMIT }: SocialRunList
     void refetch();
   }, [refreshToken, refetch]);
 
-  const runs = query.data?.runs ?? [];
+  const runs = (query.data?.runs ?? []) as unknown as SocialCaptureRunSummary[];
   const truncated = query.data?.truncated ?? false;
   const hasData = query.data !== undefined;
   const errorText =

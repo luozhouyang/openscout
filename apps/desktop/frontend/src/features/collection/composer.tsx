@@ -1,4 +1,4 @@
-import { apiClient } from '../../lib/api-client';
+import { ResearchService, SocialService } from '../../lib/bindings';
 import {
   platformForCollectUrl,
   type ResearchTaskInput,
@@ -196,9 +196,11 @@ export function CollectionComposer({ onStarted, onViewTask }: CollectionComposer
         ? { goal, platforms: [source.platform], mode: 'search', marketId }
         : { goal, platforms: [source.platform], mode: 'link', url: linkUrl };
 
-    const task = await apiClient.research.create(input);
+    const task = await ResearchService.Create(
+      input as unknown as Parameters<typeof ResearchService.Create>[0],
+    );
     try {
-      await apiClient.research.start({ id: task.id });
+      await ResearchService.Start({ id: task.id });
       setStarted({ id: task.id, started: true, rowKey: 'marketplace:' + task.id });
     } catch (error) {
       setStarted({ id: task.id, started: false, rowKey: 'marketplace:' + task.id });
@@ -231,7 +233,9 @@ export function CollectionComposer({ onStarted, onViewTask }: CollectionComposer
       ...(capValues.maxComments === undefined ? {} : { maxComments: capValues.maxComments }),
     };
 
-    const run = await apiClient.social.startCapture(input);
+    const run = await SocialService.StartCapture(
+      input as unknown as Parameters<typeof SocialService.StartCapture>[0],
+    );
     setStarted({ id: run.id, started: true, rowKey: 'social:' + run.id });
     onStarted?.(`social:${run.id}`);
   };

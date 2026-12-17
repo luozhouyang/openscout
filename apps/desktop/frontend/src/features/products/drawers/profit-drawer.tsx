@@ -1,14 +1,17 @@
-import { apiClient } from '../../../lib/api-client';
 import { buttonVariants } from '@openscout/ui/components/button';
 
 import { EmptyState } from '../../../components/empty-state';
-import { useApiQuery } from '../../../hooks/use-api-query';
+import { useBindingQuery } from '../../../hooks/use-binding-query';
+import { ProfitService } from '../../../lib/bindings';
 import { useT } from '../../../i18n';
 import { formatMargin } from '../format';
 
 export function ProfitDrawer({ productId }: { productId: string }) {
   const t = useT();
-  const query = useApiQuery('profit.listScenarios', { productId, limit: 20 });
+  const input = { productId, limit: 20 };
+  const query = useBindingQuery(['profit', 'listScenarios', input], () =>
+    ProfitService.ListScenarios(input),
+  );
   if (query.isLoading) {
     return <p className="text-sm text-muted-foreground">{t('products.drawer.loading')}</p>;
   }

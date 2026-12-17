@@ -1,4 +1,3 @@
-import { apiClient } from '../../lib/api-client';
 import type { DiscoveryRunInput, DiscoveryRunResult } from '@openscout/contracts';
 import { Alert, AlertDescription, AlertTitle } from '@openscout/ui/components/alert';
 import { Button } from '@openscout/ui/components/button';
@@ -14,7 +13,8 @@ import {
 import { forwardRef, useState } from 'react';
 
 import { redactFailureReason } from '../../components/task-diagnostics';
-import { useApiQuery } from '../../hooks/use-api-query';
+import { DiscoveryService, PlatformsService } from '../../lib/bindings';
+import { useBindingQuery } from '../../hooks/use-binding-query';
 import { useT } from '../../i18n';
 
 export const DISCOVERY_WARNING_KEYS: Record<string, string> = {
@@ -49,7 +49,9 @@ export interface RunDiscoveryPanelProps {
 export const RunDiscoveryPanel = forwardRef<HTMLDivElement, RunDiscoveryPanelProps>(
   function RunDiscoveryPanel({ onCompleted }, ref) {
     const t = useT();
-    const platformsQuery = useApiQuery('platforms.list');
+    const platformsQuery = useBindingQuery(['platforms', 'list'], () =>
+      PlatformsService.ListPlatforms(),
+    );
     const platformData = Array.isArray(platformsQuery.data) ? platformsQuery.data : [];
     const platformOptions = platformData
       .filter((platform) => platform.enabled ?? true)
@@ -87,7 +89,9 @@ export const RunDiscoveryPanel = forwardRef<HTMLDivElement, RunDiscoveryPanelPro
       setResult(undefined);
       void (async () => {
         try {
-          const discovered = await apiClient.discovery.discoverNiches(input);
+          const discovered = (await DiscoveryService.DiscoverNiches(
+            input as unknown as Parameters<typeof DiscoveryService.DiscoverNiches>[0],
+          )) as unknown as DiscoveryRunResult;
           setResult(discovered);
           onCompleted?.(discovered);
         } catch (caught) {

@@ -13,8 +13,8 @@ import {
 } from '../../../src/features/products/product-social-panel';
 
 const { useIpcQueryMock } = vi.hoisted(() => ({ useIpcQueryMock: vi.fn() }));
-vi.mock('../../../src/hooks/use-api-query', () => ({
-  useApiQuery: (...args: unknown[]) => useIpcQueryMock(...args),
+vi.mock('../../../src/hooks/use-binding-query', () => ({
+  useBindingQuery: (...args: unknown[]) => useIpcQueryMock(...args),
 }));
 
 const POST: SocialPostSummary = {
@@ -52,7 +52,8 @@ interface PanelState {
 }
 
 function mockPanel(state: PanelState = {}): void {
-  useIpcQueryMock.mockImplementation((channel: unknown) => {
+  useIpcQueryMock.mockImplementation((queryKey: readonly unknown[]) => {
+    const channel = [queryKey[0], queryKey[1]].join('.');
     if (channel === 'social.listPosts') {
       return {
         data: 'posts' in state ? state.posts : { items: [POST], total: 1, warnings: [] },
@@ -91,11 +92,14 @@ describe('ProductSocialPanel', () => {
 
     renderPanel();
 
-    expect(useIpcQueryMock).toHaveBeenCalledWith('social.listPosts', {
-      productId: 'p1',
-      limit: PRODUCT_SOCIAL_POST_LIMIT,
-    });
-    expect(useIpcQueryMock).not.toHaveBeenCalledWith('social.listComments', expect.anything());
+    expect(useIpcQueryMock).toHaveBeenCalledWith(
+      ['social', 'listPosts', { productId: 'p1', limit: PRODUCT_SOCIAL_POST_LIMIT }],
+      expect.any(Function),
+    );
+    expect(useIpcQueryMock).not.toHaveBeenCalledWith(
+      ['social', 'listComments', expect.anything()],
+      expect.any(Function),
+    );
     expect(screen.getByRole('heading', { name: 'Recent social posts' })).toBeInTheDocument();
     expect(screen.getByText('Acrylic wall art')).toBeInTheDocument();
     expect(screen.getByText('Reddit')).toBeInTheDocument();
@@ -116,14 +120,17 @@ describe('ProductSocialPanel', () => {
     mockPanel();
 
     renderPanel();
-    expect(useIpcQueryMock).not.toHaveBeenCalledWith('social.listComments', expect.anything());
+    expect(useIpcQueryMock).not.toHaveBeenCalledWith(
+      ['social', 'listComments', expect.anything()],
+      expect.any(Function),
+    );
 
     await user.click(screen.getByRole('button', { name: /Acrylic wall art/ }));
 
-    expect(useIpcQueryMock).toHaveBeenCalledWith('social.listComments', {
-      postId: 'post-1',
-      limit: PRODUCT_SOCIAL_COMMENT_LIMIT,
-    });
+    expect(useIpcQueryMock).toHaveBeenCalledWith(
+      ['social', 'listComments', { postId: 'post-1', limit: PRODUCT_SOCIAL_COMMENT_LIMIT }],
+      expect.any(Function),
+    );
     expect(await screen.findByText('The handle broke after a week.')).toBeInTheDocument();
     expect(screen.getByText('@buyer')).toBeInTheDocument();
   });

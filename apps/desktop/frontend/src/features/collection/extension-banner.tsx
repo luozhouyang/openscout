@@ -1,8 +1,10 @@
-import { apiClient } from '../../lib/api-client';
+import type {} from '../../../bindings/github.com/wailsapp/wails/v3/internal/eventdata.js';
+import type { ExtensionStatus } from '@openscout/contracts';
 import { CircleAlert, Settings2 } from 'lucide-react';
 
-import { useIpcEvent } from '../../hooks/use-ipc-event';
-import { useApiQuery } from '../../hooks/use-api-query';
+import { useBindingQuery } from '../../hooks/use-binding-query';
+import { useWailsEvent } from '../../hooks/use-wails-event';
+import { ExtensionService } from '../../lib/bindings';
 import { useT } from '../../i18n';
 import { formatCollectionDate } from './format';
 import { extensionState } from './extension-status';
@@ -19,14 +21,14 @@ const TITLE_KEYS = {
  */
 export function ExtensionBanner() {
   const t = useT();
-  const query = useApiQuery('extension.getStatus');
+  const query = useBindingQuery(['extension', 'getStatus'], () => ExtensionService.GetStatus());
   const { refetch } = query;
 
-  useIpcEvent('extension.statusChanged', () => {
+  useWailsEvent('extension.statusChanged', () => {
     void refetch();
   });
 
-  const state = extensionState(query.data);
+  const state = extensionState(query.data as unknown as ExtensionStatus | undefined);
   if (state === 'loading' || state === 'connected') {
     return null;
   }

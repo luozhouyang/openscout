@@ -6,35 +6,22 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../../../src/i18n';
 import { DataSourcesSettingsPage } from '../../../src/routes/settings/data-sources';
 
-const { useIpcQueryMock, invokeIpcMock } = vi.hoisted(() => ({
+const { useIpcQueryMock, bindingInvokeMock } = vi.hoisted(() => ({
   useIpcQueryMock: vi.fn(),
-  invokeIpcMock: vi.fn(),
+  bindingInvokeMock: vi.fn(),
 }));
 
-vi.mock('../../../src/hooks/use-api-query', () => ({
-  useApiQuery: (...args: unknown[]) => useIpcQueryMock(...args),
+vi.mock('../../../src/hooks/use-binding-query', () => ({
+  useBindingQuery: (...args: unknown[]) => useIpcQueryMock(...args),
 }));
 
-vi.mock('../../../src/lib/ipc', () => ({
-  invokeIpc: (...args: unknown[]) => invokeIpcMock(...args),
-  isIpcClientError: (value: unknown) =>
+vi.mock('../../../src/lib/errors', () => ({
+  isBindingError: (value: unknown) =>
     typeof value === 'object' && value !== null && 'code' in value,
 }));
-vi.mock('../../../src/lib/api-client', async () => {
-  const ipc = await import('../../../src/lib/ipc');
-  const invoke = (ipc as { invokeIpc?: (channel: string, ...args: unknown[]) => unknown })
-    .invokeIpc;
-  const createProxy = (path: string[] = []): unknown =>
-    new Proxy(() => undefined, {
-      get(_target, property) {
-        if (typeof property !== 'string' || property === 'then') return undefined;
-        return createProxy([...path, property]);
-      },
-      apply(_target, _thisArg, args: unknown[]) {
-        return invoke?.(path.join('.'), ...args);
-      },
-    });
-  return { apiClient: createProxy() };
+vi.mock('../../../src/lib/bindings', async () => {
+  const { createBindingsMock } = await import('../../../src/test-support/bindings-mock');
+  return createBindingsMock((path: string, ...args: unknown[]) => bindingInvokeMock(path, ...args));
 });
 
 const MARKETPLACE: DataSource = {
@@ -77,7 +64,7 @@ function renderPage(locale: 'zh-CN' | 'en' = 'zh-CN') {
 
 beforeEach(() => {
   useIpcQueryMock.mockReset();
-  invokeIpcMock.mockReset();
+  bindingInvokeMock.mockReset();
   window.localStorage.clear();
 });
 
@@ -87,7 +74,7 @@ describe('DataSourcesSettingsPage', () => {
 
     renderPage();
 
-    expect(useIpcQueryMock).toHaveBeenCalledWith('dataSources.list');
+    expect(useIpcQueryMock).toHaveBeenCalledWith(['dataSources', 'list'], expect.any(Function));
     expect(
       screen.getByText('Etsy collector', { selector: '[data-slot="card-title"]' }),
     ).toBeInTheDocument();
@@ -163,7 +150,7 @@ describe('DataSourcesSettingsPage', () => {
 
   it('creates a source with a valid JSON config, refreshes and reports success', async () => {
     const refetch = mockQuery([]);
-    invokeIpcMock.mockResolvedValue({ ...MARKETPLACE, name: 'My collector' });
+    bindingInvokeMock.mockResolvedValue({ ...MARKETPLACE, name: 'My collector' });
 
     renderPage();
 
@@ -176,7 +163,7 @@ describe('DataSourcesSettingsPage', () => {
     await userEvent.click(screen.getByRole('button', { name: '保存数据源' }));
 
     await waitFor(() =>
-      expect(invokeIpcMock).toHaveBeenCalledWith('dataSources.save', {
+      expect(bindingInvokeMock).toHaveBeenCalledWith('DataSourcesService.SaveDataSource', {
         name: 'My collector',
         sourceType: 'marketplace',
         enabled: true,
@@ -200,12 +187,12 @@ describe('DataSourcesSettingsPage', () => {
     await userEvent.click(screen.getByRole('button', { name: '保存数据源' }));
 
     expect(await screen.findByText('配置必须是有效的 JSON。')).toBeInTheDocument();
-    expect(invokeIpcMock).not.toHaveBeenCalled();
+    expect(bindingInvokeMock).not.toHaveBeenCalled();
   });
 
   it('edits a source, keeping the parsed config, and refreshes the list', async () => {
     const refetch = mockQuery([MARKETPLACE]);
-    invokeIpcMock.mockResolvedValue({
+    bindingInvokeMock.mockResolvedValue({
       ...MARKETPLACE,
       name: 'Etsy collector renamed',
       enabled: false,
@@ -226,7 +213,7 @@ describe('DataSourcesSettingsPage', () => {
     await userEvent.click(screen.getByRole('button', { name: '保存数据源' }));
 
     await waitFor(() =>
-      expect(invokeIpcMock).toHaveBeenCalledWith('dataSources.save', {
+      expect(bindingInvokeMock).toHaveBeenCalledWith('DataSourcesService.SaveDataSource', {
         id: 'source-1',
         name: 'Etsy collector renamed',
         sourceType: 'marketplace',
@@ -247,7 +234,7 @@ describe('DataSourcesSettingsPage', () => {
 
     expect(screen.getByText('删除数据源？')).toBeInTheDocument();
     expect(screen.getByText('删除“Etsy collector”？此操作无法撤销。')).toBeInTheDocument();
-    expect(invokeIpcMock).not.toHaveBeenCalled();
+    expect(bindingInvokeMock).not.toHaveBeenCalled();
   });
 
   it('cancels a pending delete without calling IPC', async () => {
@@ -259,21 +246,23 @@ describe('DataSourcesSettingsPage', () => {
     await userEvent.click(screen.getByRole('button', { name: '取消删除 Etsy collector' }));
 
     expect(screen.queryByText('删除数据源？')).not.toBeInTheDocument();
-    expect(invokeIpcMock).not.toHaveBeenCalled();
+    expect(bindingInvokeMock).not.toHaveBeenCalled();
   });
 
   it('deletes a confirmed source, refetches and reports success', async () => {
     const refetch = mockQuery([MARKETPLACE]);
-    invokeIpcMock.mockResolvedValue({ deleted: true });
+    bindingInvokeMock.mockResolvedValue({ deleted: true });
 
     renderPage();
 
     await userEvent.click(screen.getByRole('button', { name: '删除 Etsy collector' }));
-    expect(invokeIpcMock).not.toHaveBeenCalled();
+    expect(bindingInvokeMock).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole('button', { name: '确认删除 Etsy collector' }));
 
     await waitFor(() =>
-      expect(invokeIpcMock).toHaveBeenCalledWith('dataSources.delete', { id: 'source-1' }),
+      expect(bindingInvokeMock).toHaveBeenCalledWith('DataSourcesService.DeleteDataSource', {
+        id: 'source-1',
+      }),
     );
     expect(await screen.findByText('Etsy collector 已删除。')).toBeInTheDocument();
     expect(screen.getByText('数据源已删除')).toBeInTheDocument();
@@ -283,7 +272,7 @@ describe('DataSourcesSettingsPage', () => {
 
   it('reports an already-deleted source without claiming success', async () => {
     const refetch = mockQuery([MARKETPLACE]);
-    invokeIpcMock.mockResolvedValue({ deleted: false });
+    bindingInvokeMock.mockResolvedValue({ deleted: false });
 
     renderPage();
 
@@ -291,7 +280,9 @@ describe('DataSourcesSettingsPage', () => {
     await userEvent.click(screen.getByRole('button', { name: '确认删除 Etsy collector' }));
 
     await waitFor(() =>
-      expect(invokeIpcMock).toHaveBeenCalledWith('dataSources.delete', { id: 'source-1' }),
+      expect(bindingInvokeMock).toHaveBeenCalledWith('DataSourcesService.DeleteDataSource', {
+        id: 'source-1',
+      }),
     );
     expect(await screen.findByText('Etsy collector 已被删除或不存在。')).toBeInTheDocument();
     expect(screen.getByText('数据源已不存在')).toBeInTheDocument();
@@ -303,7 +294,7 @@ describe('DataSourcesSettingsPage', () => {
 
   it('shows a delete error without removing the confirmation step', async () => {
     mockQuery([MARKETPLACE]);
-    invokeIpcMock.mockRejectedValue({
+    bindingInvokeMock.mockRejectedValue({
       code: 'INTERNAL_ERROR',
       message: 'The data source could not be deleted',
     });

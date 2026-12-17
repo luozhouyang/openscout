@@ -9,28 +9,12 @@ const { invokeIpcMock, useIpcQueryMock } = vi.hoisted(() => ({
   invokeIpcMock: vi.fn(),
   useIpcQueryMock: vi.fn(),
 }));
-vi.mock('../../../src/lib/ipc', () => ({
-  invokeIpc: (...args: unknown[]) => invokeIpcMock(...args),
-}));
-vi.mock('../../../src/lib/api-client', async () => {
-  const ipc = await import('../../../src/lib/ipc');
-  const invoke = (ipc as { invokeIpc?: (channel: string, ...args: unknown[]) => unknown })
-    .invokeIpc;
-  const createProxy = (path: string[] = []): unknown =>
-    new Proxy(() => undefined, {
-      get(_target, property) {
-        if (typeof property !== 'string' || property === 'then') return undefined;
-        return createProxy([...path, property]);
-      },
-      apply(_target, _thisArg, args: unknown[]) {
-        return invoke?.(path.join('.'), ...args);
-      },
-    });
-  return { apiClient: createProxy() };
+vi.mock('../../../src/lib/bindings', async () => {
+  const { createBindingsMock } = await import('../../../src/test-support/bindings-mock');
+  return createBindingsMock((path: string, ...args: unknown[]) => invokeIpcMock(path, ...args));
 });
-
-vi.mock('../../../src/hooks/use-api-query', () => ({
-  useApiQuery: (...args: unknown[]) => useIpcQueryMock(...args),
+vi.mock('../../../src/hooks/use-binding-query', () => ({
+  useBindingQuery: (...args: unknown[]) => useIpcQueryMock(...args),
 }));
 
 const PLATFORMS = [
@@ -42,7 +26,8 @@ const PLATFORMS = [
 beforeEach(() => {
   invokeIpcMock.mockReset();
   useIpcQueryMock.mockReset();
-  useIpcQueryMock.mockImplementation((channel: unknown) => {
+  useIpcQueryMock.mockImplementation((queryKey: unknown[]) => {
+    const channel = [queryKey[0], queryKey[1]].join('.');
     if (channel === 'platforms.list') {
       return { data: PLATFORMS, isLoading: false, error: null, refetch: vi.fn() };
     }
@@ -88,7 +73,7 @@ describe('RunDiscoveryPanel', () => {
     await user.click(screen.getByRole('button', { name: 'Run discovery' }));
 
     await waitFor(() => {
-      expect(invokeIpcMock).toHaveBeenCalledWith('discovery.discoverNiches', {
+      expect(invokeIpcMock).toHaveBeenCalledWith('DiscoveryService.DiscoverNiches', {
         query: 'mug',
         minClusterSize: 2,
         similarityThreshold: 0.35,

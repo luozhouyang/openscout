@@ -1,18 +1,22 @@
-import { apiClient } from '../../lib/api-client';
 import type { ProductEntryStrategy } from '@openscout/contracts';
 import { Alert, AlertDescription, AlertTitle } from '@openscout/ui/components/alert';
 import { Card, CardContent, CardHeader, CardTitle } from '@openscout/ui/components/card';
 
 import { EmptyState } from '../../components/empty-state';
 import { LoadingState } from '../../components/loading-state';
-import { useApiQuery } from '../../hooks/use-api-query';
+import { useBindingQuery } from '../../hooks/use-binding-query';
+import { ProductsService } from '../../lib/bindings';
 import { useT } from '../../i18n';
 import { EvidenceButton } from '../evidence/evidence-button';
 
 export function EntryStrategyTab({ productId, marketId }: { productId: string; marketId: string }) {
   const t = useT();
-  const query = useApiQuery('products.getEntryStrategy', { productId, marketId });
-  const data: ProductEntryStrategy | undefined = query.data;
+  const query = useBindingQuery(['products', 'getEntryStrategy', { productId, marketId }], () =>
+    ProductsService.GetEntryStrategy({ productId, marketId }),
+  );
+  const data: ProductEntryStrategy | undefined = query.data as unknown as
+    | ProductEntryStrategy
+    | undefined;
 
   if (query.isLoading && data === undefined) {
     return <LoadingState label={t('products.detail.entry.loading')} rows={3} />;

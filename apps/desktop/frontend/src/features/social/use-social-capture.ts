@@ -1,4 +1,3 @@
-import { apiClient } from '../../lib/api-client';
 import type {
   SocialCaptureRunSummary,
   SocialStartCaptureInput,
@@ -6,13 +5,15 @@ import type {
 } from '@openscout/contracts';
 import { useCallback, useState } from 'react';
 
+import { SocialService } from '../../lib/bindings';
+
 export interface UseStartCaptureResult {
   start: (input: SocialStartCaptureInput) => Promise<SocialCaptureRunSummary>;
   starting: boolean;
 }
 
 /**
- * Start-capture action used by the form. Components never call `invokeIpc`
+ * Start-capture action used by the form. Components never call bindings
  * directly; this hook owns the one renderer entry point for a capture start.
  */
 export function useStartCapture(): UseStartCaptureResult {
@@ -21,7 +22,9 @@ export function useStartCapture(): UseStartCaptureResult {
   const start = useCallback(async (input: SocialStartCaptureInput) => {
     setStarting(true);
     try {
-      return await apiClient.social.startCapture(input);
+      return (await SocialService.StartCapture(
+        input as unknown as Parameters<typeof SocialService.StartCapture>[0],
+      )) as unknown as SocialCaptureRunSummary;
     } finally {
       setStarting(false);
     }
@@ -46,7 +49,9 @@ export function useStartSession(): UseStartSessionResult {
   const startSession = useCallback(async (input: SocialStartCaptureSessionInput) => {
     setStartingSession(true);
     try {
-      return await apiClient.social.startSession(input);
+      return await SocialService.StartSession(
+        input as unknown as Parameters<typeof SocialService.StartSession>[0],
+      );
     } finally {
       setStartingSession(false);
     }
@@ -68,7 +73,7 @@ export function useCancelCapture(): UseCancelCaptureResult {
   const cancel = useCallback(async (runId: string) => {
     setCancellingRunId(runId);
     try {
-      return await apiClient.social.cancelCapture({ runId });
+      return (await SocialService.CancelCapture({ runId })) as unknown as SocialCaptureRunSummary;
     } finally {
       setCancellingRunId(undefined);
     }

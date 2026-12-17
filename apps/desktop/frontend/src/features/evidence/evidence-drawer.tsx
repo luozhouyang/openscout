@@ -1,4 +1,3 @@
-import { apiClient } from '../../lib/api-client';
 import { Alert, AlertDescription, AlertTitle } from '@openscout/ui/components/alert';
 import { Badge } from '@openscout/ui/components/badge';
 import { Card, CardContent } from '@openscout/ui/components/card';
@@ -16,7 +15,8 @@ import { useState, type ReactNode } from 'react';
 import { EmptyState } from '../../components/empty-state';
 import { LoadingState } from '../../components/loading-state';
 import { redactFailureReason } from '../../components/task-diagnostics';
-import { useApiQuery } from '../../hooks/use-api-query';
+import { EvidenceService } from '../../lib/bindings';
+import { useBindingQuery } from '../../hooks/use-binding-query';
 import { useT } from '../../i18n';
 
 const MISSING = '—';
@@ -217,7 +217,9 @@ function EvidenceListBody({ items }: { items: readonly EvidenceDrawerItem[] }) {
 
 function EvidenceBody({ evidenceId }: { evidenceId: string }) {
   const t = useT();
-  const { data, error, isLoading } = useApiQuery('evidence.get', { evidenceId });
+  const { data, error, isLoading } = useBindingQuery(['evidence', 'get', { evidenceId }], () =>
+    EvidenceService.Get({ evidenceId }),
+  );
 
   if (isLoading && data === undefined) {
     return <LoadingState label={t('discovery.evidence.loading')} rows={2} />;
@@ -247,7 +249,7 @@ function EvidenceBody({ evidenceId }: { evidenceId: string }) {
     return <EmptyState title={t('discovery.evidence.error.title')} />;
   }
 
-  return <EvidenceDetails evidence={data} />;
+  return <EvidenceDetails evidence={data as unknown as Evidence} />;
 }
 
 export interface EvidenceDrawerProps {

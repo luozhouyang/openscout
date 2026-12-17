@@ -4,40 +4,29 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { PairingApprovalDialog } from '../../../src/features/extension/pairing-approval-dialog';
 
-const { onMock, invokeMock } = vi.hoisted(() => ({
-  onMock: vi.fn(),
-  invokeMock: vi.fn(),
+const { invokeBindingMock } = vi.hoisted(() => ({
+  invokeBindingMock: vi.fn(),
 }));
 
 const listeners = new Map<string, (payload: unknown) => void>();
 
-vi.mock('../../../src/lib/api-client', () => {
-  const createProxy = (path: string[] = []): unknown =>
-    new Proxy(() => undefined, {
-      get(_target, property) {
-        if (typeof property !== 'string' || property === 'then') return undefined;
-        return createProxy([...path, property]);
-      },
-      apply(_target, _thisArg, args: unknown[]) {
-        return invokeMock(path.join('.'), ...args);
-      },
-    });
-  return { apiClient: createProxy() };
+vi.mock('../../../src/hooks/use-wails-event', () => ({
+  subscribeWailsEvent: (event: string, listener: (payload: unknown) => void) => {
+    listeners.set(event, listener);
+    return vi.fn();
+  },
+  useWailsEvent: vi.fn(),
+}));
+
+vi.mock('../../../src/lib/bindings', async () => {
+  const { createBindingsMock } = await import('../../../src/test-support/bindings-mock');
+  return createBindingsMock((path: string, ...args: unknown[]) => invokeBindingMock(path, ...args));
 });
 
 beforeEach(() => {
-  onMock.mockReset();
-  invokeMock.mockReset();
+  invokeBindingMock.mockReset();
   listeners.clear();
-  onMock.mockImplementation((event: string, listener: (payload: unknown) => void) => {
-    listeners.set(event, listener);
-    return vi.fn();
-  });
-  invokeMock.mockResolvedValue({ ok: true });
-  window.openscout = {
-    on: onMock,
-    invoke: invokeMock,
-  } as unknown as Window['openscout'];
+  invokeBindingMock.mockResolvedValue({ ok: true });
 });
 
 const EXTENSION_ID = 'a'.repeat(32);
@@ -57,7 +46,7 @@ function emit(event: string, payload: unknown): void {
 
 describe('PairingApprovalDialog', () => {
   it('recovers a pending request when the window reopens', async () => {
-    invokeMock.mockResolvedValue({
+    invokeBindingMock.mockResolvedValue({
       installed: false,
       connected: false,
       auth: 'pending',
@@ -79,7 +68,7 @@ describe('PairingApprovalDialog', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Allow' }));
 
     await waitFor(() =>
-      expect(invokeMock).toHaveBeenCalledWith('extension.respondPairing', {
+      expect(invokeBindingMock).toHaveBeenCalledWith('ExtensionService.RespondPairing', {
         requestId: 'request-1',
         approve: true,
       }),
@@ -93,7 +82,7 @@ describe('PairingApprovalDialog', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Deny' }));
 
     await waitFor(() =>
-      expect(invokeMock).toHaveBeenCalledWith('extension.respondPairing', {
+      expect(invokeBindingMock).toHaveBeenCalledWith('ExtensionService.RespondPairing', {
         requestId: 'request-1',
         approve: false,
       }),
@@ -105,7 +94,7 @@ describe('PairingApprovalDialog', () => {
     emit('extension.pairingRequest', REQUEST);
     expect(await screen.findByText(EXTENSION_ID)).toBeInTheDocument();
 
-    invokeMock.mockResolvedValue({ installed: false, connected: false, auth: 'unpaired' });
+    invokeBindingMock.mockResolvedValue({ installed: false, connected: false, auth: 'unpaired' });
     emit('extension.statusChanged', { installed: false, connected: false, auth: 'unpaired' });
 
     await waitFor(() => expect(screen.queryByText(EXTENSION_ID)).not.toBeInTheDocument());
@@ -116,7 +105,7 @@ describe('PairingApprovalDialog', () => {
     emit('extension.pairingRequest', REQUEST);
     expect(await screen.findByText(EXTENSION_ID)).toBeInTheDocument();
 
-    invokeMock.mockResolvedValue({ installed: false, connected: true, auth: 'pending' });
+    invokeBindingMock.mockResolvedValue({ installed: false, connected: true, auth: 'pending' });
     emit('extension.statusChanged', { installed: false, connected: true, auth: 'pending' });
 
     await Promise.resolve();

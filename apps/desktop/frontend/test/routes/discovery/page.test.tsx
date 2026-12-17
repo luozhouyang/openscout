@@ -8,25 +8,12 @@ import { DiscoveryPage } from '../../../src/routes/discovery/page';
 
 const { useIpcQueryMock } = vi.hoisted(() => ({ useIpcQueryMock: vi.fn() }));
 const { invokeIpcMock } = vi.hoisted(() => ({ invokeIpcMock: vi.fn() }));
-vi.mock('../../../src/hooks/use-api-query', () => ({
-  useApiQuery: (...args: unknown[]) => useIpcQueryMock(...args),
+vi.mock('../../../src/hooks/use-binding-query', () => ({
+  useBindingQuery: (...args: unknown[]) => useIpcQueryMock(...args),
 }));
-vi.mock('../../../src/lib/ipc', () => ({ invokeIpc: invokeIpcMock }));
-vi.mock('../../../src/lib/api-client', async () => {
-  const ipc = await import('../../../src/lib/ipc');
-  const invoke = (ipc as { invokeIpc?: (channel: string, ...args: unknown[]) => unknown })
-    .invokeIpc;
-  const createProxy = (path: string[] = []): unknown =>
-    new Proxy(() => undefined, {
-      get(_target, property) {
-        if (typeof property !== 'string' || property === 'then') return undefined;
-        return createProxy([...path, property]);
-      },
-      apply(_target, _thisArg, args: unknown[]) {
-        return invoke?.(path.join('.'), ...args);
-      },
-    });
-  return { apiClient: createProxy() };
+vi.mock('../../../src/lib/bindings', async () => {
+  const { createBindingsMock } = await import('../../../src/test-support/bindings-mock');
+  return createBindingsMock((path: string, ...args: unknown[]) => invokeIpcMock(path, ...args));
 });
 
 describe('DiscoveryPage', () => {
@@ -60,8 +47,9 @@ describe('DiscoveryPage', () => {
   });
 
   it('promotes an opportunity and navigates to the product', async () => {
-    useIpcQueryMock.mockImplementation((channel: string) =>
-      channel === 'opportunities.list'
+    useIpcQueryMock.mockImplementation((queryKey: unknown[]) => {
+      const channel = [queryKey[0], queryKey[1]].join('.');
+      return channel === 'opportunities.list'
         ? {
             data: [
               {
@@ -76,8 +64,8 @@ describe('DiscoveryPage', () => {
             isLoading: false,
             error: null,
           }
-        : { data: [], isLoading: false, error: null },
-    );
+        : { data: [], isLoading: false, error: null };
+    });
     invokeIpcMock.mockResolvedValue({ id: 'p1' });
     render(
       <I18nProvider initialLocale="en">
@@ -86,7 +74,7 @@ describe('DiscoveryPage', () => {
     );
     await userEvent.click(screen.getByRole('tab', { name: 'Opportunities' }));
     await userEvent.click(screen.getByRole('button', { name: 'Promote to product' }));
-    expect(invokeIpcMock).toHaveBeenCalledWith('products.promoteOpportunity', {
+    expect(invokeIpcMock).toHaveBeenCalledWith('ProductsService.PromoteOpportunity', {
       opportunityId: 'op1',
     });
   });
@@ -100,7 +88,8 @@ describe('DiscoveryPage', () => {
       status: 'candidate',
       createdAt: '2026-12-01T00:00:00.000Z',
     };
-    useIpcQueryMock.mockImplementation((channel: string) => {
+    useIpcQueryMock.mockImplementation((queryKey: unknown[]) => {
+      const channel = [queryKey[0], queryKey[1]].join('.');
       if (channel === 'opportunities.list') {
         return { data: [opportunity], isLoading: false, error: null };
       }

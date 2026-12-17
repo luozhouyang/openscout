@@ -6,7 +6,7 @@
 | Go 静态检查 | `cd apps/desktop && go vet ./...` | 全量 Go 包 |
 | 前端 | `pnpm --filter @openscout/web test && pnpm --filter @openscout/web build` | bindings 适配、错误/事件桥接、页面、路由 |
 | 扩展 | `pnpm --filter @openscout/extension test && pnpm --filter @openscout/extension build` | 采集与消息协议、快写、社媒捕获 |
-| Workspace | `pnpm test` | 前端、扩展、contracts/shared/api-schema/ui |
+| Workspace | `pnpm test` | 前端、扩展、contracts/shared/ui |
 | 类型/格式 | `pnpm check` | 仓库 lint 与类型检查 |
 | 一键脚本 | `apps/desktop/scripts/test-all.sh` | 依次执行 Go vet、Go -race、前端、扩展 |
 | 本机 Wails 构建 | `cd apps/desktop && wails3 task build` | 生成 bindings、前端构建、Go 产物编译 |

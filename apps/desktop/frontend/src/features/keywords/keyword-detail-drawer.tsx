@@ -1,4 +1,3 @@
-import { apiClient } from '../../lib/api-client';
 import type {
   KeywordDetail,
   KeywordMetricEstimate,
@@ -33,7 +32,8 @@ import type { ReactNode } from 'react';
 import { EmptyState } from '../../components/empty-state';
 import { LoadingState } from '../../components/loading-state';
 import { redactFailureReason } from '../../components/task-diagnostics';
-import { useApiQuery } from '../../hooks/use-api-query';
+import { KeywordsService } from '../../lib/bindings';
+import { useBindingQuery } from '../../hooks/use-binding-query';
 import { useT } from '../../i18n';
 import { EvidenceButton } from '../evidence/evidence-button';
 import type { EvidenceDrawerItem } from '../evidence/evidence-drawer';
@@ -428,12 +428,12 @@ function DetailBody({ detail }: { detail: KeywordDetail }) {
  */
 export function KeywordDetailDrawer({ keywordId, onClose }: KeywordDetailDrawerProps) {
   const t = useT();
-  const query = useApiQuery(
-    'keywords.get',
-    { id: keywordId ?? '' },
+  const query = useBindingQuery(
+    ['keywords', 'get', { id: keywordId ?? '' }],
+    () => KeywordsService.GetKeyword({ id: keywordId ?? '' }),
     { enabled: keywordId !== undefined },
   );
-  const detail = query.data;
+  const detail = query.data as unknown as KeywordDetail | undefined;
 
   const renderBody = () => {
     if (query.isLoading && detail === undefined) {

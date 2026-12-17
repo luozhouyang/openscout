@@ -5,33 +5,17 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../../src/i18n';
 import { TrackingPage } from '../../src/routes/tracking';
 
-const { invokeIpcMock, useIpcQueryMock } = vi.hoisted(() => ({
-  invokeIpcMock: vi.fn(),
+const { invokeBindingMock, useIpcQueryMock } = vi.hoisted(() => ({
+  invokeBindingMock: vi.fn(),
   useIpcQueryMock: vi.fn(),
 }));
-vi.mock('../../src/lib/ipc', () => ({
-  invokeIpc: (...args: unknown[]) => invokeIpcMock(...args),
-  subscribeIpcEvent: vi.fn(() => () => {}),
-}));
-vi.mock('../../src/lib/api-client', async () => {
-  const ipc = await import('../../src/lib/ipc');
-  const invoke = (ipc as { invokeIpc?: (channel: string, ...args: unknown[]) => unknown })
-    .invokeIpc;
-  const createProxy = (path: string[] = []): unknown =>
-    new Proxy(() => undefined, {
-      get(_target, property) {
-        if (typeof property !== 'string' || property === 'then') return undefined;
-        return createProxy([...path, property]);
-      },
-      apply(_target, _thisArg, args: unknown[]) {
-        return invoke?.(path.join('.'), ...args);
-      },
-    });
-  return { apiClient: createProxy() };
+vi.mock('../../src/lib/bindings', async () => {
+  const { createBindingsMock } = await import('../../src/test-support/bindings-mock');
+  return createBindingsMock((path: string, ...args: unknown[]) => invokeBindingMock(path, ...args));
 });
 
-vi.mock('../../src/hooks/use-api-query', () => ({
-  useApiQuery: (...args: unknown[]) => useIpcQueryMock(...args),
+vi.mock('../../src/hooks/use-binding-query', () => ({
+  useBindingQuery: (...args: unknown[]) => useIpcQueryMock(...args),
 }));
 
 const item = (overrides: Record<string, unknown> = {}) => ({
@@ -67,9 +51,12 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
-  invokeIpcMock.mockReset();
+  invokeBindingMock.mockReset();
   useIpcQueryMock.mockReset();
-  useIpcQueryMock.mockImplementation((channel: string, input: any) => {
+  useIpcQueryMock.mockImplementation((queryKey: unknown) => {
+    const key = queryKey as unknown[];
+    const channel = `${String(key[0])}.${String(key[1])}`;
+    const input = key[2] as { stage?: string; limit?: number } | undefined;
     if (channel === 'tracking.list') {
       if (input?.stage === 'pursue') {
         return queryResult({
@@ -100,8 +87,8 @@ describe('TrackingPage', () => {
         </I18nProvider>,
       );
       expect(useIpcQueryMock).toHaveBeenCalledWith(
-        'tracking.list',
-        { stage: 'watch', limit: 50, offset: 0 },
+        ['tracking', 'list', { stage: 'watch', limit: 50, offset: 0 }],
+        expect.any(Function),
         expect.anything(),
       );
       expect(screen.getByRole('tab', { name: /Watch.*1/ })).toHaveAttribute(
@@ -195,8 +182,8 @@ describe('TrackingPage', () => {
       expect(window.location.hash).toBe('#/tracking?stage=pursue');
       await waitFor(() => {
         expect(useIpcQueryMock).toHaveBeenCalledWith(
-          'tracking.list',
-          { stage: 'pursue', limit: 50, offset: 0 },
+          ['tracking', 'list', { stage: 'pursue', limit: 50, offset: 0 }],
+          expect.any(Function),
           expect.anything(),
         );
       });
@@ -213,7 +200,9 @@ describe('TrackingPage', () => {
           <TrackingPage />
         </I18nProvider>,
       );
-      const call = useIpcQueryMock.mock.calls.find(([channel]) => channel === 'tracking.list');
+      const call = useIpcQueryMock.mock.calls.find(
+        ([key]) => Array.isArray(key) && key[0] === 'tracking' && key[1] === 'list',
+      );
       const options = call?.[2] as { refetchInterval?: (query: unknown) => number | false };
       expect(options.refetchInterval).toBeTypeOf('function');
       expect(
@@ -242,10 +231,13 @@ describe('TrackingPage', () => {
   it('loads more rows in 50-row increments up to 200', async () => {
     const user = userEvent.setup();
     window.location.hash = '#/tracking?stage=watch';
-    useIpcQueryMock.mockImplementation((channel: string, input: any) => {
+    useIpcQueryMock.mockImplementation((queryKey: unknown) => {
+      const key = queryKey as unknown[];
+      const channel = `${String(key[0])}.${String(key[1])}`;
+      const input = key[2] as { stage?: string; limit?: number } | undefined;
       if (channel !== 'tracking.list') return queryResult(undefined);
       return queryResult({
-        items: Array.from({ length: input.limit ?? 50 }, (_, index) =>
+        items: Array.from({ length: input?.limit ?? 50 }, (_, index) =>
           item({ productId: `p${index}`, name: `Product ${index}` }),
         ),
         total: 500,
@@ -262,8 +254,8 @@ describe('TrackingPage', () => {
       await user.click(screen.getByRole('button', { name: 'Load more' }));
       await waitFor(() => {
         expect(useIpcQueryMock).toHaveBeenCalledWith(
-          'tracking.list',
-          { stage: 'watch', limit: 100, offset: 0 },
+          ['tracking', 'list', { stage: 'watch', limit: 100, offset: 0 }],
+          expect.any(Function),
           expect.anything(),
         );
       });
@@ -271,8 +263,8 @@ describe('TrackingPage', () => {
       await user.click(screen.getByRole('button', { name: 'Load more' }));
       await waitFor(() => {
         expect(useIpcQueryMock).toHaveBeenCalledWith(
-          'tracking.list',
-          { stage: 'watch', limit: 200, offset: 0 },
+          ['tracking', 'list', { stage: 'watch', limit: 200, offset: 0 }],
+          expect.any(Function),
           expect.anything(),
         );
       });
@@ -287,14 +279,16 @@ describe('TrackingPage', () => {
     const user = userEvent.setup();
     window.location.hash = '#/tracking?stage=watch';
     const refetch = vi.fn();
-    useIpcQueryMock.mockImplementation((channel: string) => {
+    useIpcQueryMock.mockImplementation((queryKey: unknown) => {
+      const key = queryKey as unknown[];
+      const channel = `${String(key[0])}.${String(key[1])}`;
       if (channel !== 'tracking.list') return queryResult(undefined);
       return queryResult(
         { items: [item()], total: 1, counts: { watch: 1, pursue: 0 }, warnings: [] },
         { refetch },
       );
     });
-    invokeIpcMock.mockResolvedValue({ status: 'started', taskId: 't1' });
+    invokeBindingMock.mockResolvedValue({ status: 'started', taskId: 't1' });
     try {
       render(
         <I18nProvider initialLocale="en">
@@ -303,7 +297,9 @@ describe('TrackingPage', () => {
       );
       await user.click(screen.getByRole('button', { name: 'Refresh now' }));
       await waitFor(() => {
-        expect(invokeIpcMock).toHaveBeenCalledWith('tracking.refresh', { productId: 'p1' });
+        expect(invokeBindingMock).toHaveBeenCalledWith('TrackingService.Refresh', {
+          productId: 'p1',
+        });
       });
       expect(await screen.findByText('Refresh task started.')).toBeInTheDocument();
       expect(refetch).toHaveBeenCalled();
@@ -315,7 +311,7 @@ describe('TrackingPage', () => {
   it('shows extension guidance and settings link when refresh waits for the browser', async () => {
     const user = userEvent.setup();
     window.location.hash = '#/tracking?stage=watch';
-    invokeIpcMock.mockResolvedValue({
+    invokeBindingMock.mockResolvedValue({
       status: 'waiting_for_browser',
       taskId: 't1',
       message: 'tracking_extension_disconnected',
@@ -344,7 +340,7 @@ describe('TrackingPage', () => {
   it('shows a translated failure with retry when refresh returns failed', async () => {
     const user = userEvent.setup();
     window.location.hash = '#/tracking?stage=watch';
-    invokeIpcMock.mockResolvedValue({
+    invokeBindingMock.mockResolvedValue({
       status: 'failed',
       message: 'tracking_refresh_start_failed',
     });
@@ -360,7 +356,7 @@ describe('TrackingPage', () => {
       expect(screen.queryByText('tracking_refresh_start_failed')).not.toBeInTheDocument();
       await user.click(screen.getByRole('button', { name: 'Retry' }));
       await waitFor(() => {
-        expect(invokeIpcMock).toHaveBeenCalledTimes(2);
+        expect(invokeBindingMock).toHaveBeenCalledTimes(2);
       });
     } finally {
       window.location.hash = '';
@@ -372,7 +368,7 @@ describe('TrackingPage', () => {
     async (status) => {
       const user = userEvent.setup();
       window.location.hash = '#/tracking?stage=watch';
-      invokeIpcMock.mockResolvedValue({
+      invokeBindingMock.mockResolvedValue({
         status,
         taskId: 't1',
         message:
@@ -400,7 +396,7 @@ describe('TrackingPage', () => {
   it('guards against invoking tracking.refresh twice while a refresh is in flight', async () => {
     window.location.hash = '#/tracking?stage=watch';
     let release: ((value: unknown) => void) | undefined;
-    invokeIpcMock.mockImplementation(
+    invokeBindingMock.mockImplementation(
       () =>
         new Promise((resolve) => {
           release = resolve;
@@ -416,7 +412,7 @@ describe('TrackingPage', () => {
       fireEvent.click(button);
       fireEvent.click(button);
       await waitFor(() => {
-        expect(invokeIpcMock).toHaveBeenCalledTimes(1);
+        expect(invokeBindingMock).toHaveBeenCalledTimes(1);
       });
       release?.({ status: 'started', taskId: 't1' });
       await waitFor(() => {
@@ -430,7 +426,7 @@ describe('TrackingPage', () => {
   it('shows a redacted failure with retry when the refresh call rejects', async () => {
     const user = userEvent.setup();
     window.location.hash = '#/tracking?stage=watch';
-    invokeIpcMock.mockRejectedValue(new Error('socket closed'));
+    invokeBindingMock.mockRejectedValue(new Error('socket closed'));
     try {
       render(
         <I18nProvider initialLocale="en">
@@ -449,7 +445,9 @@ describe('TrackingPage', () => {
 
   it('shows interrupted or missing refresh errors as retryable row hints', () => {
     window.location.hash = '#/tracking?stage=watch';
-    useIpcQueryMock.mockImplementation((channel: string) => {
+    useIpcQueryMock.mockImplementation((queryKey: unknown) => {
+      const key = queryKey as unknown[];
+      const channel = `${String(key[0])}.${String(key[1])}`;
       if (channel !== 'tracking.list') return queryResult(undefined);
       return queryResult({
         items: [
@@ -505,8 +503,8 @@ describe('TrackingPage', () => {
       window.location.hash = '#/tracking?stage=pursue';
       fireEvent(window, new HashChangeEvent('hashchange'));
       expect(useIpcQueryMock).toHaveBeenCalledWith(
-        'tracking.list',
-        { stage: 'pursue', limit: 50, offset: 0 },
+        ['tracking', 'list', { stage: 'pursue', limit: 50, offset: 0 }],
+        expect.any(Function),
         expect.anything(),
       );
     } finally {

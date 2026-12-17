@@ -1,4 +1,3 @@
-import { apiClient } from '../lib/api-client';
 import type {
   Supplier,
   SupplierQuote,
@@ -18,9 +17,10 @@ import { QuoteForm } from '../features/sourcing/quote-form';
 import { SupplierForm } from '../features/sourcing/supplier-form';
 import { SupplierList } from '../features/sourcing/supplier-list';
 import { SupplierQuoteTable } from '../features/sourcing/supplier-quote-table';
-import { useApiQuery } from '../hooks/use-api-query';
+import { useBindingQuery } from '../hooks/use-binding-query';
 import { useT } from '../i18n';
-import { isIpcClientError } from '../lib/ipc';
+import { SourcingService } from '../lib/bindings';
+import { isBindingError } from '../lib/errors';
 
 type SupplierFormMode = { kind: 'create' } | { kind: 'edit'; supplierId: string };
 type QuoteFormMode = { kind: 'create' } | { kind: 'edit'; quoteId: string };
@@ -58,10 +58,10 @@ function errorCode(error: Error | null | undefined): string | undefined {
 
 function toActionError(error: unknown, t: Translator, fallbackKey: string): ActionError {
   const rawMessage =
-    isIpcClientError(error) || error instanceof Error ? error.message : t(fallbackKey);
+    isBindingError(error) || error instanceof Error ? error.message : t(fallbackKey);
   const message = redactFailureReason(rawMessage) ?? t(fallbackKey);
 
-  if (isIpcClientError(error)) {
+  if (isBindingError(error)) {
     return { code: error.code, message };
   }
   const code = (error as { code?: unknown } | null | undefined)?.code;
@@ -84,10 +84,13 @@ function toActionError(error: unknown, t: Translator, fallbackKey: string): Acti
 export function SourcingPage() {
   const t = useT();
   const [selectedSupplierId, setSelectedSupplierId] = useState<string | undefined>(undefined);
-  const suppliersQuery = useApiQuery('sourcing.listSuppliers', { limit: 100 });
-  const quotesQuery = useApiQuery(
-    'sourcing.getQuotes',
-    selectedSupplierId === undefined ? {} : { supplierId: selectedSupplierId },
+  const suppliersInput = { limit: 100 };
+  const suppliersQuery = useBindingQuery(['sourcing', 'listSuppliers', suppliersInput], () =>
+    SourcingService.ListSuppliers(suppliersInput),
+  );
+  const quotesInput = selectedSupplierId === undefined ? {} : { supplierId: selectedSupplierId };
+  const quotesQuery = useBindingQuery(['sourcing', 'getQuotes', quotesInput], () =>
+    SourcingService.GetQuotes(quotesInput),
   );
 
   const [supplierFormMode, setSupplierFormMode] = useState<SupplierFormMode | undefined>(undefined);
@@ -98,8 +101,8 @@ export function SourcingPage() {
   const [notice, setNotice] = useState<Notice | undefined>(undefined);
   const [actionError, setActionError] = useState<ActionError | undefined>(undefined);
 
-  const suppliers = suppliersQuery.data ?? [];
-  const quotes = quotesQuery.data ?? [];
+  const suppliers = (suppliersQuery.data ?? []) as Supplier[];
+  const quotes = (quotesQuery.data ?? []) as SupplierQuote[];
   const error = suppliersQuery.error ?? quotesQuery.error;
   const unavailable = error !== null && error !== undefined;
   const code = errorCode(error);
@@ -143,7 +146,9 @@ export function SourcingPage() {
     setNotice(undefined);
     setActionError(undefined);
     try {
-      const saved = await apiClient.sourcing.saveSupplier(input);
+      const saved = await SourcingService.SaveSupplier(
+        input as Parameters<typeof SourcingService.SaveSupplier>[0],
+      );
       setSupplierFormMode(undefined);
       setNotice({ kind: 'supplierSaved', params: { name: saved.name } });
       await refetchSuppliers();
@@ -157,7 +162,7 @@ export function SourcingPage() {
     setNotice(undefined);
     setActionError(undefined);
     try {
-      await apiClient.sourcing.saveQuote(input);
+      await SourcingService.SaveQuote(input as Parameters<typeof SourcingService.SaveQuote>[0]);
       setQuoteFormMode(undefined);
       setNotice({ kind: 'quoteSaved', params: {} });
       await refetchQuotes();
@@ -172,7 +177,7 @@ export function SourcingPage() {
     setNotice(undefined);
     void (async () => {
       try {
-        const result = await apiClient.sourcing.deleteSupplier({ id: supplier.id });
+        const result = await SourcingService.DeleteSupplier({ id: supplier.id });
         if (selectedSupplierId === supplier.id) {
           setSelectedSupplierId(undefined);
         }
@@ -206,7 +211,7 @@ export function SourcingPage() {
     setNotice(undefined);
     void (async () => {
       try {
-        const result = await apiClient.sourcing.deleteQuote({ id: quote.id });
+        const result = await SourcingService.DeleteQuote({ id: quote.id });
         // Always refetch: the quote row must disappear whether the store
         // reported a delete or the quote was already gone.
         let gone = false;

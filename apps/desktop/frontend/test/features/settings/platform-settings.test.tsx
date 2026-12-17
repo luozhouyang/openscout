@@ -5,35 +5,22 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider, type Locale } from '../../../src/i18n';
 import { PlatformSettings } from '../../../src/features/settings/platform-settings';
 
-const { useIpcQueryMock, invokeIpcMock } = vi.hoisted(() => ({
+const { useIpcQueryMock, bindingInvokeMock } = vi.hoisted(() => ({
   useIpcQueryMock: vi.fn(),
-  invokeIpcMock: vi.fn(),
+  bindingInvokeMock: vi.fn(),
 }));
 
-vi.mock('../../../src/hooks/use-api-query', () => ({
-  useApiQuery: (...args: unknown[]) => useIpcQueryMock(...args),
+vi.mock('../../../src/hooks/use-binding-query', () => ({
+  useBindingQuery: (...args: unknown[]) => useIpcQueryMock(...args),
 }));
 
-vi.mock('../../../src/lib/ipc', () => ({
-  invokeIpc: (...args: unknown[]) => invokeIpcMock(...args),
-  isIpcClientError: (value: unknown) =>
+vi.mock('../../../src/lib/errors', () => ({
+  isBindingError: (value: unknown) =>
     typeof value === 'object' && value !== null && 'code' in value,
 }));
-vi.mock('../../../src/lib/api-client', async () => {
-  const ipc = await import('../../../src/lib/ipc');
-  const invoke = (ipc as { invokeIpc?: (channel: string, ...args: unknown[]) => unknown })
-    .invokeIpc;
-  const createProxy = (path: string[] = []): unknown =>
-    new Proxy(() => undefined, {
-      get(_target, property) {
-        if (typeof property !== 'string' || property === 'then') return undefined;
-        return createProxy([...path, property]);
-      },
-      apply(_target, _thisArg, args: unknown[]) {
-        return invoke?.(path.join('.'), ...args);
-      },
-    });
-  return { apiClient: createProxy() };
+vi.mock('../../../src/lib/bindings', async () => {
+  const { createBindingsMock } = await import('../../../src/test-support/bindings-mock');
+  return createBindingsMock((path: string, ...args: unknown[]) => bindingInvokeMock(path, ...args));
 });
 
 const PLATFORMS = [
@@ -73,7 +60,7 @@ function renderSettings(locale: Locale = 'zh-CN') {
 
 beforeEach(() => {
   useIpcQueryMock.mockReset();
-  invokeIpcMock.mockReset();
+  bindingInvokeMock.mockReset();
   window.localStorage.clear();
 });
 
@@ -83,7 +70,7 @@ describe('PlatformSettings', () => {
 
     const { container } = renderSettings();
 
-    expect(useIpcQueryMock).toHaveBeenCalledWith('platforms.list');
+    expect(useIpcQueryMock).toHaveBeenCalledWith(['platforms', 'list'], expect.any(Function));
     const status = screen.getByRole('region', { name: '平台状态' });
     expect(within(status).getByText('Etsy')).toBeInTheDocument();
     expect(within(status).getByText('Temu')).toBeInTheDocument();
@@ -145,13 +132,13 @@ describe('PlatformSettings', () => {
 
   it('enables a platform through IPC and refetches the catalogue', async () => {
     const { refetch } = mockPlatforms(PLATFORMS);
-    invokeIpcMock.mockResolvedValue({ ...PLATFORMS[1], enabled: true });
+    bindingInvokeMock.mockResolvedValue({ ...PLATFORMS[1], enabled: true });
 
     renderSettings();
     await userEvent.click(screen.getByRole('button', { name: '启用 Temu' }));
 
     await waitFor(() =>
-      expect(invokeIpcMock).toHaveBeenCalledWith('platforms.setEnabled', {
+      expect(bindingInvokeMock).toHaveBeenCalledWith('PlatformsService.SetPlatformEnabled', {
         id: 'temu',
         enabled: true,
       }),
@@ -161,13 +148,13 @@ describe('PlatformSettings', () => {
 
   it('disables an enabled platform through IPC', async () => {
     mockPlatforms(PLATFORMS);
-    invokeIpcMock.mockResolvedValue({ ...PLATFORMS[0], enabled: false });
+    bindingInvokeMock.mockResolvedValue({ ...PLATFORMS[0], enabled: false });
 
     renderSettings();
     await userEvent.click(screen.getByRole('button', { name: '停用 Etsy' }));
 
     await waitFor(() =>
-      expect(invokeIpcMock).toHaveBeenCalledWith('platforms.setEnabled', {
+      expect(bindingInvokeMock).toHaveBeenCalledWith('PlatformsService.SetPlatformEnabled', {
         id: 'etsy',
         enabled: false,
       }),
@@ -176,7 +163,7 @@ describe('PlatformSettings', () => {
 
   it('renames a platform through IPC and refetches the catalogue', async () => {
     const { refetch } = mockPlatforms(PLATFORMS);
-    invokeIpcMock.mockResolvedValue({ ...PLATFORMS[0], displayName: 'Etsy US' });
+    bindingInvokeMock.mockResolvedValue({ ...PLATFORMS[0], displayName: 'Etsy US' });
 
     renderSettings();
     await userEvent.click(screen.getByRole('button', { name: '编辑 Etsy 的显示名称' }));
@@ -186,7 +173,7 @@ describe('PlatformSettings', () => {
     await userEvent.click(screen.getByRole('button', { name: '保存' }));
 
     await waitFor(() =>
-      expect(invokeIpcMock).toHaveBeenCalledWith('platforms.update', {
+      expect(bindingInvokeMock).toHaveBeenCalledWith('PlatformsService.UpdatePlatform', {
         id: 'etsy',
         displayName: 'Etsy US',
       }),
@@ -208,13 +195,13 @@ describe('PlatformSettings', () => {
     await userEvent.click(screen.getByRole('button', { name: '保存' }));
 
     expect(screen.getByText('显示名称不能为空。')).toBeInTheDocument();
-    expect(invokeIpcMock).not.toHaveBeenCalled();
+    expect(bindingInvokeMock).not.toHaveBeenCalled();
     expect(screen.getByRole('textbox', { name: '显示名称' })).toBeInTheDocument();
   });
 
   it('keeps the rename form open and surfaces a failed update', async () => {
     mockPlatforms(PLATFORMS);
-    invokeIpcMock.mockRejectedValue({
+    bindingInvokeMock.mockRejectedValue({
       code: 'DATABASE_ERROR',
       message: 'Unable to rename the platform',
     });
@@ -263,7 +250,7 @@ describe('PlatformSettings', () => {
 
   it('surfaces a toggle failure instead of claiming the platform changed', async () => {
     mockPlatforms(PLATFORMS);
-    invokeIpcMock.mockRejectedValue({
+    bindingInvokeMock.mockRejectedValue({
       code: 'DATABASE_ERROR',
       message: 'Unable to update the platform',
     });
@@ -279,8 +266,8 @@ describe('PlatformSettings', () => {
     const { refetch } = mockPlatforms(PLATFORMS);
     const etsy = deferred<unknown>();
     const temu = deferred<unknown>();
-    invokeIpcMock.mockImplementation((channel: string, payload: { id: string }) => {
-      expect(channel).toBe('platforms.setEnabled');
+    bindingInvokeMock.mockImplementation((path: string, payload: { id: string }) => {
+      expect(path).toBe('PlatformsService.SetPlatformEnabled');
       return payload.id === 'etsy' ? etsy.promise : temu.promise;
     });
 
@@ -294,11 +281,11 @@ describe('PlatformSettings', () => {
     expect(pendingButtons).toHaveLength(2);
     expect(pendingButtons.every((button) => (button as HTMLButtonElement).disabled)).toBe(true);
 
-    expect(invokeIpcMock).toHaveBeenCalledWith('platforms.setEnabled', {
+    expect(bindingInvokeMock).toHaveBeenCalledWith('PlatformsService.SetPlatformEnabled', {
       id: 'etsy',
       enabled: false,
     });
-    expect(invokeIpcMock).toHaveBeenCalledWith('platforms.setEnabled', {
+    expect(bindingInvokeMock).toHaveBeenCalledWith('PlatformsService.SetPlatformEnabled', {
       id: 'temu',
       enabled: true,
     });
@@ -326,7 +313,7 @@ describe('PlatformSettings', () => {
 
   it('clears a previous action error when a new toggle starts', async () => {
     mockPlatforms(PLATFORMS);
-    invokeIpcMock.mockRejectedValueOnce({
+    bindingInvokeMock.mockRejectedValueOnce({
       code: 'DATABASE_ERROR',
       message: 'Unable to update the platform',
     });
@@ -336,7 +323,7 @@ describe('PlatformSettings', () => {
     expect(await screen.findByText('DATABASE_ERROR')).toBeInTheDocument();
 
     const second = deferred<unknown>();
-    invokeIpcMock.mockImplementationOnce(() => second.promise);
+    bindingInvokeMock.mockImplementationOnce(() => second.promise);
 
     await userEvent.click(screen.getByRole('button', { name: '停用 Etsy' }));
 

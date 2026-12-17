@@ -1,4 +1,4 @@
-import { apiClient } from '../../lib/api-client';
+import { ResearchService } from '../../lib/bindings';
 import type { PlatformListing } from '@openscout/contracts';
 import { Alert, AlertDescription, AlertTitle } from '@openscout/ui/components/alert';
 import { Button } from '@openscout/ui/components/button';
@@ -15,7 +15,7 @@ import { useEffect, useId, useState } from 'react';
 import { LoadingState } from '../../components/loading-state';
 import { SelectField } from '../../components/select-field';
 import { redactFailureReason } from '../../components/task-diagnostics';
-import { useIpcEvent } from '../../hooks/use-ipc-event';
+import { useWailsEvent } from '../../hooks/use-wails-event';
 import { useT } from '../../i18n';
 
 export interface ReviewCollectCardProps {
@@ -65,8 +65,8 @@ export function ReviewCollectCard({
 
   // A task may finish while the user stays on the panel/drawer. Settle the
   // button only for this card's task, then let the caller refetch its data.
-  useIpcEvent('research.task.updated', (task) => {
-    if (task.input.mode !== 'reviews' || task.id !== taskId) {
+  useWailsEvent('research.task.updated', (task) => {
+    if (task.input?.mode !== 'reviews' || task.id !== taskId) {
       return;
     }
     if (task.status === 'failed' || task.status === 'cancelled') {
@@ -91,7 +91,7 @@ export function ReviewCollectCard({
     setTaskId(undefined);
     void (async () => {
       try {
-        const task = await apiClient.research.collectReviews({
+        const task = await ResearchService.CollectReviews({
           productId,
           listingId: selectedListingId,
         });

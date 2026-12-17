@@ -12,28 +12,13 @@ const { invokeIpcMock, useIpcQueryMock } = vi.hoisted(() => ({
   invokeIpcMock: vi.fn(),
   useIpcQueryMock: vi.fn(),
 }));
-vi.mock('../../../src/lib/ipc', () => ({
-  invokeIpc: (...args: unknown[]) => invokeIpcMock(...args),
-}));
-vi.mock('../../../src/lib/api-client', async () => {
-  const ipc = await import('../../../src/lib/ipc');
-  const invoke = (ipc as { invokeIpc?: (channel: string, ...args: unknown[]) => unknown })
-    .invokeIpc;
-  const createProxy = (path: string[] = []): unknown =>
-    new Proxy(() => undefined, {
-      get(_target, property) {
-        if (typeof property !== 'string' || property === 'then') return undefined;
-        return createProxy([...path, property]);
-      },
-      apply(_target, _thisArg, args: unknown[]) {
-        return invoke?.(path.join('.'), ...args);
-      },
-    });
-  return { apiClient: createProxy() };
+vi.mock('../../../src/lib/bindings', async () => {
+  const { createBindingsMock } = await import('../../../src/test-support/bindings-mock');
+  return createBindingsMock((path: string, ...args: unknown[]) => invokeIpcMock(path, ...args));
 });
 
-vi.mock('../../../src/hooks/use-api-query', () => ({
-  useApiQuery: (...args: unknown[]) => useIpcQueryMock(...args),
+vi.mock('../../../src/hooks/use-binding-query', () => ({
+  useBindingQuery: (...args: unknown[]) => useIpcQueryMock(...args),
 }));
 
 const CONFIRMED: ProductKeywordLink = {
@@ -57,11 +42,12 @@ const PROPOSED: ProductKeywordLink = {
 const SUGGESTION = { id: 'sug-1', label: 'canvas bag', confidence: 0.55 };
 
 function mockSuggestions(data: unknown = [SUGGESTION], refetch = vi.fn()) {
-  useIpcQueryMock.mockImplementation((channel: string) =>
-    channel === 'products.suggestKeywords'
+  useIpcQueryMock.mockImplementation((queryKey: readonly unknown[]) => {
+    const channel = [queryKey[0], queryKey[1]].join('.');
+    return channel === 'products.suggestKeywords'
       ? { data, isLoading: false, error: null, refetch }
-      : { data: undefined, isLoading: false, error: null, refetch: vi.fn() },
-  );
+      : { data: undefined, isLoading: false, error: null, refetch: vi.fn() };
+  });
 }
 
 function renderCard(props: Partial<ComponentProps<typeof KeywordLinksCard>> = {}) {
@@ -113,7 +99,7 @@ describe('KeywordLinksCard', () => {
 
     await user.click(screen.getByRole('button', { name: 'Remove keyword linen tote' }));
 
-    expect(invokeIpcMock).toHaveBeenCalledWith('products.updateKeywords', {
+    expect(invokeIpcMock).toHaveBeenCalledWith('ProductsService.UpdateProductKeywords', {
       productId: 'p1',
       remove: ['kw-1'],
     });
@@ -125,7 +111,7 @@ describe('KeywordLinksCard', () => {
 
     await user.click(screen.getByRole('button', { name: 'Confirm keyword tote bag' }));
 
-    expect(invokeIpcMock).toHaveBeenCalledWith('products.updateKeywords', {
+    expect(invokeIpcMock).toHaveBeenCalledWith('ProductsService.UpdateProductKeywords', {
       productId: 'p1',
       confirm: ['kw-2'],
     });
@@ -139,7 +125,7 @@ describe('KeywordLinksCard', () => {
     await chooseOption(user, screen.getByLabelText('Market'), 'DE');
     await user.click(screen.getByRole('button', { name: 'Add keyword' }));
 
-    expect(invokeIpcMock).toHaveBeenCalledWith('products.updateKeywords', {
+    expect(invokeIpcMock).toHaveBeenCalledWith('ProductsService.UpdateProductKeywords', {
       productId: 'p1',
       add: [{ term: 'canvas tote', marketId: 'DE' }],
     });
@@ -155,7 +141,7 @@ describe('KeywordLinksCard', () => {
 
     await user.click(screen.getByRole('button', { name: 'Add suggested keyword canvas bag' }));
 
-    expect(invokeIpcMock).toHaveBeenCalledWith('products.updateKeywords', {
+    expect(invokeIpcMock).toHaveBeenCalledWith('ProductsService.UpdateProductKeywords', {
       productId: 'p1',
       add: [{ keywordId: 'sug-1' }],
     });

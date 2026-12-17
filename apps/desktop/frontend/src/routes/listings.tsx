@@ -1,4 +1,3 @@
-import { apiClient } from '../lib/api-client';
 import type {
   ListingSellerSummary,
   ListingsListInput,
@@ -33,8 +32,9 @@ import { PageHeader } from '../components/page-header';
 import { PageShell } from '../components/page-shell';
 import { EntityDrawer, type EntityDrawerTarget } from '../features/products/entity-drawer';
 import { sellerDisplayName } from '../features/products/seller-display';
-import { useApiQuery } from '../hooks/use-api-query';
+import { useBindingQuery } from '../hooks/use-binding-query';
 import { useT } from '../i18n';
+import { ListingsService, PlatformsService } from '../lib/bindings';
 
 /** First page size; the header states how many of the total are shown. */
 const PAGE_SIZE = 100;
@@ -115,14 +115,18 @@ export function ListingsPage() {
   const [query, setQuery] = useState<string | undefined>(undefined);
   const [drawerTarget, setDrawerTarget] = useState<EntityDrawerTarget | null>(null);
 
-  const platformsQuery = useApiQuery('platforms.list');
+  const platformsQuery = useBindingQuery(['platforms', 'list'], () =>
+    PlatformsService.ListPlatforms(),
+  );
   const filters: ListingsListInput = {
     limit: PAGE_SIZE,
     ...(platform === ALL_PLATFORMS ? {} : { platform }),
     ...(query === undefined ? {} : { query }),
   };
-  const listQuery = useApiQuery('listings.list', filters);
-  const result: ListingsListResult | undefined = listQuery.data;
+  const listQuery = useBindingQuery(['listings', 'list', filters], () =>
+    ListingsService.List(filters as Parameters<typeof ListingsService.List>[0]),
+  );
+  const result = listQuery.data as ListingsListResult | undefined;
   const items = result?.items ?? [];
   const total = result?.total ?? 0;
 

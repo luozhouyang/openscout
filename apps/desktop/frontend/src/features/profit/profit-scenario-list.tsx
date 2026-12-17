@@ -1,4 +1,3 @@
-import { apiClient } from '../../lib/api-client';
 import type { ProfitScenario } from '@openscout/contracts';
 import { Alert, AlertDescription, AlertTitle } from '@openscout/ui/components/alert';
 import { Button } from '@openscout/ui/components/button';
@@ -16,8 +15,9 @@ import { useState } from 'react';
 import { EmptyState } from '../../components/empty-state';
 import { LoadingState } from '../../components/loading-state';
 import { redactFailureReason } from '../../components/task-diagnostics';
-import { useApiQuery } from '../../hooks/use-api-query';
+import { useBindingQuery } from '../../hooks/use-binding-query';
 import { useT } from '../../i18n';
+import { ProfitService } from '../../lib/bindings';
 
 import { describeActionError, type ActionError } from './profit-errors';
 import { formatMoney, formatPercent } from './profit-simulation-table';
@@ -47,9 +47,11 @@ function isRowGone<T extends { id: string }>(result: unknown, id: string): boole
  */
 export function ProfitScenarioList({ onLoad }: ProfitScenarioListProps) {
   const t = useT();
-  const { data, error, isLoading, refetch } = useApiQuery('profit.listScenarios', {
-    limit: 50,
-  });
+  const listInput = { limit: 50 };
+  const { data, error, isLoading, refetch } = useBindingQuery(
+    ['profit', 'listScenarios', listInput],
+    () => ProfitService.ListScenarios(listInput),
+  );
   const [pendingDeleteId, setPendingDeleteId] = useState<string | undefined>(undefined);
   const [deletingId, setDeletingId] = useState<string | undefined>(undefined);
   const [deleteError, setDeleteError] = useState<ActionError | undefined>(undefined);
@@ -69,7 +71,7 @@ export function ProfitScenarioList({ onLoad }: ProfitScenarioListProps) {
     setDeleteResult(undefined);
     void (async () => {
       try {
-        const result = await apiClient.profit.deleteScenario({ id: scenario.id });
+        const result = await ProfitService.DeleteScenario({ id: scenario.id });
         setPendingDeleteId(undefined);
         // Always refetch: the row must disappear whether the store reported a
         // delete or the scenario was already gone.

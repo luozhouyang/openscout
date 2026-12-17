@@ -1,4 +1,4 @@
-import { apiClient } from '../lib/api-client';
+import { PlatformsService, ProductsService } from '../lib/bindings';
 import type {
   Platform,
   ProductDecision,
@@ -42,7 +42,7 @@ import {
 import { DeleteProductsDialog } from '../features/products/delete-products-dialog';
 import { ProductTable } from '../features/products/product-table';
 import { EntityDrawer, type EntityDrawerTarget } from '../features/products/entity-drawer';
-import { useApiQuery } from '../hooks/use-api-query';
+import { useBindingQuery } from '../hooks/use-binding-query';
 import { useT } from '../i18n';
 
 /** Rows per page for the product workspace. */
@@ -220,11 +220,15 @@ export function ProductsPage() {
     setSelectedIds(new Set());
   }, [view, platformId, keywordId, query, sort, pageIndex]);
 
-  const platformsQuery = useApiQuery('platforms.list');
+  const platformsQuery = useBindingQuery(['platforms', 'list'], () =>
+    PlatformsService.ListPlatforms(),
+  );
   const platforms: readonly Platform[] = Array.isArray(platformsQuery.data)
     ? platformsQuery.data
     : [];
-  const keywordFacetsQuery = useApiQuery('products.listKeywordFacets');
+  const keywordFacetsQuery = useBindingQuery(['products', 'listKeywordFacets'], () =>
+    ProductsService.ListProductKeywordFacets(),
+  );
   const keywordFacets = Array.isArray(keywordFacetsQuery.data) ? keywordFacetsQuery.data : [];
 
   const listInput: ProductListInput & { includeArchived?: boolean } = {
@@ -236,21 +240,30 @@ export function ProductsPage() {
     ...(query === undefined ? {} : { query }),
     ...viewFilters(view),
   };
-  const listQuery = useApiQuery('products.list', listInput, {
-    enabled: view !== 'pendingMerges',
-  });
-  const matchQueue = useApiQuery(
-    'products.listMatches',
-    { limit: MATCH_QUEUE_LIMIT },
+  const listQuery = useBindingQuery(
+    ['products', 'list', listInput],
+    () =>
+      ProductsService.ListProducts(listInput as Parameters<typeof ProductsService.ListProducts>[0]),
+    {
+      enabled: view !== 'pendingMerges',
+    },
+  );
+  const matchQueueInput = { limit: MATCH_QUEUE_LIMIT };
+  const matchQueue = useBindingQuery(
+    ['products', 'listMatches', matchQueueInput],
+    () => ProductsService.ListProductMatches(matchQueueInput),
     {
       enabled: view === 'pendingMerges',
     },
   );
-  const badgeQuery = useApiQuery('products.listMatches', { limit: 1 });
+  const badgeInput = { limit: 1 };
+  const badgeQuery = useBindingQuery(['products', 'listMatches', badgeInput], () =>
+    ProductsService.ListProductMatches(badgeInput),
+  );
 
   // Archived rows are read-only, so batch writes are disabled in that view.
   const archivedView = view === 'archived';
-  const items = listQuery.data?.items ?? [];
+  const items = (listQuery.data?.items ?? []) as unknown as ProductSummary[];
   const total = listQuery.data?.total ?? 0;
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const rangeStart = total === 0 ? 0 : pageIndex * PAGE_SIZE + 1;
@@ -332,7 +345,9 @@ export function ProductsPage() {
     setTrackingFeedback(undefined);
     const ok = await runBatchAction(
       () =>
-        Promise.all(selectedRows.map((row) => apiClient.products.update({ id: row.id, decision }))),
+        Promise.all(
+          selectedRows.map((row) => ProductsService.UpdateProduct({ id: row.id, decision })),
+        ),
       'products.actions.error.decision',
     );
     if (ok && (decision === 'watch' || decision === 'pursue')) {
@@ -342,7 +357,7 @@ export function ProductsPage() {
 
   const archiveSelected = async (): Promise<void> => {
     await runBatchAction(
-      () => Promise.all(selectedRows.map((row) => apiClient.products.archive({ id: row.id }))),
+      () => Promise.all(selectedRows.map((row) => ProductsService.ArchiveProduct({ id: row.id }))),
       'products.actions.error.archive',
     );
   };
@@ -363,7 +378,7 @@ export function ProductsPage() {
     setActionError(null);
     setDeleting(true);
     try {
-      await Promise.all(targets.map((row) => apiClient.products.delete({ id: row.id })));
+      await Promise.all(targets.map((row) => ProductsService.DeleteProduct({ id: row.id })));
       setSelectedIds(new Set());
       setTrackingFeedback(undefined);
     } catch (caught) {
@@ -380,7 +395,7 @@ export function ProductsPage() {
   };
 
   const resolveMatch = async (input: MergeResolveInput): Promise<unknown> => {
-    const result = await apiClient.products.resolveMatch(input);
+    const result = await ProductsService.ResolveProductMatch(input);
     refetchAll();
     return result;
   };
@@ -389,7 +404,7 @@ export function ProductsPage() {
     const sourceIds = (mergeSelection ?? [])
       .map((product) => product.id)
       .filter((id) => id !== target.id);
-    const result = await apiClient.products.merge({ targetId: target.id, sourceIds });
+    const result = await ProductsService.MergeProducts({ targetId: target.id, sourceIds });
     setMergeSelection(null);
     setSelectedIds(new Set());
     refetchAll();
@@ -415,12 +430,12 @@ export function ProductsPage() {
       let offset = 0;
       let resultTotal = Number.POSITIVE_INFINITY;
       while (offset < resultTotal) {
-        const page = await apiClient.products.list({
+        const page = await ProductsService.ListProducts({
           ...listInput,
           limit: 100,
           offset,
-        });
-        exported.push(...page.items);
+        } as Parameters<typeof ProductsService.ListProducts>[0]);
+        exported.push(...(page.items as unknown as ProductSummary[]));
         resultTotal = page.total;
         if (page.items.length === 0) {
           break;
@@ -580,7 +595,7 @@ export function ProductsPage() {
             </Button>
           </div>
           <MergeReview
-            groups={matchQueue.data?.groups ?? []}
+            groups={(matchQueue.data?.groups ?? []) as unknown as MergeReviewGroup[]}
             onResolve={resolveMatch}
             labels={mergeLabels}
             platforms={platforms}

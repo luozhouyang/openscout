@@ -1,4 +1,3 @@
-import { apiClient } from '../../lib/api-client';
 import { Alert, AlertDescription, AlertTitle } from '@openscout/ui/components/alert';
 import { Badge } from '@openscout/ui/components/badge';
 import { Button } from '@openscout/ui/components/button';
@@ -19,9 +18,10 @@ import { EmptyState } from '../../components/empty-state';
 import { PageHeader } from '../../components/page-header';
 import { PageShell } from '../../components/page-shell';
 import { DataSourceForm, summarizeConfig } from '../../features/settings/data-source-settings';
-import { useApiQuery } from '../../hooks/use-api-query';
+import { useBindingQuery } from '../../hooks/use-binding-query';
 import { useT } from '../../i18n';
-import { isIpcClientError } from '../../lib/ipc';
+import { DataSourcesService } from '../../lib/bindings';
+import { isBindingError } from '../../lib/errors';
 
 type FormMode = { kind: 'create' } | { kind: 'edit'; sourceId: string };
 
@@ -38,7 +38,7 @@ function isRowGone<T extends { id: string }>(result: unknown, id: string): boole
 }
 
 function describeError(error: unknown, fallback: string): string {
-  if (isIpcClientError(error)) {
+  if (isBindingError(error)) {
     return error.message === '' ? error.code : error.message;
   }
   if (error instanceof Error && error.message !== '') {
@@ -152,7 +152,9 @@ function DataSourceCard({
 
 export function DataSourcesSettingsPage() {
   const t = useT();
-  const { data, error, isLoading, refetch } = useApiQuery('dataSources.list');
+  const { data, error, isLoading, refetch } = useBindingQuery(['dataSources', 'list'], () =>
+    DataSourcesService.ListDataSources(),
+  );
   const [formMode, setFormMode] = useState<FormMode | undefined>(undefined);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<Notice | undefined>(undefined);
@@ -174,7 +176,9 @@ export function DataSourcesSettingsPage() {
     setSaving(true);
     setNotice(undefined);
     try {
-      const saved = await apiClient.dataSources.save(input);
+      const saved = await DataSourcesService.SaveDataSource(
+        input as Parameters<typeof DataSourcesService.SaveDataSource>[0],
+      );
       setFormMode(undefined);
       setNotice({ kind: 'saved', name: saved.name });
       try {
@@ -191,7 +195,7 @@ export function DataSourcesSettingsPage() {
     setDeletingId(source.id);
     setNotice(undefined);
     try {
-      const result = await apiClient.dataSources.delete({ id: source.id });
+      const result = await DataSourcesService.DeleteDataSource({ id: source.id });
       setConfirmDeleteId(undefined);
       // Always refetch: the row must disappear whether the store reported a
       // delete or the source was already gone.

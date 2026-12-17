@@ -1,4 +1,4 @@
-import { apiClient } from '../../lib/api-client';
+import { TrendsService } from '../../lib/bindings';
 import type { TrendImportRequest, TrendImportResult, TrendSourceType } from '@openscout/contracts';
 import { Alert, AlertDescription } from '@openscout/ui/components/alert';
 import { Button } from '@openscout/ui/components/button';
@@ -87,7 +87,9 @@ export function TrendImportPanel({ onImported }: { onImported?: (() => void) | u
               source: { id: sourceId.trim(), type: sourceType },
             }
           : buildPresetRequest(content);
-      const response = await apiClient.trends.import(request);
+      const response = (await TrendsService.Import(
+        request as unknown as Parameters<typeof TrendsService.Import>[0],
+      )) as unknown as TrendImportResult;
       setResult(response);
       if (response.status !== 'failed') onImported?.();
     } catch (caught) {

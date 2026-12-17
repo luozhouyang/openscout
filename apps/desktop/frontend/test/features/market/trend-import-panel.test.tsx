@@ -9,24 +9,9 @@ import { TrendImportPanel } from '../../../src/features/market/trend-import-pane
 
 const { invokeIpcMock } = vi.hoisted(() => ({ invokeIpcMock: vi.fn() }));
 
-vi.mock('../../../src/lib/ipc', () => ({
-  invokeIpc: (...args: unknown[]) => invokeIpcMock(...args),
-}));
-vi.mock('../../../src/lib/api-client', async () => {
-  const ipc = await import('../../../src/lib/ipc');
-  const invoke = (ipc as { invokeIpc?: (channel: string, ...args: unknown[]) => unknown })
-    .invokeIpc;
-  const createProxy = (path: string[] = []): unknown =>
-    new Proxy(() => undefined, {
-      get(_target, property) {
-        if (typeof property !== 'string' || property === 'then') return undefined;
-        return createProxy([...path, property]);
-      },
-      apply(_target, _thisArg, args: unknown[]) {
-        return invoke?.(path.join('.'), ...args);
-      },
-    });
-  return { apiClient: createProxy() };
+vi.mock('../../../src/lib/bindings', async () => {
+  const { createBindingsMock } = await import('../../../src/test-support/bindings-mock');
+  return createBindingsMock((path: string, ...args: unknown[]) => invokeIpcMock(path, ...args));
 });
 
 const JSON_CONTENT = JSON.stringify({ version: 1, series: [] });
@@ -67,7 +52,7 @@ describe('TrendImportPanel', () => {
     await userEvent.click(button);
 
     await waitFor(() =>
-      expect(invokeIpcMock).toHaveBeenCalledWith('trends.import', {
+      expect(invokeIpcMock).toHaveBeenCalledWith('TrendsService.Import', {
         format: 'json',
         content: JSON_CONTENT,
         source: { id: 'manual', type: 'user_provided' },
@@ -181,7 +166,7 @@ describe('TrendImportPanel', () => {
     await userEvent.click(button);
 
     await waitFor(() =>
-      expect(invokeIpcMock).toHaveBeenCalledWith('trends.import', {
+      expect(invokeIpcMock).toHaveBeenCalledWith('TrendsService.Import', {
         format: 'csv',
         content: [
           'kind,keyword,market,observedAt,periodStart,periodEnd,searchVolume,trendIndex,value',
@@ -238,7 +223,7 @@ describe('TrendImportPanel', () => {
     await userEvent.click(button);
 
     await waitFor(() =>
-      expect(invokeIpcMock).toHaveBeenCalledWith('trends.import', {
+      expect(invokeIpcMock).toHaveBeenCalledWith('TrendsService.Import', {
         format: 'csv',
         content: [
           'kind,keyword,market,observedAt,periodStart,periodEnd,searchVolume,trendIndex,value',

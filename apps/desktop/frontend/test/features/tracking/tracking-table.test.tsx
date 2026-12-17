@@ -7,26 +7,10 @@ import { I18nProvider } from '../../../src/i18n';
 import { chooseOption } from '../../../src/test-support/select';
 import { TrackingTable } from '../../../src/features/tracking/tracking-table';
 
-const { invokeIpcMock } = vi.hoisted(() => ({ invokeIpcMock: vi.fn() }));
-vi.mock('../../../src/lib/ipc', () => ({
-  invokeIpc: (...args: unknown[]) => invokeIpcMock(...args),
-  subscribeIpcEvent: vi.fn(() => () => {}),
-}));
-vi.mock('../../../src/lib/api-client', async () => {
-  const ipc = await import('../../../src/lib/ipc');
-  const invoke = (ipc as { invokeIpc?: (channel: string, ...args: unknown[]) => unknown })
-    .invokeIpc;
-  const createProxy = (path: string[] = []): unknown =>
-    new Proxy(() => undefined, {
-      get(_target, property) {
-        if (typeof property !== 'string' || property === 'then') return undefined;
-        return createProxy([...path, property]);
-      },
-      apply(_target, _thisArg, args: unknown[]) {
-        return invoke?.(path.join('.'), ...args);
-      },
-    });
-  return { apiClient: createProxy() };
+const { invokeBindingMock } = vi.hoisted(() => ({ invokeBindingMock: vi.fn() }));
+vi.mock('../../../src/lib/bindings', async () => {
+  const { createBindingsMock } = await import('../../../src/test-support/bindings-mock');
+  return createBindingsMock((path: string, ...args: unknown[]) => invokeBindingMock(path, ...args));
 });
 
 const baseItem = (overrides: Record<string, unknown> = {}): TrackedProduct =>
@@ -75,8 +59,8 @@ function renderTable(overrides: Partial<Parameters<typeof TrackingTable>[0]> = {
 }
 
 beforeEach(() => {
-  invokeIpcMock.mockReset();
-  invokeIpcMock.mockResolvedValue({});
+  invokeBindingMock.mockReset();
+  invokeBindingMock.mockResolvedValue({});
 });
 
 describe('TrackingTable', () => {
@@ -158,7 +142,7 @@ describe('TrackingTable', () => {
     const props = renderTable();
     await user.click(screen.getByRole('button', { name: 'Advance' }));
     await waitFor(() => {
-      expect(invokeIpcMock).toHaveBeenCalledWith('products.update', {
+      expect(invokeBindingMock).toHaveBeenCalledWith('ProductsService.UpdateProduct', {
         id: 'p1',
         decision: 'pursue',
       });
@@ -178,7 +162,7 @@ describe('TrackingTable', () => {
     });
     await user.click(screen.getByRole('button', { name: 'Remove from tracking' }));
     await waitFor(() => {
-      expect(invokeIpcMock).toHaveBeenCalledWith('products.update', {
+      expect(invokeBindingMock).toHaveBeenCalledWith('ProductsService.UpdateProduct', {
         id: 'p1',
         decision: 'undecided',
       });
@@ -191,14 +175,14 @@ describe('TrackingTable', () => {
 
   it('shows a redacted error with retry when a write fails', async () => {
     const user = userEvent.setup();
-    invokeIpcMock.mockRejectedValueOnce(new Error('disk full'));
+    invokeBindingMock.mockRejectedValueOnce(new Error('disk full'));
     renderTable();
     await user.click(screen.getByRole('button', { name: 'Advance' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Action failed: disk full');
-    invokeIpcMock.mockResolvedValueOnce({});
+    invokeBindingMock.mockResolvedValueOnce({});
     await user.click(screen.getByRole('button', { name: 'Retry' }));
     await waitFor(() => {
-      expect(invokeIpcMock).toHaveBeenCalledTimes(2);
+      expect(invokeBindingMock).toHaveBeenCalledTimes(2);
     });
   });
 
@@ -314,13 +298,13 @@ describe('TrackingTable', () => {
       screen.getByText(/It opens browser tabs, and does not refresh after the app closes/),
     ).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(invokeIpcMock).not.toHaveBeenCalled();
+    expect(invokeBindingMock).not.toHaveBeenCalled();
     expect(props.onChanged).not.toHaveBeenCalled();
 
     await chooseOption(user, screen.getByRole('combobox', { name: 'Refresh cadence' }), 'Daily');
     await user.click(screen.getByRole('button', { name: 'Confirm' }));
     await waitFor(() => {
-      expect(invokeIpcMock).toHaveBeenCalledWith('tracking.updateSettings', {
+      expect(invokeBindingMock).toHaveBeenCalledWith('TrackingService.UpdateSettings', {
         productId: 'p1',
         cadence: 'daily',
       });
@@ -336,7 +320,7 @@ describe('TrackingTable', () => {
     await chooseOption(user, screen.getByRole('combobox', { name: 'Refresh cadence' }), 'Manual');
     expect(screen.queryByRole('button', { name: 'Confirm' })).not.toBeInTheDocument();
     await waitFor(() => {
-      expect(invokeIpcMock).toHaveBeenCalledWith('tracking.updateSettings', {
+      expect(invokeBindingMock).toHaveBeenCalledWith('TrackingService.UpdateSettings', {
         productId: 'p1',
         cadence: 'manual',
       });
@@ -346,7 +330,7 @@ describe('TrackingTable', () => {
 
   it('shows a redacted error when updating cadence fails', async () => {
     const user = userEvent.setup();
-    invokeIpcMock.mockRejectedValueOnce(new Error('write failed'));
+    invokeBindingMock.mockRejectedValueOnce(new Error('write failed'));
     renderTable();
     await chooseOption(user, screen.getByRole('combobox', { name: 'Refresh cadence' }), 'Weekly');
     await user.click(screen.getByRole('button', { name: 'Confirm' }));

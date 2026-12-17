@@ -1,10 +1,10 @@
-import { apiClient } from '../../../lib/api-client';
-import type { ListingSellerSummary } from '@openscout/contracts';
+import type { ListingSellerSummary, SellerDetail } from '@openscout/contracts';
 import { Store } from 'lucide-react';
 import { useState } from 'react';
 
 import { EmptyState } from '../../../components/empty-state';
-import { useApiQuery } from '../../../hooks/use-api-query';
+import { useBindingQuery } from '../../../hooks/use-binding-query';
+import { SellersService } from '../../../lib/bindings';
 import { useT } from '../../../i18n';
 import { MISSING_VALUE } from '../format';
 import { sellerDisplayName } from '../seller-display';
@@ -99,7 +99,9 @@ function displayCount(declared: number | undefined, local: number | undefined): 
 
 export function SellerDetailDrawer({ sellerId }: { sellerId: string }) {
   const t = useT();
-  const query = useApiQuery('sellers.get', { sellerId });
+  const query = useBindingQuery(['sellers', 'get', { sellerId }], () =>
+    SellersService.Get({ sellerId }),
+  );
   if (query.isLoading) {
     return <p className="text-sm text-muted-foreground">{t('products.drawer.loading')}</p>;
   }
@@ -110,7 +112,7 @@ export function SellerDetailDrawer({ sellerId }: { sellerId: string }) {
       </p>
     );
   }
-  const seller = query.data;
+  const seller = query.data as unknown as SellerDetail | undefined;
   if (seller === undefined) {
     return null;
   }

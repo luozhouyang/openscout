@@ -3,32 +3,24 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useUpdateStatus } from '../../../src/features/updates/use-update-status';
 
-const { invokeIpcMock, onMock, unsubscribeMock } = vi.hoisted(() => ({
-  invokeIpcMock: vi.fn(),
-  onMock: vi.fn(),
+const { invokeBindingMock, unsubscribeMock } = vi.hoisted(() => ({
+  invokeBindingMock: vi.fn(),
   unsubscribeMock: vi.fn(),
 }));
 
-vi.mock('../../../src/lib/ipc', () => ({
-  invokeIpc: (...args: unknown[]) => invokeIpcMock(...args),
-  isIpcClientError: (value: unknown) =>
-    typeof value === 'object' && value !== null && 'code' in value,
+let listener: ((payload: unknown) => void) | undefined;
+
+vi.mock('../../../src/hooks/use-wails-event', () => ({
+  subscribeWailsEvent: (_event: string, next: (payload: unknown) => void) => {
+    listener = next;
+    return unsubscribeMock;
+  },
+  useWailsEvent: vi.fn(),
 }));
-vi.mock('../../../src/lib/api-client', async () => {
-  const ipc = await import('../../../src/lib/ipc');
-  const invoke = (ipc as { invokeIpc?: (channel: string, ...args: unknown[]) => unknown })
-    .invokeIpc;
-  const createProxy = (path: string[] = []): unknown =>
-    new Proxy(() => undefined, {
-      get(_target, property) {
-        if (typeof property !== 'string' || property === 'then') return undefined;
-        return createProxy([...path, property]);
-      },
-      apply(_target, _thisArg, args: unknown[]) {
-        return invoke?.(path.join('.'), ...args);
-      },
-    });
-  return { apiClient: createProxy() };
+
+vi.mock('../../../src/lib/bindings', async () => {
+  const { createBindingsMock } = await import('../../../src/test-support/bindings-mock');
+  return createBindingsMock((path: string, ...args: unknown[]) => invokeBindingMock(path, ...args));
 });
 
 const IDLE = {
@@ -38,29 +30,19 @@ const IDLE = {
   channel: 'stable',
 } as const;
 
-let listener: ((payload: unknown) => void) | undefined;
-
 beforeEach(() => {
-  invokeIpcMock.mockReset();
-  onMock.mockReset();
+  invokeBindingMock.mockReset();
   unsubscribeMock.mockReset();
   listener = undefined;
-  onMock.mockImplementation((_event: string, next: (payload: unknown) => void) => {
-    listener = next;
-    return unsubscribeMock;
-  });
-  window.openscout = {
-    on: onMock,
-  } as unknown as Window['openscout'];
 });
 
 describe('useUpdateStatus', () => {
   it('loads the current status and applies pushed updates', async () => {
-    invokeIpcMock.mockResolvedValue(IDLE);
+    invokeBindingMock.mockResolvedValue(IDLE);
     const { result } = renderHook(() => useUpdateStatus());
 
     await waitFor(() => expect(result.current.status).toEqual(IDLE));
-    expect(invokeIpcMock).toHaveBeenCalledWith('update.getStatus', undefined);
+    expect(invokeBindingMock).toHaveBeenCalledWith('SystemService.GetUpdateStatus');
 
     act(() => {
       listener?.({ ...IDLE, state: 'downloaded', availableVersion: '0.2.0', installable: true });
@@ -69,15 +51,15 @@ describe('useUpdateStatus', () => {
   });
 
   it('unsubscribes on unmount', () => {
-    invokeIpcMock.mockResolvedValue(IDLE);
+    invokeBindingMock.mockResolvedValue(IDLE);
     const { unmount } = renderHook(() => useUpdateStatus());
     unmount();
     expect(unsubscribeMock).toHaveBeenCalledTimes(1);
   });
 
   it('runs a check and stores the returned snapshot', async () => {
-    invokeIpcMock.mockResolvedValueOnce(IDLE);
-    invokeIpcMock.mockResolvedValueOnce({ ...IDLE, state: 'checking' });
+    invokeBindingMock.mockResolvedValueOnce(IDLE);
+    invokeBindingMock.mockResolvedValueOnce({ ...IDLE, state: 'checking' });
     const { result } = renderHook(() => useUpdateStatus());
     await waitFor(() => expect(result.current.status).toEqual(IDLE));
 
@@ -85,7 +67,7 @@ describe('useUpdateStatus', () => {
       await result.current.check();
     });
 
-    expect(invokeIpcMock).toHaveBeenLastCalledWith('update.check', undefined);
+    expect(invokeBindingMock).toHaveBeenLastCalledWith('SystemService.CheckUpdate');
     expect(result.current.status).toMatchObject({ state: 'checking' });
     expect(result.current.pending).toBe(false);
   });

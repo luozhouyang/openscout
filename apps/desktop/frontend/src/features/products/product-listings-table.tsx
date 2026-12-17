@@ -1,4 +1,4 @@
-import { apiClient } from '../../lib/api-client';
+import { ProductsService } from '../../lib/bindings';
 import type { ListingSellerSummary, PlatformListing } from '@openscout/contracts';
 import { Alert, AlertDescription, AlertTitle } from '@openscout/ui/components/alert';
 import { Button } from '@openscout/ui/components/button';
@@ -58,7 +58,7 @@ export function ProductListingsTable({
     setError(undefined);
     void (async () => {
       try {
-        await apiClient.products.split({ productId, listingId: listing.id });
+        await ProductsService.SplitProduct({ productId, listingId: listing.id });
         onChanged?.();
       } catch (cause) {
         const message =

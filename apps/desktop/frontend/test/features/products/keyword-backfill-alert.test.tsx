@@ -6,24 +6,9 @@ import { I18nProvider } from '../../../src/i18n';
 import { KeywordBackfillAlert } from '../../../src/features/products/keyword-backfill-alert';
 
 const { invokeIpcMock } = vi.hoisted(() => ({ invokeIpcMock: vi.fn() }));
-vi.mock('../../../src/lib/ipc', () => ({
-  invokeIpc: (...args: unknown[]) => invokeIpcMock(...args),
-}));
-vi.mock('../../../src/lib/api-client', async () => {
-  const ipc = await import('../../../src/lib/ipc');
-  const invoke = (ipc as { invokeIpc?: (channel: string, ...args: unknown[]) => unknown })
-    .invokeIpc;
-  const createProxy = (path: string[] = []): unknown =>
-    new Proxy(() => undefined, {
-      get(_target, property) {
-        if (typeof property !== 'string' || property === 'then') return undefined;
-        return createProxy([...path, property]);
-      },
-      apply(_target, _thisArg, args: unknown[]) {
-        return invoke?.(path.join('.'), ...args);
-      },
-    });
-  return { apiClient: createProxy() };
+vi.mock('../../../src/lib/bindings', async () => {
+  const { createBindingsMock } = await import('../../../src/test-support/bindings-mock');
+  return createBindingsMock((path: string, ...args: unknown[]) => invokeIpcMock(path, ...args));
 });
 
 const stats = {
@@ -62,7 +47,9 @@ describe('KeywordBackfillAlert', () => {
     expect(execute).toBeDisabled();
 
     await user.click(preview);
-    expect(invokeIpcMock).toHaveBeenCalledWith('products.backfillKeywords', { dryRun: true });
+    expect(invokeIpcMock).toHaveBeenCalledWith('ProductsService.BackfillKeywords', {
+      dryRun: true,
+    });
     expect(await screen.findByText('Scanned tasks: 4')).toBeInTheDocument();
     expect(screen.getByText('Keywords created: 2')).toBeInTheDocument();
     expect(screen.getByText('invalid_chunk_payload')).toBeInTheDocument();
@@ -90,7 +77,9 @@ describe('KeywordBackfillAlert', () => {
     await user.click(screen.getByRole('button', { name: 'Confirm backfill' }));
 
     await waitFor(() => {
-      expect(invokeIpcMock).toHaveBeenCalledWith('products.backfillKeywords', { dryRun: false });
+      expect(invokeIpcMock).toHaveBeenCalledWith('ProductsService.BackfillKeywords', {
+        dryRun: false,
+      });
     });
     expect(onCompleted).toHaveBeenCalledTimes(1);
   });

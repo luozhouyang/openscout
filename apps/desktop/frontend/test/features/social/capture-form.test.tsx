@@ -10,28 +10,13 @@ import { I18nProvider } from '../../../src/i18n';
 import { chooseOption } from '../../../src/test-support/select';
 import { CAP_LIMITS, SocialCaptureForm } from '../../../src/features/social/capture-form';
 
-const { invokeIpcMock } = vi.hoisted(() => ({
-  invokeIpcMock: vi.fn(),
+const { invokeBindingMock } = vi.hoisted(() => ({
+  invokeBindingMock: vi.fn(),
 }));
 
-vi.mock('../../../src/lib/ipc', () => ({
-  invokeIpc: (...args: unknown[]) => invokeIpcMock(...args),
-}));
-vi.mock('../../../src/lib/api-client', async () => {
-  const ipc = await import('../../../src/lib/ipc');
-  const invoke = (ipc as { invokeIpc?: (channel: string, ...args: unknown[]) => unknown })
-    .invokeIpc;
-  const createProxy = (path: string[] = []): unknown =>
-    new Proxy(() => undefined, {
-      get(_target, property) {
-        if (typeof property !== 'string' || property === 'then') return undefined;
-        return createProxy([...path, property]);
-      },
-      apply(_target, _thisArg, args: unknown[]) {
-        return invoke?.(path.join('.'), ...args);
-      },
-    });
-  return { apiClient: createProxy() };
+vi.mock('../../../src/lib/bindings', async () => {
+  const { createBindingsMock } = await import('../../../src/test-support/bindings-mock');
+  return createBindingsMock((path: string, ...args: unknown[]) => invokeBindingMock(path, ...args));
 });
 
 const RUN: SocialCaptureRunSummary = {
@@ -63,13 +48,13 @@ async function fillMinimalSearch(user: ReturnType<typeof userEvent.setup>): Prom
 }
 
 beforeEach(() => {
-  invokeIpcMock.mockReset();
+  invokeBindingMock.mockReset();
 });
 
 describe('SocialCaptureForm', () => {
   it('sends every typed cap and the listing subject', async () => {
     const user = userEvent.setup();
-    invokeIpcMock.mockResolvedValue(RUN);
+    invokeBindingMock.mockResolvedValue(RUN);
 
     renderForm();
 
@@ -88,9 +73,9 @@ describe('SocialCaptureForm', () => {
     await user.click(screen.getByRole('button', { name: 'Start capture' }));
 
     await waitFor(() => {
-      expect(invokeIpcMock).toHaveBeenCalledTimes(1);
+      expect(invokeBindingMock).toHaveBeenCalledTimes(1);
     });
-    expect(invokeIpcMock).toHaveBeenCalledWith('social.startCapture', {
+    expect(invokeBindingMock).toHaveBeenCalledWith('SocialService.StartCapture', {
       platform: 'youtube',
       target: { kind: 'url', url: 'https://www.youtube.com/watch?v=abc' },
       depth: 'posts_metrics_comments',
@@ -106,16 +91,16 @@ describe('SocialCaptureForm', () => {
 
   it('requests a user-assisted session and shows the extension notice', async () => {
     const user = userEvent.setup();
-    invokeIpcMock.mockResolvedValue({ requestId: 'session-request-1' });
+    invokeBindingMock.mockResolvedValue({ requestId: 'session-request-1' });
 
     renderForm();
     await fillMinimalSearch(user);
     await user.click(screen.getByRole('button', { name: 'Start a session in the browser' }));
 
     await waitFor(() => {
-      expect(invokeIpcMock).toHaveBeenCalledTimes(1);
+      expect(invokeBindingMock).toHaveBeenCalledTimes(1);
     });
-    expect(invokeIpcMock).toHaveBeenCalledWith('social.startSession', {
+    expect(invokeBindingMock).toHaveBeenCalledWith('SocialService.StartSession', {
       platform: 'tiktok',
       query: 'ceramic mug',
       subject: { type: 'keyword', id: 'keyword-1' },
@@ -145,7 +130,7 @@ describe('SocialCaptureForm', () => {
 
   it('uses the contract maxima and rejects values above them', async () => {
     const user = userEvent.setup();
-    invokeIpcMock.mockResolvedValue(RUN);
+    invokeBindingMock.mockResolvedValue(RUN);
 
     renderForm();
     await fillMinimalSearch(user);
@@ -166,7 +151,7 @@ describe('SocialCaptureForm', () => {
 
     expect(screen.getByText('Enter a whole number from 1 to 100.')).toBeInTheDocument();
     expect(screen.getByText('Enter a whole number from 1 to 30.')).toBeInTheDocument();
-    expect(invokeIpcMock).not.toHaveBeenCalled();
+    expect(invokeBindingMock).not.toHaveBeenCalled();
   });
 
   it('disables product subjects and states why', async () => {
@@ -188,7 +173,7 @@ describe('SocialCaptureForm', () => {
   it('disables the start button while the start request is pending', async () => {
     const user = userEvent.setup();
     let resolveStart: ((run: SocialCaptureRunSummary) => void) | undefined;
-    invokeIpcMock.mockReturnValue(
+    invokeBindingMock.mockReturnValue(
       new Promise<SocialCaptureRunSummary>((resolve) => {
         resolveStart = resolve;
       }),
@@ -210,7 +195,7 @@ describe('SocialCaptureForm', () => {
 
   it('reports a start failure with its stable code', async () => {
     const user = userEvent.setup();
-    invokeIpcMock.mockRejectedValue(
+    invokeBindingMock.mockRejectedValue(
       Object.assign(new Error('extension is not connected'), { code: 'EXTENSION_OFFLINE' }),
     );
 

@@ -1,4 +1,3 @@
-import { apiClient } from '../../lib/api-client';
 import { Alert, AlertDescription, AlertTitle } from '@openscout/ui/components/alert';
 import { Badge } from '@openscout/ui/components/badge';
 import { Button } from '@openscout/ui/components/button';
@@ -19,9 +18,10 @@ import type { ReactNode } from 'react';
 
 import { PageHeader } from '../../components/page-header';
 import { PageShell } from '../../components/page-shell';
-import { useApiQuery } from '../../hooks/use-api-query';
+import { useBindingQuery } from '../../hooks/use-binding-query';
 import { useT } from '../../i18n';
-import { isIpcClientError } from '../../lib/ipc';
+import { DatabaseService } from '../../lib/bindings';
+import { isBindingError } from '../../lib/errors';
 
 interface ActionError {
   code?: string;
@@ -29,7 +29,7 @@ interface ActionError {
 }
 
 function toActionError(error: unknown, fallback: string): ActionError {
-  if (isIpcClientError(error)) {
+  if (isBindingError(error)) {
     return {
       code: error.code,
       message: error.message === '' ? error.code : error.message,
@@ -74,7 +74,9 @@ function InfoRow({ label, children }: { label: string; children: ReactNode }) {
 
 export function DatabaseSettings() {
   const t = useT();
-  const { data, error, isLoading, refetch } = useApiQuery('database.getInfo');
+  const { data, error, isLoading, refetch } = useBindingQuery(['database', 'getInfo'], () =>
+    DatabaseService.GetInfo(),
+  );
   const [isBackingUp, setIsBackingUp] = useState(false);
   const [backupResult, setBackupResult] = useState<DatabaseBackupResult | undefined>(undefined);
   const [backupError, setBackupError] = useState<ActionError | undefined>(undefined);
@@ -85,7 +87,7 @@ export function DatabaseSettings() {
     setBackupResult(undefined);
     void (async () => {
       try {
-        const result = await apiClient.database.backup({});
+        const result = await DatabaseService.Backup({});
         setBackupResult(result);
       } catch (caught) {
         setBackupError(toActionError(caught, t('settings.database.backups.errorFallback')));

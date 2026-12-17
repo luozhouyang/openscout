@@ -7,35 +7,22 @@ import { I18nProvider } from '../../src/i18n';
 import { chooseOption } from '../../src/test-support/select';
 import { ProfitCalculatorPage } from '../../src/routes/profit';
 
-const { invokeIpcMock, useIpcQueryMock } = vi.hoisted(() => ({
-  invokeIpcMock: vi.fn(),
+const { bindingInvokeMock, useIpcQueryMock } = vi.hoisted(() => ({
+  bindingInvokeMock: vi.fn(),
   useIpcQueryMock: vi.fn(),
 }));
 
-vi.mock('../../src/lib/ipc', () => ({
-  invokeIpc: (...args: unknown[]) => invokeIpcMock(...args),
-  isIpcClientError: (value: unknown) =>
+vi.mock('../../src/lib/errors', () => ({
+  isBindingError: (value: unknown) =>
     typeof value === 'object' && value !== null && 'code' in value,
 }));
-vi.mock('../../src/lib/api-client', async () => {
-  const ipc = await import('../../src/lib/ipc');
-  const invoke = (ipc as { invokeIpc?: (channel: string, ...args: unknown[]) => unknown })
-    .invokeIpc;
-  const createProxy = (path: string[] = []): unknown =>
-    new Proxy(() => undefined, {
-      get(_target, property) {
-        if (typeof property !== 'string' || property === 'then') return undefined;
-        return createProxy([...path, property]);
-      },
-      apply(_target, _thisArg, args: unknown[]) {
-        return invoke?.(path.join('.'), ...args);
-      },
-    });
-  return { apiClient: createProxy() };
+vi.mock('../../src/lib/bindings', async () => {
+  const { createBindingsMock } = await import('../../src/test-support/bindings-mock');
+  return createBindingsMock((path: string, ...args: unknown[]) => bindingInvokeMock(path, ...args));
 });
 
-vi.mock('../../src/hooks/use-api-query', () => ({
-  useApiQuery: (...args: unknown[]) => useIpcQueryMock(...args),
+vi.mock('../../src/hooks/use-binding-query', () => ({
+  useBindingQuery: (...args: unknown[]) => useIpcQueryMock(...args),
 }));
 
 const RESULT: ProfitCalculationResult = {
@@ -49,7 +36,7 @@ const RESULT: ProfitCalculationResult = {
 };
 
 beforeEach(() => {
-  invokeIpcMock.mockReset();
+  bindingInvokeMock.mockReset();
   useIpcQueryMock.mockReset();
   useIpcQueryMock.mockReturnValue({
     data: [],
@@ -90,7 +77,7 @@ describe('ProfitCalculatorPage', () => {
 
   it('wires the page to profit.calculate through IPC', async () => {
     const user = userEvent.setup();
-    invokeIpcMock.mockResolvedValueOnce(RESULT);
+    bindingInvokeMock.mockResolvedValueOnce(RESULT);
     render(
       <I18nProvider initialLocale="en">
         <ProfitCalculatorPage />
@@ -104,8 +91,8 @@ describe('ProfitCalculatorPage', () => {
     await user.click(screen.getByRole('button', { name: 'Calculate profit' }));
 
     await waitFor(() =>
-      expect(invokeIpcMock).toHaveBeenCalledWith(
-        'profit.calculate',
+      expect(bindingInvokeMock).toHaveBeenCalledWith(
+        'ProfitService.CalculateUnitEconomics',
         expect.objectContaining({ sellingPrice: 24.99, quantity: 1 }),
       ),
     );

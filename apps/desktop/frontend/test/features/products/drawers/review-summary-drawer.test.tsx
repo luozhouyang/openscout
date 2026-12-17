@@ -13,28 +13,12 @@ const { useIpcQueryMock, invokeIpcMock } = vi.hoisted(() => ({
   invokeIpcMock: vi.fn(),
 }));
 
-vi.mock('../../../../src/hooks/use-api-query', () => ({
-  useApiQuery: (...args: unknown[]) => useIpcQueryMock(...args),
+vi.mock('../../../../src/hooks/use-binding-query', () => ({
+  useBindingQuery: (...args: unknown[]) => useIpcQueryMock(...args),
 }));
-vi.mock('../../../../src/lib/ipc', () => ({
-  invokeIpc: (...args: unknown[]) => invokeIpcMock(...args),
-  subscribeIpcEvent: vi.fn(() => () => {}),
-}));
-vi.mock('../../../../src/lib/api-client', async () => {
-  const ipc = await import('../../../../src/lib/ipc');
-  const invoke = (ipc as { invokeIpc?: (channel: string, ...args: unknown[]) => unknown })
-    .invokeIpc;
-  const createProxy = (path: string[] = []): unknown =>
-    new Proxy(() => undefined, {
-      get(_target, property) {
-        if (typeof property !== 'string' || property === 'then') return undefined;
-        return createProxy([...path, property]);
-      },
-      apply(_target, _thisArg, args: unknown[]) {
-        return invoke?.(path.join('.'), ...args);
-      },
-    });
-  return { apiClient: createProxy() };
+vi.mock('../../../../src/lib/bindings', async () => {
+  const { createBindingsMock } = await import('../../../../src/test-support/bindings-mock');
+  return createBindingsMock((path: string, ...args: unknown[]) => invokeIpcMock(path, ...args));
 });
 
 // The drawer's open/items state is the behavior under test here; the evidence
@@ -100,8 +84,9 @@ const LISTINGS = [
 beforeEach(() => {
   useIpcQueryMock.mockReset();
   invokeIpcMock.mockReset();
-  useIpcQueryMock.mockImplementation((channel: string) =>
-    channel === 'products.get'
+  useIpcQueryMock.mockImplementation((queryKey: readonly unknown[]) => {
+    const channel = [queryKey[0], queryKey[1]].join('.');
+    return channel === 'products.get'
       ? {
           data: { listings: LISTINGS },
           isLoading: false,
@@ -113,8 +98,8 @@ beforeEach(() => {
           isLoading: false,
           error: null,
           refetch: vi.fn(),
-        },
-  );
+        };
+  });
 });
 
 describe('ReviewSummaryDrawer review collection', () => {
@@ -144,7 +129,7 @@ describe('ReviewSummaryDrawer review collection', () => {
     await user.click(screen.getByRole('button', { name: 'Collect reviews' }));
 
     await waitFor(() => {
-      expect(invokeIpcMock).toHaveBeenCalledWith('research.collectReviews', {
+      expect(invokeIpcMock).toHaveBeenCalledWith('ResearchService.CollectReviews', {
         productId: 'p1',
         listingId: 'l1',
       });
@@ -177,8 +162,9 @@ describe('ReviewSummaryDrawer evidence button', () => {
   });
 
   it('hides the evidence button for a theme without evidence ids', () => {
-    useIpcQueryMock.mockImplementation((channel: string) =>
-      channel === 'products.get'
+    useIpcQueryMock.mockImplementation((queryKey: readonly unknown[]) => {
+      const channel = [queryKey[0], queryKey[1]].join('.');
+      return channel === 'products.get'
         ? {
             data: { listings: LISTINGS },
             isLoading: false,
@@ -196,8 +182,8 @@ describe('ReviewSummaryDrawer evidence button', () => {
             isLoading: false,
             error: null,
             refetch: vi.fn(),
-          },
-    );
+          };
+    });
     render(
       <I18nProvider initialLocale="en">
         <ReviewSummaryDrawer productId="p1" />

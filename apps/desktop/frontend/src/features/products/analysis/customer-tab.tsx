@@ -1,4 +1,3 @@
-import { apiClient } from '../../../lib/api-client';
 import type { ProductCustomerAnalysis } from '@openscout/contracts';
 import {
   Card,
@@ -12,7 +11,8 @@ import type { ReactNode } from 'react';
 import { EmptyState } from '../../../components/empty-state';
 import { LoadingState } from '../../../components/loading-state';
 import { redactFailureReason } from '../../../components/task-diagnostics';
-import { useApiQuery } from '../../../hooks/use-api-query';
+import { useBindingQuery } from '../../../hooks/use-binding-query';
+import { ProductsService } from '../../../lib/bindings';
 import { useT } from '../../../i18n';
 import {
   AnalysisEvidence,
@@ -50,8 +50,12 @@ function TextList({ items, empty }: { items: readonly string[]; empty: string })
  */
 export function CustomerTab({ productId, marketId }: CustomerTabProps) {
   const t = useT();
-  const query = useApiQuery('products.getCustomerAnalysis', { productId, marketId });
-  const data: ProductCustomerAnalysis | undefined = query.data;
+  const query = useBindingQuery(['products', 'getCustomerAnalysis', { productId, marketId }], () =>
+    ProductsService.GetCustomerAnalysis({ productId, marketId }),
+  );
+  const data: ProductCustomerAnalysis | undefined = query.data as unknown as
+    | ProductCustomerAnalysis
+    | undefined;
 
   const body = (): ReactNode => {
     if (query.isLoading && data === undefined) {

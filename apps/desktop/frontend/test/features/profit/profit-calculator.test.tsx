@@ -13,35 +13,22 @@ import { I18nProvider, type Locale } from '../../../src/i18n';
 import { chooseOption } from '../../../src/test-support/select';
 import { ProfitCalculator } from '../../../src/features/profit/profit-calculator';
 
-const { invokeIpcMock, useIpcQueryMock } = vi.hoisted(() => ({
-  invokeIpcMock: vi.fn(),
+const { bindingInvokeMock, useIpcQueryMock } = vi.hoisted(() => ({
+  bindingInvokeMock: vi.fn(),
   useIpcQueryMock: vi.fn(),
 }));
 
-vi.mock('../../../src/lib/ipc', () => ({
-  invokeIpc: (...args: unknown[]) => invokeIpcMock(...args),
-  isIpcClientError: (value: unknown) =>
+vi.mock('../../../src/lib/errors', () => ({
+  isBindingError: (value: unknown) =>
     typeof value === 'object' && value !== null && 'code' in value,
 }));
-vi.mock('../../../src/lib/api-client', async () => {
-  const ipc = await import('../../../src/lib/ipc');
-  const invoke = (ipc as { invokeIpc?: (channel: string, ...args: unknown[]) => unknown })
-    .invokeIpc;
-  const createProxy = (path: string[] = []): unknown =>
-    new Proxy(() => undefined, {
-      get(_target, property) {
-        if (typeof property !== 'string' || property === 'then') return undefined;
-        return createProxy([...path, property]);
-      },
-      apply(_target, _thisArg, args: unknown[]) {
-        return invoke?.(path.join('.'), ...args);
-      },
-    });
-  return { apiClient: createProxy() };
+vi.mock('../../../src/lib/bindings', async () => {
+  const { createBindingsMock } = await import('../../../src/test-support/bindings-mock');
+  return createBindingsMock((path: string, ...args: unknown[]) => bindingInvokeMock(path, ...args));
 });
 
-vi.mock('../../../src/hooks/use-api-query', () => ({
-  useApiQuery: (...args: unknown[]) => useIpcQueryMock(...args),
+vi.mock('../../../src/hooks/use-binding-query', () => ({
+  useBindingQuery: (...args: unknown[]) => useIpcQueryMock(...args),
 }));
 
 const RESULT: ProfitCalculationResult = {
@@ -157,7 +144,7 @@ function renderCalculator(initialLocale: Locale = 'en') {
 
 describe('ProfitCalculator', () => {
   beforeEach(() => {
-    invokeIpcMock.mockReset();
+    bindingInvokeMock.mockReset();
     useIpcQueryMock.mockReset();
     mockScenarioList([]);
   });
@@ -234,7 +221,7 @@ describe('ProfitCalculator', () => {
 
   it('maps profit.calculate output into the result cards', async () => {
     const user = userEvent.setup();
-    invokeIpcMock.mockResolvedValueOnce(RESULT);
+    bindingInvokeMock.mockResolvedValueOnce(RESULT);
     renderCalculator();
 
     await fillRequiredBase(user);
@@ -242,8 +229,8 @@ describe('ProfitCalculator', () => {
     await user.click(screen.getByRole('button', { name: 'Calculate profit' }));
 
     await waitFor(() =>
-      expect(invokeIpcMock).toHaveBeenCalledWith(
-        'profit.calculate',
+      expect(bindingInvokeMock).toHaveBeenCalledWith(
+        'ProfitService.CalculateUnitEconomics',
         expect.objectContaining({
           sellingPrice: 24.99,
           quantity: 1,
@@ -282,7 +269,7 @@ describe('ProfitCalculator', () => {
 
   it('sends comma-separated simulation values and shows returned rows only', async () => {
     const user = userEvent.setup();
-    invokeIpcMock.mockResolvedValueOnce([
+    bindingInvokeMock.mockResolvedValueOnce([
       simulationRow('sellingPrice=29.99', { ...INPUT, sellingPrice: 29.99 }, SECOND_RESULT),
       simulationRow(
         'purchaseCost=6',
@@ -301,8 +288,8 @@ describe('ProfitCalculator', () => {
     await user.click(screen.getByRole('button', { name: 'Run simulation' }));
 
     await waitFor(() =>
-      expect(invokeIpcMock).toHaveBeenCalledWith(
-        'profit.simulate',
+      expect(bindingInvokeMock).toHaveBeenCalledWith(
+        'ProfitService.SimulatePricing',
         expect.objectContaining({
           base: expect.objectContaining({ sellingPrice: 24.99 }),
           sellingPrices: [29.99],
@@ -322,7 +309,7 @@ describe('ProfitCalculator', () => {
 
   it('reports an empty simulation honestly instead of inventing rows', async () => {
     const user = userEvent.setup();
-    invokeIpcMock.mockResolvedValueOnce([]);
+    bindingInvokeMock.mockResolvedValueOnce([]);
     renderCalculator();
 
     await fillRequiredBase(user);
@@ -334,7 +321,7 @@ describe('ProfitCalculator', () => {
 
   it('saves a named scenario through profit.saveScenario', async () => {
     const user = userEvent.setup();
-    invokeIpcMock.mockResolvedValueOnce(SCENARIO);
+    bindingInvokeMock.mockResolvedValueOnce(SCENARIO);
     renderCalculator();
 
     await fillRequiredBase(user);
@@ -342,8 +329,8 @@ describe('ProfitCalculator', () => {
     await user.click(screen.getByRole('button', { name: 'Save scenario' }));
 
     await waitFor(() =>
-      expect(invokeIpcMock).toHaveBeenCalledWith(
-        'profit.saveScenario',
+      expect(bindingInvokeMock).toHaveBeenCalledWith(
+        'ProfitService.SaveScenario',
         expect.objectContaining({
           name: 'Q4 plan',
           input: expect.objectContaining({
@@ -360,7 +347,7 @@ describe('ProfitCalculator', () => {
 
   it('saves a standalone scenario without a productId', async () => {
     const user = userEvent.setup();
-    invokeIpcMock.mockResolvedValueOnce(SCENARIO);
+    bindingInvokeMock.mockResolvedValueOnce(SCENARIO);
     renderCalculator();
 
     await fillRequiredBase(user);
@@ -368,8 +355,8 @@ describe('ProfitCalculator', () => {
     await user.click(screen.getByRole('button', { name: 'Save scenario' }));
 
     await waitFor(() => {
-      const payload = invokeIpcMock.mock.calls.find(
-        ([channel]) => channel === 'profit.saveScenario',
+      const payload = bindingInvokeMock.mock.calls.find(
+        ([channel]) => channel === 'ProfitService.SaveScenario',
       )?.[1];
       expect(payload).toBeDefined();
       expect(payload).not.toHaveProperty('productId');
@@ -392,7 +379,7 @@ describe('ProfitCalculator', () => {
     expect(screen.getByLabelText('Transaction fee rate (%)')).toHaveValue(6.5);
     expect(await screen.findByText('Scenario loaded')).toBeInTheDocument();
     expect(screen.getByText('Loaded "Q4 plan".')).toBeInTheDocument();
-    expect(invokeIpcMock).not.toHaveBeenCalled();
+    expect(bindingInvokeMock).not.toHaveBeenCalled();
   });
 
   it('requires a scenario name before calling IPC', async () => {
@@ -403,12 +390,12 @@ describe('ProfitCalculator', () => {
     await user.click(screen.getByRole('button', { name: 'Save scenario' }));
 
     expect(screen.getByText('Scenario name is required.')).toBeInTheDocument();
-    expect(invokeIpcMock).not.toHaveBeenCalled();
+    expect(bindingInvokeMock).not.toHaveBeenCalled();
   });
 
   it('redacts failed saves and never claims success', async () => {
     const user = userEvent.setup();
-    invokeIpcMock.mockRejectedValue({
+    bindingInvokeMock.mockRejectedValue({
       code: 'INTERNAL_ERROR',
       message: 'Bearer super-secret-token was rejected',
     });
@@ -426,7 +413,7 @@ describe('ProfitCalculator', () => {
 
   it('surfaces a NOT_IMPLEMENTED calculation without showing fake numbers', async () => {
     const user = userEvent.setup();
-    invokeIpcMock.mockRejectedValue({
+    bindingInvokeMock.mockRejectedValue({
       code: 'NOT_IMPLEMENTED',
       message: 'Profit engine is not available yet.',
     });
@@ -514,7 +501,7 @@ describe('ProfitCalculator', () => {
   it('passes productId on save and invokes onSaved after a successful save', async () => {
     const user = userEvent.setup();
     const onSaved = vi.fn();
-    invokeIpcMock.mockResolvedValueOnce(SCENARIO);
+    bindingInvokeMock.mockResolvedValueOnce(SCENARIO);
     render(
       <I18nProvider initialLocale="en">
         <ProfitCalculator productId="p1" onSaved={onSaved} />
@@ -526,8 +513,8 @@ describe('ProfitCalculator', () => {
     await user.click(screen.getByRole('button', { name: 'Save scenario' }));
 
     await waitFor(() => {
-      expect(invokeIpcMock).toHaveBeenCalledWith(
-        'profit.saveScenario',
+      expect(bindingInvokeMock).toHaveBeenCalledWith(
+        'ProfitService.SaveScenario',
         expect.objectContaining({ productId: 'p1' }),
       );
     });
@@ -537,7 +524,7 @@ describe('ProfitCalculator', () => {
 
   it('saves quote provenance and clears it after the user edits purchase cost', async () => {
     const user = userEvent.setup();
-    invokeIpcMock.mockResolvedValue(SCENARIO);
+    bindingInvokeMock.mockResolvedValue(SCENARIO);
     render(
       <I18nProvider initialLocale="en">
         <ProfitCalculator productId="p1" initialQuote={USD_QUOTE} />
@@ -548,8 +535,8 @@ describe('ProfitCalculator', () => {
     await user.click(screen.getByRole('button', { name: 'Save scenario' }));
 
     await waitFor(() => {
-      expect(invokeIpcMock).toHaveBeenCalledWith(
-        'profit.saveScenario',
+      expect(bindingInvokeMock).toHaveBeenCalledWith(
+        'ProfitService.SaveScenario',
         expect.objectContaining({
           input: expect.objectContaining({ quoteId: 'q1', quoteEvidenceId: 'ev-q' }),
         }),
@@ -561,8 +548,8 @@ describe('ProfitCalculator', () => {
     await user.click(screen.getByRole('button', { name: 'Save scenario' }));
 
     await waitFor(() => {
-      expect(invokeIpcMock).toHaveBeenLastCalledWith(
-        'profit.saveScenario',
+      expect(bindingInvokeMock).toHaveBeenLastCalledWith(
+        'ProfitService.SaveScenario',
         expect.objectContaining({
           input: expect.not.objectContaining({ quoteId: 'q1' }),
         }),
@@ -574,7 +561,7 @@ describe('ProfitCalculator', () => {
   it('drops quote provenance when a saved scenario is loaded', async () => {
     const user = userEvent.setup();
     mockScenarioList([SCENARIO]);
-    invokeIpcMock.mockResolvedValue(SCENARIO);
+    bindingInvokeMock.mockResolvedValue(SCENARIO);
     render(
       <I18nProvider initialLocale="en">
         <ProfitCalculator productId="p1" initialQuote={USD_QUOTE} />
@@ -592,8 +579,8 @@ describe('ProfitCalculator', () => {
     await user.click(screen.getByRole('button', { name: 'Save scenario' }));
 
     await waitFor(() => {
-      expect(invokeIpcMock).toHaveBeenLastCalledWith(
-        'profit.saveScenario',
+      expect(bindingInvokeMock).toHaveBeenLastCalledWith(
+        'ProfitService.SaveScenario',
         expect.objectContaining({
           input: expect.not.objectContaining({ quoteId: 'q1' }),
         }),
@@ -603,7 +590,7 @@ describe('ProfitCalculator', () => {
 
   it('warns and clears provenance when the currency changes after applying a quote', async () => {
     const user = userEvent.setup();
-    invokeIpcMock.mockResolvedValue(SCENARIO);
+    bindingInvokeMock.mockResolvedValue(SCENARIO);
     render(
       <I18nProvider initialLocale="en">
         <ProfitCalculator productId="p1" initialQuote={USD_QUOTE} />
@@ -622,8 +609,8 @@ describe('ProfitCalculator', () => {
     await user.click(screen.getByRole('button', { name: 'Save scenario' }));
 
     await waitFor(() => {
-      expect(invokeIpcMock).toHaveBeenCalledWith(
-        'profit.saveScenario',
+      expect(bindingInvokeMock).toHaveBeenCalledWith(
+        'ProfitService.SaveScenario',
         expect.objectContaining({
           input: expect.not.objectContaining({ quoteId: 'q1' }),
         }),
@@ -661,9 +648,9 @@ describe('ProfitCalculator', () => {
 
     await user.click(screen.getByRole('button', { name: 'Calculate profit' }));
     expect(screen.getByText('Selling price is required.')).toBeInTheDocument();
-    expect(invokeIpcMock).not.toHaveBeenCalled();
+    expect(bindingInvokeMock).not.toHaveBeenCalled();
 
-    invokeIpcMock.mockReturnValue(new Promise(() => undefined));
+    bindingInvokeMock.mockReturnValue(new Promise(() => undefined));
     await fillRequiredBase(user);
     await user.click(screen.getByRole('button', { name: 'Calculate profit' }));
 
@@ -694,9 +681,9 @@ describe('ProfitCalculator', () => {
       ],
       method: 'unit_economics_payback_v1' as const,
     };
-    invokeIpcMock.mockImplementation(async (channel: string) => {
-      if (channel === 'profit.calculate') return RESULT;
-      if (channel === 'profit.calculatePayback') return computed;
+    bindingInvokeMock.mockImplementation(async (channel: string) => {
+      if (channel === 'ProfitService.CalculateUnitEconomics') return RESULT;
+      if (channel === 'ProfitService.CalculatePayback') return computed;
       return [];
     });
     renderCalculator();
@@ -714,7 +701,7 @@ describe('ProfitCalculator', () => {
     await user.click(paybackButton);
 
     await waitFor(() =>
-      expect(invokeIpcMock).toHaveBeenCalledWith('profit.calculatePayback', {
+      expect(bindingInvokeMock).toHaveBeenCalledWith('ProfitService.CalculatePayback', {
         netProfitPerUnit: 9.25,
         purchaseCostPerUnit: 8,
         fixedCosts: 1000,
@@ -737,9 +724,9 @@ describe('ProfitCalculator', () => {
 
   it('keeps displaying the reporting rate that produced the computed result after the input changes', async () => {
     const user = userEvent.setup();
-    invokeIpcMock.mockImplementation(async (channel: string) => {
-      if (channel === 'profit.calculate') return RESULT;
-      if (channel === 'profit.calculatePayback') {
+    bindingInvokeMock.mockImplementation(async (channel: string) => {
+      if (channel === 'ProfitService.CalculateUnitEconomics') return RESULT;
+      if (channel === 'ProfitService.CalculatePayback') {
         return {
           breakEvenUnits: 109,
           inventoryInvestment: 800,
@@ -784,9 +771,9 @@ describe('ProfitCalculator', () => {
 
   it('omits optional payback fields when left empty and validates required ones locally', async () => {
     const user = userEvent.setup();
-    invokeIpcMock.mockImplementation(async (channel: string) => {
-      if (channel === 'profit.calculate') return RESULT;
-      if (channel === 'profit.calculatePayback') {
+    bindingInvokeMock.mockImplementation(async (channel: string) => {
+      if (channel === 'ProfitService.CalculateUnitEconomics') return RESULT;
+      if (channel === 'ProfitService.CalculatePayback') {
         return {
           inventoryInvestment: 800,
           totalUpfrontCost: 1800,
@@ -805,15 +792,18 @@ describe('ProfitCalculator', () => {
 
     await user.click(screen.getByRole('button', { name: 'Calculate payback' }));
     expect(screen.getByText('Fixed costs is required.')).toBeInTheDocument();
-    expect(invokeIpcMock).not.toHaveBeenCalledWith('profit.calculatePayback', expect.anything());
+    expect(bindingInvokeMock).not.toHaveBeenCalledWith(
+      'ProfitService.CalculatePayback',
+      expect.anything(),
+    );
 
     await user.type(screen.getByLabelText('Fixed costs'), '1000');
     await user.type(screen.getByLabelText('Minimum order quantity (MOQ)'), '100');
     await user.click(screen.getByRole('button', { name: 'Calculate payback' }));
 
     await waitFor(() => {
-      const payload = invokeIpcMock.mock.calls.find(
-        ([channel]) => channel === 'profit.calculatePayback',
+      const payload = bindingInvokeMock.mock.calls.find(
+        ([channel]) => channel === 'ProfitService.CalculatePayback',
       )?.[1];
       expect(payload).toEqual({
         netProfitPerUnit: 9.25,

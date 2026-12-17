@@ -1,4 +1,3 @@
-import { apiClient } from '../lib/api-client';
 import { Alert, AlertDescription, AlertTitle } from '@openscout/ui/components/alert';
 import { Button, buttonVariants } from '@openscout/ui/components/button';
 import { Tabs, TabsList, TabsTrigger } from '@openscout/ui/components/tabs';
@@ -11,7 +10,10 @@ import { PageShell } from '../components/page-shell';
 import { redactFailureReason } from '../components/task-diagnostics';
 import { TrackingEmpty } from '../features/tracking/tracking-empty';
 import { TrackingTable, trackingErrorKey } from '../features/tracking/tracking-table';
-import { useApiQuery } from '../hooks/use-api-query';
+import { useBindingQuery } from '../hooks/use-binding-query';
+import { TrackingService } from '../lib/bindings';
+import type { TrackedProduct } from '@openscout/contracts';
+
 import { useT } from '../i18n';
 
 const PAGE_SIZE = 50;
@@ -60,9 +62,10 @@ export function TrackingPage() {
     setLimit(PAGE_SIZE);
   }, [stage]);
 
-  const listQuery = useApiQuery(
-    'tracking.list',
-    { stage, limit, offset: 0 },
+  const listInput = { stage, limit, offset: 0 };
+  const listQuery = useBindingQuery(
+    ['tracking', 'list', listInput],
+    () => TrackingService.ListTrackedProducts(listInput),
     {
       refetchInterval: (query) => {
         const data = query.state.data;
@@ -91,7 +94,7 @@ export function TrackingPage() {
     setRefreshState(undefined);
     void (async () => {
       try {
-        const result = await apiClient.tracking.refresh({ productId });
+        const result = await TrackingService.Refresh({ productId });
         if (result.status === 'started') {
           setRefreshState({ productId, status: 'started', message: result.message });
         } else if (result.status === 'waiting_for_browser') {
@@ -123,7 +126,7 @@ export function TrackingPage() {
   };
 
   const data = listQuery.data;
-  const items = data?.items ?? [];
+  const items = (data?.items ?? []) as unknown as readonly TrackedProduct[];
   const counts = data?.counts ?? { watch: 0, pursue: 0 };
   const total = data?.total ?? 0;
 

@@ -1,4 +1,4 @@
-import { apiClient } from '../../lib/api-client';
+import { ProductsService } from '../../lib/bindings';
 import type { ProductBackfillKeywordsResult } from '@openscout/contracts';
 import { Alert, AlertDescription, AlertTitle } from '@openscout/ui/components/alert';
 import { Button } from '@openscout/ui/components/button';
@@ -54,7 +54,7 @@ export function KeywordBackfillAlert({ onCompleted }: KeywordBackfillAlertProps)
     setPreviewing(true);
     setError(undefined);
     try {
-      const result = await apiClient.products.backfillKeywords({ dryRun: true });
+      const result = await ProductsService.BackfillKeywords({ dryRun: true });
       setStats(result);
       setResultKind('preview');
       setPreviewed(true);
@@ -70,7 +70,7 @@ export function KeywordBackfillAlert({ onCompleted }: KeywordBackfillAlertProps)
     setExecuting(true);
     setError(undefined);
     try {
-      const result = await apiClient.products.backfillKeywords({ dryRun: false });
+      const result = await ProductsService.BackfillKeywords({ dryRun: false });
       setStats(result);
       setResultKind('execution');
       onCompleted?.();

@@ -267,9 +267,6 @@ importers:
 
   apps/desktop/frontend:
     dependencies:
-      '@openscout/api-schema':
-        specifier: workspace:*
-        version: link:../../../packages/api-schema
       '@openscout/contracts':
         specifier: workspace:*
         version: link:../../../packages/contracts
@@ -450,28 +447,6 @@ importers:
       wxt:
         specifier: ^0.21.5
         version: 0.21.5(@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsrs@7.1.0-beta.tsrs7)(tsx@4.23.15)(typescript@7.0.2)(yaml@2.9.1))(esbuild@0.28.2)(rolldown@1.2.19)(typescript@7.0.2)
-
-  packages/api-schema:
-    dependencies:
-      '@openscout/contracts':
-        specifier: workspace:*
-        version: link:../contracts
-      '@openscout/shared':
-        specifier: workspace:*
-        version: link:../shared
-      zod:
-        specifier: 'catalog:'
-        version: 4.6.7
-    devDependencies:
-      '@types/node':
-        specifier: 'catalog:'
-        version: 26.6.11
-      vite-plus:
-        specifier: 'catalog:'
-        version: 1.9.0(@astrojs/compiler-rs@0.5.3)(@types/node@26.6.11)(@vitest/ui@5.1.2)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.0.1)(playwright@1.65.2)(tsx@4.23.15)(typescript@7.0.2)(yaml@2.9.1)
-      vitest:
-        specifier: 5.1.2
-        version: 5.1.2(@types/node@26.6.11)(@vitest/browser-preview@5.1.2)(@vitest/ui@5.1.2)(@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsrs@7.1.0-beta.tsrs7)(tsx@4.23.15)(typescript@7.0.2)(yaml@2.9.1))(jsdom@31.0.1)
 
   packages/contracts:
     dependencies:

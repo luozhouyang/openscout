@@ -8,38 +8,24 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../../../src/i18n';
 import { CollectionPage } from '../../../src/routes/collection/page';
 
-const { useIpcQueryMock, useIpcEventMock, invokeIpcMock } = vi.hoisted(() => ({
+const { useIpcQueryMock, useIpcEventMock, invokeBindingMock } = vi.hoisted(() => ({
   useIpcQueryMock: vi.fn(),
   useIpcEventMock: vi.fn(),
-  invokeIpcMock: vi.fn(),
+  invokeBindingMock: vi.fn(),
 }));
 
-vi.mock('../../../src/hooks/use-api-query', () => ({
-  useApiQuery: (...args: unknown[]) => useIpcQueryMock(...args),
+vi.mock('../../../src/hooks/use-binding-query', () => ({
+  useBindingQuery: (...args: unknown[]) => useIpcQueryMock(...args),
 }));
 
-vi.mock('../../../src/hooks/use-ipc-event', () => ({
-  useIpcEvent: (...args: unknown[]) => useIpcEventMock(...args),
+vi.mock('../../../src/hooks/use-wails-event', () => ({
+  useWailsEvent: (...args: unknown[]) => useIpcEventMock(...args),
+  subscribeWailsEvent: vi.fn(() => vi.fn()),
 }));
 
-vi.mock('../../../src/lib/ipc', () => ({
-  invokeIpc: (...args: unknown[]) => invokeIpcMock(...args),
-}));
-vi.mock('../../../src/lib/api-client', async () => {
-  const ipc = await import('../../../src/lib/ipc');
-  const invoke = (ipc as { invokeIpc?: (channel: string, ...args: unknown[]) => unknown })
-    .invokeIpc;
-  const createProxy = (path: string[] = []): unknown =>
-    new Proxy(() => undefined, {
-      get(_target, property) {
-        if (typeof property !== 'string' || property === 'then') return undefined;
-        return createProxy([...path, property]);
-      },
-      apply(_target, _thisArg, args: unknown[]) {
-        return invoke?.(path.join('.'), ...args);
-      },
-    });
-  return { apiClient: createProxy() };
+vi.mock('../../../src/lib/bindings', async () => {
+  const { createBindingsMock } = await import('../../../src/test-support/bindings-mock');
+  return createBindingsMock((path: string, ...args: unknown[]) => invokeBindingMock(path, ...args));
 });
 
 const TASK: ResearchTask = {
@@ -54,7 +40,9 @@ const TASK: ResearchTask = {
 
 function mockQueries(status: ExtensionStatus, tasks: ResearchTask[] = []): void {
   const refetch = vi.fn().mockResolvedValue(undefined);
-  useIpcQueryMock.mockImplementation((channel: unknown) => {
+  useIpcQueryMock.mockImplementation((queryKey: unknown) => {
+    const key = queryKey as unknown[];
+    const channel = `${String(key[0])}.${String(key[1])}`;
     if (channel === 'extension.getStatus') {
       return { data: status, isLoading: false, error: null, refetch };
     }
@@ -79,7 +67,7 @@ function renderPage(locale: 'zh-CN' | 'en' = 'en'): ReturnType<typeof render> {
 beforeEach(() => {
   useIpcQueryMock.mockReset();
   useIpcEventMock.mockReset();
-  invokeIpcMock.mockReset();
+  invokeBindingMock.mockReset();
 });
 
 describe('CollectionPage', () => {
@@ -97,7 +85,7 @@ describe('CollectionPage', () => {
   it('starts a marketplace task and reveals it in the table', async () => {
     const user = userEvent.setup();
     mockQueries({ installed: true, connected: true }, [TASK]);
-    invokeIpcMock.mockResolvedValue(TASK);
+    invokeBindingMock.mockResolvedValue(TASK);
 
     renderPage();
 
@@ -105,13 +93,15 @@ describe('CollectionPage', () => {
     await user.click(screen.getByRole('button', { name: 'Start collection' }));
 
     await waitFor(() => {
-      expect(invokeIpcMock).toHaveBeenNthCalledWith(1, 'research.create', {
+      expect(invokeBindingMock).toHaveBeenNthCalledWith(1, 'ResearchService.Create', {
         goal: 'ceramic mug',
         platforms: ['etsy'],
         mode: 'search',
         marketId: 'US',
       });
-      expect(invokeIpcMock).toHaveBeenNthCalledWith(2, 'research.start', { id: 'task-1' });
+      expect(invokeBindingMock).toHaveBeenNthCalledWith(2, 'ResearchService.Start', {
+        id: 'task-1',
+      });
     });
     expect(await screen.findByText('40%')).toBeInTheDocument();
   });
@@ -135,7 +125,7 @@ describe('CollectionPage', () => {
   it('scrolls to the new row when the confirmation link is clicked', async () => {
     const user = userEvent.setup();
     mockQueries({ installed: true, connected: true });
-    invokeIpcMock.mockResolvedValue(TASK);
+    invokeBindingMock.mockResolvedValue(TASK);
     const scrollIntoView = vi.fn();
     Element.prototype.scrollIntoView = scrollIntoView;
 

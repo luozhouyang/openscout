@@ -9,29 +9,13 @@ const { invokeIpcMock, useIpcQueryMock } = vi.hoisted(() => ({
   invokeIpcMock: vi.fn(),
   useIpcQueryMock: vi.fn(),
 }));
-vi.mock('../../src/lib/ipc', () => ({
-  invokeIpc: (...args: unknown[]) => invokeIpcMock(...args),
-  subscribeIpcEvent: vi.fn(() => () => {}),
-}));
-vi.mock('../../src/lib/api-client', async () => {
-  const ipc = await import('../../src/lib/ipc');
-  const invoke = (ipc as { invokeIpc?: (channel: string, ...args: unknown[]) => unknown })
-    .invokeIpc;
-  const createProxy = (path: string[] = []): unknown =>
-    new Proxy(() => undefined, {
-      get(_target, property) {
-        if (typeof property !== 'string' || property === 'then') return undefined;
-        return createProxy([...path, property]);
-      },
-      apply(_target, _thisArg, args: unknown[]) {
-        return invoke?.(path.join('.'), ...args);
-      },
-    });
-  return { apiClient: createProxy() };
+vi.mock('../../src/lib/bindings', async () => {
+  const { createBindingsMock } = await import('../../src/test-support/bindings-mock');
+  return createBindingsMock((path: string, ...args: unknown[]) => invokeIpcMock(path, ...args));
 });
 
-vi.mock('../../src/hooks/use-api-query', () => ({
-  useApiQuery: (...args: unknown[]) => useIpcQueryMock(...args),
+vi.mock('../../src/hooks/use-binding-query', () => ({
+  useBindingQuery: (...args: unknown[]) => useIpcQueryMock(...args),
 }));
 
 const row = {
@@ -70,7 +54,8 @@ beforeAll(() => {
 beforeEach(() => {
   invokeIpcMock.mockReset();
   useIpcQueryMock.mockReset();
-  useIpcQueryMock.mockImplementation((channel: string) => {
+  useIpcQueryMock.mockImplementation((queryKey: readonly unknown[]) => {
+    const channel = [queryKey[0], queryKey[1]].join('.');
     if (channel === 'products.list') return queryResult({ items: [row], total: 1 });
     if (channel === 'products.listMatches') return queryResult({ groups: [], total: 0 });
     if (channel === 'platforms.list') return queryResult([]);
@@ -180,8 +165,12 @@ describe('ProductsPage', () => {
     expect(screen.queryByRole('tab', { name: 'Watch' })).not.toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: 'Pursue' })).not.toBeInTheDocument();
     expect(useIpcQueryMock).toHaveBeenCalledWith(
-      'products.list',
-      expect.objectContaining({ decision: 'undecided', limit: 50, offset: 0 }),
+      [
+        'products',
+        'list',
+        expect.objectContaining({ decision: 'undecided', limit: 50, offset: 0 }),
+      ],
+      expect.any(Function),
       expect.anything(),
     );
     expect(screen.getByRole('link', { name: 'Open tracking' })).toHaveAttribute(
@@ -223,11 +212,12 @@ describe('ProductsPage', () => {
         'true',
       );
       const listCalls = useIpcQueryMock.mock.calls.filter(
-        ([channel]) => channel === 'products.list',
+        ([queryKey]) =>
+          Array.isArray(queryKey) && queryKey[0] === 'products' && queryKey[1] === 'list',
       );
       expect(listCalls.length).toBeGreaterThan(0);
-      for (const [, input] of listCalls) {
-        expect(input).toMatchObject({ decision: 'undecided' });
+      for (const [queryKey] of listCalls) {
+        expect((queryKey as readonly unknown[])[2]).toMatchObject({ decision: 'undecided' });
       }
     } finally {
       window.location.hash = '';
@@ -235,7 +225,8 @@ describe('ProductsPage', () => {
   });
 
   it('shows the keyword backfill alert when there are no keyword facets', () => {
-    useIpcQueryMock.mockImplementation((channel: string) => {
+    useIpcQueryMock.mockImplementation((queryKey: readonly unknown[]) => {
+      const channel = [queryKey[0], queryKey[1]].join('.');
       if (channel === 'products.list') return queryResult({ items: [row], total: 1 });
       if (channel === 'products.listMatches') return queryResult({ groups: [], total: 0 });
       if (channel === 'platforms.list') return queryResult([]);
@@ -292,7 +283,8 @@ describe('ProductsPage', () => {
   });
 
   it('shows only the decision badge for a confirmed product', () => {
-    useIpcQueryMock.mockImplementation((channel: string) => {
+    useIpcQueryMock.mockImplementation((queryKey: readonly unknown[]) => {
+      const channel = [queryKey[0], queryKey[1]].join('.');
       if (channel === 'products.list') {
         return queryResult({ items: [{ ...row, status: 'confirmed' }], total: 1 });
       }
@@ -327,7 +319,8 @@ describe('ProductsPage', () => {
 
   it('pages the product table and keeps the offset in the query', async () => {
     const user = userEvent.setup();
-    useIpcQueryMock.mockImplementation((channel: string) => {
+    useIpcQueryMock.mockImplementation((queryKey: readonly unknown[]) => {
+      const channel = [queryKey[0], queryKey[1]].join('.');
       if (channel === 'products.list') return queryResult({ items: [row], total: 120 });
       if (channel === 'products.listMatches') return queryResult({ groups: [], total: 0 });
       if (channel === 'platforms.list') return queryResult([]);
@@ -346,8 +339,8 @@ describe('ProductsPage', () => {
 
     await waitFor(() => {
       expect(useIpcQueryMock).toHaveBeenCalledWith(
-        'products.list',
-        expect.objectContaining({ limit: 50, offset: 50 }),
+        ['products', 'list', expect.objectContaining({ limit: 50, offset: 50 })],
+        expect.any(Function),
         expect.anything(),
       );
     });
@@ -356,11 +349,12 @@ describe('ProductsPage', () => {
   });
 
   it('shows an honest empty state', () => {
-    useIpcQueryMock.mockImplementation((channel: string) =>
-      channel === 'products.list'
+    useIpcQueryMock.mockImplementation((queryKey: readonly unknown[]) => {
+      const channel = [queryKey[0], queryKey[1]].join('.');
+      return channel === 'products.list'
         ? queryResult({ items: [], total: 0 })
-        : queryResult({ groups: [], total: 0 }),
-    );
+        : queryResult({ groups: [], total: 0 });
+    });
     render(
       <I18nProvider initialLocale="en">
         <ProductsPage />
@@ -370,7 +364,8 @@ describe('ProductsPage', () => {
   });
 
   it('renders missing metrics honestly instead of zero', () => {
-    useIpcQueryMock.mockImplementation((channel: string) => {
+    useIpcQueryMock.mockImplementation((queryKey: readonly unknown[]) => {
+      const channel = [queryKey[0], queryKey[1]].join('.');
       if (channel === 'products.list') {
         return queryResult({
           items: [
@@ -414,7 +409,8 @@ describe('ProductsPage', () => {
       ...row,
       sellers: [{ id: 's1', name: 'Linen Lab', shopUrl: 'https://www.etsy.com/shop/linen-lab' }],
     };
-    useIpcQueryMock.mockImplementation((channel: string) => {
+    useIpcQueryMock.mockImplementation((queryKey: readonly unknown[]) => {
+      const channel = [queryKey[0], queryKey[1]].join('.');
       if (channel === 'products.list') return queryResult({ items: [withSeller], total: 1 });
       if (channel === 'products.listMatches') return queryResult({ groups: [], total: 0 });
       if (channel === 'platforms.list') return queryResult([]);
@@ -444,7 +440,8 @@ describe('ProductsPage', () => {
 
   it('disables batch writes but keeps export on the archived view', async () => {
     const user = userEvent.setup();
-    useIpcQueryMock.mockImplementation((channel: string) => {
+    useIpcQueryMock.mockImplementation((queryKey: readonly unknown[]) => {
+      const channel = [queryKey[0], queryKey[1]].join('.');
       if (channel === 'products.list') {
         return queryResult({ items: [{ ...row, status: 'archived' }], total: 1 });
       }
@@ -485,12 +482,15 @@ describe('ProductsPage', () => {
     await user.click(screen.getByRole('button', { name: 'Delete product Linen tote' }));
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText('Permanently delete?')).toBeInTheDocument();
-    expect(invokeIpcMock).not.toHaveBeenCalledWith('products.delete', expect.anything());
+    expect(invokeIpcMock).not.toHaveBeenCalledWith(
+      'ProductsService.DeleteProduct',
+      expect.anything(),
+    );
 
     await user.click(within(dialog).getByRole('button', { name: 'Delete permanently' }));
 
     await waitFor(() => {
-      expect(invokeIpcMock).toHaveBeenCalledWith('products.delete', { id: 'p1' });
+      expect(invokeIpcMock).toHaveBeenCalledWith('ProductsService.DeleteProduct', { id: 'p1' });
     });
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -510,7 +510,10 @@ describe('ProductsPage', () => {
     const dialog = await screen.findByRole('dialog');
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
 
-    expect(invokeIpcMock).not.toHaveBeenCalledWith('products.delete', expect.anything());
+    expect(invokeIpcMock).not.toHaveBeenCalledWith(
+      'ProductsService.DeleteProduct',
+      expect.anything(),
+    );
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     });
@@ -535,7 +538,7 @@ describe('ProductsPage', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Delete permanently' }));
 
     await waitFor(() => {
-      expect(invokeIpcMock).toHaveBeenCalledWith('products.delete', { id: 'p1' });
+      expect(invokeIpcMock).toHaveBeenCalledWith('ProductsService.DeleteProduct', { id: 'p1' });
     });
   });
 
@@ -579,7 +582,7 @@ describe('ProductsPage', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Could not update the selected products: disk full',
     );
-    expect(invokeIpcMock).toHaveBeenCalledWith('products.update', {
+    expect(invokeIpcMock).toHaveBeenCalledWith('ProductsService.UpdateProduct', {
       id: 'p1',
       decision: 'pursue',
     });
@@ -623,8 +626,8 @@ describe('ProductsPage', () => {
     await user.click(screen.getByRole('button', { name: 'Filter by keyword "linen tote"' }));
     await waitFor(() => {
       expect(useIpcQueryMock).toHaveBeenCalledWith(
-        'products.list',
-        expect.objectContaining({ keywordId: 'k1' }),
+        ['products', 'list', expect.objectContaining({ keywordId: 'k1' })],
+        expect.any(Function),
         expect.anything(),
       );
     });
@@ -668,7 +671,8 @@ describe('ProductsPage', () => {
       lastSeenAt: '2026-12-01T00:00:00.000Z',
       ...overrides,
     });
-    useIpcQueryMock.mockImplementation((channel: string) => {
+    useIpcQueryMock.mockImplementation((queryKey: readonly unknown[]) => {
+      const channel = [queryKey[0], queryKey[1]].join('.');
       if (channel === 'products.list') return queryResult({ items: [row], total: 1 });
       if (channel === 'products.listMatches') return queryResult({ groups: [], total: 0 });
       if (channel === 'platforms.list') return queryResult([]);
@@ -752,7 +756,8 @@ describe('ProductsPage', () => {
   });
 
   it('shows an honest empty state in the listings drawer', async () => {
-    useIpcQueryMock.mockImplementation((channel: string) => {
+    useIpcQueryMock.mockImplementation((queryKey: readonly unknown[]) => {
+      const channel = [queryKey[0], queryKey[1]].join('.');
       if (channel === 'products.list') return queryResult({ items: [row], total: 1 });
       if (channel === 'products.listMatches') return queryResult({ groups: [], total: 0 });
       if (channel === 'platforms.list') return queryResult([]);

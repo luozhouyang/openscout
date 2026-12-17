@@ -1,4 +1,3 @@
-import { apiClient } from '../../lib/api-client';
 import {
   Dialog,
   DialogContent,
@@ -8,17 +7,21 @@ import {
   DialogTitle,
 } from '@openscout/ui/components/dialog';
 import { Button } from '@openscout/ui/components/button';
-import type { UiEventPayload } from '@openscout/api-schema';
+import type {} from '../../../bindings/github.com/wailsapp/wails/v3/internal/eventdata.js';
+import type { Events } from '@wailsio/runtime';
 import { useEffect, useState } from 'react';
 
-type PairingRequest = UiEventPayload<'extension.pairingRequest'>;
+import { subscribeWailsEvent } from '../../hooks/use-wails-event';
+import { ExtensionService } from '../../lib/bindings';
+
+type PairingRequest = Events.CustomEvents['extension.pairingRequest'];
 
 export function PairingApprovalDialog() {
   const [request, setRequest] = useState<PairingRequest | undefined>();
   const [pending, setPending] = useState(false);
 
   useEffect(() => {
-    const unsubscribePairing = window.openscout.on('extension.pairingRequest', (next) => {
+    const unsubscribePairing = subscribeWailsEvent('extension.pairingRequest', (next) => {
       setRequest(next);
     });
 
@@ -27,10 +30,9 @@ export function PairingApprovalDialog() {
     // pending request on mount and on every status change so the Allow dialog
     // is recoverable instead of silently timing out after 60 seconds.
     const sync = (): void => {
-      void apiClient.extension
-        .getStatus(undefined)
+      void ExtensionService.GetStatus()
         .then((status) => {
-          if (status.pendingRequest !== undefined) {
+          if (status.pendingRequest !== undefined && status.pendingRequest !== null) {
             setRequest(status.pendingRequest);
             return;
           }
@@ -45,7 +47,7 @@ export function PairingApprovalDialog() {
     };
 
     sync();
-    const unsubscribeStatus = window.openscout.on('extension.statusChanged', sync);
+    const unsubscribeStatus = subscribeWailsEvent('extension.statusChanged', sync);
     return () => {
       unsubscribePairing();
       unsubscribeStatus();
@@ -58,7 +60,7 @@ export function PairingApprovalDialog() {
     }
     setPending(true);
     try {
-      await apiClient.extension.respondPairing({
+      await ExtensionService.RespondPairing({
         requestId: request.requestId,
         approve,
       });

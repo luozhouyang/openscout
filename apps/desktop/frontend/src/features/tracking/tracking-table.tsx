@@ -1,4 +1,3 @@
-import { apiClient } from '../../lib/api-client';
 import type {
   TrackedProduct,
   TrackingCadence,
@@ -28,6 +27,7 @@ import { useState } from 'react';
 
 import { redactFailureReason } from '../../components/task-diagnostics';
 import { useT } from '../../i18n';
+import { ProductsService, TrackingService } from '../../lib/bindings';
 
 import { MISSING_VALUE, formatDate, formatMargin } from '../products/format';
 import { TrackingNextActions } from './tracking-next-actions';
@@ -162,7 +162,7 @@ export function TrackingTable({
     setActionError(undefined);
     setFeedback(undefined);
     try {
-      await apiClient.products.update({ id: productId, decision });
+      await ProductsService.UpdateProduct({ id: productId, decision });
       setFeedback({ productId, decision });
       onChanged();
     } catch (cause) {
@@ -178,7 +178,7 @@ export function TrackingTable({
     setCadencePendingId(productId);
     setCadenceError(undefined);
     try {
-      await apiClient.tracking.updateSettings({ productId, cadence });
+      await TrackingService.UpdateSettings({ productId, cadence });
       setPendingCadence(undefined);
       onChanged();
     } catch (cause) {

@@ -1,4 +1,4 @@
-import { apiClient } from '../../lib/api-client';
+import { ProductsService } from '../../lib/bindings';
 import type { ProductKeywordLink, ProductUpdateKeywordsInput } from '@openscout/contracts';
 import { Alert, AlertDescription, AlertTitle } from '@openscout/ui/components/alert';
 import { Badge } from '@openscout/ui/components/badge';
@@ -17,7 +17,7 @@ import { useState } from 'react';
 
 import { SelectField } from '../../components/select-field';
 import { redactFailureReason } from '../../components/task-diagnostics';
-import { useApiQuery } from '../../hooks/use-api-query';
+import { useBindingQuery } from '../../hooks/use-binding-query';
 import { useT } from '../../i18n';
 
 import { DEFAULT_MARKET_ID, MARKET_OPTIONS, type MarketCode } from '../market/market-charts';
@@ -50,13 +50,17 @@ export function KeywordLinksCard({
   const [marketId, setMarketId] = useState<MarketCode>(DEFAULT_MARKET_ID);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | undefined>(undefined);
-  const suggestionsQuery = useApiQuery('products.suggestKeywords', { productId });
+  const suggestionsQuery = useBindingQuery(['products', 'suggestKeywords', { productId }], () =>
+    ProductsService.SuggestKeywords({ productId }),
+  );
 
   const run = async (input: Omit<ProductUpdateKeywordsInput, 'productId'>): Promise<void> => {
     setPending(true);
     setError(undefined);
     try {
-      await apiClient.products.updateKeywords({ productId, ...input });
+      await ProductsService.UpdateProductKeywords({ productId, ...input } as Parameters<
+        typeof ProductsService.UpdateProductKeywords
+      >[0]);
       onChanged?.();
       void suggestionsQuery.refetch();
     } catch (cause) {
@@ -205,7 +209,8 @@ export function KeywordLinksCard({
                 <li key={suggestion.id} className="flex items-center justify-between gap-2">
                   <span className="text-sm text-foreground">
                     {suggestion.label}
-                    {suggestion.confidence === undefined ? null : (
+                    {suggestion.confidence === undefined ||
+                    suggestion.confidence === null ? null : (
                       <span className="ml-2 text-xs text-muted-foreground">
                         {confidenceLabel(suggestion.confidence)}
                       </span>

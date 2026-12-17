@@ -1,5 +1,5 @@
-import { apiClient } from '../../lib/api-client';
-import type { TaskStatus } from '@openscout/contracts';
+import type {} from '../../../bindings/github.com/wailsapp/wails/v3/internal/eventdata.js';
+import type { ResearchTask, SocialCaptureRunSummary, TaskStatus } from '@openscout/contracts';
 import { Alert, AlertDescription, AlertTitle } from '@openscout/ui/components/alert';
 import { Badge } from '@openscout/ui/components/badge';
 import { Button } from '@openscout/ui/components/button';
@@ -11,9 +11,10 @@ import { useEffect, useState } from 'react';
 import { EmptyState } from '../../components/empty-state';
 import { LoadingState } from '../../components/loading-state';
 import { redactFailureReason } from '../../components/task-diagnostics';
-import { useIpcEvent } from '../../hooks/use-ipc-event';
-import { useApiQuery } from '../../hooks/use-api-query';
+import { useBindingQuery } from '../../hooks/use-binding-query';
+import { useWailsEvent } from '../../hooks/use-wails-event';
 import { useT } from '../../i18n';
+import { ResearchService, SocialService } from '../../lib/bindings';
 
 import { describeCaptureError } from '../social/capture-errors';
 import { formatCollectionDate } from './format';
@@ -78,19 +79,25 @@ export function CollectionTaskTable({ refreshToken, highlightKey }: CollectionTa
   const [actionError, setActionError] = useState<string | undefined>(undefined);
   const [detailTaskId, setDetailTaskId] = useState<string | undefined>(undefined);
 
-  const tasks = useApiQuery('research.list', {
+  const tasksInput = {
     limit: COLLECTION_ROW_LIMIT,
     collectionOnly: true,
-  });
-  const runs = useApiQuery('social.listCaptures', { limit: COLLECTION_ROW_LIMIT });
+  };
+  const runsInput = { limit: COLLECTION_ROW_LIMIT };
+  const tasks = useBindingQuery(['research', 'list', tasksInput], () =>
+    ResearchService.List(tasksInput),
+  );
+  const runs = useBindingQuery(['social', 'listCaptures', runsInput], () =>
+    SocialService.ListCaptures(runsInput),
+  );
 
   const refetchTasks = tasks.refetch;
   const refetchRuns = runs.refetch;
 
-  useIpcEvent('research.task.updated', () => {
+  useWailsEvent('research.task.updated', () => {
     void refetchTasks();
   });
-  useIpcEvent('social.capture.updated', () => {
+  useWailsEvent('social.capture.updated', () => {
     void refetchRuns();
   });
 
@@ -102,7 +109,10 @@ export function CollectionTaskTable({ refreshToken, highlightKey }: CollectionTa
     void refetchRuns();
   }, [refreshToken, refetchTasks, refetchRuns]);
 
-  const merged = mergeRows(tasks.data ?? [], runs.data?.runs ?? []);
+  const merged = mergeRows(
+    (tasks.data ?? []) as unknown as ResearchTask[],
+    (runs.data?.runs ?? []) as unknown as SocialCaptureRunSummary[],
+  );
   const rows = merged.rows;
   const truncated = merged.truncated || (runs.data?.truncated ?? false);
   const counts = countByFilter(rows);
@@ -138,7 +148,7 @@ export function CollectionTaskTable({ refreshToken, highlightKey }: CollectionTa
     setActionError(undefined);
     setPendingAction({ key: `social:${runId}`, action: 'cancel' });
     try {
-      await apiClient.social.cancelCapture({ runId });
+      await SocialService.CancelCapture({ runId });
       await refetchRuns();
     } catch (error) {
       setActionError(describeCaptureError(error, t('collection.tasks.actionErrorFallback')));

@@ -1,4 +1,4 @@
-import { apiClient } from '../../lib/api-client';
+import type {} from '../../../bindings/github.com/wailsapp/wails/v3/internal/eventdata.js';
 import { Alert, AlertDescription, AlertTitle } from '@openscout/ui/components/alert';
 import { Badge } from '@openscout/ui/components/badge';
 import { Button } from '@openscout/ui/components/button';
@@ -11,12 +11,14 @@ import {
 } from '@openscout/ui/components/card';
 import { Skeleton } from '@openscout/ui/components/skeleton';
 import { CircleAlert } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 
 import { PageHeader } from '../../components/page-header';
 import { PageShell } from '../../components/page-shell';
-import { useApiQuery } from '../../hooks/use-api-query';
-import { isIpcClientError } from '../../lib/ipc';
+import { useBindingQuery } from '../../hooks/use-binding-query';
+import { useWailsEvent } from '../../hooks/use-wails-event';
+import { ExtensionService } from '../../lib/bindings';
+import { isBindingError } from '../../lib/errors';
 
 interface ActionError {
   code?: string;
@@ -24,30 +26,28 @@ interface ActionError {
 }
 
 function toActionError(error: unknown): ActionError {
-  if (isIpcClientError(error)) {
+  if (isBindingError(error)) {
     return { code: error.code, message: error.message === '' ? error.code : error.message };
   }
   return { message: error instanceof Error ? error.message : 'The operation failed.' };
 }
 
 export function ExtensionSettingsPage() {
-  const { data, error, isLoading, refetch } = useApiQuery('extension.getStatus');
+  const { data, error, isLoading, refetch } = useBindingQuery(['extension', 'getStatus'], () =>
+    ExtensionService.GetStatus(),
+  );
   const [pending, setPending] = useState(false);
   const [actionError, setActionError] = useState<ActionError | undefined>();
 
-  useEffect(
-    () =>
-      window.openscout.on('extension.statusChanged', () => {
-        void refetch();
-      }),
-    [refetch],
-  );
+  useWailsEvent('extension.statusChanged', () => {
+    void refetch();
+  });
 
   const revoke = async (): Promise<void> => {
     setPending(true);
     setActionError(undefined);
     try {
-      await apiClient.extension.revokePairing(undefined);
+      await ExtensionService.RevokePairing();
       await refetch();
     } catch (caught) {
       setActionError(toActionError(caught));

@@ -1,4 +1,4 @@
-import { apiClient } from '../../lib/api-client';
+import { ProductsService } from '../../lib/bindings';
 import type { ListingSellerSummary, ProductDetail } from '@openscout/contracts';
 import { Alert, AlertDescription, AlertTitle } from '@openscout/ui/components/alert';
 import { Badge } from '@openscout/ui/components/badge';
@@ -68,7 +68,7 @@ export function ProductOverview({ detail, onChanged, onOpenSeller }: ProductOver
     const trimmedNotes = notes.trim();
     void (async () => {
       try {
-        await apiClient.products.update({
+        await ProductsService.UpdateProduct({
           id: product.id,
           canonicalName: trimmedName,
           description: trimmedDescription === '' ? null : trimmedDescription,

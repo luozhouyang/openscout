@@ -7,8 +7,8 @@ import { MarketTab } from '../../../src/routes/discovery/market-tabs';
 
 const { useIpcQueryMock } = vi.hoisted(() => ({ useIpcQueryMock: vi.fn() }));
 
-vi.mock('../../../src/hooks/use-api-query', () => ({
-  useApiQuery: (...args: unknown[]) => useIpcQueryMock(...args),
+vi.mock('../../../src/hooks/use-binding-query', () => ({
+  useBindingQuery: (...args: unknown[]) => useIpcQueryMock(...args),
 }));
 
 function renderMarketTab(hash: string): void {
@@ -34,15 +34,27 @@ describe('MarketTab', () => {
       'aria-selected',
       'true',
     );
-    expect(useIpcQueryMock).toHaveBeenCalledWith('trends.getMarketView', {
-      marketId: 'US',
-      limit: 200,
-    });
-    expect(useIpcQueryMock).toHaveBeenCalledWith('trends.listSources');
-    expect(useIpcQueryMock).not.toHaveBeenCalledWith('market.getTrends', expect.anything());
-    expect(useIpcQueryMock).not.toHaveBeenCalledWith('market.getOverview', expect.anything());
-    expect(useIpcQueryMock).not.toHaveBeenCalledWith('market.getCustomer', expect.anything());
-    expect(useIpcQueryMock).not.toHaveBeenCalledWith('market.getCompetition', expect.anything());
+    expect(useIpcQueryMock).toHaveBeenCalledWith(
+      ['trends', 'getMarketView', { marketId: 'US', limit: 200 }],
+      expect.any(Function),
+    );
+    expect(useIpcQueryMock).toHaveBeenCalledWith(['trends', 'listSources'], expect.any(Function));
+    expect(useIpcQueryMock).not.toHaveBeenCalledWith(
+      ['market', 'getTrends', expect.anything()],
+      expect.any(Function),
+    );
+    expect(useIpcQueryMock).not.toHaveBeenCalledWith(
+      ['market', 'getOverview', expect.anything()],
+      expect.any(Function),
+    );
+    expect(useIpcQueryMock).not.toHaveBeenCalledWith(
+      ['market', 'getCustomer', expect.anything()],
+      expect.any(Function),
+    );
+    expect(useIpcQueryMock).not.toHaveBeenCalledWith(
+      ['market', 'getCompetition', expect.anything()],
+      expect.any(Function),
+    );
   });
 
   it('offers Singapore in the market selector', async () => {
@@ -62,16 +74,17 @@ describe('MarketTab', () => {
     await userEvent.click(await screen.findByRole('option', { name: 'DE — Germany' }));
 
     expect(selector).toHaveTextContent('DE — Germany');
-    expect(useIpcQueryMock).toHaveBeenCalledWith('trends.getMarketView', {
-      marketId: 'DE',
-      limit: 200,
-    });
+    expect(useIpcQueryMock).toHaveBeenCalledWith(
+      ['trends', 'getMarketView', { marketId: 'DE', limit: 200 }],
+      expect.any(Function),
+    );
 
     await userEvent.click(screen.getByRole('tab', { name: 'Customers' }));
 
-    expect(useIpcQueryMock).toHaveBeenCalledWith('market.getCustomer', {
-      marketId: 'DE',
-    });
+    expect(useIpcQueryMock).toHaveBeenCalledWith(
+      ['market', 'getCustomer', { marketId: 'DE' }],
+      expect.any(Function),
+    );
     expect(window.location.hash).toBe('#/discovery/market?tab=customer');
   });
 });

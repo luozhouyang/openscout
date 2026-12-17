@@ -1,0 +1,50 @@
+const serviceNames = [
+  'DashboardService',
+  'DataSourcesService',
+  'DatabaseService',
+  'DiscoveryService',
+  'EvidenceService',
+  'ExtensionService',
+  'KeywordsService',
+  'ListingsService',
+  'MarketService',
+  'OpportunitiesService',
+  'PlatformsService',
+  'ProductsService',
+  'ProfitService',
+  'ReportsService',
+  'ResearchService',
+  'SellersService',
+  'SettingsService',
+  'SocialService',
+  'SourcingService',
+  'SystemService',
+  'TrackingService',
+  'TrendsService',
+] as const;
+
+export type BindingInvoker = (path: string, ...args: unknown[]) => unknown;
+
+/**
+ * Builds a mock for src/lib/bindings where every generated service method
+ * forwards to invoke("ServiceName.MethodName", ...args). Methods are cached so
+ * repeated calls on the same service/method stay predictable.
+ */
+export function createBindingsMock(invoke: BindingInvoker): Record<string, unknown> {
+  const makeService = (service: string) => {
+    const methods: Record<string, (...args: unknown[]) => Promise<unknown>> = {};
+    return new Proxy(methods, {
+      get(target, property) {
+        if (typeof property !== 'string' || property === 'then') {
+          return undefined;
+        }
+        if (!(property in target)) {
+          target[property] = (...args: unknown[]) =>
+            Promise.resolve().then(() => invoke(`${service}.${property}`, ...args));
+        }
+        return target[property];
+      },
+    });
+  };
+  return Object.fromEntries(serviceNames.map((name) => [name, makeService(name)]));
+}

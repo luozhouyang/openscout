@@ -11,28 +11,13 @@ const { invokeIpcMock, useIpcQueryMock } = vi.hoisted(() => ({
   invokeIpcMock: vi.fn(),
   useIpcQueryMock: vi.fn(),
 }));
-vi.mock('../../../src/lib/ipc', () => ({
-  invokeIpc: (...args: unknown[]) => invokeIpcMock(...args),
-}));
-vi.mock('../../../src/lib/api-client', async () => {
-  const ipc = await import('../../../src/lib/ipc');
-  const invoke = (ipc as { invokeIpc?: (channel: string, ...args: unknown[]) => unknown })
-    .invokeIpc;
-  const createProxy = (path: string[] = []): unknown =>
-    new Proxy(() => undefined, {
-      get(_target, property) {
-        if (typeof property !== 'string' || property === 'then') return undefined;
-        return createProxy([...path, property]);
-      },
-      apply(_target, _thisArg, args: unknown[]) {
-        return invoke?.(path.join('.'), ...args);
-      },
-    });
-  return { apiClient: createProxy() };
+vi.mock('../../../src/lib/bindings', async () => {
+  const { createBindingsMock } = await import('../../../src/test-support/bindings-mock');
+  return createBindingsMock((path: string, ...args: unknown[]) => invokeIpcMock(path, ...args));
 });
 
-vi.mock('../../../src/hooks/use-api-query', () => ({
-  useApiQuery: (...args: unknown[]) => useIpcQueryMock(...args),
+vi.mock('../../../src/hooks/use-binding-query', () => ({
+  useBindingQuery: (...args: unknown[]) => useIpcQueryMock(...args),
 }));
 
 const LINK: ProductOpportunityLink = {
@@ -83,7 +68,8 @@ function mockQuery(
         refetch?: () => void;
       } = OPPORTUNITIES,
 ) {
-  useIpcQueryMock.mockImplementation((channel: string) => {
+  useIpcQueryMock.mockImplementation((queryKey: readonly unknown[]) => {
+    const channel = [queryKey[0], queryKey[1]].join('.');
     if (channel !== 'opportunities.list') {
       return { data: undefined, isLoading: false, error: null, refetch: vi.fn() };
     }
@@ -158,8 +144,8 @@ describe('OpportunityLinksCard', () => {
     await user.click(screen.getByRole('button', { name: 'Link opportunity' }));
 
     expect(useIpcQueryMock).toHaveBeenCalledWith(
-      'opportunities.list',
-      { limit: 100 },
+      ['opportunities', 'list', { limit: 100 }],
+      expect.any(Function),
       expect.anything(),
     );
     const search = screen.getByLabelText('Search opportunities');
@@ -177,7 +163,7 @@ describe('OpportunityLinksCard', () => {
 
     await user.click(screen.getByRole('button', { name: /Canvas pouch/ }));
 
-    expect(invokeIpcMock).toHaveBeenCalledWith('products.updateOpportunities', {
+    expect(invokeIpcMock).toHaveBeenCalledWith('ProductsService.UpdateProductOpportunities', {
       productId: 'p1',
       add: ['op-2'],
     });
@@ -194,7 +180,7 @@ describe('OpportunityLinksCard', () => {
 
     await user.click(screen.getByRole('button', { name: 'Remove' }));
 
-    expect(invokeIpcMock).toHaveBeenCalledWith('products.updateOpportunities', {
+    expect(invokeIpcMock).toHaveBeenCalledWith('ProductsService.UpdateProductOpportunities', {
       productId: 'p1',
       remove: ['op-1'],
     });

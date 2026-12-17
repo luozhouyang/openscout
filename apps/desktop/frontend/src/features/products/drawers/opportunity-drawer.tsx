@@ -1,8 +1,8 @@
-import { apiClient } from '../../../lib/api-client';
 import { buttonVariants } from '@openscout/ui/components/button';
 
 import { EmptyState } from '../../../components/empty-state';
-import { useApiQuery } from '../../../hooks/use-api-query';
+import { useBindingQuery } from '../../../hooks/use-binding-query';
+import { ProductsService } from '../../../lib/bindings';
 import { useT } from '../../../i18n';
 
 const ORIGIN_KEY: Record<string, string> = {
@@ -22,7 +22,9 @@ const STATUS_KEY: Record<string, string> = {
 
 export function OpportunityDrawer({ productId }: { productId: string }) {
   const t = useT();
-  const query = useApiQuery('products.get', { id: productId });
+  const query = useBindingQuery(['products', 'get', { id: productId }], () =>
+    ProductsService.GetProduct({ id: productId }),
+  );
   const data = query.data;
   if (query.isLoading) {
     return <p className="text-sm text-muted-foreground">{t('products.drawer.loading')}</p>;

@@ -1,5 +1,6 @@
-import { apiClient } from '../../lib/api-client';
 import type { UpdateStatus } from '@openscout/contracts';
+import { EXTENSION_STORE_URL } from '@openscout/contracts';
+import { Browser } from '@wailsio/runtime';
 import { Alert, AlertDescription, AlertTitle } from '@openscout/ui/components/alert';
 import { Badge } from '@openscout/ui/components/badge';
 import { Button } from '@openscout/ui/components/button';
@@ -16,9 +17,10 @@ import { useState } from 'react';
 import { PageHeader } from '../../components/page-header';
 import { PageShell } from '../../components/page-shell';
 import { useUpdateStatus } from '../../features/updates/use-update-status';
-import { useApiQuery } from '../../hooks/use-api-query';
+import { useBindingQuery } from '../../hooks/use-binding-query';
 import { useT } from '../../i18n';
-import { isIpcClientError } from '../../lib/ipc';
+import { ExtensionService } from '../../lib/bindings';
+import { isBindingError } from '../../lib/errors';
 
 const STATE_KEYS: Record<UpdateStatus['state'], string> = {
   disabled: 'settings.update.state.disabled',
@@ -32,7 +34,7 @@ const STATE_KEYS: Record<UpdateStatus['state'], string> = {
 };
 
 function errorMessage(error: unknown): string {
-  if (isIpcClientError(error)) {
+  if (isBindingError(error)) {
     return error.message === '' ? error.code : error.message;
   }
   return error instanceof Error ? error.message : String(error);
@@ -41,7 +43,7 @@ function errorMessage(error: unknown): string {
 export function AboutSettingsPage() {
   const t = useT();
   const { status, error, pending, check, install, openReleasePage } = useUpdateStatus();
-  const extension = useApiQuery('extension.getStatus');
+  const extension = useBindingQuery(['extension', 'getStatus'], () => ExtensionService.GetStatus());
   const [storePending, setStorePending] = useState(false);
   const [storeError, setStoreError] = useState<string | undefined>();
 
@@ -52,7 +54,10 @@ export function AboutSettingsPage() {
     setStorePending(true);
     setStoreError(undefined);
     try {
-      await apiClient.extension.openStorePage(undefined);
+      const result = await ExtensionService.OpenStorePage();
+      if (result.ok) {
+        Browser.OpenURL(EXTENSION_STORE_URL);
+      }
     } catch (caught) {
       setStoreError(errorMessage(caught));
     } finally {

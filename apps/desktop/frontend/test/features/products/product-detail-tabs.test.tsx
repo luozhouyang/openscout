@@ -8,8 +8,8 @@ import { ProductReportsPanel } from '../../../src/features/products/product-repo
 import { ProductEvidencePanel } from '../../../src/features/products/product-evidence-panel';
 
 const { useIpcQueryMock } = vi.hoisted(() => ({ useIpcQueryMock: vi.fn() }));
-vi.mock('../../../src/hooks/use-api-query', () => ({
-  useApiQuery: (...args: unknown[]) => useIpcQueryMock(...args),
+vi.mock('../../../src/hooks/use-binding-query', () => ({
+  useBindingQuery: (...args: unknown[]) => useIpcQueryMock(...args),
 }));
 
 describe('product detail tabs', () => {
@@ -54,7 +54,8 @@ describe('product detail tabs', () => {
       collectedAt: '2026-12-01T00:00:00.000Z',
       metadata: {},
     };
-    useIpcQueryMock.mockImplementation((channel: string) => {
+    useIpcQueryMock.mockImplementation((queryKey: readonly unknown[]) => {
+      const channel = [queryKey[0], queryKey[1]].join('.');
       if (channel === 'evidence.get') {
         return { data: evidence, isLoading: false, error: null };
       }
@@ -74,6 +75,9 @@ describe('product detail tabs', () => {
     expect(await screen.findByRole('heading', { name: 'Evidence' })).toBeInTheDocument();
     expect(screen.getByRole('list', { name: 'Evidence list' })).toBeInTheDocument();
     expect(screen.getAllByText('ev1').length).toBeGreaterThan(0);
-    expect(useIpcQueryMock).toHaveBeenCalledWith('evidence.get', { evidenceId: 'ev1' });
+    expect(useIpcQueryMock).toHaveBeenCalledWith(
+      ['evidence', 'get', { evidenceId: 'ev1' }],
+      expect.any(Function),
+    );
   });
 });

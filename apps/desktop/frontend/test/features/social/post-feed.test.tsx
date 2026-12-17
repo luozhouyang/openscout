@@ -16,9 +16,14 @@ const { useIpcQueryMock } = vi.hoisted(() => ({
   useIpcQueryMock: vi.fn(),
 }));
 
-vi.mock('../../../src/hooks/use-api-query', () => ({
-  useApiQuery: (...args: unknown[]) => useIpcQueryMock(...args),
+vi.mock('../../../src/hooks/use-binding-query', () => ({
+  useBindingQuery: (...args: unknown[]) => useIpcQueryMock(...args),
 }));
+
+vi.mock('../../../src/lib/bindings', async () => {
+  const { createBindingsMock } = await import('../../../src/test-support/bindings-mock');
+  return createBindingsMock(() => undefined);
+});
 
 const POST: SocialPostSummary = {
   id: 'post-1',
@@ -65,7 +70,10 @@ function mockFeed(state: FeedState = {}): {
 } {
   const postsRefetch = vi.fn().mockResolvedValue(undefined);
   const commentsRefetch = vi.fn().mockResolvedValue(undefined);
-  useIpcQueryMock.mockImplementation((channel: unknown, input?: { evidenceId?: string }) => {
+  useIpcQueryMock.mockImplementation((queryKey: unknown) => {
+    const key = queryKey as unknown[];
+    const channel = `${String(key[0])}.${String(key[1])}`;
+    const input = key[2] as { evidenceId?: string } | undefined;
     if (channel === 'evidence.get') {
       return {
         data: {
@@ -117,14 +125,18 @@ describe('SocialPostFeed', () => {
     mockFeed();
 
     renderFeed();
-    expect(useIpcQueryMock).not.toHaveBeenCalledWith('social.listComments', expect.anything());
+    expect(
+      useIpcQueryMock.mock.calls.some(
+        ([key]) => Array.isArray(key) && key[0] === 'social' && key[1] === 'listComments',
+      ),
+    ).toBe(false);
 
     await user.click(screen.getByRole('button', { name: /Acrylic wall art/ }));
 
-    expect(useIpcQueryMock).toHaveBeenCalledWith('social.listComments', {
-      postId: 'post-1',
-      limit: 50,
-    });
+    expect(useIpcQueryMock).toHaveBeenCalledWith(
+      ['social', 'listComments', { postId: 'post-1', limit: 50 }],
+      expect.any(Function),
+    );
     expect(await screen.findByText('The handle broke after a week.')).toBeInTheDocument();
     expect(screen.getByText('@buyer')).toBeInTheDocument();
     const evidenceButtons = screen.getAllByRole('button', { name: 'Evidence' });
@@ -137,7 +149,10 @@ describe('SocialPostFeed', () => {
     expect(screen.getByRole('list', { name: 'Evidence list' })).toBeInTheDocument();
     expect(screen.getAllByText('ev-1').length).toBeGreaterThan(0);
     expect(screen.getByText('ev-2')).toBeInTheDocument();
-    expect(useIpcQueryMock).toHaveBeenCalledWith('evidence.get', { evidenceId: 'ev-1' });
+    expect(useIpcQueryMock).toHaveBeenCalledWith(
+      ['evidence', 'get', { evidenceId: 'ev-1' }],
+      expect.any(Function),
+    );
   });
 
   it('renders an honest empty comment state', async () => {
@@ -183,7 +198,11 @@ describe('SocialPostFeed', () => {
 
     expect(screen.getByText('No social posts yet')).toBeInTheDocument();
     expect(screen.queryByText('Acrylic wall art')).not.toBeInTheDocument();
-    expect(useIpcQueryMock).not.toHaveBeenCalledWith('social.listComments', expect.anything());
+    expect(
+      useIpcQueryMock.mock.calls.some(
+        ([key]) => Array.isArray(key) && key[0] === 'social' && key[1] === 'listComments',
+      ),
+    ).toBe(false);
   });
 
   it('renders post loading and error states with retry', async () => {

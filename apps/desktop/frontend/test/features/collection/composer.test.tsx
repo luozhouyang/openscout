@@ -8,26 +8,11 @@ import { I18nProvider } from '../../../src/i18n';
 import { chooseOption } from '../../../src/test-support/select';
 import { CollectionComposer } from '../../../src/features/collection/composer';
 
-const { invokeIpcMock } = vi.hoisted(() => ({ invokeIpcMock: vi.fn() }));
+const { invokeBindingMock } = vi.hoisted(() => ({ invokeBindingMock: vi.fn() }));
 
-vi.mock('../../../src/lib/ipc', () => ({
-  invokeIpc: (...args: unknown[]) => invokeIpcMock(...args),
-}));
-vi.mock('../../../src/lib/api-client', async () => {
-  const ipc = await import('../../../src/lib/ipc');
-  const invoke = (ipc as { invokeIpc?: (channel: string, ...args: unknown[]) => unknown })
-    .invokeIpc;
-  const createProxy = (path: string[] = []): unknown =>
-    new Proxy(() => undefined, {
-      get(_target, property) {
-        if (typeof property !== 'string' || property === 'then') return undefined;
-        return createProxy([...path, property]);
-      },
-      apply(_target, _thisArg, args: unknown[]) {
-        return invoke?.(path.join('.'), ...args);
-      },
-    });
-  return { apiClient: createProxy() };
+vi.mock('../../../src/lib/bindings', async () => {
+  const { createBindingsMock } = await import('../../../src/test-support/bindings-mock');
+  return createBindingsMock((path: string, ...args: unknown[]) => invokeBindingMock(path, ...args));
 });
 
 function renderComposer(onStarted = vi.fn(), onViewTask = vi.fn()): ReturnType<typeof render> {
@@ -39,7 +24,7 @@ function renderComposer(onStarted = vi.fn(), onViewTask = vi.fn()): ReturnType<t
 }
 
 beforeEach(() => {
-  invokeIpcMock.mockReset();
+  invokeBindingMock.mockReset();
 });
 
 describe('CollectionComposer', () => {
@@ -55,7 +40,7 @@ describe('CollectionComposer', () => {
   it('swaps in social fields and starts a social capture', async () => {
     const user = userEvent.setup();
     const onStarted = vi.fn();
-    invokeIpcMock.mockResolvedValue({ id: 'run-1' });
+    invokeBindingMock.mockResolvedValue({ id: 'run-1' });
     renderComposer(onStarted);
 
     await user.click(screen.getByRole('button', { name: 'TikTok' }));
@@ -70,7 +55,7 @@ describe('CollectionComposer', () => {
     await user.click(screen.getByRole('button', { name: 'Start collection' }));
 
     await waitFor(() => {
-      expect(invokeIpcMock).toHaveBeenCalledWith('social.startCapture', {
+      expect(invokeBindingMock).toHaveBeenCalledWith('SocialService.StartCapture', {
         platform: 'tiktok',
         target: { kind: 'search', query: '#ceramicmug' },
         depth: 'posts',
@@ -105,7 +90,7 @@ describe('CollectionComposer', () => {
 
   it('keeps the keyword and reports the started task', async () => {
     const user = userEvent.setup();
-    invokeIpcMock.mockResolvedValue({ id: 'task-1' });
+    invokeBindingMock.mockResolvedValue({ id: 'task-1' });
     renderComposer();
 
     await user.type(screen.getByLabelText('Keyword'), 'ceramic mug');
@@ -121,7 +106,7 @@ describe('CollectionComposer', () => {
     const user = userEvent.setup();
     const onStarted = vi.fn();
     const onViewTask = vi.fn();
-    invokeIpcMock.mockResolvedValue({ id: 'task-1' });
+    invokeBindingMock.mockResolvedValue({ id: 'task-1' });
     renderComposer(onStarted, onViewTask);
 
     await user.type(screen.getByLabelText('Keyword'), 'ceramic mug');
