@@ -37,9 +37,10 @@ type App struct {
 	stoppers []Stoppable
 	sinks    []events.Sink
 
-	db      *sql.DB
-	engine  *taskengine.Engine
-	channel *channel.Server
+	db        *sql.DB
+	engine    *taskengine.Engine
+	scheduler *taskengine.Scheduler
+	channel   *channel.Server
 
 	shutdownOnce sync.Once
 	shutdownErr  error
@@ -99,6 +100,20 @@ func (a *App) initRuntime() error {
 			State:   state,
 		})
 		a.channel = server
+	}
+	a.scheduler = taskengine.NewSchedulerWithOptions(engine, taskengine.SchedulerOptions{
+		Connected: func() bool {
+			return a.channel == nil || a.channel.Status().Connected
+		},
+	})
+	a.AddStopper(stoppableFunc(func(ctx context.Context) error {
+		if a.scheduler != nil {
+			return a.scheduler.Stop(ctx)
+		}
+		return nil
+	}))
+	if a.channel != nil {
+		server := a.channel
 		a.AddStopper(stoppableFunc(func(ctx context.Context) error { return server.Stop(ctx) }))
 	}
 	a.AddStopper(stoppableFunc(func(ctx context.Context) error { return engine.Stop(ctx) }))
@@ -118,6 +133,9 @@ func (a *App) TaskEngine() *taskengine.Engine { return a.engine }
 
 // Channel returns the extension channel server, if enabled.
 func (a *App) Channel() *channel.Server { return a.channel }
+
+// Scheduler returns the tracking refresh scheduler, if runtime wiring is enabled.
+func (a *App) Scheduler() *taskengine.Scheduler { return a.scheduler }
 
 // Config returns the configuration the app was created with.
 func (a *App) Config() Config {
@@ -175,6 +193,9 @@ func (a *App) Start(ctx context.Context) error {
 			}
 			return fmt.Errorf("app: start channel server: %w", err)
 		}
+	}
+	if a.scheduler != nil {
+		a.scheduler.Start()
 	}
 	return nil
 }

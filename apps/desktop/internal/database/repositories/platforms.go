@@ -88,6 +88,25 @@ func (r *Platforms) Create(ctx context.Context, p Platform) error {
 	return nil
 }
 
+// UpdateDisplayName renames a platform and returns the updated row.
+func (r *Platforms) UpdateDisplayName(ctx context.Context, id, displayName string) (*Platform, error) {
+	res, err := r.db.ExecContext(ctx,
+		`UPDATE platforms SET display_name = ? WHERE id = ?`, displayName, id,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("update platform %q display name: %w", id, err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return nil, fmt.Errorf("update platform %q display name: %w", id, err)
+	}
+	if n == 0 {
+		return nil, fmt.Errorf("update platform %q display name: %w", id, sql.ErrNoRows)
+	}
+	return r.Get(ctx, id)
+}
+
+// SetEnabled updates a platform's enabled flag and reports whether a row matched.
 func (r *Platforms) SetEnabled(ctx context.Context, id string, enabled bool) (bool, error) {
 	v := 0
 	if enabled {

@@ -14,3 +14,6 @@ VALUES (?, ?, ?, ?, ?);
 
 -- name: SetPlatformEnabled :execrows
 UPDATE platforms SET enabled = ? WHERE id = ?;
+
+-- name: UpdatePlatformDisplayName :execrows
+UPDATE platforms SET display_name = ? WHERE id = ?;

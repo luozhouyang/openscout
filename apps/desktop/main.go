@@ -85,11 +85,24 @@ func run() error {
 		}
 	}
 
+	extensionService := services.NewExtensionService(desktopApp.Channel())
+	databaseService := services.NewDatabaseService(desktopApp.DB(), appPaths)
+	productsService := services.NewProductsService(desktopApp.DB())
+	platformsService := services.NewPlatformsService(desktopApp.DB())
+	profitService := services.NewProfitService(desktopApp.DB())
+	reportsService := services.NewReportsService(desktopApp.DB(), appPaths.Reports)
+
 	wailsApp := application.New(application.Options{
 		Name:        "OpenScout",
 		Description: "Local-first product research workbench",
 		Services: []application.Service{
 			application.NewService(systemService),
+			application.NewService(extensionService),
+			application.NewService(databaseService),
+			application.NewService(productsService),
+			application.NewService(platformsService),
+			application.NewService(profitService),
+			application.NewService(reportsService),
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
