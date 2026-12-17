@@ -91,6 +91,14 @@ func run() error {
 	platformsService := services.NewPlatformsService(desktopApp.DB())
 	profitService := services.NewProfitService(desktopApp.DB())
 	reportsService := services.NewReportsService(desktopApp.DB(), appPaths.Reports)
+	sourcingService := services.NewSourcingService(desktopApp.DB())
+	trackingService := services.NewTrackingServiceWithOptions(services.TrackingServiceOptions{
+		DB:       desktopApp.DB(),
+		Enqueuer: desktopApp.TaskEngine(),
+		Connected: func() bool {
+			return desktopApp.Channel() == nil || desktopApp.Channel().Status().Connected
+		},
+	})
 
 	wailsApp := application.New(application.Options{
 		Name:        "OpenScout",
@@ -103,6 +111,8 @@ func run() error {
 			application.NewService(platformsService),
 			application.NewService(profitService),
 			application.NewService(reportsService),
+			application.NewService(sourcingService),
+			application.NewService(trackingService),
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
