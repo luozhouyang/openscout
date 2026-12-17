@@ -56,6 +56,13 @@ jobs:
         with:
           lfs: true
 
+      - name: Install Linux WebView build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config \
+            libgtk-4-dev libwebkitgtk-6.0-dev
+
       - uses: actions/setup-go@v5
         with:
           go-version-file: apps/desktop/go.mod

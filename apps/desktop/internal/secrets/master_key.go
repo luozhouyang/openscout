@@ -11,6 +11,7 @@ import (
 	"sync"
 
 	"github.com/luozhouyang/openscout/apps/desktop/internal/apperr"
+	"github.com/luozhouyang/openscout/apps/desktop/internal/files"
 )
 
 // KeyBytes is the required AES-256 master key length.
@@ -58,7 +59,7 @@ func writeKeyFile(path string, key []byte) error {
 		return apperr.New(apperr.CodeInternal, "Unable to store encryption key")
 	}
 	data := []byte(base64.StdEncoding.EncodeToString(key))
-	if err := atomicWrite(path, data, 0o600); err != nil {
+	if err := files.WriteAtomic(path, data, 0o600); err != nil {
 		return apperr.New(apperr.CodeInternal, "Unable to store encryption key")
 	}
 	return nil

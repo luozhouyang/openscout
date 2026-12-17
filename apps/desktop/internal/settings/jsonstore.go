@@ -9,9 +9,9 @@ import (
 	"sync"
 
 	"github.com/go-playground/validator/v10"
-	"github.com/google/renameio/v2"
 
 	"github.com/luozhouyang/openscout/apps/desktop/internal/apperr"
+	"github.com/luozhouyang/openscout/apps/desktop/internal/files"
 )
 
 const (
@@ -87,27 +87,10 @@ func (s *JSONStore[T]) saveLocked(ctx context.Context, value T) error {
 	if err := os.MkdirAll(filepath.Dir(s.path), dirMode); err != nil {
 		return apperr.New(apperr.CodeInternal, "Unable to write settings")
 	}
-	if err := atomicWrite(s.path, data, fileMode); err != nil {
+	if err := files.WriteAtomic(s.path, data, fileMode); err != nil {
 		return apperr.New(apperr.CodeInternal, "Unable to write settings")
 	}
 	return nil
-}
-
-func atomicWrite(path string, data []byte, perm os.FileMode) error {
-	f, err := renameio.TempFile(filepath.Dir(path), path)
-	if err != nil {
-		return err
-	}
-	defer f.Cleanup()
-	if perm != fileMode {
-		if err := f.Chmod(perm); err != nil {
-			return err
-		}
-	}
-	if _, err := f.Write(data); err != nil {
-		return err
-	}
-	return f.CloseAtomicallyReplace()
 }
 
 // Update atomically applies mutate to the current document. If mutate or

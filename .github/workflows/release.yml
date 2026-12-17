@@ -1,0 +1,397 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  WAILS_VERSION: v3.0.0
+
+jobs:
+  verify:
+    name: Verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          lfs: true
+
+      - name: Resolve and validate version
+        id: version
+        run: |
+          set -euo pipefail
+          config_version="$(sed -n 's/^[[:space:]]*version: "\([^"]*\)".*/\1/p' apps/desktop/build/config.yml | head -n 1)"
+          main_version="$(sed -n 's/^var version = "\([^"]*\)".*/\1/p' apps/desktop/main.go | head -n 1)"
+          if [[ -z "$config_version" || "$config_version" != "$main_version" ]]; then
+            echo "Version mismatch: build/config.yml=$config_version main.go=$main_version" >&2
+            exit 1
+          fi
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            tag_version="${GITHUB_REF_NAME#v}"
+            if [[ "$tag_version" != "$config_version" ]]; then
+              echo "Tag $GITHUB_REF_NAME does not match desktop version $config_version" >&2
+              exit 1
+            fi
+            version="$tag_version"
+          else
+            version="$config_version"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Release version: $version"
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: apps/desktop/go.mod
+          cache-dependency-path: apps/desktop/go.sum
+
+      - name: Install Linux WebView build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config \
+            libgtk-4-dev libwebkitgtk-6.0-dev
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Lint and typecheck
+        run: pnpm check
+
+      - name: Frontend and extension tests
+        run: pnpm test
+
+      - name: Build frontend and extension
+        run: |
+          pnpm --filter @openscout/web build
+          pnpm --filter @openscout/extension build
+
+      - name: Go vet
+        working-directory: apps/desktop
+        run: go vet ./...
+
+      - name: Go tests
+        working-directory: apps/desktop
+        run: go test ./... -race -count=1
+
+  macos:
+    name: macOS (${{ matrix.arch }})
+    needs: verify
+    runs-on: macos-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [arm64, amd64]
+    env:
+      VERSION: ${{ needs.verify.outputs.version }}
+      APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+      APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+      APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+      APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+      APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+      APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          lfs: true
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: apps/desktop/go.mod
+          cache-dependency-path: apps/desktop/go.sum
+
+      - name: Install Wails CLI
+        run: |
+          go install github.com/wailsapp/wails/v3/cmd/wails3@${WAILS_VERSION}
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Validate Apple signing secrets
+        run: |
+          set -euo pipefail
+          missing=""
+          [ -n "${APPLE_CERTIFICATE:-}" ] || missing="$missing APPLE_CERTIFICATE"
+          [ -n "${APPLE_CERTIFICATE_PASSWORD:-}" ] || missing="$missing APPLE_CERTIFICATE_PASSWORD"
+          [ -n "${APPLE_SIGNING_IDENTITY:-}" ] || missing="$missing APPLE_SIGNING_IDENTITY"
+          [ -n "${APPLE_API_KEY:-}" ] || missing="$missing APPLE_API_KEY"
+          [ -n "${APPLE_API_KEY_ID:-}" ] || missing="$missing APPLE_API_KEY_ID"
+          [ -n "${APPLE_API_ISSUER:-}" ] || missing="$missing APPLE_API_ISSUER"
+          if [ -n "$missing" ]; then
+            echo "Missing required signing secrets:$missing" >&2
+            echo "A release must never ship an unsigned macOS build." >&2
+            exit 1
+          fi
+
+      - name: Import signing certificate
+        run: |
+          set -euo pipefail
+          signing_dir="$RUNNER_TEMP/signing"
+          mkdir -p "$signing_dir"
+          keychain="$signing_dir/build.keychain-db"
+          keychain_password="$(openssl rand -base64 32)"
+          printf '%s' "$APPLE_CERTIFICATE" | base64 --decode > "$signing_dir/cert.p12"
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          security import "$signing_dir/cert.p12" -P "$APPLE_CERTIFICATE_PASSWORD" -A -k "$keychain"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$keychain"
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          echo "KEYCHAIN_PATH=$keychain" >> "$GITHUB_ENV"
+          printf '%s\n' "$APPLE_API_KEY" > "$signing_dir/AuthKey_${APPLE_API_KEY_ID}.p8"
+          chmod 600 "$signing_dir/AuthKey_${APPLE_API_KEY_ID}.p8"
+          echo "NOTARY_KEY_PATH=$signing_dir/AuthKey_${APPLE_API_KEY_ID}.p8" >> "$GITHUB_ENV"
+
+      - name: Build app bundle
+        working-directory: apps/desktop
+        run: wails3 task darwin:package ARCH=${{ matrix.arch }}
+
+      - name: Sign and notarize app
+        run: |
+          set -euo pipefail
+          app="apps/desktop/bin/openscout.app"
+          mkdir -p dist
+          codesign --force --deep --options runtime --timestamp --sign "$APPLE_SIGNING_IDENTITY" "$app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          zip_path="dist/OpenScout-${VERSION}-darwin-${{ matrix.arch }}.zip"
+          ditto -c -k --keepParent "$app" "$zip_path"
+          xcrun notarytool submit "$zip_path" \
+            --key "$NOTARY_KEY_PATH" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER" --wait
+          xcrun stapler staple "$app"
+          xcrun stapler validate "$app"
+          rm -f "$zip_path"
+          ditto -c -k --keepParent "$app" "$zip_path"
+
+      - name: Create, sign and notarize dmg
+        run: |
+          set -euo pipefail
+          app="apps/desktop/bin/openscout.app"
+          dmg="dist/OpenScout-${VERSION}-mac-${{ matrix.arch }}.dmg"
+          stage="$RUNNER_TEMP/dmg-stage"
+          rm -rf "$stage"
+          mkdir -p "$stage"
+          cp -R "$app" "$stage/"
+          ln -s /Applications "$stage/Applications"
+          hdiutil create -volname "OpenScout" -srcfolder "$stage" -ov -format UDZO "$dmg"
+          codesign --force --timestamp --sign "$APPLE_SIGNING_IDENTITY" "$dmg"
+          xcrun notarytool submit "$dmg" \
+            --key "$NOTARY_KEY_PATH" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER" --wait
+          xcrun stapler staple "$dmg"
+          xcrun stapler validate "$dmg"
+
+      - name: Upload macOS artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-macos-${{ matrix.arch }}
+          path: |
+            dist/OpenScout-${{ env.VERSION }}-darwin-${{ matrix.arch }}.zip
+            dist/OpenScout-${{ env.VERSION }}-mac-${{ matrix.arch }}.dmg
+          if-no-files-found: error
+          retention-days: 14
+
+  windows:
+    name: Windows (amd64)
+    needs: verify
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      VERSION: ${{ needs.verify.outputs.version }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          lfs: true
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: apps/desktop/go.mod
+          cache-dependency-path: apps/desktop/go.sum
+
+      - name: Install Wails CLI
+        run: |
+          go install github.com/wailsapp/wails/v3/cmd/wails3@${WAILS_VERSION}
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Ensure NSIS is installed
+        shell: pwsh
+        run: |
+          $candidates = @("${env:ProgramFiles(x86)}\NSIS", "$env:ProgramFiles\NSIS")
+          $nsis = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $nsis) {
+            choco install nsis -y --no-progress
+            $nsis = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          }
+          if (-not $nsis) { throw "NSIS installation directory not found" }
+          Add-Content -Path $env:GITHUB_PATH -Value $nsis
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build installer and portable app
+        working-directory: apps/desktop
+        run: wails3 task windows:package ARCH=amd64
+
+      - name: Package portable zip and installer
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          installer="$(find apps/desktop/bin -maxdepth 1 -name '*-installer.exe' | head -n 1)"
+          if [ -z "$installer" ]; then
+            echo "NSIS installer not found in apps/desktop/bin" >&2
+            exit 1
+          fi
+          cp "$installer" "dist/OpenScout-${VERSION}-windows-amd64-installer.exe"
+          (cd apps/desktop/bin && zip -q -j "../../../dist/OpenScout-${VERSION}-windows-amd64.zip" openscout.exe)
+          ls -lh dist
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-windows-amd64
+          path: |
+            dist/OpenScout-${{ env.VERSION }}-windows-amd64.zip
+            dist/OpenScout-${{ env.VERSION }}-windows-amd64-installer.exe
+          if-no-files-found: error
+          retention-days: 14
+
+  linux:
+    name: Linux (amd64)
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      VERSION: ${{ needs.verify.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          lfs: true
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: apps/desktop/go.mod
+          cache-dependency-path: apps/desktop/go.sum
+
+      - name: Install Linux WebView build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config \
+            libgtk-4-dev libwebkitgtk-6.0-dev \
+            file patchelf desktop-file-utils
+
+      - name: Install Wails CLI
+        run: |
+          go install github.com/wailsapp/wails/v3/cmd/wails3@${WAILS_VERSION}
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build binary and Linux packages
+        working-directory: apps/desktop
+        run: |
+          wails3 task linux:build ARCH=amd64
+          wails3 task linux:generate:dotdesktop
+          wails3 task linux:generate:deb
+          wails3 task linux:create:appimage ARCH=amd64
+
+      - name: Collect Linux artifacts
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          tar -czf "dist/OpenScout-${VERSION}-linux-x86_64.tar.gz" -C apps/desktop/bin openscout
+          deb="$(find apps/desktop/bin -maxdepth 1 -name '*.deb' | head -n 1)"
+          if [ -z "$deb" ]; then
+            echo "deb package not found in apps/desktop/bin" >&2
+            exit 1
+          fi
+          cp "$deb" "dist/openscout_${VERSION}_amd64.deb"
+          appimage="$(find apps/desktop/bin -maxdepth 1 \( -iname '*x86_64*.AppImage' -o -iname '*.AppImage' \) | head -n 1)"
+          if [ -n "$appimage" ]; then
+            cp "$appimage" "dist/OpenScout-${VERSION}-x86_64.AppImage"
+          fi
+          ls -lh dist
+
+      - name: Upload Linux artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-linux-amd64
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    name: Publish GitHub Release
+    needs: [verify, macos, windows, linux]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Download artifacts
+        uses: actions/download-artifact@v8
+        with:
+          pattern: release-*
+          path: dist
+          merge-multiple: true
+
+      - name: Generate checksums
+        run: |
+          set -euo pipefail
+          cd dist
+          find . -maxdepth 1 -type f ! -name 'SHA256SUMS' -printf '%f\n' | sort | xargs sha256sum > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          args=(--title "OpenScout $GITHUB_REF_NAME" --generate-notes)
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then
+            args+=(--prerelease)
+          fi
+          gh release create "$GITHUB_REF_NAME" dist/* "${args[@]}"

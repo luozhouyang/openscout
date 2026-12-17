@@ -3,13 +3,11 @@ package files
 import (
 	"os"
 	"path/filepath"
-
-	"github.com/google/renameio/v2"
 )
 
 // WriteAtomic atomically writes data to path, creating parent directories when
-// missing. Existing files are replaced atomically via renameio and receive the
-// requested permissions.
+// missing. Existing files are replaced via a synced temporary file and rename
+// and receive the requested permissions.
 func WriteAtomic(path string, data []byte, perm os.FileMode) error {
 	dir := filepath.Dir(path)
 	if dir != "" && dir != "." {
@@ -17,13 +15,34 @@ func WriteAtomic(path string, data []byte, perm os.FileMode) error {
 			return err
 		}
 	}
-	file, err := renameio.NewPendingFile(path, renameio.WithStaticPermissions(perm))
+	file, err := os.CreateTemp(dir, "."+filepath.Base(path)+".tmp-*")
 	if err != nil {
 		return err
 	}
-	defer file.Cleanup()
-	if _, err := file.Write(data); err != nil {
+	tmpPath := file.Name()
+	cleanup := func() {
+		_ = file.Close()
+		_ = os.Remove(tmpPath)
+	}
+	if err := file.Chmod(perm); err != nil {
+		cleanup()
 		return err
 	}
-	return file.CloseAtomicallyReplace()
+	if _, err := file.Write(data); err != nil {
+		cleanup()
+		return err
+	}
+	if err := file.Sync(); err != nil {
+		cleanup()
+		return err
+	}
+	if err := file.Close(); err != nil {
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	if err := os.Rename(tmpPath, path); err != nil {
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	return nil
 }

@@ -6,13 +6,13 @@
 name: "openscout"
 arch: ${GOARCH}
 platform: "linux"
-version: "0.1.0"
+version: "0.2.0"
 section: "default"
 priority: "extra"
-maintainer: ${GIT_COMMITTER_NAME} <${GIT_COMMITTER_EMAIL}>
-description: "A OpenScout application"
-vendor: "My Company"
-homepage: "https://wails.io"
+maintainer: "OpenScout <noreply@openscout.desktop>"
+description: "Local-first product research workbench"
+vendor: "OpenScout"
+homepage: "https://github.com/luozhouyang/openscout"
 license: "MIT"
 release: "1"
 
