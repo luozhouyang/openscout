@@ -167,6 +167,16 @@ jobs:
           printf '%s\n' "$APPLE_API_KEY" > "$signing_dir/AuthKey_${APPLE_API_KEY_ID}.p8"
           chmod 600 "$signing_dir/AuthKey_${APPLE_API_KEY_ID}.p8"
           echo "NOTARY_KEY_PATH=$signing_dir/AuthKey_${APPLE_API_KEY_ID}.p8" >> "$GITHUB_ENV"
+          identity="$(security find-identity -v -p codesigning "$keychain" | awk -F'"' '/Developer ID Application: / {print $2}' | grep -F "$APPLE_SIGNING_IDENTITY" | head -n 1 || true)"
+          if [ -z "$identity" ]; then
+            identity="$(security find-identity -v -p codesigning "$keychain" | awk -F'"' '/Developer ID Application: / {print $2}' | head -n 1 || true)"
+          fi
+          if [ -z "$identity" ]; then
+            echo "No Developer ID Application signing identity found in keychain" >&2
+            security find-identity -v -p codesigning "$keychain" >&2 || true
+            exit 1
+          fi
+          echo "SIGNING_IDENTITY=$identity" >> "$GITHUB_ENV"
 
       - name: Build app bundle
         working-directory: apps/desktop
@@ -177,7 +187,7 @@ jobs:
           set -euo pipefail
           app="apps/desktop/bin/openscout.app"
           mkdir -p dist
-          codesign --force --deep --options runtime --timestamp --sign "$APPLE_SIGNING_IDENTITY" "$app"
+          codesign --force --deep --options runtime --timestamp --sign "$SIGNING_IDENTITY" "$app"
           codesign --verify --deep --strict --verbose=2 "$app"
           zip_path="dist/OpenScout-${VERSION}-darwin-${{ matrix.arch }}.zip"
           ditto -c -k --keepParent "$app" "$zip_path"
@@ -199,7 +209,7 @@ jobs:
           cp -R "$app" "$stage/"
           ln -s /Applications "$stage/Applications"
           hdiutil create -volname "OpenScout" -srcfolder "$stage" -ov -format UDZO "$dmg"
-          codesign --force --timestamp --sign "$APPLE_SIGNING_IDENTITY" "$dmg"
+          codesign --force --timestamp --sign "$SIGNING_IDENTITY" "$dmg"
           xcrun notarytool submit "$dmg" \
             --key "$NOTARY_KEY_PATH" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER" --wait
           xcrun stapler staple "$dmg"
@@ -320,9 +330,10 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             build-essential pkg-config \
             libgtk-4-dev libwebkitgtk-6.0-dev \
-            file patchelf desktop-file-utils
+            file patchelf desktop-file-utils \
+            libgdk-pixbuf-2.0-dev
 
-      - name: Ensure GTK4 module directory for linuxdeploy
+      - name: Prepare GTK runtime paths for linuxdeploy
         run: |
           libdir="$(pkg-config --variable=libdir gtk4)"
           if [ ! -d "$libdir/gtk-4.0" ]; then
@@ -331,6 +342,21 @@ jobs:
               sudo ln -s "$alt" "$libdir/gtk-4.0"
             else
               sudo mkdir -p "$libdir/gtk-4.0"
+            fi
+          fi
+          gdkdir="$(pkg-config --variable=gdk_pixbuf_binarydir gdk-pixbuf-2.0 2>/dev/null || true)"
+          if [ -z "$gdkdir" ]; then
+            gdk_libdir="$(pkg-config --variable=libdir gdk-pixbuf-2.0 2>/dev/null || true)"
+            gdk_libdir="${gdk_libdir:-$libdir}"
+            gdkdir="$gdk_libdir/gdk-pixbuf-2.0/2.10.0"
+          fi
+          if [ ! -d "$gdkdir" ]; then
+            alt="$(find /usr/lib -type d -name loaders -path '*gdk-pixbuf*' 2>/dev/null | sed 's#/loaders$##' | head -n 1 || true)"
+            if [ -n "$alt" ]; then
+              sudo mkdir -p "$(dirname "$gdkdir")"
+              sudo ln -s "$alt" "$gdkdir"
+            else
+              sudo mkdir -p "$gdkdir"
             fi
           fi
 

@@ -7,6 +7,7 @@
   "scripts": {
     "dev": "vp dev",
     "build": "vp build",
+    "build:dev": "vp build --mode development",
     "preview": "vp preview",
     "test": "vp test"
   },
