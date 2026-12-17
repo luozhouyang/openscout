@@ -5,8 +5,11 @@ import { EXTENSION_STORE_URL } from '@openscout/contracts';
 import type * as DashboardServiceModule from '../../bindings/github.com/luozhouyang/openscout/apps/desktop/services/dashboardservice';
 import type * as DataSourcesServiceModule from '../../bindings/github.com/luozhouyang/openscout/apps/desktop/services/datasourcesservice';
 import type * as DatabaseServiceModule from '../../bindings/github.com/luozhouyang/openscout/apps/desktop/services/databaseservice';
+import type * as DiscoveryServiceModule from '../../bindings/github.com/luozhouyang/openscout/apps/desktop/services/discoveryservice';
+import type * as EvidenceServiceModule from '../../bindings/github.com/luozhouyang/openscout/apps/desktop/services/evidenceservice';
 import type * as ExtensionServiceModule from '../../bindings/github.com/luozhouyang/openscout/apps/desktop/services/extensionservice';
 import type * as KeywordsServiceModule from '../../bindings/github.com/luozhouyang/openscout/apps/desktop/services/keywordsservice';
+import type * as ListingsServiceModule from '../../bindings/github.com/luozhouyang/openscout/apps/desktop/services/listingsservice';
 import type * as MarketServiceModule from '../../bindings/github.com/luozhouyang/openscout/apps/desktop/services/marketservice';
 import type * as OpportunitiesServiceModule from '../../bindings/github.com/luozhouyang/openscout/apps/desktop/services/opportunitiesservice';
 import type * as PlatformsServiceModule from '../../bindings/github.com/luozhouyang/openscout/apps/desktop/services/platformsservice';
@@ -14,6 +17,7 @@ import type * as ProductsServiceModule from '../../bindings/github.com/luozhouya
 import type * as ProfitServiceModule from '../../bindings/github.com/luozhouyang/openscout/apps/desktop/services/profitservice';
 import type * as ReportsServiceModule from '../../bindings/github.com/luozhouyang/openscout/apps/desktop/services/reportsservice';
 import type * as ResearchServiceModule from '../../bindings/github.com/luozhouyang/openscout/apps/desktop/services/researchservice';
+import type * as SellersServiceModule from '../../bindings/github.com/luozhouyang/openscout/apps/desktop/services/sellersservice';
 import type * as SettingsServiceModule from '../../bindings/github.com/luozhouyang/openscout/apps/desktop/services/settingsservice';
 import type * as SocialServiceModule from '../../bindings/github.com/luozhouyang/openscout/apps/desktop/services/socialservice';
 import type * as SourcingServiceModule from '../../bindings/github.com/luozhouyang/openscout/apps/desktop/services/sourcingservice';
@@ -86,6 +90,10 @@ type BindingModuleShape<Module> = {
 export type DashboardBindingService = BindingModuleShape<typeof DashboardServiceModule>;
 export type DataSourcesBindingService = BindingModuleShape<typeof DataSourcesServiceModule>;
 export type ExtensionBindingService = BindingModuleShape<typeof ExtensionServiceModule>;
+export type DiscoveryBindingService = BindingModuleShape<typeof DiscoveryServiceModule>;
+export type EvidenceBindingService = BindingModuleShape<typeof EvidenceServiceModule>;
+export type ListingsBindingService = BindingModuleShape<typeof ListingsServiceModule>;
+export type SellersBindingService = BindingModuleShape<typeof SellersServiceModule>;
 export type DatabaseBindingService = BindingModuleShape<typeof DatabaseServiceModule>;
 export type KeywordsBindingService = BindingModuleShape<typeof KeywordsServiceModule>;
 export type MarketBindingService = BindingModuleShape<typeof MarketServiceModule>;
@@ -112,7 +120,10 @@ export interface BindingApiDeps {
   dataSources?: Partial<DataSourcesBindingService>;
   extension?: Partial<ExtensionBindingService>;
   database?: Partial<DatabaseBindingService>;
+  discovery?: Partial<DiscoveryBindingService>;
+  evidence?: Partial<EvidenceBindingService>;
   keywords?: Partial<KeywordsBindingService>;
+  listings?: Partial<ListingsBindingService>;
   market?: Partial<MarketBindingService>;
   opportunities?: Partial<OpportunitiesBindingService>;
   platforms?: Partial<PlatformsBindingService>;
@@ -120,6 +131,7 @@ export interface BindingApiDeps {
   profit?: Partial<ProfitBindingService>;
   reports?: Partial<ReportsBindingService>;
   research?: Partial<ResearchBindingService>;
+  sellers?: Partial<SellersBindingService>;
   settings?: Partial<SettingsBindingService>;
   social?: Partial<SocialBindingService>;
   sourcing?: Partial<SourcingBindingService>;
@@ -141,13 +153,17 @@ export type BindingApi = Pick<
   | 'autostart'
   | 'dashboard'
   | 'dataSources'
+  | 'discovery'
+  | 'evidence'
   | 'extension'
   | 'database'
   | 'keywords'
+  | 'listings'
   | 'market'
   | 'opportunities'
   | 'platforms'
   | 'profit'
+  | 'sellers'
   | 'sourcing'
   | 'tracking'
   | 'trends'
@@ -157,15 +173,25 @@ export type BindingApi = Pick<
   products: Pick<
     ApiOperations['products'],
     | 'archive'
+    | 'backfillKeywords'
     | 'delete'
     | 'get'
+    | 'getCompetitionAnalysis'
+    | 'getCustomerAnalysis'
+    | 'getDemandAnalysis'
+    | 'getEntryStrategy'
     | 'getEvidence'
+    | 'getReviewSummary'
+    | 'getReviews'
     | 'list'
     | 'listKeywordFacets'
     | 'listMatches'
     | 'merge'
+    | 'promoteOpportunity'
     | 'resolveMatch'
     | 'split'
+    | 'suggestCompetitors'
+    | 'suggestKeywords'
     | 'update'
     | 'updateCompetitors'
     | 'updateKeywords'
@@ -263,9 +289,12 @@ type BindingServiceName =
   | 'system'
   | 'dashboard'
   | 'dataSources'
+  | 'discovery'
+  | 'evidence'
   | 'extension'
   | 'database'
   | 'keywords'
+  | 'listings'
   | 'market'
   | 'opportunities'
   | 'platforms'
@@ -273,6 +302,7 @@ type BindingServiceName =
   | 'profit'
   | 'reports'
   | 'research'
+  | 'sellers'
   | 'settings'
   | 'social'
   | 'sourcing'
@@ -283,9 +313,12 @@ const bindingServiceModuleNames: Record<BindingServiceName, string> = {
   system: 'SystemService',
   dashboard: 'DashboardService',
   dataSources: 'DataSourcesService',
+  discovery: 'DiscoveryService',
+  evidence: 'EvidenceService',
   extension: 'ExtensionService',
   database: 'DatabaseService',
   keywords: 'KeywordsService',
+  listings: 'ListingsService',
   market: 'MarketService',
   opportunities: 'OpportunitiesService',
   platforms: 'PlatformsService',
@@ -293,6 +326,7 @@ const bindingServiceModuleNames: Record<BindingServiceName, string> = {
   profit: 'ProfitService',
   reports: 'ReportsService',
   research: 'ResearchService',
+  sellers: 'SellersService',
   settings: 'SettingsService',
   social: 'SocialService',
   sourcing: 'SourcingService',
@@ -422,7 +456,10 @@ export function createBindingApi(overrides: BindingApiDeps = {}): BindingApi {
   const dataSources = overrides.dataSources;
   const extension = overrides.extension;
   const database = overrides.database;
+  const discovery = overrides.discovery;
+  const evidence = overrides.evidence;
   const keywords = overrides.keywords;
+  const listings = overrides.listings;
   const market = overrides.market;
   const opportunities = overrides.opportunities;
   const platforms = overrides.platforms;
@@ -430,6 +467,7 @@ export function createBindingApi(overrides: BindingApiDeps = {}): BindingApi {
   const profit = overrides.profit;
   const reports = overrides.reports;
   const research = overrides.research;
+  const sellers = overrides.sellers;
   const settings = overrides.settings;
   const social = overrides.social;
   const sourcing = overrides.sourcing;
@@ -639,6 +677,66 @@ export function createBindingApi(overrides: BindingApiDeps = {}): BindingApi {
             ]),
           ),
         ),
+      backfillKeywords: (input: ApiTypes.ProductsBackfillKeywordsInput) =>
+        wrapBindingCall(async () =>
+          normalizeBindingOutput<ApiTypes.ProductsBackfillKeywordsOutput>(
+            await callBinding('products', products, ['BackfillKeywords'], [input]),
+          ),
+        ),
+      getCompetitionAnalysis: (input: ApiTypes.ProductsGetCompetitionAnalysisInput) =>
+        wrapBindingCall(async () =>
+          normalizeBindingOutput<ApiTypes.ProductsGetCompetitionAnalysisOutput>(
+            await callBinding('products', products, ['GetCompetitionAnalysis'], [input]),
+          ),
+        ),
+      getCustomerAnalysis: (input: ApiTypes.ProductsGetCustomerAnalysisInput) =>
+        wrapBindingCall(async () =>
+          normalizeBindingOutput<ApiTypes.ProductsGetCustomerAnalysisOutput>(
+            await callBinding('products', products, ['GetCustomerAnalysis'], [input]),
+          ),
+        ),
+      getDemandAnalysis: (input: ApiTypes.ProductsGetDemandAnalysisInput) =>
+        wrapBindingCall(async () =>
+          normalizeBindingOutput<ApiTypes.ProductsGetDemandAnalysisOutput>(
+            await callBinding('products', products, ['GetDemandAnalysis'], [input]),
+          ),
+        ),
+      getEntryStrategy: (input: ApiTypes.ProductsGetEntryStrategyInput) =>
+        wrapBindingCall(async () =>
+          normalizeBindingOutput<ApiTypes.ProductsGetEntryStrategyOutput>(
+            await callBinding('products', products, ['GetEntryStrategy'], [input]),
+          ),
+        ),
+      getReviewSummary: (input: ApiTypes.ProductsGetReviewSummaryInput) =>
+        wrapBindingCall(async () =>
+          normalizeBindingOutput<ApiTypes.ProductsGetReviewSummaryOutput>(
+            await callBinding('products', products, ['GetReviewSummary'], [input]),
+          ),
+        ),
+      getReviews: (input: ApiTypes.ProductsGetReviewsInput) =>
+        wrapBindingCall(async () =>
+          normalizeBindingOutput<ApiTypes.ProductsGetReviewsOutput>(
+            await callBinding('products', products, ['GetReviews'], [input]),
+          ),
+        ),
+      promoteOpportunity: (input: ApiTypes.ProductsPromoteOpportunityInput) =>
+        wrapBindingCall(async () =>
+          normalizeBindingOutput<ApiTypes.ProductsPromoteOpportunityOutput>(
+            await callBinding('products', products, ['PromoteOpportunity'], [input]),
+          ),
+        ),
+      suggestCompetitors: (input: ApiTypes.ProductsSuggestCompetitorsInput) =>
+        wrapBindingCall(async () =>
+          normalizeBindingOutput<ApiTypes.ProductsSuggestCompetitorsOutput>(
+            await callBinding('products', products, ['SuggestCompetitors'], [input]),
+          ),
+        ),
+      suggestKeywords: (input: ApiTypes.ProductsSuggestKeywordsInput) =>
+        wrapBindingCall(async () =>
+          normalizeBindingOutput<ApiTypes.ProductsSuggestKeywordsOutput>(
+            await callBinding('products', products, ['SuggestKeywords'], [input]),
+          ),
+        ),
       listKeywordFacets: (_input?: ApiTypes.ProductsListKeywordFacetsInput) =>
         wrapBindingCall(async () =>
           normalizeBindingOutput<ApiTypes.ProductsListKeywordFacetsOutput>(
@@ -646,6 +744,52 @@ export function createBindingApi(overrides: BindingApiDeps = {}): BindingApi {
               'ListProductKeywordFacets',
               'ListKeywordFacets',
             ]),
+          ),
+        ),
+    },
+    discovery: {
+      discoverNiches: (input: ApiTypes.DiscoveryDiscoverNichesInput) =>
+        wrapBindingCall(async () =>
+          normalizeBindingOutput<ApiTypes.DiscoveryDiscoverNichesOutput>(
+            await callBinding('discovery', discovery, ['DiscoverNiches'], [input]),
+          ),
+        ),
+      getLastRun: (_input?: ApiTypes.DiscoveryGetLastRunInput) =>
+        wrapBindingCall(async (): Promise<ApiTypes.DiscoveryGetLastRunOutput> => {
+          const raw = await callBinding<unknown>('discovery', discovery, ['GetLastRun']);
+          if (raw === null || raw === undefined) {
+            return null;
+          }
+          return normalizeBindingOutput<NonNullable<ApiTypes.DiscoveryGetLastRunOutput>>(raw);
+        }),
+      getNiches: (_input?: ApiTypes.DiscoveryGetNichesInput) =>
+        wrapBindingCall(async () =>
+          normalizeBindingOutput<ApiTypes.DiscoveryGetNichesOutput>(
+            await callBinding('discovery', discovery, ['GetNiches']),
+          ),
+        ),
+    },
+    evidence: {
+      get: (input: ApiTypes.EvidenceGetInput) =>
+        wrapBindingCall(async () =>
+          normalizeBindingOutput<ApiTypes.EvidenceGetOutput>(
+            await callBinding('evidence', evidence, ['Get'], [input]),
+          ),
+        ),
+    },
+    listings: {
+      list: (input: ApiTypes.ListingsListInput) =>
+        wrapBindingCall(async () =>
+          normalizeBindingOutput<ApiTypes.ListingsListOutput>(
+            await callBinding('listings', listings, ['List'], [input]),
+          ),
+        ),
+    },
+    sellers: {
+      get: (input: ApiTypes.SellersGetInput) =>
+        wrapBindingCall(async () =>
+          normalizeBindingOutput<ApiTypes.SellersGetOutput>(
+            await callBinding('sellers', sellers, ['Get'], [input]),
           ),
         ),
     },

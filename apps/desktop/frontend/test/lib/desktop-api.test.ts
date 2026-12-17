@@ -66,38 +66,43 @@ describe('createDesktopApiClient', () => {
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
-  it('keeps un-migrated resources on the legacy api-client HTTP fallback', async () => {
-    const fetchImpl = vi.fn(async (_input?: RequestInfo | URL) => jsonResponse([]));
+  it('keeps un-migrated operations on the legacy api-client HTTP fallback', async () => {
+    const fetchImpl = vi.fn(async (_input?: RequestInfo | URL) => jsonResponse({}));
     const ListProducts = vi.fn();
     const { api } = createApiWithMocks({
       fetchImpl: fetchImpl as unknown as typeof fetch,
       products: { ListProducts },
     });
 
-    await expect(api.discovery.getNiches()).resolves.toEqual([]);
+    await api.update.install(undefined);
 
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     expect(ListProducts).not.toHaveBeenCalled();
-    expect(String(fetchImpl.mock.calls[0]?.[0])).toContain('/api/discovery/niches');
+    expect(String(fetchImpl.mock.calls[0]?.[0])).toContain('/api/update/install');
   });
 
   it('keeps un-migrated operations on a partially migrated resource on legacy HTTP', async () => {
-    const fetchImpl = vi.fn(async (_input?: RequestInfo | URL) => jsonResponse({ items: [], total: 0 }));
-    const ListProducts = vi.fn();
-    const { api } = createApiWithMocks({
+    const fetchImpl = vi.fn(async (_input?: RequestInfo | URL) => jsonResponse({ plan: [] }));
+    const ListPosts = vi.fn();
+    const bindings = createBindingApi({
+      social: { ListPosts },
+      openWindow: vi.fn(),
+    });
+    const api = createDesktopApiClient({
       fetchImpl: fetchImpl as unknown as typeof fetch,
-      products: { ListProducts },
+      createSocket: () => new SilentSocket(),
+      bindings,
     });
 
-    await api.products.getReviews({ productId: 'p1' });
+    await api.research.plan({ goal: 'lamps', platforms: ['amazon'] });
 
     expect(fetchImpl).toHaveBeenCalledTimes(1);
-    expect(ListProducts).not.toHaveBeenCalled();
-    expect(String(fetchImpl.mock.calls[0]?.[0])).toContain('/api/products/p1/reviews');
+    expect(ListPosts).not.toHaveBeenCalled();
+    expect(String(fetchImpl.mock.calls[0]?.[0])).toContain('/api/research/plan');
   });
 
   it('routes invoke() through bindings for migrated channels and legacy for the rest', async () => {
-    const fetchImpl = vi.fn(async (_input?: RequestInfo | URL) => jsonResponse([]));
+    const fetchImpl = vi.fn(async (_input?: RequestInfo | URL) => jsonResponse({}));
     const ListProducts = vi.fn().mockResolvedValue({ items: [], total: 0 });
     const { api } = createApiWithMocks({
       fetchImpl: fetchImpl as unknown as typeof fetch,
@@ -111,9 +116,70 @@ describe('createDesktopApiClient', () => {
     expect(ListProducts).toHaveBeenCalledWith({ limit: 5 });
     expect(fetchImpl).not.toHaveBeenCalled();
 
-    await expect(api.invoke('discovery.getNiches', undefined)).resolves.toEqual([]);
+    await api.invoke('update.install', undefined);
     expect(fetchImpl).toHaveBeenCalledTimes(1);
-    expect(String(fetchImpl.mock.calls[0]?.[0])).toContain('/api/discovery/niches');
+    expect(String(fetchImpl.mock.calls[0]?.[0])).toContain('/api/update/install');
+  });
+
+  it('routes discovery, listings, sellers, evidence and product analysis operations through bindings', async () => {
+    const fetchImpl = vi.fn() as unknown as typeof fetch;
+    const GetNiches = vi.fn().mockResolvedValue([]);
+    const GetLastRun = vi.fn().mockResolvedValue(null);
+    const DiscoverNiches = vi.fn().mockResolvedValue({ niches: [] });
+    const ListListings = vi.fn().mockResolvedValue({ items: [], total: 0 });
+    const GetSeller = vi.fn().mockResolvedValue({ id: 's1' });
+    const GetEvidence = vi.fn().mockResolvedValue({ id: 'e1' });
+    const GetReviews = vi.fn().mockResolvedValue({ items: [], total: 0 });
+    const GetDemandAnalysis = vi.fn().mockResolvedValue({ productId: 'p1' });
+    const bindings = createBindingApi({
+      discovery: { GetNiches, GetLastRun, DiscoverNiches },
+      listings: { List: ListListings },
+      sellers: { Get: GetSeller },
+      evidence: { Get: GetEvidence },
+      products: { GetReviews, GetDemandAnalysis },
+      openWindow: vi.fn(),
+    });
+    const api = createDesktopApiClient({
+      fetchImpl,
+      createSocket: () => new SilentSocket(),
+      bindings,
+    });
+
+    await expect(api.discovery.getNiches()).resolves.toEqual([]);
+    await expect(api.discovery.getLastRun()).resolves.toBeNull();
+    await expect(
+      api.discovery.discoverNiches({ platformId: 'etsy', minClusterSize: 2 }),
+    ).resolves.toEqual({ niches: [] });
+    await expect(api.listings.list({ platform: 'etsy', limit: 10 })).resolves.toEqual({
+      items: [],
+      total: 0,
+    });
+    await expect(api.sellers.get({ sellerId: 's1' })).resolves.toEqual({ id: 's1' });
+    await expect(api.evidence.get({ evidenceId: 'e1' })).resolves.toEqual({ id: 'e1' });
+    await expect(api.products.getReviews({ productId: 'p1' })).resolves.toEqual({
+      items: [],
+      total: 0,
+    });
+    await expect(
+      api.products.getDemandAnalysis({
+        productId: 'p1',
+        marketId: 'US',
+        period: { start: '2026-01-01', end: '2026-02-01' },
+      }),
+    ).resolves.toEqual({ productId: 'p1' });
+    expect(GetNiches).toHaveBeenCalledWith();
+    expect(GetLastRun).toHaveBeenCalledWith();
+    expect(DiscoverNiches).toHaveBeenCalledWith({ platformId: 'etsy', minClusterSize: 2 });
+    expect(ListListings).toHaveBeenCalledWith({ platform: 'etsy', limit: 10 });
+    expect(GetSeller).toHaveBeenCalledWith({ sellerId: 's1' });
+    expect(GetEvidence).toHaveBeenCalledWith({ evidenceId: 'e1' });
+    expect(GetReviews).toHaveBeenCalledWith({ productId: 'p1' });
+    expect(GetDemandAnalysis).toHaveBeenCalledWith({
+      productId: 'p1',
+      marketId: 'US',
+      period: { start: '2026-01-01', end: '2026-02-01' },
+    });
+    expect(fetchImpl).not.toHaveBeenCalled();
   });
 
   it('routes the newly migrated frontend services through bindings without HTTP', async () => {
@@ -220,7 +286,7 @@ describe('createDesktopApiClient', () => {
     });
 
     const error = (await api
-      .invoke('discovery.getNiches', undefined)
+      .invoke('update.install', undefined)
       .catch((caught: unknown) => caught)) as Error;
 
     expect(error.message).toBe(serializeIpcError(payload));
