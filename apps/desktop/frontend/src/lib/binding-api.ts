@@ -2,12 +2,23 @@ import type { ApiOperations } from '@openscout/api-client';
 import type * as ApiTypes from '@openscout/api-schema';
 import { EXTENSION_STORE_URL } from '@openscout/contracts';
 
+import type * as DashboardServiceModule from '../../bindings/github.com/luozhouyang/openscout/apps/desktop/services/dashboardservice';
+import type * as DataSourcesServiceModule from '../../bindings/github.com/luozhouyang/openscout/apps/desktop/services/datasourcesservice';
 import type * as DatabaseServiceModule from '../../bindings/github.com/luozhouyang/openscout/apps/desktop/services/databaseservice';
 import type * as ExtensionServiceModule from '../../bindings/github.com/luozhouyang/openscout/apps/desktop/services/extensionservice';
+import type * as KeywordsServiceModule from '../../bindings/github.com/luozhouyang/openscout/apps/desktop/services/keywordsservice';
+import type * as MarketServiceModule from '../../bindings/github.com/luozhouyang/openscout/apps/desktop/services/marketservice';
+import type * as OpportunitiesServiceModule from '../../bindings/github.com/luozhouyang/openscout/apps/desktop/services/opportunitiesservice';
 import type * as PlatformsServiceModule from '../../bindings/github.com/luozhouyang/openscout/apps/desktop/services/platformsservice';
 import type * as ProductsServiceModule from '../../bindings/github.com/luozhouyang/openscout/apps/desktop/services/productsservice';
 import type * as ProfitServiceModule from '../../bindings/github.com/luozhouyang/openscout/apps/desktop/services/profitservice';
 import type * as ReportsServiceModule from '../../bindings/github.com/luozhouyang/openscout/apps/desktop/services/reportsservice';
+import type * as ResearchServiceModule from '../../bindings/github.com/luozhouyang/openscout/apps/desktop/services/researchservice';
+import type * as SettingsServiceModule from '../../bindings/github.com/luozhouyang/openscout/apps/desktop/services/settingsservice';
+import type * as SocialServiceModule from '../../bindings/github.com/luozhouyang/openscout/apps/desktop/services/socialservice';
+import type * as SourcingServiceModule from '../../bindings/github.com/luozhouyang/openscout/apps/desktop/services/sourcingservice';
+import type * as TrackingServiceModule from '../../bindings/github.com/luozhouyang/openscout/apps/desktop/services/trackingservice';
+import type * as TrendsServiceModule from '../../bindings/github.com/luozhouyang/openscout/apps/desktop/services/trendsservice';
 import { IpcClientError, normalizeIpcError } from './ipc';
 import { defaultOpenWindow } from './wails-runtime';
 
@@ -72,12 +83,23 @@ type BindingModuleShape<Module> = {
     : never;
 };
 
+export type DashboardBindingService = BindingModuleShape<typeof DashboardServiceModule>;
+export type DataSourcesBindingService = BindingModuleShape<typeof DataSourcesServiceModule>;
 export type ExtensionBindingService = BindingModuleShape<typeof ExtensionServiceModule>;
 export type DatabaseBindingService = BindingModuleShape<typeof DatabaseServiceModule>;
+export type KeywordsBindingService = BindingModuleShape<typeof KeywordsServiceModule>;
+export type MarketBindingService = BindingModuleShape<typeof MarketServiceModule>;
+export type OpportunitiesBindingService = BindingModuleShape<typeof OpportunitiesServiceModule>;
 export type PlatformsBindingService = BindingModuleShape<typeof PlatformsServiceModule>;
 export type ProductsBindingService = BindingModuleShape<typeof ProductsServiceModule>;
 export type ProfitBindingService = BindingModuleShape<typeof ProfitServiceModule>;
 export type ReportsBindingService = BindingModuleShape<typeof ReportsServiceModule>;
+export type ResearchBindingService = BindingModuleShape<typeof ResearchServiceModule>;
+export type SettingsBindingService = BindingModuleShape<typeof SettingsServiceModule>;
+export type SocialBindingService = BindingModuleShape<typeof SocialServiceModule>;
+export type SourcingBindingService = BindingModuleShape<typeof SourcingServiceModule>;
+export type TrackingBindingService = BindingModuleShape<typeof TrackingServiceModule>;
+export type TrendsBindingService = BindingModuleShape<typeof TrendsServiceModule>;
 
 /**
  * Injectable binding dependencies. Each service/method is optional so tests
@@ -86,24 +108,50 @@ export type ReportsBindingService = BindingModuleShape<typeof ReportsServiceModu
  */
 export interface BindingApiDeps {
   system?: Partial<SystemBindingService>;
+  dashboard?: Partial<DashboardBindingService>;
+  dataSources?: Partial<DataSourcesBindingService>;
   extension?: Partial<ExtensionBindingService>;
   database?: Partial<DatabaseBindingService>;
+  keywords?: Partial<KeywordsBindingService>;
+  market?: Partial<MarketBindingService>;
+  opportunities?: Partial<OpportunitiesBindingService>;
   platforms?: Partial<PlatformsBindingService>;
   products?: Partial<ProductsBindingService>;
   profit?: Partial<ProfitBindingService>;
   reports?: Partial<ReportsBindingService>;
+  research?: Partial<ResearchBindingService>;
+  settings?: Partial<SettingsBindingService>;
+  social?: Partial<SocialBindingService>;
+  sourcing?: Partial<SourcingBindingService>;
+  tracking?: Partial<TrackingBindingService>;
+  trends?: Partial<TrendsBindingService>;
   /** Browser-opener seam; defaults to window.open. */
   openWindow?: (url: string) => void;
 }
 
 /**
  * Shape compatibility with the retained api-client operation subset.
- * update.install and the un-migrated product/report operations stay on the
- * legacy api-client until corresponding generated bindings land on the Go side.
+ * update.install, removed research agent ops, un-migrated product/report
+ * operations, and un-migrated resources stay on the legacy api-client until
+ * corresponding generated bindings land on the Go side.
  */
 export type BindingApi = Pick<
   ApiOperations,
-  'app' | 'autostart' | 'extension' | 'database' | 'platforms' | 'profit'
+  | 'app'
+  | 'autostart'
+  | 'dashboard'
+  | 'dataSources'
+  | 'extension'
+  | 'database'
+  | 'keywords'
+  | 'market'
+  | 'opportunities'
+  | 'platforms'
+  | 'profit'
+  | 'sourcing'
+  | 'tracking'
+  | 'trends'
+  | 'settings'
 > & {
   update: Pick<ApiOperations['update'], 'check' | 'getStatus' | 'openReleasePage'>;
   products: Pick<
@@ -127,6 +175,26 @@ export type BindingApi = Pick<
     ApiOperations['reports'],
     'delete' | 'export' | 'generateForProduct' | 'list' | 'open'
   >;
+  research: Pick<
+    ApiOperations['research'],
+    | 'cancel'
+    | 'collectReviews'
+    | 'create'
+    | 'delete'
+    | 'get'
+    | 'list'
+    | 'pause'
+    | 'rerunStep'
+    | 'resume'
+    | 'retry'
+    | 'start'
+    | 'update'
+  >;
+  social: Omit<ApiOperations['social'], 'listCaptures'> & {
+    listCaptures: (
+      input?: ApiTypes.SocialListCapturesInput,
+    ) => Promise<ApiTypes.SocialListCapturesOutput>;
+  };
 };
 
 /**
@@ -193,21 +261,43 @@ interface GeneratedBindingsModule {
 
 type BindingServiceName =
   | 'system'
+  | 'dashboard'
+  | 'dataSources'
   | 'extension'
   | 'database'
+  | 'keywords'
+  | 'market'
+  | 'opportunities'
   | 'platforms'
   | 'products'
   | 'profit'
-  | 'reports';
+  | 'reports'
+  | 'research'
+  | 'settings'
+  | 'social'
+  | 'sourcing'
+  | 'tracking'
+  | 'trends';
 
 const bindingServiceModuleNames: Record<BindingServiceName, string> = {
   system: 'SystemService',
+  dashboard: 'DashboardService',
+  dataSources: 'DataSourcesService',
   extension: 'ExtensionService',
   database: 'DatabaseService',
+  keywords: 'KeywordsService',
+  market: 'MarketService',
+  opportunities: 'OpportunitiesService',
   platforms: 'PlatformsService',
   products: 'ProductsService',
   profit: 'ProfitService',
   reports: 'ReportsService',
+  research: 'ResearchService',
+  settings: 'SettingsService',
+  social: 'SocialService',
+  sourcing: 'SourcingService',
+  tracking: 'TrackingService',
+  trends: 'TrendsService',
 };
 
 let generatedBindingsPromise: Promise<GeneratedBindingsModule> | undefined;
@@ -328,12 +418,23 @@ function normalizeUpdateStatus(raw: UpdateStatusBindingDTO): ApiTypes.UpdateChec
  */
 export function createBindingApi(overrides: BindingApiDeps = {}): BindingApi {
   const system = overrides.system;
+  const dashboard = overrides.dashboard;
+  const dataSources = overrides.dataSources;
   const extension = overrides.extension;
   const database = overrides.database;
+  const keywords = overrides.keywords;
+  const market = overrides.market;
+  const opportunities = overrides.opportunities;
   const platforms = overrides.platforms;
   const products = overrides.products;
   const profit = overrides.profit;
   const reports = overrides.reports;
+  const research = overrides.research;
+  const settings = overrides.settings;
+  const social = overrides.social;
+  const sourcing = overrides.sourcing;
+  const tracking = overrides.tracking;
+  const trends = overrides.trends;
   const openWindow = overrides.openWindow ?? defaultOpenWindow;
 
   return {
@@ -619,6 +720,362 @@ export function createBindingApi(overrides: BindingApiDeps = {}): BindingApi {
         wrapBindingCall(async () =>
           normalizeBindingOutput<ApiTypes.ReportsOpenOutput>(
             await callBinding('reports', reports, ['OpenReport', 'Open'], [input]),
+          ),
+        ),
+    },
+    dashboard: {
+      getSummary: (_input?: ApiTypes.DashboardGetSummaryInput) =>
+        wrapBindingCall(async () =>
+          normalizeBindingOutput<ApiTypes.DashboardGetSummaryOutput>(
+            await callBinding('dashboard', dashboard, ['GetSummary', 'GetDashboardSummary']),
+          ),
+        ),
+    },
+    dataSources: {
+      list: (_input?: ApiTypes.DataSourcesListInput) =>
+        wrapBindingCall(async () =>
+          normalizeBindingOutput<ApiTypes.DataSourcesListOutput>(
+            await callBinding('dataSources', dataSources, ['ListDataSources', 'List']),
+          ),
+        ),
+      save: (input: ApiTypes.DataSourcesSaveInput) =>
+        wrapBindingCall(async () =>
+          normalizeBindingOutput<ApiTypes.DataSourcesSaveOutput>(
+            await callBinding('dataSources', dataSources, ['SaveDataSource', 'Save'], [input]),
+          ),
+        ),
+      delete: (input: ApiTypes.DataSourcesDeleteInput) =>
+        wrapBindingCall(async () =>
+          normalizeBindingOutput<ApiTypes.DataSourcesDeleteOutput>(
+            await callBinding('dataSources', dataSources, ['DeleteDataSource', 'Delete'], [input]),
+          ),
+        ),
+    },
+    keywords: {
+      list: (input: ApiTypes.KeywordsListInput) =>
+        wrapBindingCall(async () =>
+          normalizeBindingOutput<ApiTypes.KeywordsListOutput>(
+            await callBinding('keywords', keywords, ['ListKeywords', 'List'], [input]),
+          ),
+        ),
+      get: (input: ApiTypes.KeywordsGetInput) =>
+        wrapBindingCall(async () =>
+          normalizeBindingOutput<ApiTypes.KeywordsGetOutput>(
+            await callBinding('keywords', keywords, ['GetKeyword', 'Get'], [input]),
+          ),
+        ),
+      getProductKeywords: (input: ApiTypes.KeywordsGetProductKeywordsInput) =>
+        wrapBindingCall(async () =>
+          normalizeBindingOutput<ApiTypes.KeywordsGetProductKeywordsOutput>(
+            await callBinding('keywords', keywords, ['GetProductKeywords'], [input]),
+          ),
+        ),
+      extractProductKeywords: (input: ApiTypes.KeywordsExtractProductKeywordsInput) =>
+        wrapBindingCall(async () =>
+          normalizeBindingOutput<ApiTypes.KeywordsExtractProductKeywordsOutput>(
+            await callBinding('keywords', keywords, ['ExtractProductKeywords'], [input]),
+          ),
+        ),
+      importMetrics: (input: ApiTypes.KeywordsImportMetricsInput) =>
+        wrapBindingCall(async () =>
+          normalizeBindingOutput<ApiTypes.KeywordsImportMetricsOutput>(
+            await callBinding('keywords', keywords, ['ImportMetrics'], [input]),
+          ),
+        ),
+    },
+    market: {
+      getOverview: (input: ApiTypes.MarketGetOverviewInput) =>
+        wrapBindingCall(async () =>
+          normalizeBindingOutput<ApiTypes.MarketGetOverviewOutput>(
+            await callBinding('market', market, ['GetOverview', 'GetMarketOverview'], [input]),
+          ),
+        ),
+      getTrends: (input: ApiTypes.MarketGetTrendsInput) =>
+        wrapBindingCall(async () =>
+          normalizeBindingOutput<ApiTypes.MarketGetTrendsOutput>(
+            await callBinding('market', market, ['GetTrends', 'GetMarketTrends'], [input]),
+          ),
+        ),
+      getCompetition: (input: ApiTypes.MarketGetCompetitionInput) =>
+        wrapBindingCall(async () =>
+          normalizeBindingOutput<ApiTypes.MarketGetCompetitionOutput>(
+            await callBinding('market', market, ['GetCompetition', 'GetMarketCompetition'], [input]),
+          ),
+        ),
+      getCustomer: (input: ApiTypes.MarketGetCustomerInput) =>
+        wrapBindingCall(async () =>
+          normalizeBindingOutput<ApiTypes.MarketGetCustomerOutput>(
+            await callBinding('market', market, ['GetCustomer', 'GetMarketCustomer'], [input]),
+          ),
+        ),
+    },
+    opportunities: {
+      list: (input: ApiTypes.OpportunitiesListInput) =>
+        wrapBindingCall(async () =>
+          normalizeBindingOutput<ApiTypes.OpportunitiesListOutput>(
+            await callBinding('opportunities', opportunities, ['ListOpportunities', 'List'], [input]),
+          ),
+        ),
+      get: (input: ApiTypes.OpportunitiesGetInput) =>
+        wrapBindingCall(async () =>
+          normalizeBindingOutput<ApiTypes.OpportunitiesGetOutput>(
+            await callBinding('opportunities', opportunities, ['GetOpportunity', 'Get'], [input]),
+          ),
+        ),
+      recomputeScore: (input: ApiTypes.OpportunitiesRecomputeScoreInput) =>
+        wrapBindingCall(async () =>
+          normalizeBindingOutput<ApiTypes.OpportunitiesRecomputeScoreOutput>(
+            await callBinding(
+              'opportunities',
+              opportunities,
+              ['RecomputeScore', 'RecomputeOpportunityScore'],
+              [input],
+            ),
+          ),
+        ),
+    },
+    social: {
+      listPosts: (input: ApiTypes.SocialListPostsInput) =>
+        wrapBindingCall(async () =>
+          normalizeBindingOutput<ApiTypes.SocialListPostsOutput>(
+            await callBinding('social', social, ['ListPosts'], [input]),
+          ),
+        ),
+      listComments: (input: ApiTypes.SocialListCommentsInput) =>
+        wrapBindingCall(async () =>
+          normalizeBindingOutput<ApiTypes.SocialListCommentsOutput>(
+            await callBinding('social', social, ['ListComments'], [input]),
+          ),
+        ),
+      listCaptures: (input?: ApiTypes.SocialListCapturesInput) =>
+        wrapBindingCall(async () =>
+          normalizeBindingOutput<ApiTypes.SocialListCapturesOutput>(
+            await callBinding('social', social, ['ListCaptures'], [input ?? {}]),
+          ),
+        ),
+      getCapture: (input: ApiTypes.SocialGetCaptureInput) =>
+        wrapBindingCall(async () =>
+          normalizeBindingOutput<ApiTypes.SocialGetCaptureOutput>(
+            await callBinding('social', social, ['GetCapture'], [input]),
+          ),
+        ),
+      startCapture: (input: ApiTypes.SocialStartCaptureInput) =>
+        wrapBindingCall(async () =>
+          normalizeBindingOutput<ApiTypes.SocialStartCaptureOutput>(
+            await callBinding('social', social, ['StartCapture'], [input]),
+          ),
+        ),
+      startSession: (input: ApiTypes.SocialStartSessionInput) =>
+        wrapBindingCall(async () =>
+          normalizeBindingOutput<ApiTypes.SocialStartSessionOutput>(
+            await callBinding('social', social, ['StartSession'], [input]),
+          ),
+        ),
+      cancelCapture: (input: ApiTypes.SocialCancelCaptureInput) =>
+        wrapBindingCall(async () =>
+          normalizeBindingOutput<ApiTypes.SocialCancelCaptureOutput>(
+            await callBinding('social', social, ['CancelCapture'], [input]),
+          ),
+        ),
+    },
+    sourcing: {
+      listSuppliers: (input: ApiTypes.SourcingListSuppliersInput) =>
+        wrapBindingCall(async () =>
+          normalizeBindingOutput<ApiTypes.SourcingListSuppliersOutput>(
+            await callBinding('sourcing', sourcing, ['ListSuppliers'], [input]),
+          ),
+        ),
+      saveSupplier: (input: ApiTypes.SourcingSaveSupplierInput) =>
+        wrapBindingCall(async () =>
+          normalizeBindingOutput<ApiTypes.SourcingSaveSupplierOutput>(
+            await callBinding('sourcing', sourcing, ['SaveSupplier'], [input]),
+          ),
+        ),
+      deleteSupplier: (input: ApiTypes.SourcingDeleteSupplierInput) =>
+        wrapBindingCall(async () =>
+          normalizeBindingOutput<ApiTypes.SourcingDeleteSupplierOutput>(
+            await callBinding('sourcing', sourcing, ['DeleteSupplier'], [input]),
+          ),
+        ),
+      getQuotes: (input: ApiTypes.SourcingGetQuotesInput) =>
+        wrapBindingCall(async () =>
+          normalizeBindingOutput<ApiTypes.SourcingGetQuotesOutput>(
+            await callBinding('sourcing', sourcing, ['GetQuotes'], [input]),
+          ),
+        ),
+      saveQuote: (input: ApiTypes.SourcingSaveQuoteInput) =>
+        wrapBindingCall(async () =>
+          normalizeBindingOutput<ApiTypes.SourcingSaveQuoteOutput>(
+            await callBinding('sourcing', sourcing, ['SaveQuote'], [input]),
+          ),
+        ),
+      deleteQuote: (input: ApiTypes.SourcingDeleteQuoteInput) =>
+        wrapBindingCall(async () =>
+          normalizeBindingOutput<ApiTypes.SourcingDeleteQuoteOutput>(
+            await callBinding('sourcing', sourcing, ['DeleteQuote'], [input]),
+          ),
+        ),
+    },
+    tracking: {
+      list: (input: ApiTypes.TrackingListInput) =>
+        wrapBindingCall(async () =>
+          normalizeBindingOutput<ApiTypes.TrackingListOutput>(
+            await callBinding('tracking', tracking, ['ListTrackedProducts', 'List'], [input]),
+          ),
+        ),
+      refresh: (input: ApiTypes.TrackingRefreshInput) =>
+        wrapBindingCall(async () =>
+          normalizeBindingOutput<ApiTypes.TrackingRefreshOutput>(
+            await callBinding('tracking', tracking, ['Refresh'], [input]),
+          ),
+        ),
+      updateSettings: (input: ApiTypes.TrackingUpdateSettingsInput) =>
+        wrapBindingCall(async () =>
+          normalizeBindingOutput<ApiTypes.TrackingUpdateSettingsOutput>(
+            await callBinding(
+              'tracking',
+              tracking,
+              ['UpdateSettings', 'UpdateTrackingSettings'],
+              [input],
+            ),
+          ),
+        ),
+    },
+    trends: {
+      import: (input: ApiTypes.TrendsImportInput) =>
+        wrapBindingCall(async () =>
+          normalizeBindingOutput<ApiTypes.TrendsImportOutput>(
+            await callBinding('trends', trends, ['Import'], [input]),
+          ),
+        ),
+      getMarketView: (input: ApiTypes.TrendsGetMarketViewInput) =>
+        wrapBindingCall(async () =>
+          normalizeBindingOutput<ApiTypes.TrendsGetMarketViewOutput>(
+            await callBinding('trends', trends, ['GetMarketView'], [input]),
+          ),
+        ),
+      getListingView: (input: ApiTypes.TrendsGetListingViewInput) =>
+        wrapBindingCall(async () =>
+          normalizeBindingOutput<ApiTypes.TrendsGetListingViewOutput>(
+            await callBinding('trends', trends, ['GetListingView'], [input]),
+          ),
+        ),
+      listSources: (_input?: ApiTypes.TrendsListSourcesInput) =>
+        wrapBindingCall(async () =>
+          normalizeBindingOutput<ApiTypes.TrendsListSourcesOutput>(
+            await callBinding('trends', trends, ['ListSources']),
+          ),
+        ),
+    },
+    research: {
+      create: (input: ApiTypes.ResearchCreateInput) =>
+        wrapBindingCall(async () =>
+          normalizeBindingOutput<ApiTypes.ResearchCreateOutput>(
+            await callBinding('research', research, ['Create', 'CreateTask'], [input]),
+          ),
+        ),
+      list: (input: ApiTypes.ResearchListInput) =>
+        wrapBindingCall(async () =>
+          normalizeBindingOutput<ApiTypes.ResearchListOutput>(
+            await callBinding('research', research, ['List', 'ListTasks'], [input]),
+          ),
+        ),
+      get: (input: ApiTypes.ResearchGetInput) =>
+        wrapBindingCall(async () =>
+          normalizeBindingOutput<ApiTypes.ResearchGetOutput>(
+            await callBinding('research', research, ['Get', 'GetTask'], [input]),
+          ),
+        ),
+      start: (input: ApiTypes.ResearchStartInput) =>
+        wrapBindingCall(async () =>
+          normalizeBindingOutput<ApiTypes.ResearchStartOutput>(
+            await callBinding('research', research, ['Start', 'StartTask'], [input]),
+          ),
+        ),
+      pause: (input: ApiTypes.ResearchPauseInput) =>
+        wrapBindingCall(async () =>
+          normalizeBindingOutput<ApiTypes.ResearchPauseOutput>(
+            await callBinding('research', research, ['Pause'], [input]),
+          ),
+        ),
+      resume: (input: ApiTypes.ResearchResumeInput) =>
+        wrapBindingCall(async () =>
+          normalizeBindingOutput<ApiTypes.ResearchResumeOutput>(
+            await callBinding('research', research, ['Resume'], [input]),
+          ),
+        ),
+      cancel: (input: ApiTypes.ResearchCancelInput) =>
+        wrapBindingCall(async () =>
+          normalizeBindingOutput<ApiTypes.ResearchCancelOutput>(
+            await callBinding('research', research, ['Cancel'], [input]),
+          ),
+        ),
+      retry: (input: ApiTypes.ResearchRetryInput) =>
+        wrapBindingCall(async () =>
+          normalizeBindingOutput<ApiTypes.ResearchRetryOutput>(
+            await callBinding('research', research, ['Retry'], [input]),
+          ),
+        ),
+      rerunStep: (input: ApiTypes.ResearchRerunStepInput) =>
+        wrapBindingCall(async () =>
+          normalizeBindingOutput<ApiTypes.ResearchRerunStepOutput>(
+            await callBinding('research', research, ['RerunStep'], [input]),
+          ),
+        ),
+      update: (input: ApiTypes.ResearchUpdateInput) =>
+        wrapBindingCall(async () =>
+          normalizeBindingOutput<ApiTypes.ResearchUpdateOutput>(
+            await callBinding('research', research, ['Update', 'UpdateTaskName'], [input]),
+          ),
+        ),
+      delete: (input: ApiTypes.ResearchDeleteInput) =>
+        wrapBindingCall(async () =>
+          normalizeBindingOutput<ApiTypes.ResearchDeleteOutput>(
+            await callBinding('research', research, ['Delete'], [input]),
+          ),
+        ),
+      collectReviews: (input: ApiTypes.ResearchCollectReviewsInput) =>
+        wrapBindingCall(async () =>
+          normalizeBindingOutput<ApiTypes.ResearchCollectReviewsOutput>(
+            await callBinding('research', research, ['CollectReviews'], [input]),
+          ),
+        ),
+    },
+    settings: {
+      get: (_input?: ApiTypes.SettingsGetInput) =>
+        wrapBindingCall(async () =>
+          normalizeBindingOutput<ApiTypes.SettingsGetOutput>(
+            await callBinding('settings', settings, ['GetSettings', 'Get']),
+          ),
+        ),
+      update: (input: ApiTypes.SettingsUpdateInput) =>
+        wrapBindingCall(async () =>
+          normalizeBindingOutput<ApiTypes.SettingsUpdateOutput>(
+            await callBinding('settings', settings, ['UpdateSettings', 'Update'], [input]),
+          ),
+        ),
+      getToolset: (_input?: ApiTypes.SettingsGetToolsetInput) =>
+        wrapBindingCall(async () =>
+          normalizeBindingOutput<ApiTypes.SettingsGetToolsetOutput>(
+            await callBinding('settings', settings, ['GetToolset']),
+          ),
+        ),
+      updateToolset: (input: ApiTypes.SettingsUpdateToolsetInput) =>
+        wrapBindingCall(async () =>
+          normalizeBindingOutput<ApiTypes.SettingsUpdateToolsetOutput>(
+            await callBinding('settings', settings, ['UpdateToolset'], [input]),
+          ),
+        ),
+      getWindow: (_input?: ApiTypes.SettingsGetWindowInput) =>
+        wrapBindingCall(async () =>
+          normalizeBindingOutput<ApiTypes.SettingsGetWindowOutput>(
+            await callBinding('settings', settings, ['GetWindow']),
+          ),
+        ),
+      updateWindow: (input: ApiTypes.SettingsUpdateWindowInput) =>
+        wrapBindingCall(async () =>
+          normalizeBindingOutput<ApiTypes.SettingsUpdateWindowOutput>(
+            await callBinding('settings', settings, ['UpdateWindow'], [input]),
           ),
         ),
     },

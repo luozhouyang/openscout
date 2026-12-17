@@ -67,18 +67,18 @@ describe('createDesktopApiClient', () => {
   });
 
   it('keeps un-migrated resources on the legacy api-client HTTP fallback', async () => {
-    const fetchImpl = vi.fn(async (_input?: RequestInfo | URL) => jsonResponse({ niches: [], lastRun: null }));
+    const fetchImpl = vi.fn(async (_input?: RequestInfo | URL) => jsonResponse([]));
     const ListProducts = vi.fn();
     const { api } = createApiWithMocks({
       fetchImpl: fetchImpl as unknown as typeof fetch,
       products: { ListProducts },
     });
 
-    await api.dashboard.getSummary();
+    await expect(api.discovery.getNiches()).resolves.toEqual([]);
 
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     expect(ListProducts).not.toHaveBeenCalled();
-    expect(String(fetchImpl.mock.calls[0]?.[0])).toContain('/api/dashboard');
+    expect(String(fetchImpl.mock.calls[0]?.[0])).toContain('/api/discovery/niches');
   });
 
   it('keeps un-migrated operations on a partially migrated resource on legacy HTTP', async () => {
@@ -97,7 +97,7 @@ describe('createDesktopApiClient', () => {
   });
 
   it('routes invoke() through bindings for migrated channels and legacy for the rest', async () => {
-    const fetchImpl = vi.fn(async () => jsonResponse({ summary: true }));
+    const fetchImpl = vi.fn(async (_input?: RequestInfo | URL) => jsonResponse([]));
     const ListProducts = vi.fn().mockResolvedValue({ items: [], total: 0 });
     const { api } = createApiWithMocks({
       fetchImpl: fetchImpl as unknown as typeof fetch,
@@ -111,10 +111,76 @@ describe('createDesktopApiClient', () => {
     expect(ListProducts).toHaveBeenCalledWith({ limit: 5 });
     expect(fetchImpl).not.toHaveBeenCalled();
 
-    await expect(api.invoke('dashboard.getSummary', undefined)).resolves.toEqual({
-      summary: true,
+    await expect(api.invoke('discovery.getNiches', undefined)).resolves.toEqual([]);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(String(fetchImpl.mock.calls[0]?.[0])).toContain('/api/discovery/niches');
+  });
+
+  it('routes the newly migrated frontend services through bindings without HTTP', async () => {
+    const fetchImpl = vi.fn() as unknown as typeof fetch;
+    const GetSummary = vi.fn().mockResolvedValue({
+      available: true,
+      counts: {
+        platforms: 1,
+        listings: 2,
+        sellers: 3,
+        reviews: 4,
+        opportunities: 5,
+        researchTasks: 6,
+      },
+      recentTasks: [],
+      topOpportunities: [],
+      warnings: [],
+    });
+    const ListKeywords = vi.fn().mockResolvedValue({ items: [], total: 0 });
+    const ListPosts = vi.fn().mockResolvedValue({ items: [], total: 0, warnings: [] });
+    const bindings = createBindingApi({
+      dashboard: { GetSummary },
+      keywords: { ListKeywords },
+      social: { ListPosts },
+      openWindow: vi.fn(),
+    });
+    const api = createDesktopApiClient({
+      fetchImpl,
+      createSocket: () => new SilentSocket(),
+      bindings,
+    });
+
+    await expect(api.dashboard.getSummary()).resolves.toMatchObject({ available: true });
+    await expect(api.keywords.list({ query: 'lamp' })).resolves.toEqual({ items: [], total: 0 });
+    await expect(api.social.listPosts({ limit: 10 })).resolves.toEqual({
+      items: [],
+      total: 0,
+      warnings: [],
+    });
+    expect(GetSummary).toHaveBeenCalledWith();
+    expect(ListKeywords).toHaveBeenCalledWith({ query: 'lamp' });
+    expect(ListPosts).toHaveBeenCalledWith({ limit: 10 });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it('keeps removed research agent operations and un-migrated social listeners on legacy', async () => {
+    const fetchImpl = vi.fn(async (_input?: RequestInfo | URL) => jsonResponse({ plan: [] }));
+    const ListPosts = vi.fn().mockResolvedValue({ items: [], total: 0, warnings: [] });
+    const bindings = createBindingApi({
+      research: {
+        List: vi.fn().mockResolvedValue([]),
+      },
+      social: { ListPosts },
+      openWindow: vi.fn(),
+    });
+    const api = createDesktopApiClient({
+      fetchImpl,
+      createSocket: () => new SilentSocket(),
+      bindings,
+    });
+
+    await expect(api.research.plan({ goal: 'lamps', platforms: ['amazon'] })).resolves.toEqual({
+      plan: [],
     });
     expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(String(fetchImpl.mock.calls[0]?.[0])).toContain('/api/research/plan');
+    expect(typeof api.social.onCaptureUpdated).toBe('function');
   });
 
   it('normalizes rejected binding calls to IpcClientError on the desktop client', async () => {
@@ -154,7 +220,7 @@ describe('createDesktopApiClient', () => {
     });
 
     const error = (await api
-      .invoke('dashboard.getSummary', undefined)
+      .invoke('discovery.getNiches', undefined)
       .catch((caught: unknown) => caught)) as Error;
 
     expect(error.message).toBe(serializeIpcError(payload));
