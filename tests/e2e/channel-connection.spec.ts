@@ -11,9 +11,9 @@ import {
   PairingManager,
   type AuthResult,
   type PairingRequest,
-} from '../../apps/desktop/src/main/channel/pairing.ts';
-import { startChannelServer } from '../../apps/desktop/src/main/channel/server.ts';
-import { ChannelStateStore } from '../../apps/desktop/src/main/channel/state-store.ts';
+} from '../../apps/daemon/src/channel/pairing.ts';
+import { startChannelServer } from '../../apps/daemon/src/ws/server.ts';
+import { ChannelStateStore } from '../../apps/daemon/src/channel/state-store.ts';
 import {
   ChannelPortLockError,
   acquireChannelPortLock,
@@ -23,7 +23,7 @@ import {
 /**
  * Channel pairing E2E.
  *
- * Starts the real desktop channel server on the production port and loads the
+ * Starts the real daemon channel server on the production port and loads the
  * built extension into a real Chromium. The first connection must raise exactly
  * one pairing request, which the test approves; the extension then persists the
  * token in `storage.local`. Restarting Chromium against the same profile starts
@@ -122,7 +122,7 @@ test('pairs once and reconnects with the stored token', async () => {
     await portLock.release();
     test.skip(
       true,
-      `Port ${CHANNEL_PORT} is already in use. Quit the desktop app before running this spec.`,
+      `Port ${CHANNEL_PORT} is already in use. Stop the OpenScout daemon before running this spec.`,
     );
     return;
   }
@@ -151,7 +151,7 @@ test('pairs once and reconnects with the stored token', async () => {
     if ((error as NodeJS.ErrnoException).code === 'EADDRINUSE') {
       test.skip(
         true,
-        `Port ${CHANNEL_PORT} became busy. Quit the desktop app before running this spec.`,
+        `Port ${CHANNEL_PORT} became busy. Stop the OpenScout daemon before running this spec.`,
       );
       return undefined;
     }
@@ -196,7 +196,7 @@ test('pairs once and reconnects with the stored token', async () => {
       const first = await launchExtension();
       context = first.context;
 
-      // The token is only written after the desktop approves pairing, so this
+      // The token is only written after the daemon approves pairing, so this
       // also waits for the first connection to reach `channel.ready`.
       await expect.poll(() => storedToken(first.worker), { timeout: 45_000 }).toBe(PAIRING_TOKEN);
 

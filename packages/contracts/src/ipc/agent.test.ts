@@ -6,9 +6,7 @@ import {
   AgentChatStartInputSchema,
   AgentGetSessionOutputSchema,
   AgentStreamEventSchema,
-  IpcMap,
 } from './api.ts';
-import { IpcEventMap } from './events.ts';
 
 describe('agent chat contracts', () => {
   it('accepts UI messages and a trigger', () => {
@@ -97,14 +95,5 @@ describe('agent chat contracts', () => {
         reasoning: 'turbo',
       }),
     ).toThrow();
-  });
-
-  it('no longer exposes the legacy agent.* channels', () => {
-    expect('agent.createSession' in IpcMap).toBe(false);
-    expect('agent.plan' in IpcMap).toBe(false);
-    expect('agent.start' in IpcMap).toBe(false);
-    expect('agent.cancel' in IpcMap).toBe(false);
-    expect('agent.confirmTool' in IpcMap).toBe(false);
-    expect('agent.events' in IpcEventMap).toBe(false);
   });
 });

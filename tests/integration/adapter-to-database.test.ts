@@ -175,7 +175,7 @@ describe('adapter to database pipeline', () => {
     const result = await run(harness, {
       chunkId: 'etsy-fixture-search',
       sourceId: 'etsy',
-      items: search.data,
+      items: search.data as never,
       reviews: reviews.data.map(toRawReview),
     });
 
@@ -269,7 +269,7 @@ describe('adapter to database pipeline', () => {
     const result = await run(harness, {
       chunkId: 'temu-fixture-search',
       sourceId: 'temu',
-      items: [...search.data, ...product.data],
+      items: [...search.data, ...product.data] as never,
       reviews: reviews.data.map(toRawReview),
     });
 
@@ -358,7 +358,7 @@ describe('adapter to database pipeline', () => {
     const result = await run(harness, {
       chunkId: 'etsy-auth-state',
       sourceId: 'etsy',
-      items: [{ ...first, source: { ...first.source, authState: 'authenticated' } }],
+      items: [{ ...first, source: { ...first.source, authState: 'authenticated' } }] as never,
     });
 
     expect(result.counts.listings).toBe(1);

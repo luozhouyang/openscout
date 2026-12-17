@@ -22,7 +22,7 @@ export default defineConfig({
   vite: () => ({ plugins: [tailwindcss()] }),
   manifest: {
     name: 'OpenScout',
-    description: '采集商品数据到OpenScout桌面应用',
+    description: '采集商品数据到 OpenScout 本地服务',
     key: extensionKey,
     permissions: ['tabs', 'scripting', 'storage', 'alarms', 'contextMenus'],
     host_permissions: HOST_PERMISSIONS,

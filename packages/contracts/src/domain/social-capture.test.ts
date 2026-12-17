@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { IpcMap, SocialCaptureRunDetailSchema } from '../ipc/api.ts';
-import { IpcEventMap } from '../ipc/events.ts';
+import { SocialCaptureRunDetailSchema } from '../ipc/api.ts';
+
 import {
   SocialCaptureRunStatusSchema,
   SocialCaptureRunSummarySchema,
@@ -312,81 +312,5 @@ describe('SocialCaptureRunDetailSchema', () => {
     expect(SocialCaptureRunDetailSchema.safeParse({ run, posts: [], comments: [] }).success).toBe(
       false,
     );
-  });
-});
-
-describe('social capture IPC map', () => {
-  it('exposes the start, cancel, get, list and comments channels', () => {
-    for (const channel of [
-      'social.startCapture',
-      'social.cancelCapture',
-      'social.getCapture',
-      'social.listCaptures',
-      'social.listComments',
-    ]) {
-      expect(Object.hasOwn(IpcMap, channel)).toBe(true);
-    }
-  });
-
-  it('parses startCapture input and output', () => {
-    expect(IpcMap['social.startCapture'].input.parse(startInput)).toMatchObject({
-      platform: 'reddit',
-      subject: { type: 'keyword', id: 'keyword-1' },
-    });
-    expect(IpcMap['social.startCapture'].output.parse(run).status).toBe('running');
-  });
-
-  it('requires a run id for cancelling and reading a capture', () => {
-    expect(IpcMap['social.cancelCapture'].input.safeParse({}).success).toBe(false);
-    expect(IpcMap['social.getCapture'].input.safeParse({}).success).toBe(false);
-    expect(
-      IpcMap['social.getCapture'].input.parse({
-        runId: 'run-1',
-        postLimit: 50,
-        commentLimit: 100,
-      }),
-    ).toEqual({ runId: 'run-1', postLimit: 50, commentLimit: 100 });
-  });
-
-  it('lists runs bounded by status and reports truncation', () => {
-    expect(IpcMap['social.listCaptures'].input.parse({ status: 'completed', limit: 20 })).toEqual({
-      status: 'completed',
-      limit: 20,
-    });
-    expect(IpcMap['social.listCaptures'].input.safeParse({ status: 'paused' }).success).toBe(false);
-
-    const result = IpcMap['social.listCaptures'].output.parse({ runs: [run], truncated: false });
-    expect(result.runs).toHaveLength(1);
-    expect(result.truncated).toBe(false);
-  });
-
-  it('lists comments for one post with a bounded limit', () => {
-    expect(IpcMap['social.listComments'].input.safeParse({}).success).toBe(false);
-    expect(IpcMap['social.listComments'].input.parse({ postId: 'post-1', limit: 100 })).toEqual({
-      postId: 'post-1',
-      limit: 100,
-    });
-
-    const result = IpcMap['social.listComments'].output.parse({
-      comments: [comment],
-      truncated: false,
-    });
-    expect(result.comments).toHaveLength(1);
-  });
-});
-
-describe('social capture events', () => {
-  it('exposes social.capture.updated with a run summary payload', () => {
-    expect(Object.hasOwn(IpcEventMap, 'social.capture.updated')).toBe(true);
-
-    const payload = IpcEventMap['social.capture.updated'].parse(run);
-    expect(payload.id).toBe('run-1');
-    expect(payload.postCount).toBe(12);
-  });
-
-  it('rejects an invalid run summary payload', () => {
-    expect(
-      IpcEventMap['social.capture.updated'].safeParse({ ...run, status: 'paused' }).success,
-    ).toBe(false);
   });
 });

@@ -31,11 +31,11 @@ catalog:
   '@streamdown/math': ^1.1.0
   '@streamdown/mermaid': ^1.0.5
   streamdown: ^2.8.2
+  '@hono/zod-validator': ^0.9.1
 
 allowBuilds:
   better-sqlite3: true
   electron: true
-  electron-winstaller: true
   esbuild: true
 
 overrides:

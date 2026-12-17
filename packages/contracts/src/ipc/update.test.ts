@@ -1,7 +1,5 @@
 import { describe, expect, it } from 'vitest';
 
-import { IpcMap } from './api.ts';
-import { IpcEventMap } from './events.ts';
 import { UpdateStatusSchema } from './update.ts';
 
 const BASE = {
@@ -44,23 +42,5 @@ describe('UpdateStatusSchema', () => {
 
   it('rejects a non-URL release page', () => {
     expect(() => UpdateStatusSchema.parse({ ...BASE, releaseUrl: 'not a url' })).toThrow();
-  });
-});
-
-describe('update IPC surface', () => {
-  it('registers every update channel', () => {
-    expect(Object.keys(IpcMap)).toEqual(
-      expect.arrayContaining([
-        'update.getStatus',
-        'update.check',
-        'update.install',
-        'update.openReleasePage',
-        'extension.openStorePage',
-      ]),
-    );
-  });
-
-  it('registers the status event', () => {
-    expect(IpcEventMap['update.statusChanged']).toBe(UpdateStatusSchema);
   });
 });

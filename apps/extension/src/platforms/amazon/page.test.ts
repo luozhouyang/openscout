@@ -243,7 +243,7 @@ describe('AmazonAdapter capabilities', () => {
     expect(new AmazonAdapter().capabilities).toEqual(AMAZON_CAPABILITIES);
   });
 
-  it('keeps the manifest and desktop capability copies in agreement', () => {
+  it('keeps the manifest and web capability copies in agreement', () => {
     expect(AMAZON_MANIFEST.capabilities).toEqual({
       'marketplace.search': true,
       'marketplace.productDetail': true,
@@ -251,18 +251,14 @@ describe('AmazonAdapter capabilities', () => {
       'marketplace.reviews': true,
     });
 
-    const desktop = repoFile(
-      'apps/desktop/src/renderer/src/features/settings/platform-settings.tsx',
-    );
-    const amazon = desktop.indexOf("key: 'amazon'");
-    const desktopStart = desktop.indexOf('capabilities: {', amazon);
-    const desktopEnd = desktop.indexOf('}', desktopStart);
+    const web = repoFile('apps/web/src/features/settings/platform-settings.tsx');
+    const amazon = web.indexOf("key: 'amazon'");
+    const webStart = web.indexOf('capabilities: {', amazon);
+    const webEnd = web.indexOf('}', webStart);
     expect(amazon).toBeGreaterThan(-1);
-    expect(desktopStart).toBeGreaterThan(amazon);
-    expect(desktopEnd).toBeGreaterThan(desktopStart);
-    expect(parseCapabilityBooleans(desktop.slice(desktopStart, desktopEnd))).toEqual(
-      AMAZON_CAPABILITIES,
-    );
+    expect(webStart).toBeGreaterThan(amazon);
+    expect(webEnd).toBeGreaterThan(webStart);
+    expect(parseCapabilityBooleans(web.slice(webStart, webEnd))).toEqual(AMAZON_CAPABILITIES);
   });
 });
 

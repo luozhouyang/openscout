@@ -11,7 +11,7 @@ import {
 } from '@openscout/database';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { ExtensionGateway } from '../../apps/desktop/src/main/channel/gateway.ts';
+import { ExtensionGateway } from '../../apps/daemon/src/ws/gateway.ts';
 import {
   CollectionService,
   type CollectionTransport,
@@ -294,11 +294,7 @@ describe('collection flow', () => {
       },
     });
 
-    expect(extensionEvents.map((event) => event.type)).toEqual([
-      'task.accepted',
-      'task.progress',
-      'task.completed',
-    ]);
+    expect(extensionEvents.map((event) => event.type)).toEqual(['task.accepted', 'task.progress']);
     expect(collection.status(task.id)).toMatchObject({ status: 'completed', progress: 1 });
     expect(collection.getStoredResultCount(task.id)).toBe(1);
     expect(

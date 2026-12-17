@@ -11,8 +11,8 @@ export const allowedWorkspaceEdges: Record<string, readonly string[]> = {
   '@openscout/mcp-server': ['contracts', 'shared', 'core'],
   '@openscout/agent-runtime': ['contracts', 'shared', 'core', 'mcp-server'],
   '@openscout/ui': [],
-  '@openscout/contracts': ['contracts', 'shared'],
-  '../../../apps/extension/src/platforms/manifests.ts': [],
+  '@openscout/api-schema': ['contracts', 'shared'],
+  '@openscout/api-client': ['api-schema', 'contracts', 'shared'],
   '@openscout/core': [
     'contracts',
     'shared',
@@ -23,7 +23,7 @@ export const allowedWorkspaceEdges: Record<string, readonly string[]> = {
     'profit-engine',
     'report-engine',
   ],
-  '@openscout/desktop': [
+  '@openscout/daemon': [
     'contracts',
     'shared',
     'ui',
@@ -33,6 +33,9 @@ export const allowedWorkspaceEdges: Record<string, readonly string[]> = {
     'mcp-client',
     'mcp-server',
     'report-engine',
+    'api-schema',
   ],
+  '@openscout/web': ['contracts', 'shared', 'ui', 'api-schema', 'api-client'],
+  '@openscout/desktop': ['contracts', 'shared'],
   '@openscout/extension': ['contracts', 'shared', 'ui'],
 };

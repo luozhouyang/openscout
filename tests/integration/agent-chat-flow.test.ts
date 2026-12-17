@@ -13,14 +13,14 @@ import { jsonSchema, simulateReadableStream, tool, type UIMessageChunk } from 'a
 import { MockLanguageModelV4 } from 'ai/test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { AgentService } from '../../apps/desktop/src/main/agent/agent-service.ts';
-import { AgentStreamRegistry } from '../../apps/desktop/src/main/agent/stream-registry.ts';
+import { AgentService } from '../../apps/daemon/src/agent/agent-service.ts';
+import { AgentStreamRegistry } from '../../apps/daemon/src/agent/stream-registry.ts';
 import {
   IpcChatTransport,
   type AgentChatInvoke,
   type AgentStreamSubscribe,
-} from '../../apps/desktop/src/renderer/src/lib/chat-transport.ts';
-import type { AgentUIMessage } from '../../apps/desktop/src/renderer/src/features/agent/types.ts';
+} from '../../apps/web/src/lib/chat-transport.ts';
+import type { AgentUIMessage } from '../../apps/web/src/features/agent/types.ts';
 import { createTestDatabase } from '../fixtures/database/seed.ts';
 
 const NOW = '2026-12-07T00:00:00.000Z';

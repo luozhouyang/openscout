@@ -26,10 +26,10 @@ describe('checkBoundaries', () => {
     expect(result.ok).toBe(true);
   });
 
-  it('accepts desktop -> report-engine for the report export service', () => {
+  it('accepts app -> report-engine for the report export service', () => {
     const result = checkBoundaries([
       {
-        name: '@openscout/desktop',
+        name: '@openscout/daemon',
         dependencies: { '@openscout/report-engine': 'workspace:*' },
       },
     ]);

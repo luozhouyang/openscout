@@ -10,7 +10,41 @@ import type {
 import type { ReportDocument } from '@openscout/report-engine';
 import { AppError } from '@openscout/shared';
 
-import type { ProductAnalysisService } from './product-analysis-service.ts';
+import type { DatabaseClient } from '@openscout/database';
+import {
+  CollectionChunkRepository,
+  EvidenceRepository,
+  KeywordRepository,
+  ListingRepository,
+  MatchRepository,
+  NicheRepository,
+  ObservationRepository,
+  OpportunityRepository,
+  OpportunityScoringRepository,
+  ProductLinkRepository,
+  ProductRepository,
+  ProfitRepository,
+  ReviewAspectRepository,
+  ReviewRepository,
+  SellerRepository,
+  SocialCommentRepository,
+  SocialPostListingRepository,
+  SocialPostRepository,
+} from '@openscout/database';
+import {
+  analyzeCompetition,
+  analyzeCustomerSegmentsDetailed,
+  extractCommentThemes,
+  extractReviewThemes,
+  validateMarket,
+} from '@openscout/intelligence';
+
+import { EntryStrategyService } from './entry-strategy-service.ts';
+import { KeywordTrendService } from './keyword-trend-service.ts';
+import { OpportunityScoringService } from './opportunity-scoring-service.ts';
+import { ProductAnalysisService } from './product-analysis-service.ts';
+import { ProductService } from './product-service.ts';
+import { ReviewAnalysisService } from './review-analysis-service.ts';
 
 export interface ProductReportEntryStrategy {
   productId: string;
@@ -233,5 +267,72 @@ export class ProductReportService {
       },
     };
     return { title, document, evidenceIds };
+  }
+  static fromDatabase(db: DatabaseClient): ProductReportService {
+    const products = new ProductRepository(db);
+    const links = new ProductLinkRepository(db);
+    const listings = new ListingRepository(db);
+    const reviews = new ReviewRepository(db);
+    const reviewAspects = new ReviewAspectRepository(db);
+    const keywords = new KeywordRepository(db);
+    const niches = new NicheRepository(db);
+    const opportunities = new OpportunityRepository(db);
+    const observations = new ObservationRepository(db);
+    const assessments = new OpportunityScoringRepository(db);
+    const profits = new ProfitRepository(db);
+    const productService = new ProductService({
+      db,
+      products,
+      links,
+      listings,
+      matches: new MatchRepository(db),
+      profits,
+      evidence: new EvidenceRepository(db),
+      opportunities,
+      keywords,
+      niches,
+      observations,
+      reviews,
+      sellers: new SellerRepository(db),
+    });
+    const scoring = new OpportunityScoringService({ assessments, opportunities, links });
+    const keywordTrends = new KeywordTrendService({ keywords });
+    const reviewAnalysis = new ReviewAnalysisService({ reviews, aspects: reviewAspects });
+    const analysis = new ProductAnalysisService({
+      products,
+      links,
+      listings,
+      reviews,
+      reviewAspects,
+      reviewAnalysis,
+      keywords,
+      observations,
+      socialPostListings: new SocialPostListingRepository(db),
+      socialPosts: new SocialPostRepository(db),
+      socialComments: new SocialCommentRepository(db),
+      opportunities,
+      niches,
+      scoring,
+      trends: keywordTrends,
+      intelligence: {
+        validateMarket,
+        analyzeCompetition,
+        extractReviewThemes,
+        extractCommentThemes,
+        analyzeCustomerSegmentsDetailed,
+      },
+    });
+    const entryStrategy = new EntryStrategyService({
+      products: productService,
+      analysis,
+      profits,
+    });
+    return new ProductReportService({
+      products: productService,
+      analysis,
+      entryStrategy,
+      profits,
+      evidence: new EvidenceRepository(db),
+    });
   }
 }

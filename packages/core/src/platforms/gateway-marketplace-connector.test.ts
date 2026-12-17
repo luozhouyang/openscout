@@ -1,4 +1,4 @@
-import { platformRegistry } from '../../../../apps/extension/src/platforms/manifests.ts';
+import { platformRegistry } from '../../../../apps/extension/src/platforms/registry.ts';
 import { describe, expect, it, vi } from 'vitest';
 
 import { GatewayMarketplaceConnector } from './gateway-marketplace-connector.ts';

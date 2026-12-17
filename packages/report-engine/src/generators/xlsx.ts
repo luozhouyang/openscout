@@ -1,4 +1,5 @@
-import { Workbook } from 'exceljs';
+import ExcelJS from 'exceljs';
+import type { Workbook } from 'exceljs';
 import JSZip from 'jszip';
 
 import {
@@ -75,7 +76,7 @@ async function withStableZipTimestamps(buffer: Buffer): Promise<Buffer> {
  * truncated with an ellipsis instead of producing a file Excel must repair.
  */
 export async function generateXlsxReport(document: ReportDocument): Promise<Buffer> {
-  const workbook = new Workbook();
+  const workbook = new ExcelJS.Workbook();
   const epoch = new Date(0);
   workbook.creator = 'OpenScout';
   workbook.lastModifiedBy = 'OpenScout';

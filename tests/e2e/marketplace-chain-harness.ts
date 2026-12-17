@@ -22,16 +22,10 @@ import {
   ExtensionGateway,
   type CollectResult,
   type CollectTaskRequest,
-} from '../../apps/desktop/src/main/channel/gateway.ts';
-import {
-  PairingManager,
-  type PairingRequest,
-} from '../../apps/desktop/src/main/channel/pairing.ts';
-import {
-  startChannelServer,
-  type ChannelServer,
-} from '../../apps/desktop/src/main/channel/server.ts';
-import { ChannelStateStore } from '../../apps/desktop/src/main/channel/state-store.ts';
+} from '../../apps/daemon/src/ws/gateway.ts';
+import { PairingManager, type PairingRequest } from '../../apps/daemon/src/channel/pairing.ts';
+import { startChannelServer, type ChannelServer } from '../../apps/daemon/src/ws/server.ts';
+import { ChannelStateStore } from '../../apps/daemon/src/channel/state-store.ts';
 import {
   CollectionService,
   extensionTaskId,
@@ -55,7 +49,7 @@ import {
 /**
  * Real marketplace collection chain harness.
  *
- * This assembles the production pieces the desktop app uses for collection:
+ * This assembles the production pieces the daemon uses for collection:
  *
  *   Chromium + built MV3 extension -> channel server -> ExtensionGateway
  *     -> CollectionService -> data pipeline -> file SQLite
@@ -701,7 +695,7 @@ class Harness implements MarketplaceChainHarness {
   }
 
   /**
-   * Mirrors apps/desktop/src/main/services/container.ts:
+   * Mirrors apps/daemon/src/services/container.ts:
    * - collect.result is ingested before the gateway settles the chunk;
    * - task terminal events flow to CollectionService through gateway events;
    * - every other envelope goes straight to the gateway.

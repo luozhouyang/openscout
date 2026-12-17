@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import {
@@ -162,10 +162,15 @@ describe('AmazonPageDriver task execution', () => {
   it('lists operations and reads real review fixture pages', async () => {
     const driver = new AmazonPageDriver();
     expect(driver.operations).toContain('marketplace.reviews');
-    const html = readFileSync(
+    const candidates = [
       resolve(process.cwd(), 'tests/fixtures/marketplace/amazon/reviews.html'),
-      'utf8',
-    );
+      resolve(process.cwd(), '../../tests/fixtures/marketplace/amazon/reviews.html'),
+    ];
+    const fixturePath = candidates.find((candidate) => existsSync(candidate));
+    if (fixturePath === undefined) {
+      throw new Error('Amazon reviews fixture is missing');
+    }
+    const html = readFileSync(fixturePath, 'utf8');
     const result = await driver.execute(
       {
         contractVersion: CONTRACT_VERSION,

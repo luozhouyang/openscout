@@ -43,13 +43,17 @@ export interface DatabaseHandle {
 // Resolves to `src/migrations` in development and `dist/migrations` when bundled.
 const DEFAULT_MIGRATIONS_FOLDER = fileURLToPath(new URL('./migrations', import.meta.url));
 
+export function createDatabaseClient(sqlite: Database.Database): DatabaseClient {
+  return drizzle(sqlite, { schema });
+}
+
 export function createDatabase(options: DatabaseOptions): DatabaseHandle {
   const sqlite = new Database(options.path);
   sqlite.pragma('journal_mode = WAL');
   sqlite.pragma('foreign_keys = ON');
   sqlite.pragma('busy_timeout = 5000');
 
-  const db = drizzle(sqlite, { schema });
+  const db = createDatabaseClient(sqlite);
 
   if (options.runMigrations) {
     migrate(db, {

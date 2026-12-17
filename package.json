@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vp dev",
+    "dev": "pnpm --filter @openscout/web dev",
     "build": "vp run -r build",
     "test": "vp run -r test",
     "test:root": "vp test",
@@ -21,9 +21,16 @@
     "social-capture:probe": "vpx tools/social-capture/probe.ts",
     "marketplace:probe": "vpx tools/marketplace-probe/probe.ts",
     "marketplace:login": "vpx tools/marketplace-probe/probe.ts --login-only",
-    "ready": "vp check && pnpm check:boundaries && vp run -r test && vp run -r build"
+    "ready": "vp check && pnpm check:boundaries && vp run -r test && vp run -r build",
+    "serve": "tsx apps/daemon/src/cli.ts serve",
+    "status": "tsx apps/daemon/src/cli.ts status",
+    "openscout": "tsx apps/daemon/src/cli.ts",
+    "desktop": "pnpm --filter @openscout/desktop dev"
   },
   "devDependencies": {
+    "@openscout/daemon": "workspace:*",
+    "@openscout/desktop": "workspace:*",
+    "@openscout/web": "workspace:*",
     "@playwright/test": "^1.65.2",
     "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/react": "^16.3.3",
@@ -33,6 +40,7 @@
     "jsdom": "^31.0.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "tsx": "^4.20.6",
     "typescript": "catalog:",
     "vite-plus": "catalog:"
   },
