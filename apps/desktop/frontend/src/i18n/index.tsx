@@ -11,6 +11,7 @@ import {
 import * as collectionMessages from './messages/collection';
 import * as commonMessages from './messages/common';
 import * as discoveryMessages from './messages/discovery';
+import * as extensionMessages from './messages/extension';
 import * as keywordsMessages from './messages/keywords';
 import * as listingsMessages from './messages/listings';
 import * as marketMessages from './messages/market';
@@ -50,6 +51,7 @@ const NAMESPACES: Record<string, NamespaceMessages> = {
   common: commonMessages,
   collection: collectionMessages,
   discovery: discoveryMessages,
+  extension: extensionMessages,
   keywords: keywordsMessages,
   market: marketMessages,
   products: productsMessages,

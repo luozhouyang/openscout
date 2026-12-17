@@ -78,6 +78,7 @@ func run() error {
 			mainWindow.Focus()
 		}
 	}
+	desktopApp.SetDesktopFocusHandler(showMainWindow)
 	shutdown := func() {
 		isQuitting.Store(true)
 		if err := desktopApp.ShutdownWithTimeout(context.Background(), app.DefaultShutdownTimeout); err != nil {

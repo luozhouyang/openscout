@@ -79,10 +79,23 @@ func writeFile(t *testing.T, path, content string) {
 	}
 }
 
+func stubLegacyLaunchAgentStop(t *testing.T, err error) *[]string {
+	t.Helper()
+	previous := stopLegacyLaunchAgent
+	calls := []string{}
+	stopLegacyLaunchAgent = func(label string) error {
+		calls = append(calls, label)
+		return err
+	}
+	t.Cleanup(func() { stopLegacyLaunchAgent = previous })
+	return &calls
+}
+
 func TestCleanupLegacyRemovesOnlyOldEntries(t *testing.T) {
 	home := t.TempDir()
 	xdg := t.TempDir()
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	stubLegacyLaunchAgentStop(t, nil)
 
 	plist := filepath.Join(home, "Library", "LaunchAgents", "com.openscout.daemon.plist")
 	writeFile(t, plist, `<plist><dict><key>Label</key><string>com.openscout.daemon</string></dict></plist>`)
@@ -115,6 +128,7 @@ func TestCleanupLegacyKeepsNonLegacyFiles(t *testing.T) {
 	home := t.TempDir()
 	xdg := t.TempDir()
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	stubLegacyLaunchAgentStop(t, nil)
 	plist := filepath.Join(home, "Library", "LaunchAgents", "com.openscout.daemon.plist")
 	writeFile(t, plist, "<plist>custom</plist>")
 	unit := filepath.Join(xdg, "systemd", "user", "openscout.service")
@@ -129,5 +143,28 @@ func TestCleanupLegacyKeepsNonLegacyFiles(t *testing.T) {
 	}
 	if _, err := os.Stat(unit); err != nil {
 		t.Fatalf("unit should remain: %v", err)
+	}
+}
+
+func TestCleanupLegacyStopsLegacyLaunchAgentJob(t *testing.T) {
+	calls := stubLegacyLaunchAgentStop(t, nil)
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+
+	result := CleanupLegacy(t.TempDir(), t.TempDir(), logger)
+	if len(result.Errors) != 0 {
+		t.Fatalf("unexpected errors: %v", result.Errors)
+	}
+	if len(*calls) != 1 || (*calls)[0] != legacyLaunchAgentLabel {
+		t.Fatalf("expected legacy launch agent %q to be stopped once, got %v", legacyLaunchAgentLabel, *calls)
+	}
+}
+
+func TestCleanupLegacyRecordsLaunchAgentStopFailure(t *testing.T) {
+	stubLegacyLaunchAgentStop(t, errors.New("bootout failed"))
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+
+	result := CleanupLegacy(t.TempDir(), t.TempDir(), logger)
+	if len(result.Errors) != 1 {
+		t.Fatalf("expected 1 cleanup error, got %v", result.Errors)
 	}
 }

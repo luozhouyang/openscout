@@ -1,6 +1,7 @@
 package app
 
 import (
+	"github.com/luozhouyang/openscout/apps/desktop/internal/channel"
 	"github.com/luozhouyang/openscout/apps/desktop/internal/system"
 )
 
@@ -138,10 +139,67 @@ func NewWailsEventSink(emitter EventEmitter) *WailsEventSink {
 	return &WailsEventSink{emitter: emitter}
 }
 
-// Emit forwards an event to Wails.
+// Emit forwards an event to Wails. Wails only delivers an event when the
+// payload has the exact Go type registered with application.RegisterEvent, so
+// payloads emitted by internal packages are converted to the app event types.
 func (s *WailsEventSink) Emit(name string, payload any) {
 	if s == nil || s.emitter == nil {
 		return
 	}
-	s.emitter.Emit(name, payload)
+	s.emitter.Emit(name, normalizeWailsEventPayload(name, payload))
+}
+
+func normalizeWailsEventPayload(name string, payload any) any {
+	switch name {
+	case EventExtensionPairingRequest:
+		switch v := payload.(type) {
+		case channel.PairingRequest:
+			return pairingRequestFromChannel(v)
+		case *channel.PairingRequest:
+			if v != nil {
+				return pairingRequestFromChannel(*v)
+			}
+		}
+	case EventExtensionStatus:
+		switch v := payload.(type) {
+		case channel.ExtensionStatus:
+			return extensionStatusFromChannel(v)
+		case *channel.ExtensionStatus:
+			if v != nil {
+				return extensionStatusFromChannel(*v)
+			}
+		}
+	}
+	return payload
+}
+
+func pairingRequestFromChannel(req channel.PairingRequest) ExtensionPairingRequest {
+	return ExtensionPairingRequest{
+		RequestID:        req.RequestID,
+		ExtensionID:      req.ExtensionID,
+		ExtensionVersion: req.ExtensionVersion,
+		RequestedAt:      req.RequestedAt,
+	}
+}
+
+func extensionStatusFromChannel(status channel.ExtensionStatus) ExtensionStatus {
+	out := ExtensionStatus{
+		Installed:        status.Installed,
+		Connected:        status.Connected,
+		ExtensionID:      status.ExtensionID,
+		ExtensionVersion: status.ExtensionVersion,
+		LastSeenAt:       status.LastSeenAt,
+		Port:             status.Port,
+		Auth:             status.Auth,
+	}
+	if status.PendingRequest != nil {
+		converted := pairingRequestFromChannel(*status.PendingRequest)
+		out.PendingRequest = &PendingPairingRequest{
+			RequestID:        converted.RequestID,
+			ExtensionID:      converted.ExtensionID,
+			ExtensionVersion: converted.ExtensionVersion,
+			RequestedAt:      converted.RequestedAt,
+		}
+	}
+	return out
 }

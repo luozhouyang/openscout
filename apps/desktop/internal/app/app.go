@@ -29,6 +29,24 @@ type Config struct {
 	ChannelDisabled bool
 }
 
+// SetDesktopFocusHandler registers the callback invoked when the extension
+// asks the desktop app to reveal itself (the "switch to desktop app" action).
+func (a *App) SetDesktopFocusHandler(handler func()) {
+	a.mu.Lock()
+	a.desktopFocusHandler = handler
+	a.mu.Unlock()
+}
+
+func (a *App) handleDesktopFocus(_ context.Context, _ channel.MessageEnvelope) error {
+	a.mu.Lock()
+	handler := a.desktopFocusHandler
+	a.mu.Unlock()
+	if handler != nil {
+		handler()
+	}
+	return nil
+}
+
 // App owns the application lifecycle and fan-out event sink.
 type App struct {
 	cfg Config
@@ -37,10 +55,11 @@ type App struct {
 	stoppers []Stoppable
 	sinks    []events.Sink
 
-	db        *sql.DB
-	engine    *taskengine.Engine
-	scheduler *taskengine.Scheduler
-	channel   *channel.Server
+	db                  *sql.DB
+	engine              *taskengine.Engine
+	scheduler           *taskengine.Scheduler
+	channel             *channel.Server
+	desktopFocusHandler func()
 
 	shutdownOnce sync.Once
 	shutdownErr  error
@@ -92,11 +111,15 @@ func (a *App) initRuntime() error {
 	if !a.cfg.ChannelDisabled {
 		statePath := channel.DefaultStatePath(a.cfg.Paths.UserData)
 		state := channel.NewStateStore(statePath)
+		router := channel.NewRouter(channel.RouterDeps{
+			DesktopFocus: channel.MessageHandlerFunc(a.handleDesktopFocus),
+		})
 		server := channel.NewServer(channel.Options{
 			Host:    "127.0.0.1",
 			Port:    port,
 			Version: a.cfg.Version,
 			Events:  a,
+			Router:  router,
 			State:   state,
 		})
 		a.channel = server

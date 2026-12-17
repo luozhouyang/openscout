@@ -1,6 +1,10 @@
 package app
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/luozhouyang/openscout/apps/desktop/internal/channel"
+)
 
 type fakeEmitter struct {
 	name    string
@@ -27,6 +31,55 @@ func TestWailsEventSink(t *testing.T) {
 	}
 	if got, ok := emitter.payload.(ResearchTaskUpdated); !ok || got.ID != "t1" {
 		t.Fatalf("unexpected payload: %#v", emitter.payload)
+	}
+}
+
+func TestWailsEventSinkConvertsChannelPairingRequest(t *testing.T) {
+	emitter := &fakeEmitter{}
+	sink := NewWailsEventSink(emitter)
+	sink.Emit(EventExtensionPairingRequest, channel.PairingRequest{
+		RequestID:        "req-1",
+		ExtensionID:      "jjkbnihikjamjkgajhhjnjjkhaonaide",
+		ExtensionVersion: "0.1.0",
+		RequestedAt:      "2026-12-17T11:19:00.000Z",
+	})
+	got, ok := emitter.payload.(ExtensionPairingRequest)
+	if !ok {
+		t.Fatalf("unexpected payload type: %T", emitter.payload)
+	}
+	if got.RequestID != "req-1" || got.ExtensionID != "jjkbnihikjamjkgajhhjnjjkhaonaide" ||
+		got.ExtensionVersion != "0.1.0" || got.RequestedAt != "2026-12-17T11:19:00.000Z" {
+		t.Fatalf("unexpected payload: %#v", got)
+	}
+}
+
+func TestWailsEventSinkConvertsChannelExtensionStatus(t *testing.T) {
+	emitter := &fakeEmitter{}
+	sink := NewWailsEventSink(emitter)
+	sink.Emit(EventExtensionStatus, channel.ExtensionStatus{
+		Installed:        true,
+		Connected:        true,
+		ExtensionID:      "jjkbnihikjamjkgajhhjnjjkhaonaide",
+		ExtensionVersion: "0.1.0",
+		LastSeenAt:       "2026-12-17T11:19:00.000Z",
+		Port:             47831,
+		Auth:             "pending",
+		PendingRequest: &channel.PairingRequest{
+			RequestID:        "req-1",
+			ExtensionID:      "jjkbnihikjamjkgajhhjnjjkhaonaide",
+			ExtensionVersion: "0.1.0",
+			RequestedAt:      "2026-12-17T11:19:00.000Z",
+		},
+	})
+	got, ok := emitter.payload.(ExtensionStatus)
+	if !ok {
+		t.Fatalf("unexpected payload type: %T", emitter.payload)
+	}
+	if !got.Installed || !got.Connected || got.Port != 47831 || got.Auth != "pending" {
+		t.Fatalf("unexpected payload: %#v", got)
+	}
+	if got.PendingRequest == nil || got.PendingRequest.RequestID != "req-1" {
+		t.Fatalf("unexpected pending request: %#v", got.PendingRequest)
 	}
 }
 
