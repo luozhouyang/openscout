@@ -49,8 +49,8 @@ export default defineConfig({
           environment: 'node',
           setupFiles: ['./tests/setup/node.ts'],
           // Web UI tests need jsdom (`window`, DOM events); they live in
-          // apps/web/test and run in the dom project below.
-          exclude: ['**/node_modules/**', 'apps/web/**'],
+          // apps/desktop/frontend/test and run in the dom project below.
+          exclude: ['**/node_modules/**', 'apps/desktop/frontend/**'],
           include: [
             'tests/**/*.test.ts',
             'packages/**/*.test.ts',
@@ -66,7 +66,7 @@ export default defineConfig({
           name: 'dom',
           environment: 'jsdom',
           setupFiles: ['./tests/setup/dom.ts'],
-          include: ['packages/ui/**/*.test.{ts,tsx}', 'apps/web/test/**/*.test.{ts,tsx}'],
+          include: ['packages/ui/**/*.test.{ts,tsx}', 'apps/desktop/frontend/test/**/*.test.{ts,tsx}'],
         },
       },
       {

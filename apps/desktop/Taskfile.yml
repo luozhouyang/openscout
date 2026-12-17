@@ -1,0 +1,46 @@
+version: '3'
+
+vars:
+  APP_NAME: OpenScout
+  BIN_DIR: bin
+
+tasks:
+  dev:
+    desc: Run the Wails v3 app in development mode
+    deps:
+      - build:frontend
+    cmds:
+      - wails3 dev
+
+  build:frontend:
+    desc: Build the Vite frontend into frontend/dist
+    dir: frontend
+    cmds:
+      - pnpm run build
+
+  build:
+    desc: Build the desktop application
+    deps:
+      - build:frontend
+    cmds:
+      - wails3 build
+
+  generate:
+    desc: Generate TypeScript bindings
+    cmds:
+      - wails3 generate bindings -ts
+
+  test:
+    desc: Run Go tests
+    cmds:
+      - go test ./...
+
+  test:packages:
+    desc: Run Go tests for the foundation packages
+    cmds:
+      - go test ./internal/apperr ./internal/events ./internal/paths ./internal/autostart ./internal/system ./internal/app ./services
+
+  vet:
+    desc: Vet Go packages
+    cmds:
+      - go vet ./...

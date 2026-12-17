@@ -1,0 +1,273 @@
+package main
+
+import (
+	"context"
+	"embed"
+	"log"
+	"log/slog"
+	"os"
+	"runtime"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
+	wailsevents "github.com/wailsapp/wails/v3/pkg/events"
+	wailsupdater "github.com/wailsapp/wails/v3/pkg/updater"
+	"github.com/wailsapp/wails/v3/pkg/updater/providers/github"
+
+	"github.com/luozhouyang/openscout/apps/desktop/internal/app"
+	"github.com/luozhouyang/openscout/apps/desktop/internal/autostart"
+	"github.com/luozhouyang/openscout/apps/desktop/internal/paths"
+	"github.com/luozhouyang/openscout/apps/desktop/internal/system"
+	"github.com/luozhouyang/openscout/apps/desktop/services"
+)
+
+//go:embed all:frontend/dist
+var assets embed.FS
+
+//go:embed resources/tray/trayTemplate.png
+var trayTemplateIcon []byte
+
+//go:embed resources/tray/tray-light.png
+var trayLightIcon []byte
+
+var version = "0.2.0"
+
+func main() {
+	if err := run(); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func run() error {
+	appPaths, err := resolvePaths()
+	if err != nil {
+		return err
+	}
+
+	desktopApp, err := app.New(app.Config{Version: version, Paths: appPaths, EnableRuntime: true, ChannelPort: 47831})
+	if err != nil {
+		return err
+	}
+	registerTypedEvents()
+
+	disabledReason := system.DisabledReasonEnv
+	if version == "" || version == "dev" || strings.HasSuffix(version, "-dev") {
+		disabledReason = system.DisabledReasonDevelopment
+	}
+	systemService := services.NewSystemServiceWithOptions(services.SystemServiceOptions{
+		Version:   version,
+		Platform:  runtime.GOOS,
+		Paths:     appPaths,
+		Autostart: autostart.NewDefault(),
+		Updater:   system.NewDisabledUpdater(version, disabledReason),
+	})
+
+	if home, err := os.UserHomeDir(); err == nil {
+		autostart.CleanupLegacy(home, os.Getenv("XDG_CONFIG_HOME"), slog.Default())
+	}
+
+	var isQuitting atomic.Bool
+	closeBehavior := app.CloseBehavior{CloseToTray: true}
+	var mainWindow application.Window
+	showMainWindow := func() {
+		if mainWindow != nil {
+			mainWindow.Show()
+			mainWindow.Focus()
+		}
+	}
+	shutdown := func() {
+		isQuitting.Store(true)
+		if err := desktopApp.ShutdownWithTimeout(context.Background(), app.DefaultShutdownTimeout); err != nil {
+			log.Printf("shutdown error: %v", err)
+		}
+	}
+
+	wailsApp := application.New(application.Options{
+		Name:        "OpenScout",
+		Description: "Local-first product research workbench",
+		Services: []application.Service{
+			application.NewService(systemService),
+		},
+		Assets: application.AssetOptions{
+			Handler: application.AssetFileServerFS(assets),
+		},
+		Mac: application.MacOptions{
+			ApplicationShouldTerminateAfterLastWindowClosed: false,
+		},
+		SingleInstance: &application.SingleInstanceOptions{
+			UniqueID: "com.openscout.desktop",
+			OnSecondInstanceLaunch: func(data application.SecondInstanceData) {
+				showMainWindow()
+			},
+		},
+		OnShutdown: func() {
+			shutdown()
+		},
+	})
+	desktopApp.AddSink(app.NewWailsEventSink(wailsApp.Event))
+	configureUpdater(wailsApp, systemService)
+	if err := desktopApp.Start(context.Background()); err != nil {
+		log.Printf("runtime start warning: %v", err)
+	}
+
+	mainWindow = wailsApp.Window.NewWithOptions(application.WebviewWindowOptions{
+		Title:            "OpenScout",
+		Width:            1440,
+		Height:           900,
+		MinWidth:         1024,
+		MinHeight:        680,
+		BackgroundColour: application.NewRGB(15, 23, 42),
+		URL:              "/",
+	})
+	mainWindow.RegisterHook(wailsevents.Common.WindowClosing, func(e *application.WindowEvent) {
+		if closeBehavior.ShouldHideOnClose(isQuitting.Load()) {
+			mainWindow.Hide()
+			e.Cancel()
+		}
+	})
+
+	tray := buildTray(wailsApp, systemService, showMainWindow, &isQuitting)
+	_ = tray
+
+	if err := wailsApp.Run(); err != nil {
+		shutdown()
+		return err
+	}
+	shutdown()
+	return nil
+}
+
+var registerTypedEventsOnce sync.Once
+
+// registerTypedEvents registers all typed Wails events. It lives in package
+// main so the internal/app package does not need to import Wails directly.
+func registerTypedEvents() {
+	registerTypedEventsOnce.Do(func() {
+		application.RegisterEvent[app.ResearchTaskUpdated](app.EventResearchTaskUpdated)
+		application.RegisterEvent[app.ResearchTaskProgress](app.EventResearchTaskProgress)
+		application.RegisterEvent[app.ProductReviewAnalysisUpdated](app.EventProductReviewAnalysisUpdated)
+		application.RegisterEvent[app.ResearchRunUpdated](app.EventResearchRunUpdated)
+		application.RegisterEvent[app.SocialCaptureUpdated](app.EventSocialCaptureUpdated)
+		application.RegisterEvent[app.ExtensionPairingRequest](app.EventExtensionPairingRequest)
+		application.RegisterEvent[app.ExtensionStatus](app.EventExtensionStatus)
+		application.RegisterEvent[app.UpdateStatusChangedEvent](app.EventUpdateStatusChanged)
+	})
+}
+
+func resolvePaths() (paths.Paths, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return paths.Paths{}, err
+	}
+	env := map[string]string{
+		"XDG_DATA_HOME": os.Getenv("XDG_DATA_HOME"),
+		"APPDATA":       os.Getenv("APPDATA"),
+	}
+	return paths.Resolve(runtime.GOOS, env, home), nil
+}
+
+func configureUpdater(wailsApp *application.App, systemService *services.SystemService) {
+	repo := strings.TrimSpace(os.Getenv(system.DefaultReleaseRepositoryEnvName))
+	if repo == "" || version == "" || version == "dev" || strings.HasSuffix(version, "-dev") {
+		return
+	}
+	provider, err := github.New(github.Config{
+		Repository:    repo,
+		ChecksumAsset: "SHA256SUMS",
+	})
+	if err != nil {
+		log.Printf("updater disabled: %v", err)
+		return
+	}
+	if err := wailsApp.Updater.Init(wailsupdater.Config{
+		CurrentVersion: version,
+		Providers:      []wailsupdater.Provider{provider},
+	}); err != nil {
+		log.Printf("updater disabled: %v", err)
+		return
+	}
+	services.ConfigureUpdater(systemService, system.NewWailsUpdater(wailsApp.Updater, system.WailsUpdaterOptions{
+		Version:           version,
+		ReleaseRepository: repo,
+		OpenURL:           wailsApp.Browser.OpenURL,
+	}))
+}
+
+func buildTray(
+	wailsApp *application.App,
+	systemService *services.SystemService,
+	showMainWindow func(),
+	isQuitting *atomic.Bool,
+) *application.SystemTray {
+	tray := wailsApp.SystemTray.New()
+	if runtime.GOOS == "darwin" {
+		tray.SetTemplateIcon(trayTemplateIcon)
+	} else {
+		tray.SetIcon(trayLightIcon)
+	}
+	tray.SetTooltip("OpenScout")
+	tray.OnClick(showMainWindow)
+
+	autostartStatus, _ := systemService.GetAutostart()
+	items := app.TrayMenuItems(app.TrayState{
+		Visible:       true,
+		Autostart:     autostartStatus.Enabled,
+		AutostartOK:   autostartStatus.Supported,
+		UpdateEnabled: true,
+	})
+	menu := wailsApp.NewMenu()
+	for _, item := range items {
+		switch item.Kind {
+		case app.MenuItemSeparator:
+			menu.AddSeparator()
+		case app.MenuItemCheckbox:
+			entry := menu.AddCheckbox(item.Label, item.Checked).SetEnabled(!item.Disabled)
+			if item.ID == app.MenuAutostart {
+				entry.OnClick(func(ctx *application.Context) {
+					clicked := ctx.ClickedMenuItem()
+					enabled := clicked.Checked()
+					status, err := systemService.SetAutostart(services.AutoStartInput{Enabled: enabled})
+					if err != nil {
+						log.Printf("autostart update failed: %v", err)
+						clicked.SetChecked(!enabled)
+						return
+					}
+					if !status.Supported {
+						clicked.SetChecked(false)
+					}
+				})
+			}
+		default:
+			entry := menu.Add(item.Label).SetEnabled(!item.Disabled)
+			switch item.ID {
+			case app.MenuShow:
+				entry.OnClick(func(*application.Context) {
+					showMainWindow()
+				})
+			case app.MenuCheckUpdate:
+				entry.OnClick(func(*application.Context) {
+					go func() {
+						ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+						defer cancel()
+						status, err := systemService.CheckUpdate(ctx)
+						if err != nil {
+							log.Printf("update check failed: %v", err)
+							return
+						}
+						wailsApp.Event.Emit(app.EventUpdateStatusChanged, status)
+					}()
+				})
+			case app.MenuQuit:
+				entry.OnClick(func(*application.Context) {
+					isQuitting.Store(true)
+					wailsApp.Quit()
+				})
+			}
+		}
+	}
+	tray.SetMenu(menu)
+	return tray
+}

@@ -1,0 +1,20 @@
+{
+  "id": "env-social-1",
+  "version": "1",
+  "type": "social.capture.batch",
+  "timestamp": "2026-01-01T00:00:00.000Z",
+  "source": "extension",
+  "target": "desktop",
+  "correlationId": "social-1",
+  "payload": {
+    "batchId": "batch-1",
+    "taskId": "social-1",
+    "platform": "instagram",
+    "mode": "task",
+    "batchIndex": 0,
+    "records": [],
+    "done": true,
+    "warnings": [],
+    "capturedAt": "2026-01-01T00:00:00.000Z"
+  }
+}

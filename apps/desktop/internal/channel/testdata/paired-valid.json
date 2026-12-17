@@ -1,0 +1,9 @@
+{
+  "type": "channel.paired",
+  "protocolVersion": 1,
+  "minProtocolVersion": 1,
+  "token": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "features": [
+    "collect.quick"
+  ]
+}

@@ -63,3 +63,7 @@ docs/verification/social-live-*.md
 
 # AI agent worktrees
 .claude/worktrees/
+
+# Wails build outputs
+apps/desktop/bin/
+apps/desktop/desktop

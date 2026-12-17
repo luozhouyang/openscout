@@ -1,0 +1,5 @@
+{
+  "type": "channel.error",
+  "code": "AUTH_FAILED",
+  "message": "Token rejected"
+}

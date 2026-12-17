@@ -1,0 +1,147 @@
+package app
+
+import (
+	"github.com/luozhouyang/openscout/apps/desktop/internal/system"
+)
+
+// Event names match the existing UI event channel names.
+const (
+	EventResearchTaskUpdated          = "research.task.updated"
+	EventResearchTaskProgress         = "research.task.progress"
+	EventProductReviewAnalysisUpdated = "products.reviewAnalysis.updated"
+	EventResearchRunUpdated           = "research.run.updated"
+	EventSocialCaptureUpdated         = "social.capture.updated"
+	EventExtensionPairingRequest      = "extension.pairingRequest"
+	EventExtensionStatus              = "extension.statusChanged"
+	EventUpdateStatusChanged          = "update.statusChanged"
+)
+
+// ResearchTaskUpdated mirrors the ResearchTask contract JSON fields.
+type ResearchTaskUpdated struct {
+	ID                  string         `json:"id"`
+	Name                string         `json:"name,omitempty"`
+	Status              string         `json:"status,omitempty"`
+	Progress            float64        `json:"progress,omitempty"`
+	Input               map[string]any `json:"input,omitempty"`
+	Platforms           []string       `json:"platforms,omitempty"`
+	StartedAt           string         `json:"startedAt,omitempty"`
+	CompletedAt         string         `json:"completedAt,omitempty"`
+	CreatedAt           string         `json:"createdAt,omitempty"`
+	LastStage           string         `json:"lastStage,omitempty"`
+	LastProgressMessage string         `json:"lastProgressMessage,omitempty"`
+	LastActivityAt      string         `json:"lastActivityAt,omitempty"`
+	NextAttemptAt       string         `json:"nextAttemptAt,omitempty"`
+	AttemptCount        int            `json:"attemptCount,omitempty"`
+}
+
+// ResearchTaskProgress mirrors ResearchTaskProgressEventSchema.
+type ResearchTaskProgress struct {
+	TaskID   string  `json:"taskId"`
+	Status   string  `json:"status"`
+	Progress float64 `json:"progress"`
+	StepID   string  `json:"stepId,omitempty"`
+	Message  string  `json:"message,omitempty"`
+}
+
+// ProductReviewAnalysisUpdated mirrors ProductReviewAnalysisUpdatedEventSchema.
+type ProductReviewAnalysisUpdated struct {
+	ListingIDs []string `json:"listingIds"`
+	Status     string   `json:"status"`
+	UpdatedAt  string   `json:"updatedAt"`
+}
+
+// ResearchRunUpdated mirrors the ResearchRun contract JSON fields.
+type ResearchRunUpdated struct {
+	ID          string         `json:"id"`
+	SessionID   string         `json:"sessionId,omitempty"`
+	Objective   string         `json:"objective,omitempty"`
+	Markets     []string       `json:"markets,omitempty"`
+	Platforms   []string       `json:"platforms,omitempty"`
+	Constraints map[string]any `json:"constraints,omitempty"`
+	Status      string         `json:"status,omitempty"`
+	CreatedAt   string         `json:"createdAt,omitempty"`
+	UpdatedAt   string         `json:"updatedAt,omitempty"`
+}
+
+// SocialCaptureError describes one capture error entry.
+type SocialCaptureError struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+// SocialCaptureUpdated mirrors SocialCaptureRunSummarySchema.
+type SocialCaptureUpdated struct {
+	ID           string               `json:"id"`
+	Platform     string               `json:"platform"`
+	Mode         string               `json:"mode"`
+	Status       string               `json:"status"`
+	Query        string               `json:"query,omitempty"`
+	Subject      map[string]any       `json:"subject,omitempty"`
+	PostCount    int                  `json:"postCount"`
+	CommentCount int                  `json:"commentCount"`
+	ErrorCount   int                  `json:"errorCount"`
+	Warnings     []string             `json:"warnings"`
+	Errors       []SocialCaptureError `json:"errors"`
+	StartedAt    string               `json:"startedAt,omitempty"`
+	CompletedAt  string               `json:"completedAt,omitempty"`
+	CreatedAt    string               `json:"createdAt"`
+}
+
+// PendingPairingRequest mirrors PendingPairingRequestSchema.
+type PendingPairingRequest struct {
+	RequestID        string `json:"requestId"`
+	ExtensionID      string `json:"extensionId"`
+	ExtensionVersion string `json:"extensionVersion"`
+	RequestedAt      string `json:"requestedAt"`
+}
+
+// ExtensionStatus mirrors ExtensionStatusSchema.
+type ExtensionStatus struct {
+	Installed          bool                   `json:"installed"`
+	Connected          bool                   `json:"connected"`
+	ExtensionID        string                 `json:"extensionId,omitempty"`
+	ExtensionVersion   string                 `json:"extensionVersion,omitempty"`
+	LastSeenAt         string                 `json:"lastSeenAt,omitempty"`
+	Port               int                    `json:"port,omitempty"`
+	Auth               string                 `json:"auth,omitempty"`
+	PendingRequest     *PendingPairingRequest `json:"pendingRequest,omitempty"`
+	RecommendedVersion string                 `json:"recommendedVersion,omitempty"`
+	StoreURL           string                 `json:"storeUrl,omitempty"`
+	UpdateRecommended  bool                   `json:"updateRecommended,omitempty"`
+}
+
+// ExtensionPairingRequest mirrors ExtensionPairingRequestSchema.
+type ExtensionPairingRequest struct {
+	RequestID        string `json:"requestId"`
+	ExtensionID      string `json:"extensionId"`
+	ExtensionVersion string `json:"extensionVersion"`
+	RequestedAt      string `json:"requestedAt"`
+}
+
+// UpdateStatusChangedEvent is re-exported so typed registration in the main
+// package can reference the update event payload without extra imports.
+type UpdateStatusChangedEvent = system.UpdateStatus
+
+// EventEmitter is the minimal emit surface needed by WailsEventSink.
+type EventEmitter interface {
+	Emit(name string, data ...any) bool
+}
+
+// WailsEventSink adapts Wails' EventManager to the internal events.Sink
+// interface. The EventManager satisfies EventEmitter directly.
+type WailsEventSink struct {
+	emitter EventEmitter
+}
+
+// NewWailsEventSink creates a sink backed by a Wails event emitter.
+func NewWailsEventSink(emitter EventEmitter) *WailsEventSink {
+	return &WailsEventSink{emitter: emitter}
+}
+
+// Emit forwards an event to Wails.
+func (s *WailsEventSink) Emit(name string, payload any) {
+	if s == nil || s.emitter == nil {
+		return
+	}
+	s.emitter.Emit(name, payload)
+}

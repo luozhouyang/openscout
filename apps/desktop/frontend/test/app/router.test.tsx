@@ -1,0 +1,89 @@
+import { describe, expect, it } from 'vitest';
+
+import { NAV_ITEMS, SETTINGS_NAV_ITEM } from '../../src/components/app-sidebar';
+import { KeywordsPage } from '../../src/routes/keywords';
+import { ListingsPage } from '../../src/routes/listings';
+import { NotFoundPage } from '../../src/routes/not-found';
+import { readHashPath, readProductId, resolveRoute } from '../../src/app/router';
+
+const ALL_NAV_ITEMS = [...NAV_ITEMS, SETTINGS_NAV_ITEM];
+
+describe('navigation/route parity', () => {
+  it('resolves every sidebar target to a real route', () => {
+    for (const item of ALL_NAV_ITEMS) {
+      expect(resolveRoute(item.to), `${item.title} (${item.to})`).not.toBe(NotFoundPage);
+    }
+  });
+
+  it('routes discovery child paths to the discovery page', () => {
+    for (const path of [
+      '/discovery/niches',
+      '/discovery/opportunities',
+      '/discovery/market',
+      '/discovery/social',
+    ]) {
+      expect(resolveRoute(path), path).not.toBe(NotFoundPage);
+    }
+  });
+
+  it('routes product detail paths to the product page component', () => {
+    expect(resolveRoute('/products/p1')).not.toBe(NotFoundPage);
+    expect(resolveRoute('/products/p1')).not.toBe(resolveRoute('/products'));
+  });
+
+  it('routes listings back to the collected-listings page', () => {
+    expect(resolveRoute('/listings')).toBe(ListingsPage);
+  });
+
+  it('routes /keywords to the keyword workspace page', () => {
+    expect(resolveRoute('/keywords')).toBe(KeywordsPage);
+  });
+
+  it('reads a product id from a product detail hash', () => {
+    expect(readProductId('#/products/p1')).toBe('p1');
+    expect(readProductId('#/products/p1?tab=reviews')).toBe('p1');
+    expect(readProductId('#/products')).toBeUndefined();
+  });
+
+  it('does not register legacy discovery and market paths', () => {
+    expect(resolveRoute('/discovery/trending')).toBe(NotFoundPage);
+    expect(resolveRoute('/discovery')).toBe(NotFoundPage);
+    for (const path of [
+      '/market/overview',
+      '/market/customer',
+      '/market/competition',
+      '/market/trend',
+    ]) {
+      expect(resolveRoute(path), path).toBe(NotFoundPage);
+    }
+  });
+
+  it('normalizes hash paths to canonical routes', () => {
+    expect(readHashPath('')).toBe('/dashboard');
+    expect(readHashPath('#')).toBe('/dashboard');
+    expect(readHashPath('#/')).toBe('/dashboard');
+    expect(readHashPath('#/dashboard/')).toBe('/dashboard');
+    expect(readHashPath('dashboard')).toBe('/dashboard');
+    expect(readHashPath('#/foo')).toBe('/foo');
+    expect(readHashPath('#/discovery/market?tab=trend')).toBe('/discovery/market');
+  });
+
+  it('falls back to NotFound for unmatched paths', () => {
+    expect(resolveRoute(readHashPath('#/does-not-exist'))).toBe(NotFoundPage);
+  });
+
+  it('does not register removed Agent or AI settings paths', () => {
+    for (const path of [
+      '/research',
+      '/research/new',
+      '/research/running',
+      '/research/history',
+      '/settings/ai-providers',
+      '/settings/agent',
+      '/settings/mcp-servers',
+      '/settings/skills',
+    ]) {
+      expect(resolveRoute(path), path).toBe(NotFoundPage);
+    }
+  });
+});

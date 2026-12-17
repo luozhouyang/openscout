@@ -1,0 +1,6 @@
+{
+  "type": "channel.hello",
+  "protocolVersion": 1,
+  "extensionVersion": "0.1.0",
+  "token": "not-a-token"
+}

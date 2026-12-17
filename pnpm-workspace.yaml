@@ -1,5 +1,6 @@
 packages:
   - apps/*
+  - apps/desktop/frontend
   - packages/*
   - packages/platforms/*
   - tools/*
@@ -35,7 +36,6 @@ catalog:
 
 allowBuilds:
   better-sqlite3: true
-  electron: true
   esbuild: true
 
 overrides:

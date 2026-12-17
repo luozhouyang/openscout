@@ -1,0 +1,8 @@
+{
+  "type": "channel.ready",
+  "protocolVersion": 1,
+  "minProtocolVersion": 1,
+  "features": [
+    "collect.quick"
+  ]
+}

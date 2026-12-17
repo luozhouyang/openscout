@@ -1,0 +1,39 @@
+{
+  "name": "@openscout/web",
+  "version": "0.2.0",
+  "private": true,
+  "description": "OpenScout web UI",
+  "type": "module",
+  "scripts": {
+    "dev": "vp dev",
+    "build": "vp build",
+    "preview": "vp preview",
+    "test": "vp test"
+  },
+  "dependencies": {
+    "@openscout/api-client": "workspace:*",
+    "@openscout/api-schema": "workspace:*",
+    "@openscout/contracts": "workspace:*",
+    "@openscout/shared": "workspace:*",
+    "@openscout/ui": "workspace:*",
+    "@tanstack/react-query": "^5.108.6",
+    "lucide-react": "^1.88.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "recharts": "^3.11.3"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@testing-library/react": "^16.3.3",
+    "@testing-library/user-event": "^14.6.14",
+    "@types/node": "catalog:",
+    "@types/react": "^19.2.7",
+    "@types/react-dom": "^19.2.3",
+    "@vitejs/plugin-react": "^6.3.1",
+    "jsdom": "^31.0.1",
+    "tailwindcss": "^4.3.5",
+    "typescript": "catalog:",
+    "vite-plus": "catalog:",
+    "vitest": "catalog:"
+  }
+}

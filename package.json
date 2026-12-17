@@ -25,11 +25,10 @@
     "serve": "tsx apps/daemon/src/cli.ts serve",
     "status": "tsx apps/daemon/src/cli.ts status",
     "openscout": "tsx apps/daemon/src/cli.ts",
-    "desktop": "pnpm --filter @openscout/desktop dev"
+    "desktop": "cd apps/desktop && wails3 dev"
   },
   "devDependencies": {
     "@openscout/daemon": "workspace:*",
-    "@openscout/desktop": "workspace:*",
     "@openscout/web": "workspace:*",
     "@playwright/test": "^1.65.2",
     "@testing-library/jest-dom": "^8.0.0",
