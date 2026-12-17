@@ -189,8 +189,19 @@ jobs:
           codesign --verify --deep --strict --verbose=2 "$app"
           zip_path="dist/OpenScout-${VERSION}-darwin-universal-arm64-amd64.zip"
           ditto -c -k --keepParent "$app" "$zip_path"
-          xcrun notarytool submit "$zip_path" \
-            --key "$NOTARY_KEY_PATH" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER" --wait
+          notarize() {
+            local target="$1"
+            local attempt
+            for attempt in 1 2 3 4; do
+              if xcrun notarytool submit "$target" --key "$NOTARY_KEY_PATH" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER" --wait; then
+                return 0
+              fi
+              echo "notarytool submit failed for $target (attempt $attempt/4), retrying..." >&2
+              sleep $((attempt * 15))
+            done
+            return 1
+          }
+          notarize "$zip_path"
           xcrun stapler staple "$app"
           xcrun stapler validate "$app"
           rm -f "$zip_path"
@@ -208,8 +219,19 @@ jobs:
           ln -s /Applications "$stage/Applications"
           hdiutil create -volname "OpenScout" -srcfolder "$stage" -ov -format UDZO "$dmg"
           codesign --force --timestamp --sign "$SIGNING_IDENTITY" "$dmg"
-          xcrun notarytool submit "$dmg" \
-            --key "$NOTARY_KEY_PATH" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER" --wait
+          notarize() {
+            local target="$1"
+            local attempt
+            for attempt in 1 2 3 4; do
+              if xcrun notarytool submit "$target" --key "$NOTARY_KEY_PATH" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER" --wait; then
+                return 0
+              fi
+              echo "notarytool submit failed for $target (attempt $attempt/4), retrying..." >&2
+              sleep $((attempt * 15))
+            done
+            return 1
+          }
+          notarize "$dmg"
           xcrun stapler staple "$dmg"
           xcrun stapler validate "$dmg"
 
