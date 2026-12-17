@@ -107,10 +107,9 @@ function loadWailsEventsRuntime(): Promise<BindingEventsRuntime> {
   if (wailsRuntimePromise !== undefined) {
     return wailsRuntimePromise;
   }
-  // Lazy, bundler-ignored import keeps this module importable before the
-  // @wailsio/runtime dependency is wired into the frontend package.
-  const specifier = '@wailsio/runtime';
-  wailsRuntimePromise = import(/* @vite-ignore */ specifier)
+  // Literal dynamic import so Vite bundles @wailsio/runtime (and the Vite
+  // plugin's generated typed-event layer) without loading it in browser tests.
+  wailsRuntimePromise = import('@wailsio/runtime')
     .then((module) => {
       const Events = (module as WailsRuntimeModule).Events;
       if (Events === undefined || typeof Events.On !== 'function') {

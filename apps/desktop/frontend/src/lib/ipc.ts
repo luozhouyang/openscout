@@ -3,7 +3,13 @@ import type { UiEventChannel, UiEventPayload } from '@openscout/api-schema';
 import { parseIpcError } from '@openscout/contracts';
 import type { AppErrorCode } from '@openscout/shared';
 
+import {
+  bindingEventByChannel,
+  subscribeBindingEvent,
+  type BindingEventChannel,
+} from './binding-events';
 import type { OpenScoutApi } from './browser-api';
+import { isWailsDesktopRuntime } from './wails-runtime';
 
 export { IPC_ERROR_PREFIX } from '@openscout/contracts';
 
@@ -91,5 +97,14 @@ export function subscribeIpcEvent<K extends UiEventChannel>(
   event: K,
   listener: (payload: UiEventPayload<K>) => void,
 ): () => void {
+  if (
+    isWailsDesktopRuntime() &&
+    Object.prototype.hasOwnProperty.call(bindingEventByChannel, event)
+  ) {
+    return subscribeBindingEvent(
+      event as BindingEventChannel,
+      listener as (payload: unknown) => void,
+    );
+  }
   return requireApi().on(event, listener);
 }
