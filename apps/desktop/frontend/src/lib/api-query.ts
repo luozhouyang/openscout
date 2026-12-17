@@ -1,5 +1,5 @@
 import type { InvalidateQueryFilters, QueryClient } from '@tanstack/react-query';
-import type { ApiOperations } from '@openscout/api-client';
+import type { ApiOperations } from '@openscout/api-schema';
 
 export type ApiResource = keyof ApiOperations;
 

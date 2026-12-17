@@ -1,9 +1,11 @@
 packages:
-  - apps/*
   - apps/desktop/frontend
-  - packages/*
-  - packages/platforms/*
-  - tools/*
+  - apps/docs
+  - apps/extension
+  - packages/api-schema
+  - packages/contracts
+  - packages/shared
+  - packages/ui
 
 catalogMode: prefer
 

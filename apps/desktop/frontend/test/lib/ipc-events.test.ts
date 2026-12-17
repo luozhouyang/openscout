@@ -54,10 +54,7 @@ describe('subscribeIpcEvent runtime selection', () => {
 
     const unsubscribe = subscribeIpcEvent('extension.statusChanged', listener);
     await vi.waitFor(() =>
-      expect(runtimeMock.On).toHaveBeenCalledWith(
-        'extension.statusChanged',
-        expect.any(Function),
-      ),
+      expect(runtimeMock.On).toHaveBeenCalledWith('extension.statusChanged', expect.any(Function)),
     );
 
     runtimeMock.emit('extension.statusChanged', {

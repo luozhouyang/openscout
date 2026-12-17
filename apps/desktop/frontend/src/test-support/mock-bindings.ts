@@ -48,6 +48,7 @@ export function createSystemServiceMocks(): SystemBindingMocks {
       installable: false,
       channel: 'stable',
     }),
+    InstallUpdate: vi.fn().mockResolvedValue({ ok: false }),
     OpenReleasePage: vi.fn().mockResolvedValue({ ok: true }),
   };
 }

@@ -7,7 +7,13 @@ import { IpcClientError } from '../../src/lib/ipc';
 
 describe('createBindingApi newly migrated services', () => {
   it('maps dashboard.getSummary and supports the generated alias', async () => {
-    const summary = { available: true, counts: {}, recentTasks: [], topOpportunities: [], warnings: [] };
+    const summary = {
+      available: true,
+      counts: {},
+      recentTasks: [],
+      topOpportunities: [],
+      warnings: [],
+    };
     const GetSummary = vi.fn().mockResolvedValue(summary);
     const api = createBindingApi({ dashboard: { GetSummary } });
 
@@ -78,7 +84,9 @@ describe('createBindingApi newly migrated services', () => {
         trendPoints: [],
         estimates: [],
       }),
-      GetProductKeywords: vi.fn().mockResolvedValue({ productId: 'p1', keywords: [], observed: [] }),
+      GetProductKeywords: vi
+        .fn()
+        .mockResolvedValue({ productId: 'p1', keywords: [], observed: [] }),
       ExtractProductKeywords: vi
         .fn()
         .mockResolvedValue({ productId: 'p1', keywords: [], observed: [] }),
@@ -285,7 +293,9 @@ describe('createBindingApi newly migrated services', () => {
     expect(tracking.Refresh).toHaveBeenCalledWith({ productId: 'p1' });
     expect(tracking.UpdateSettings).toHaveBeenCalledWith({ productId: 'p1', cadence: 'daily' });
 
-    const List = vi.fn().mockResolvedValue({ items: [], total: 0, counts: { watch: 0, pursue: 0 }, warnings: [] });
+    const List = vi
+      .fn()
+      .mockResolvedValue({ items: [], total: 0, counts: { watch: 0, pursue: 0 }, warnings: [] });
     const UpdateTrackingSettings = vi.fn().mockResolvedValue(tracked);
     const aliased = createBindingApi({ tracking: { List, UpdateTrackingSettings } });
     await aliased.tracking.list({});

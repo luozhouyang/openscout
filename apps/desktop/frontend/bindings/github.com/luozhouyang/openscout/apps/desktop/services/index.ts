@@ -315,6 +315,7 @@ export {
     TrendsSeasonalitySummary,
     TrendsTrendObservation,
     TrendsTrendObservationsInput,
+    UpdateInstallResult,
     WindowSettings,
     WindowSettingsUpdateInput
 } from "./models.js";

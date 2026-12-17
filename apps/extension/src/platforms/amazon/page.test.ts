@@ -251,7 +251,7 @@ describe('AmazonAdapter capabilities', () => {
       'marketplace.reviews': true,
     });
 
-    const web = repoFile('apps/web/src/features/settings/platform-settings.tsx');
+    const web = repoFile('apps/desktop/frontend/src/features/settings/platform-settings.tsx');
     const amazon = web.indexOf("key: 'amazon'");
     const webStart = web.indexOf('capabilities: {', amazon);
     const webEnd = web.indexOf('}', webStart);

@@ -38,6 +38,7 @@ function createFakeSystem(overrides: Partial<SystemBindingService> = {}): System
       disabledReason: 'development',
       channel: 'stable',
     }),
+    InstallUpdate: vi.fn().mockResolvedValue({ ok: false }),
     OpenReleasePage: vi.fn().mockResolvedValue({ ok: true }),
     ...overrides,
   };
@@ -69,7 +70,9 @@ describe('createBindingApi', () => {
   });
 
   it('maps autostart get/set bindings with DTO translation', async () => {
-    const GetAutostart = vi.fn().mockResolvedValue({ enabled: true, supported: true, path: '/launch' });
+    const GetAutostart = vi
+      .fn()
+      .mockResolvedValue({ enabled: true, supported: true, path: '/launch' });
     const SetAutostart = vi.fn().mockResolvedValue({ enabled: false, supported: true });
     const api = createBindingApi({ system: { GetAutostart, SetAutostart } });
 
@@ -214,11 +217,13 @@ describe('createBindingApi', () => {
     await expect(wrapBindingCall(async () => 42)).resolves.toBe(42);
     await expect(
       wrapBindingCall(() => {
-        throw new Error(serializeIpcError({
-          code: 'NOT_IMPLEMENTED',
-          message: 'not yet',
-          retryable: false,
-        }));
+        throw new Error(
+          serializeIpcError({
+            code: 'NOT_IMPLEMENTED',
+            message: 'not yet',
+            retryable: false,
+          }),
+        );
       }),
     ).rejects.toMatchObject({ code: 'NOT_IMPLEMENTED', message: 'not yet' });
   });

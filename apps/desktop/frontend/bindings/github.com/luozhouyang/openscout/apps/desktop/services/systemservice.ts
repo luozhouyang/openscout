@@ -55,11 +55,22 @@ export function GetUpdateStatus(): $CancellablePromise<system$0.UpdateStatus> {
 }
 
 /**
+ * InstallUpdate applies the available update when the updater supports it.
+ * Disabled updaters report {ok:false} without failing, matching the legacy
+ * daemon behavior.
+ */
+export function InstallUpdate(): $CancellablePromise<$models.UpdateInstallResult> {
+    return $Call.ByID(3753708021).then(($result: any) => {
+        return $$createType3($result);
+    });
+}
+
+/**
  * OpenReleasePage opens the release page in the system browser.
  */
 export function OpenReleasePage(): $CancellablePromise<$models.OpenReleasePageResult> {
     return $Call.ByID(958875885).then(($result: any) => {
-        return $$createType3($result);
+        return $$createType4($result);
     });
 }
 
@@ -76,4 +87,5 @@ export function SetAutostart(input: $models.AutoStartInput): $CancellablePromise
 const $$createType0 = system$0.UpdateStatus.createFrom;
 const $$createType1 = $models.AppInfo.createFrom;
 const $$createType2 = $models.AutoStartStatus.createFrom;
-const $$createType3 = $models.OpenReleasePageResult.createFrom;
+const $$createType3 = $models.UpdateInstallResult.createFrom;
+const $$createType4 = $models.OpenReleasePageResult.createFrom;

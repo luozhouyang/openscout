@@ -34,8 +34,7 @@ interface WailsRuntimeWindow {
  * called lazily (at operation/subscription time) rather than cached at import.
  */
 export function isWailsDesktopRuntime(target?: unknown): boolean {
-  const candidate =
-    target ?? (typeof window === 'undefined' ? undefined : (window as unknown));
+  const candidate = target ?? (typeof window === 'undefined' ? undefined : (window as unknown));
   if (typeof candidate !== 'object' || candidate === null) {
     return false;
   }

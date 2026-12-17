@@ -92,9 +92,6 @@ export const zh: Record<string, string> = {
     '本次会话尚未创建备份。当前 IPC 契约只报告最近一次手动备份，而不是备份历史。',
   'database.backups.created': '备份已创建',
 
-
-
-
   'dataSources.title': '数据源',
   'dataSources.description': '配置采集器、计划以及从每个来源捕获的证据。',
   'dataSources.page.add': '添加数据源',
@@ -293,9 +290,6 @@ export const en: Record<string, string> = {
   'database.backups.none':
     'No backup created in this session. The current IPC contract reports the latest manual backup, not backup history.',
   'database.backups.created': 'Backup created',
-
-
-
 
   'dataSources.title': 'Data Sources',
   'dataSources.description':

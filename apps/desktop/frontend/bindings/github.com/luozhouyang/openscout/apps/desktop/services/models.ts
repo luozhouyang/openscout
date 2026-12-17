@@ -10321,6 +10321,30 @@ export class TrendsTrendObservationsInput {
 }
 
 /**
+ * UpdateInstallResult mirrors UpdateInstallOutputSchema.
+ */
+export class UpdateInstallResult {
+    "ok": boolean;
+
+    /** Creates a new UpdateInstallResult instance. */
+    constructor($$source: Partial<UpdateInstallResult> = {}) {
+        if (!("ok" in $$source)) {
+            this["ok"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new UpdateInstallResult instance from a string or object.
+     */
+    static createFrom($$source: any = {}): UpdateInstallResult {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new UpdateInstallResult($$parsedSource as Partial<UpdateInstallResult>);
+    }
+}
+
+/**
  * WindowSettings mirrors WindowSettingsSchema.
  */
 export class WindowSettings {

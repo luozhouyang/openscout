@@ -1,4 +1,3 @@
-import { ApiError } from '@openscout/api-client';
 import type { UiEventChannel, UiEventPayload } from '@openscout/api-schema';
 import { parseIpcError } from '@openscout/contracts';
 import type { AppErrorCode } from '@openscout/shared';
@@ -8,7 +7,7 @@ import {
   subscribeBindingEvent,
   type BindingEventChannel,
 } from './binding-events';
-import type { OpenScoutApi } from './browser-api';
+import type { OpenScoutApi } from './open-scout-api';
 import { isWailsDesktopRuntime } from './wails-runtime';
 
 export { IPC_ERROR_PREFIX } from '@openscout/contracts';
@@ -53,15 +52,6 @@ export function normalizeIpcError(error: unknown): IpcClientError {
   if (error instanceof IpcClientError) {
     return error;
   }
-  if (error instanceof ApiError) {
-    return new IpcClientError({
-      code: error.code as AppErrorCode,
-      message: error.message,
-      retryable: error.retryable,
-      ...(error.context === undefined ? {} : { context: error.context }),
-    });
-  }
-
   const payload = parseIpcError(error);
   if (payload !== undefined) {
     return new IpcClientError({

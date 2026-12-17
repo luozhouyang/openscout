@@ -12,6 +12,10 @@ export default defineConfig({
       // Astro's virtual modules (`astro:content`, `virtual:nimbus/*`) do not
       // resolve under this root type-aware lint pass.
       'apps/docs/**',
+      'apps/desktop/frontend/bindings/**',
+      'apps/desktop/build/**',
+      'apps/desktop/sqlc.yaml',
+      'apps/desktop/internal/channel/testdata/**',
     ],
     options: {
       typeAware: true,
@@ -25,6 +29,10 @@ export default defineConfig({
     // generated files from the repository root.
     ignorePatterns: [
       'apps/docs/**',
+      'apps/desktop/frontend/bindings/**',
+      'apps/desktop/build/**',
+      'apps/desktop/sqlc.yaml',
+      'apps/desktop/internal/channel/testdata/**',
       // Captured fixtures are machine-generated and hashed byte-for-byte in
       // their manifest; reformatting them would invalidate every SHA-256.
       'tests/fixtures/social/captured/**/*.json',
@@ -34,12 +42,7 @@ export default defineConfig({
     cache: true,
   },
   test: {
-    // Vitest defaults to very few workers here; the suite is dominated by
-    // per-file jsdom setup, so parallel files are the main lever. Percentages
-    // keep CI machines with fewer cores from over-subscribing.
     maxWorkers: '75%',
-    // Parallel workers on a busy machine can starve a condition past the 1s
-    // `vi.waitFor` default; keep the suite resilient without masking a hang.
     testTimeout: 15_000,
     hookTimeout: 15_000,
     projects: [
@@ -48,17 +51,13 @@ export default defineConfig({
           name: 'node',
           environment: 'node',
           setupFiles: ['./tests/setup/node.ts'],
-          // Web UI tests need jsdom (`window`, DOM events); they live in
-          // apps/desktop/frontend/test and run in the dom project below.
-          exclude: ['**/node_modules/**', 'apps/desktop/frontend/**'],
-          include: [
-            'tests/**/*.test.ts',
-            'packages/**/*.test.ts',
-            'apps/daemon/test/**/*.test.ts',
-            'apps/desktop/test/**/*.test.ts',
-            'tools/**/*.test.ts',
-            'resources/**/*.test.ts',
+          exclude: [
+            '**/node_modules/**',
+            'apps/desktop/frontend/**',
+            'apps/extension/**',
+            'packages/ui/**',
           ],
+          include: ['tests/setup/**/*.test.ts', 'tools/**/*.test.ts'],
         },
       },
       {
@@ -66,7 +65,7 @@ export default defineConfig({
           name: 'dom',
           environment: 'jsdom',
           setupFiles: ['./tests/setup/dom.ts'],
-          include: ['packages/ui/**/*.test.{ts,tsx}', 'apps/desktop/frontend/test/**/*.test.{ts,tsx}'],
+          include: ['packages/ui/**/*.test.{ts,tsx}'],
         },
       },
       {

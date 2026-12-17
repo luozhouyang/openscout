@@ -1,5 +1,5 @@
 import { useQuery, type UseQueryOptions, type UseQueryResult } from '@tanstack/react-query';
-import type { ApiOperations } from '@openscout/api-client';
+import type { ApiOperations } from '@openscout/api-schema';
 
 import { apiQueryKeys } from '../lib/api-query';
 import { apiClient } from '../lib/api-client';

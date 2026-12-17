@@ -1,1 +1,0 @@
-ALTER TABLE `research_reports` ADD `document_json` text;

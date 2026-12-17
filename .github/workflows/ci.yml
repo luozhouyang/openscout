@@ -14,8 +14,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  verify:
-    name: Verify
+  frontend-extension:
+    name: Frontend and extension
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -36,14 +36,33 @@ jobs:
       - name: Lint and typecheck
         run: pnpm check
 
-      - name: Check workspace boundaries
-        run: pnpm check:boundaries
-
-      - name: Run unit and integration tests
+      - name: Frontend and extension tests
         run: pnpm test
 
-      - name: Run root node tests
-        run: pnpm test:node
+      - name: Build frontend and extension
+        run: |
+          pnpm --filter @openscout/web build
+          pnpm --filter @openscout/extension build
 
-      - name: Build all workspace packages
-        run: pnpm build
+  go:
+    name: Go desktop backend
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: apps/desktop
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          lfs: true
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: apps/desktop/go.mod
+          cache-dependency-path: apps/desktop/go.sum
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test with race detector
+        run: go test ./... -race -count=1

@@ -16,18 +16,16 @@ import {
 function createFakeRuntime() {
   const handlers = new Map<string, Set<(event: WailsEventLike | unknown) => void>>();
   const unsubscribes: Array<ReturnType<typeof vi.fn>> = [];
-  const On = vi.fn(
-    (eventName: string, callback: (event: WailsEventLike | unknown) => void) => {
-      const listeners = handlers.get(eventName) ?? new Set();
-      listeners.add(callback);
-      handlers.set(eventName, listeners);
-      const unsubscribe = vi.fn(() => {
-        listeners.delete(callback);
-      });
-      unsubscribes.push(unsubscribe);
-      return unsubscribe;
-    },
-  );
+  const On = vi.fn((eventName: string, callback: (event: WailsEventLike | unknown) => void) => {
+    const listeners = handlers.get(eventName) ?? new Set();
+    listeners.add(callback);
+    handlers.set(eventName, listeners);
+    const unsubscribe = vi.fn(() => {
+      listeners.delete(callback);
+    });
+    unsubscribes.push(unsubscribe);
+    return unsubscribe;
+  });
   const runtime: BindingEventsRuntime = { On };
   return {
     runtime,
@@ -66,16 +64,12 @@ describe('binding event mapping', () => {
 
     expect(generated.size).toBeGreaterThan(0);
     for (const [constantName, eventName] of generated) {
-      expect(
-        Object.values(bindingEventByChannel),
-        `generated constant ${constantName}`,
-      ).toContain(eventName);
+      expect(Object.values(bindingEventByChannel), `generated constant ${constantName}`).toContain(
+        eventName,
+      );
     }
     for (const eventName of Object.values(bindingEventByChannel)) {
-      expect(
-        [...generated.values()],
-        `mapping for ${eventName}`,
-      ).toContain(eventName);
+      expect([...generated.values()], `mapping for ${eventName}`).toContain(eventName);
     }
   });
 });

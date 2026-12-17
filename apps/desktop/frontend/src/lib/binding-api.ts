@@ -1,5 +1,5 @@
-import type { ApiOperations } from '@openscout/api-client';
 import type * as ApiTypes from '@openscout/api-schema';
+import type { ApiOperations } from '@openscout/api-schema';
 import { EXTENSION_STORE_URL } from '@openscout/contracts';
 
 import type * as DashboardServiceModule from '../../bindings/github.com/luozhouyang/openscout/apps/desktop/services/dashboardservice';
@@ -71,6 +71,7 @@ export interface SystemBindingService {
   SetAutostart(input: { enabled: boolean }): Promise<AutoStartStatusBindingDTO>;
   CheckUpdate(): Promise<UpdateStatusBindingDTO>;
   GetUpdateStatus(): Promise<UpdateStatusBindingDTO>;
+  InstallUpdate(): Promise<{ ok: boolean }>;
   OpenReleasePage(): Promise<{ ok: boolean }>;
 }
 
@@ -80,9 +81,9 @@ export interface SystemBindingService {
  * injects in tests and consumes at runtime.
  */
 type BindingModuleShape<Module> = {
-  [K in keyof Module as Module[K] extends (...args: never[]) => unknown ? K : never]: Module[K] extends (
-    ...args: infer Args
-  ) => Promise<infer Result>
+  [
+    K in keyof Module as Module[K] extends (...args: never[]) => unknown ? K : never
+  ]: Module[K] extends (...args: infer Args) => Promise<infer Result>
     ? (...args: Args) => Promise<Result>
     : never;
 };
@@ -169,7 +170,7 @@ export type BindingApi = Pick<
   | 'trends'
   | 'settings'
 > & {
-  update: Pick<ApiOperations['update'], 'check' | 'getStatus' | 'openReleasePage'>;
+  update: Pick<ApiOperations['update'], 'check' | 'getStatus' | 'install' | 'openReleasePage'>;
   products: Pick<
     ApiOperations['products'],
     | 'archive'
@@ -342,12 +343,13 @@ function importGeneratedBindings(): Promise<GeneratedBindingsModule> {
   }
   // Literal dynamic import so Vite bundles the generated bindings (and the
   // @wailsio/runtime dependency they use) for the desktop renderer.
-  const promise = import('../../bindings/github.com/luozhouyang/openscout/apps/desktop/services/index')
-    .then((module) => module as unknown as GeneratedBindingsModule)
-    .catch((error: unknown) => {
-      generatedBindingsPromise = undefined;
-      throw error;
-    });
+  const promise =
+    import('../../bindings/github.com/luozhouyang/openscout/apps/desktop/services/index')
+      .then((module) => module as unknown as GeneratedBindingsModule)
+      .catch((error: unknown) => {
+        generatedBindingsPromise = undefined;
+        throw error;
+      });
   generatedBindingsPromise = promise;
   return promise;
 }
@@ -384,9 +386,7 @@ async function resolveBindingMethod(
       return (method as (...args: unknown[]) => unknown).bind(serviceObject);
     }
   }
-  throw new Error(
-    `Generated binding ${moduleName}.${methodNames[0] ?? ''} is not available`,
-  );
+  throw new Error(`Generated binding ${moduleName}.${methodNames[0] ?? ''} is not available`);
 }
 
 async function callBinding<T>(
@@ -409,9 +409,7 @@ function normalizeAppInfo(raw: AppInfoBindingDTO): ApiTypes.AppGetInfoOutput {
   };
 }
 
-function normalizeAutoStartStatus(
-  raw: AutoStartStatusBindingDTO,
-): ApiTypes.AutostartGetOutput {
+function normalizeAutoStartStatus(raw: AutoStartStatusBindingDTO): ApiTypes.AutostartGetOutput {
   return {
     enabled: Boolean(raw.enabled),
     supported: Boolean(raw.supported),
@@ -508,6 +506,12 @@ export function createBindingApi(overrides: BindingApiDeps = {}): BindingApi {
           const GetUpdateStatus = await resolveBindingMethod('system', system, ['GetUpdateStatus']);
           return normalizeUpdateStatus((await GetUpdateStatus()) as UpdateStatusBindingDTO);
         }),
+      install: (_input?: ApiTypes.UpdateInstallInput) =>
+        wrapBindingCall(async () => {
+          const InstallUpdate = await resolveBindingMethod('system', system, ['InstallUpdate']);
+          const result = (await InstallUpdate()) as { ok?: boolean };
+          return { ok: Boolean(result?.ok) } satisfies ApiTypes.UpdateInstallOutput;
+        }),
       openReleasePage: (_input?: ApiTypes.UpdateOpenReleasePageInput) =>
         wrapBindingCall(async () => {
           const OpenReleasePage = await resolveBindingMethod('system', system, ['OpenReleasePage']);
@@ -569,7 +573,12 @@ export function createBindingApi(overrides: BindingApiDeps = {}): BindingApi {
       setEnabled: (input: ApiTypes.PlatformsSetEnabledInput) =>
         wrapBindingCall(async () =>
           normalizeBindingOutput<ApiTypes.PlatformsSetEnabledOutput>(
-            await callBinding('platforms', platforms, ['SetPlatformEnabled', 'SetEnabled'], [input]),
+            await callBinding(
+              'platforms',
+              platforms,
+              ['SetPlatformEnabled', 'SetEnabled'],
+              [input],
+            ),
           ),
         ),
       update: (input: ApiTypes.PlatformsUpdateInput) =>
@@ -631,9 +640,12 @@ export function createBindingApi(overrides: BindingApiDeps = {}): BindingApi {
       resolveMatch: (input: ApiTypes.ProductsResolveMatchInput) =>
         wrapBindingCall(async () =>
           normalizeBindingOutput<ApiTypes.ProductsResolveMatchOutput>(
-            await callBinding('products', products, ['ResolveProductMatch', 'ResolveMatch'], [
-              input,
-            ]),
+            await callBinding(
+              'products',
+              products,
+              ['ResolveProductMatch', 'ResolveMatch'],
+              [input],
+            ),
           ),
         ),
       updateKeywords: (input: ApiTypes.ProductsUpdateKeywordsInput) =>
@@ -672,9 +684,7 @@ export function createBindingApi(overrides: BindingApiDeps = {}): BindingApi {
       getEvidence: (input: ApiTypes.ProductsGetEvidenceInput) =>
         wrapBindingCall(async () =>
           normalizeBindingOutput<ApiTypes.ProductsGetEvidenceOutput>(
-            await callBinding('products', products, ['GetProductEvidence', 'GetEvidence'], [
-              input,
-            ]),
+            await callBinding('products', products, ['GetProductEvidence', 'GetEvidence'], [input]),
           ),
         ),
       backfillKeywords: (input: ApiTypes.ProductsBackfillKeywordsInput) =>
@@ -797,9 +807,12 @@ export function createBindingApi(overrides: BindingApiDeps = {}): BindingApi {
       calculate: (input: ApiTypes.ProfitCalculateInput) =>
         wrapBindingCall(async () =>
           normalizeBindingOutput<ApiTypes.ProfitCalculateOutput>(
-            await callBinding('profit', profit, ['CalculateUnitEconomics', 'CalculateProfit'], [
-              input,
-            ]),
+            await callBinding(
+              'profit',
+              profit,
+              ['CalculateUnitEconomics', 'CalculateProfit'],
+              [input],
+            ),
           ),
         ),
       calculatePayback: (input: ApiTypes.ProfitCalculatePaybackInput) =>
@@ -849,9 +862,12 @@ export function createBindingApi(overrides: BindingApiDeps = {}): BindingApi {
       generateForProduct: (input: ApiTypes.ReportsGenerateForProductInput) =>
         wrapBindingCall(async () =>
           normalizeBindingOutput<ApiTypes.ReportsGenerateForProductOutput>(
-            await callBinding('reports', reports, ['GenerateForProduct', 'GenerateProductReport'], [
-              input,
-            ]),
+            await callBinding(
+              'reports',
+              reports,
+              ['GenerateForProduct', 'GenerateProductReport'],
+              [input],
+            ),
           ),
         ),
       delete: (input: ApiTypes.ReportsDeleteInput) =>
@@ -943,7 +959,12 @@ export function createBindingApi(overrides: BindingApiDeps = {}): BindingApi {
       getCompetition: (input: ApiTypes.MarketGetCompetitionInput) =>
         wrapBindingCall(async () =>
           normalizeBindingOutput<ApiTypes.MarketGetCompetitionOutput>(
-            await callBinding('market', market, ['GetCompetition', 'GetMarketCompetition'], [input]),
+            await callBinding(
+              'market',
+              market,
+              ['GetCompetition', 'GetMarketCompetition'],
+              [input],
+            ),
           ),
         ),
       getCustomer: (input: ApiTypes.MarketGetCustomerInput) =>
@@ -957,7 +978,12 @@ export function createBindingApi(overrides: BindingApiDeps = {}): BindingApi {
       list: (input: ApiTypes.OpportunitiesListInput) =>
         wrapBindingCall(async () =>
           normalizeBindingOutput<ApiTypes.OpportunitiesListOutput>(
-            await callBinding('opportunities', opportunities, ['ListOpportunities', 'List'], [input]),
+            await callBinding(
+              'opportunities',
+              opportunities,
+              ['ListOpportunities', 'List'],
+              [input],
+            ),
           ),
         ),
       get: (input: ApiTypes.OpportunitiesGetInput) =>

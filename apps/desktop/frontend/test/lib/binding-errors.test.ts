@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { parseIpcError, serializeIpcError } from '@openscout/contracts';
 
-import { createBindingApi, normalizeBindingError, wrapBindingCall } from '../../src/lib/binding-api';
 import {
-  IpcClientError,
-  isIpcClientError,
-  normalizeIpcError,
-} from '../../src/lib/ipc';
+  createBindingApi,
+  normalizeBindingError,
+  wrapBindingCall,
+} from '../../src/lib/binding-api';
+import { IpcClientError, isIpcClientError, normalizeIpcError } from '../../src/lib/ipc';
 
 describe('binding error bridge', () => {
   it('produces the same IpcClientError shape as normalizeIpcError', async () => {
@@ -28,9 +28,7 @@ describe('binding error bridge', () => {
       expect(candidate).toBeInstanceOf(IpcClientError);
       expect(isIpcClientError(candidate)).toBe(true);
       expect(candidate).toMatchObject(payload);
-      expect(Object.keys(candidate as object).sort()).toEqual(
-        Object.keys(direct).sort(),
-      );
+      expect(Object.keys(candidate as object).sort()).toEqual(Object.keys(direct).sort());
     }
   });
 

@@ -19,8 +19,7 @@ export const bindingEventByChannel = {
   'update.statusChanged': 'update.statusChanged',
 } as const satisfies Record<BindingEventChannel, string>;
 
-export type BindingEventName =
-  (typeof bindingEventByChannel)[BindingEventChannel];
+export type BindingEventName = (typeof bindingEventByChannel)[BindingEventChannel];
 
 export type BindingEventMap = Readonly<Record<string, string>>;
 
@@ -32,14 +31,8 @@ export interface WailsEventLike<T = unknown> {
 
 /** Injection seam for @wailsio/runtime Events. */
 export interface BindingEventsRuntime {
-  On(
-    eventName: string,
-    callback: (event: WailsEventLike | unknown) => void,
-  ): (() => void) | void;
-  on?(
-    eventName: string,
-    callback: (event: WailsEventLike | unknown) => void,
-  ): (() => void) | void;
+  On(eventName: string, callback: (event: WailsEventLike | unknown) => void): (() => void) | void;
+  on?(eventName: string, callback: (event: WailsEventLike | unknown) => void): (() => void) | void;
 }
 
 export interface BindingEventBridge {

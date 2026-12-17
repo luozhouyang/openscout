@@ -116,9 +116,10 @@ describe('createBindingApi migrated services', () => {
       ...platform,
       enabled: false,
     });
-    await expect(
-      api.platforms.update({ id: 'amazon', displayName: 'AMZ' }),
-    ).resolves.toEqual({ ...platform, displayName: 'AMZ' });
+    await expect(api.platforms.update({ id: 'amazon', displayName: 'AMZ' })).resolves.toEqual({
+      ...platform,
+      displayName: 'AMZ',
+    });
     expect(mocks.ListPlatforms).toHaveBeenCalledWith();
     expect(mocks.SetPlatformEnabled).toHaveBeenCalledWith({ id: 'amazon', enabled: false });
     expect(mocks.UpdatePlatform).toHaveBeenCalledWith({ id: 'amazon', displayName: 'AMZ' });

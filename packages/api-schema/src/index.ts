@@ -22,3 +22,4 @@ export * from './http/error.ts';
 export * from './http/routes.ts';
 export * from './http/operations.ts';
 export * from './ws.ts';
+export type * from './http/api-operations.ts';
