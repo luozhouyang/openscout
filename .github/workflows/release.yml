@@ -276,7 +276,7 @@ jobs:
             exit 1
           fi
           cp "$installer" "dist/OpenScout-${VERSION}-windows-amd64-installer.exe"
-          (cd apps/desktop/bin && zip -q -j "../../../dist/OpenScout-${VERSION}-windows-amd64.zip" openscout.exe)
+          powershell.exe -NoProfile -Command "Compress-Archive -Path 'apps/desktop/bin/openscout.exe' -DestinationPath 'dist/OpenScout-${VERSION}-windows-amd64.zip' -Force"
           ls -lh dist
 
       - name: Upload Windows artifacts
@@ -321,6 +321,18 @@ jobs:
             build-essential pkg-config \
             libgtk-4-dev libwebkitgtk-6.0-dev \
             file patchelf desktop-file-utils
+
+      - name: Ensure GTK4 module directory for linuxdeploy
+        run: |
+          libdir="$(pkg-config --variable=libdir gtk4)"
+          if [ ! -d "$libdir/gtk-4.0" ]; then
+            alt="$(find /usr/lib -type d -name gtk-4.0 2>/dev/null | head -n 1 || true)"
+            if [ -n "$alt" ]; then
+              sudo ln -s "$alt" "$libdir/gtk-4.0"
+            else
+              sudo mkdir -p "$libdir/gtk-4.0"
+            fi
+          fi
 
       - name: Install Wails CLI
         run: |
