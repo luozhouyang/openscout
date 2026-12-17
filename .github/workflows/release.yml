@@ -92,14 +92,10 @@ jobs:
         run: go test ./... -race -count=1
 
   macos:
-    name: macOS (${{ matrix.arch }})
+    name: macOS (universal)
     needs: verify
     runs-on: macos-latest
     timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      matrix:
-        arch: [arm64, amd64]
     env:
       VERSION: ${{ needs.verify.outputs.version }}
       APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
@@ -178,9 +174,9 @@ jobs:
           fi
           echo "SIGNING_IDENTITY=$identity" >> "$GITHUB_ENV"
 
-      - name: Build app bundle
+      - name: Build universal app bundle
         working-directory: apps/desktop
-        run: wails3 task darwin:package ARCH=${{ matrix.arch }}
+        run: wails3 task darwin:package:universal
 
       - name: Sign and notarize app
         run: |
@@ -189,7 +185,7 @@ jobs:
           mkdir -p dist
           codesign --force --deep --options runtime --timestamp --sign "$SIGNING_IDENTITY" "$app"
           codesign --verify --deep --strict --verbose=2 "$app"
-          zip_path="dist/OpenScout-${VERSION}-darwin-${{ matrix.arch }}.zip"
+          zip_path="dist/OpenScout-${VERSION}-darwin-universal-arm64-amd64.zip"
           ditto -c -k --keepParent "$app" "$zip_path"
           xcrun notarytool submit "$zip_path" \
             --key "$NOTARY_KEY_PATH" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER" --wait
@@ -202,7 +198,7 @@ jobs:
         run: |
           set -euo pipefail
           app="apps/desktop/bin/openscout.app"
-          dmg="dist/OpenScout-${VERSION}-mac-${{ matrix.arch }}.dmg"
+          dmg="dist/OpenScout-${VERSION}-mac-universal.dmg"
           stage="$RUNNER_TEMP/dmg-stage"
           rm -rf "$stage"
           mkdir -p "$stage"
@@ -218,10 +214,10 @@ jobs:
       - name: Upload macOS artifacts
         uses: actions/upload-artifact@v7
         with:
-          name: release-macos-${{ matrix.arch }}
+          name: release-macos-universal
           path: |
-            dist/OpenScout-${{ env.VERSION }}-darwin-${{ matrix.arch }}.zip
-            dist/OpenScout-${{ env.VERSION }}-mac-${{ matrix.arch }}.dmg
+            dist/OpenScout-${{ env.VERSION }}-darwin-universal-arm64-amd64.zip
+            dist/OpenScout-${{ env.VERSION }}-mac-universal.dmg
           if-no-files-found: error
           retention-days: 14
 
