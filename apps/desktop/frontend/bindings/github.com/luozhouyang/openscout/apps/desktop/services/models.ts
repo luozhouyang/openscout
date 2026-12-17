@@ -7,13 +7,47 @@ import { Create as $Create } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as json$0 from "../../../../../../encoding/json/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as channel$0 from "../internal/channel/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as repositories$0 from "../internal/database/repositories/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as profit$0 from "../internal/domains/profit/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as decimal$0 from "../../../../../shopspring/decimal/models.js";
+
+/**
+ * AnalysisScope mirrors AnalysisScopeSchema for market-scoped analysis payloads.
+ */
+export class AnalysisScope {
+    "kind": string;
+    "marketId"?: string;
+    "platform"?: string;
+    "productId"?: string;
+    "nicheId"?: string;
+
+    /** Creates a new AnalysisScope instance. */
+    constructor($$source: Partial<AnalysisScope> = {}) {
+        if (!("kind" in $$source)) {
+            this["kind"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new AnalysisScope instance from a string or object.
+     */
+    static createFrom($$source: any = {}): AnalysisScope {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new AnalysisScope($$parsedSource as Partial<AnalysisScope>);
+    }
+}
 
 /**
  * AppInfo is returned by GetAppInfo.
@@ -52,6 +86,42 @@ export class AppInfo {
     static createFrom($$source: any = {}): AppInfo {
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         return new AppInfo($$parsedSource as Partial<AppInfo>);
+    }
+}
+
+/**
+ * AppSettings mirrors AppSettingsSchema.
+ */
+export class AppSettings {
+    "theme": string;
+    "locale": string;
+    "defaultCurrency": string;
+    "dataRetentionDays": number;
+
+    /** Creates a new AppSettings instance. */
+    constructor($$source: Partial<AppSettings> = {}) {
+        if (!("theme" in $$source)) {
+            this["theme"] = "";
+        }
+        if (!("locale" in $$source)) {
+            this["locale"] = "";
+        }
+        if (!("defaultCurrency" in $$source)) {
+            this["defaultCurrency"] = "";
+        }
+        if (!("dataRetentionDays" in $$source)) {
+            this["dataRetentionDays"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new AppSettings instance from a string or object.
+     */
+    static createFrom($$source: any = {}): AppSettings {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new AppSettings($$parsedSource as Partial<AppSettings>);
     }
 }
 
@@ -105,6 +175,534 @@ export class AutoStartStatus {
     static createFrom($$source: any = {}): AutoStartStatus {
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         return new AutoStartStatus($$parsedSource as Partial<AutoStartStatus>);
+    }
+}
+
+/**
+ * CollectionTaskEvent mirrors CollectionTaskEventSchema.
+ */
+export class CollectionTaskEvent {
+    "id": string;
+    "taskId": string;
+    "attemptId"?: string;
+    "at": string;
+    "level": string;
+    "type": string;
+    "code"?: string;
+    "message"?: string;
+    "stage"?: string;
+    "pageIndex"?: number | null;
+    "url"?: string;
+    "data": json$0.RawMessage;
+
+    /** Creates a new CollectionTaskEvent instance. */
+    constructor($$source: Partial<CollectionTaskEvent> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("taskId" in $$source)) {
+            this["taskId"] = "";
+        }
+        if (!("at" in $$source)) {
+            this["at"] = "";
+        }
+        if (!("level" in $$source)) {
+            this["level"] = "";
+        }
+        if (!("type" in $$source)) {
+            this["type"] = "";
+        }
+        if (!("data" in $$source)) {
+            this["data"] = null;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CollectionTaskEvent instance from a string or object.
+     */
+    static createFrom($$source: any = {}): CollectionTaskEvent {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new CollectionTaskEvent($$parsedSource as Partial<CollectionTaskEvent>);
+    }
+}
+
+/**
+ * CompetitionAnalysis mirrors CompetitionAnalysisSchema.
+ */
+export class CompetitionAnalysis {
+    "competitorCount": number;
+    "sellerConcentration": number;
+    "averagePrice"?: number | null;
+    "priceRange"?: PriceRange | null;
+    "confidence": number;
+    "warnings": MarketWarning[];
+    "scope"?: AnalysisScope | null;
+    "metricDefinitions"?: { [_ in string]?: MetricDefinition };
+
+    /** Creates a new CompetitionAnalysis instance. */
+    constructor($$source: Partial<CompetitionAnalysis> = {}) {
+        if (!("competitorCount" in $$source)) {
+            this["competitorCount"] = 0;
+        }
+        if (!("sellerConcentration" in $$source)) {
+            this["sellerConcentration"] = 0;
+        }
+        if (!("confidence" in $$source)) {
+            this["confidence"] = 0;
+        }
+        if (!("warnings" in $$source)) {
+            this["warnings"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CompetitionAnalysis instance from a string or object.
+     */
+    static createFrom($$source: any = {}): CompetitionAnalysis {
+        const $$createField3_0 = $$createType1;
+        const $$createField5_0 = $$createType3;
+        const $$createField6_0 = $$createType5;
+        const $$createField7_0 = $$createType7;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("priceRange" in $$parsedSource) {
+            $$parsedSource["priceRange"] = $$createField3_0($$parsedSource["priceRange"]);
+        }
+        if ("warnings" in $$parsedSource) {
+            $$parsedSource["warnings"] = $$createField5_0($$parsedSource["warnings"]);
+        }
+        if ("scope" in $$parsedSource) {
+            $$parsedSource["scope"] = $$createField6_0($$parsedSource["scope"]);
+        }
+        if ("metricDefinitions" in $$parsedSource) {
+            $$parsedSource["metricDefinitions"] = $$createField7_0($$parsedSource["metricDefinitions"]);
+        }
+        return new CompetitionAnalysis($$parsedSource as Partial<CompetitionAnalysis>);
+    }
+}
+
+/**
+ * CountryDistributionEntry mirrors CountryDistributionEntrySchema.
+ */
+export class CountryDistributionEntry {
+    "country": string;
+    "count": number;
+    "evidenceIds": string[];
+
+    /** Creates a new CountryDistributionEntry instance. */
+    constructor($$source: Partial<CountryDistributionEntry> = {}) {
+        if (!("country" in $$source)) {
+            this["country"] = "";
+        }
+        if (!("count" in $$source)) {
+            this["count"] = 0;
+        }
+        if (!("evidenceIds" in $$source)) {
+            this["evidenceIds"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CountryDistributionEntry instance from a string or object.
+     */
+    static createFrom($$source: any = {}): CountryDistributionEntry {
+        const $$createField2_0 = $$createType8;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("evidenceIds" in $$parsedSource) {
+            $$parsedSource["evidenceIds"] = $$createField2_0($$parsedSource["evidenceIds"]);
+        }
+        return new CountryDistributionEntry($$parsedSource as Partial<CountryDistributionEntry>);
+    }
+}
+
+/**
+ * CustomerAnalysis mirrors CustomerAnalysisSchema.
+ */
+export class CustomerAnalysis {
+    "segments": CustomerAnalysisSegment[];
+    "painPoints": string[];
+    "motivations": string[];
+    "countryDistribution": CountryDistributionEntry[];
+    "confidence": number;
+    "warnings": MarketWarning[];
+
+    /** Creates a new CustomerAnalysis instance. */
+    constructor($$source: Partial<CustomerAnalysis> = {}) {
+        if (!("segments" in $$source)) {
+            this["segments"] = [];
+        }
+        if (!("painPoints" in $$source)) {
+            this["painPoints"] = [];
+        }
+        if (!("motivations" in $$source)) {
+            this["motivations"] = [];
+        }
+        if (!("countryDistribution" in $$source)) {
+            this["countryDistribution"] = [];
+        }
+        if (!("confidence" in $$source)) {
+            this["confidence"] = 0;
+        }
+        if (!("warnings" in $$source)) {
+            this["warnings"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CustomerAnalysis instance from a string or object.
+     */
+    static createFrom($$source: any = {}): CustomerAnalysis {
+        const $$createField0_0 = $$createType10;
+        const $$createField1_0 = $$createType8;
+        const $$createField2_0 = $$createType8;
+        const $$createField3_0 = $$createType12;
+        const $$createField5_0 = $$createType3;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("segments" in $$parsedSource) {
+            $$parsedSource["segments"] = $$createField0_0($$parsedSource["segments"]);
+        }
+        if ("painPoints" in $$parsedSource) {
+            $$parsedSource["painPoints"] = $$createField1_0($$parsedSource["painPoints"]);
+        }
+        if ("motivations" in $$parsedSource) {
+            $$parsedSource["motivations"] = $$createField2_0($$parsedSource["motivations"]);
+        }
+        if ("countryDistribution" in $$parsedSource) {
+            $$parsedSource["countryDistribution"] = $$createField3_0($$parsedSource["countryDistribution"]);
+        }
+        if ("warnings" in $$parsedSource) {
+            $$parsedSource["warnings"] = $$createField5_0($$parsedSource["warnings"]);
+        }
+        return new CustomerAnalysis($$parsedSource as Partial<CustomerAnalysis>);
+    }
+}
+
+/**
+ * CustomerAnalysisSegment mirrors CustomerAnalysisSegmentSchema.
+ */
+export class CustomerAnalysisSegment {
+    "name": string;
+    "description"?: string | null;
+    "share"?: number | null;
+
+    /** Creates a new CustomerAnalysisSegment instance. */
+    constructor($$source: Partial<CustomerAnalysisSegment> = {}) {
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CustomerAnalysisSegment instance from a string or object.
+     */
+    static createFrom($$source: any = {}): CustomerAnalysisSegment {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new CustomerAnalysisSegment($$parsedSource as Partial<CustomerAnalysisSegment>);
+    }
+}
+
+/**
+ * DashboardCollectionStatus mirrors DashboardCollectionStatusSchema.
+ */
+export class DashboardCollectionStatus {
+    "connected": boolean;
+    "pendingTasks": number;
+
+    /** Creates a new DashboardCollectionStatus instance. */
+    constructor($$source: Partial<DashboardCollectionStatus> = {}) {
+        if (!("connected" in $$source)) {
+            this["connected"] = false;
+        }
+        if (!("pendingTasks" in $$source)) {
+            this["pendingTasks"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new DashboardCollectionStatus instance from a string or object.
+     */
+    static createFrom($$source: any = {}): DashboardCollectionStatus {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new DashboardCollectionStatus($$parsedSource as Partial<DashboardCollectionStatus>);
+    }
+}
+
+/**
+ * DashboardCounts mirrors DashboardCountsSchema.
+ */
+export class DashboardCounts {
+    "platforms": number;
+    "listings": number;
+    "sellers": number;
+    "reviews": number;
+    "opportunities": number;
+    "researchTasks": number;
+    "products"?: number;
+    "provisionalProducts"?: number;
+    "pendingMerges"?: number;
+    "watchProducts"?: number;
+    "pursueProducts"?: number;
+
+    /** Creates a new DashboardCounts instance. */
+    constructor($$source: Partial<DashboardCounts> = {}) {
+        if (!("platforms" in $$source)) {
+            this["platforms"] = 0;
+        }
+        if (!("listings" in $$source)) {
+            this["listings"] = 0;
+        }
+        if (!("sellers" in $$source)) {
+            this["sellers"] = 0;
+        }
+        if (!("reviews" in $$source)) {
+            this["reviews"] = 0;
+        }
+        if (!("opportunities" in $$source)) {
+            this["opportunities"] = 0;
+        }
+        if (!("researchTasks" in $$source)) {
+            this["researchTasks"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new DashboardCounts instance from a string or object.
+     */
+    static createFrom($$source: any = {}): DashboardCounts {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new DashboardCounts($$parsedSource as Partial<DashboardCounts>);
+    }
+}
+
+/**
+ * DashboardNamedItem mirrors DashboardNamedItemSchema.
+ */
+export class DashboardNamedItem {
+    "id": string;
+    "name": string;
+    "description"?: string | null;
+
+    /** Creates a new DashboardNamedItem instance. */
+    constructor($$source: Partial<DashboardNamedItem> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new DashboardNamedItem instance from a string or object.
+     */
+    static createFrom($$source: any = {}): DashboardNamedItem {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new DashboardNamedItem($$parsedSource as Partial<DashboardNamedItem>);
+    }
+}
+
+/**
+ * DashboardSummary mirrors DashboardSummarySchema.
+ */
+export class DashboardSummary {
+    "available": boolean;
+    "counts": DashboardCounts;
+    "recentTasks": repositories$0.DashboardResearchTask[];
+    "topOpportunities": Opportunity[];
+    "newOpportunities"?: Opportunity[];
+    "growingNiches"?: DashboardNamedItem[];
+    "competitionChanges"?: DashboardNamedItem[];
+    "profitableOpportunities"?: Opportunity[];
+    "collectionStatus"?: DashboardCollectionStatus | null;
+    "warnings": string[];
+
+    /** Creates a new DashboardSummary instance. */
+    constructor($$source: Partial<DashboardSummary> = {}) {
+        if (!("available" in $$source)) {
+            this["available"] = false;
+        }
+        if (!("counts" in $$source)) {
+            this["counts"] = (new DashboardCounts());
+        }
+        if (!("recentTasks" in $$source)) {
+            this["recentTasks"] = [];
+        }
+        if (!("topOpportunities" in $$source)) {
+            this["topOpportunities"] = [];
+        }
+        if (!("warnings" in $$source)) {
+            this["warnings"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new DashboardSummary instance from a string or object.
+     */
+    static createFrom($$source: any = {}): DashboardSummary {
+        const $$createField1_0 = $$createType13;
+        const $$createField2_0 = $$createType15;
+        const $$createField3_0 = $$createType17;
+        const $$createField4_0 = $$createType17;
+        const $$createField5_0 = $$createType19;
+        const $$createField6_0 = $$createType19;
+        const $$createField7_0 = $$createType17;
+        const $$createField8_0 = $$createType21;
+        const $$createField9_0 = $$createType8;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("counts" in $$parsedSource) {
+            $$parsedSource["counts"] = $$createField1_0($$parsedSource["counts"]);
+        }
+        if ("recentTasks" in $$parsedSource) {
+            $$parsedSource["recentTasks"] = $$createField2_0($$parsedSource["recentTasks"]);
+        }
+        if ("topOpportunities" in $$parsedSource) {
+            $$parsedSource["topOpportunities"] = $$createField3_0($$parsedSource["topOpportunities"]);
+        }
+        if ("newOpportunities" in $$parsedSource) {
+            $$parsedSource["newOpportunities"] = $$createField4_0($$parsedSource["newOpportunities"]);
+        }
+        if ("growingNiches" in $$parsedSource) {
+            $$parsedSource["growingNiches"] = $$createField5_0($$parsedSource["growingNiches"]);
+        }
+        if ("competitionChanges" in $$parsedSource) {
+            $$parsedSource["competitionChanges"] = $$createField6_0($$parsedSource["competitionChanges"]);
+        }
+        if ("profitableOpportunities" in $$parsedSource) {
+            $$parsedSource["profitableOpportunities"] = $$createField7_0($$parsedSource["profitableOpportunities"]);
+        }
+        if ("collectionStatus" in $$parsedSource) {
+            $$parsedSource["collectionStatus"] = $$createField8_0($$parsedSource["collectionStatus"]);
+        }
+        if ("warnings" in $$parsedSource) {
+            $$parsedSource["warnings"] = $$createField9_0($$parsedSource["warnings"]);
+        }
+        return new DashboardSummary($$parsedSource as Partial<DashboardSummary>);
+    }
+}
+
+/**
+ * DataSource mirrors DataSourceSchema.
+ */
+export class DataSource {
+    "id": string;
+    "name": string;
+    "sourceType": string;
+    "enabled": boolean;
+    "config": { [_ in string]?: any };
+
+    /** Creates a new DataSource instance. */
+    constructor($$source: Partial<DataSource> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+        if (!("sourceType" in $$source)) {
+            this["sourceType"] = "";
+        }
+        if (!("enabled" in $$source)) {
+            this["enabled"] = false;
+        }
+        if (!("config" in $$source)) {
+            this["config"] = {};
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new DataSource instance from a string or object.
+     */
+    static createFrom($$source: any = {}): DataSource {
+        const $$createField4_0 = $$createType22;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("config" in $$parsedSource) {
+            $$parsedSource["config"] = $$createField4_0($$parsedSource["config"]);
+        }
+        return new DataSource($$parsedSource as Partial<DataSource>);
+    }
+}
+
+/**
+ * DataSourceIDInput carries a single data source id.
+ */
+export class DataSourceIDInput {
+    "id": string;
+
+    /** Creates a new DataSourceIDInput instance. */
+    constructor($$source: Partial<DataSourceIDInput> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new DataSourceIDInput instance from a string or object.
+     */
+    static createFrom($$source: any = {}): DataSourceIDInput {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new DataSourceIDInput($$parsedSource as Partial<DataSourceIDInput>);
+    }
+}
+
+/**
+ * DataSourceSaveInput mirrors DataSourceUpsertSchema.
+ */
+export class DataSourceSaveInput {
+    "id"?: string;
+    "name": string;
+    "sourceType": string;
+    "enabled": boolean;
+    "config": { [_ in string]?: any };
+
+    /** Creates a new DataSourceSaveInput instance. */
+    constructor($$source: Partial<DataSourceSaveInput> = {}) {
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+        if (!("sourceType" in $$source)) {
+            this["sourceType"] = "";
+        }
+        if (!("enabled" in $$source)) {
+            this["enabled"] = false;
+        }
+        if (!("config" in $$source)) {
+            this["config"] = {};
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new DataSourceSaveInput instance from a string or object.
+     */
+    static createFrom($$source: any = {}): DataSourceSaveInput {
+        const $$createField4_0 = $$createType22;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("config" in $$parsedSource) {
+            $$parsedSource["config"] = $$createField4_0($$parsedSource["config"]);
+        }
+        return new DataSourceSaveInput($$parsedSource as Partial<DataSourceSaveInput>);
     }
 }
 
@@ -198,6 +796,30 @@ export class DatabaseInfo {
 }
 
 /**
+ * DeleteDataSourceOutput mirrors DataSourcesDeleteOutputSchema.
+ */
+export class DeleteDataSourceOutput {
+    "deleted": boolean;
+
+    /** Creates a new DeleteDataSourceOutput instance. */
+    constructor($$source: Partial<DeleteDataSourceOutput> = {}) {
+        if (!("deleted" in $$source)) {
+            this["deleted"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new DeleteDataSourceOutput instance from a string or object.
+     */
+    static createFrom($$source: any = {}): DeleteDataSourceOutput {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new DeleteDataSourceOutput($$parsedSource as Partial<DeleteDataSourceOutput>);
+    }
+}
+
+/**
  * DeleteProductResult mirrors { deleted: boolean }.
  */
 export class DeleteProductResult {
@@ -256,7 +878,7 @@ export class ExtensionStatus {
      * Creates a new ExtensionStatus instance from a string or object.
      */
     static createFrom($$source: any = {}): ExtensionStatus {
-        const $$createField7_0 = $$createType1;
+        const $$createField7_0 = $$createType24;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("pendingRequest" in $$parsedSource) {
             $$parsedSource["pendingRequest"] = $$createField7_0($$parsedSource["pendingRequest"]);
@@ -287,6 +909,615 @@ export class GetProductEvidenceInput {
     static createFrom($$source: any = {}): GetProductEvidenceInput {
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         return new GetProductEvidenceInput($$parsedSource as Partial<GetProductEvidenceInput>);
+    }
+}
+
+/**
+ * Keyword mirrors KeywordSchema.
+ */
+export class Keyword {
+    "id": string;
+    "term": string;
+    "normalizedTerm": string;
+    "marketId"?: string | null;
+
+    /** Creates a new Keyword instance. */
+    constructor($$source: Partial<Keyword> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("term" in $$source)) {
+            this["term"] = "";
+        }
+        if (!("normalizedTerm" in $$source)) {
+            this["normalizedTerm"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Keyword instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Keyword {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new Keyword($$parsedSource as Partial<Keyword>);
+    }
+}
+
+/**
+ * KeywordDetail mirrors KeywordDetailSchema.
+ */
+export class KeywordDetail {
+    "keyword": Keyword;
+    "snapshots": KeywordSerpSnapshot[];
+    "products": KeywordProductRank[];
+    "observations": KeywordObservation[];
+    "trendPoints": TrendObservation[];
+    "estimates": KeywordMetricEstimate[];
+
+    /** Creates a new KeywordDetail instance. */
+    constructor($$source: Partial<KeywordDetail> = {}) {
+        if (!("keyword" in $$source)) {
+            this["keyword"] = (new Keyword());
+        }
+        if (!("snapshots" in $$source)) {
+            this["snapshots"] = [];
+        }
+        if (!("products" in $$source)) {
+            this["products"] = [];
+        }
+        if (!("observations" in $$source)) {
+            this["observations"] = [];
+        }
+        if (!("trendPoints" in $$source)) {
+            this["trendPoints"] = [];
+        }
+        if (!("estimates" in $$source)) {
+            this["estimates"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new KeywordDetail instance from a string or object.
+     */
+    static createFrom($$source: any = {}): KeywordDetail {
+        const $$createField0_0 = $$createType25;
+        const $$createField1_0 = $$createType27;
+        const $$createField2_0 = $$createType29;
+        const $$createField3_0 = $$createType31;
+        const $$createField4_0 = $$createType33;
+        const $$createField5_0 = $$createType35;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("keyword" in $$parsedSource) {
+            $$parsedSource["keyword"] = $$createField0_0($$parsedSource["keyword"]);
+        }
+        if ("snapshots" in $$parsedSource) {
+            $$parsedSource["snapshots"] = $$createField1_0($$parsedSource["snapshots"]);
+        }
+        if ("products" in $$parsedSource) {
+            $$parsedSource["products"] = $$createField2_0($$parsedSource["products"]);
+        }
+        if ("observations" in $$parsedSource) {
+            $$parsedSource["observations"] = $$createField3_0($$parsedSource["observations"]);
+        }
+        if ("trendPoints" in $$parsedSource) {
+            $$parsedSource["trendPoints"] = $$createField4_0($$parsedSource["trendPoints"]);
+        }
+        if ("estimates" in $$parsedSource) {
+            $$parsedSource["estimates"] = $$createField5_0($$parsedSource["estimates"]);
+        }
+        return new KeywordDetail($$parsedSource as Partial<KeywordDetail>);
+    }
+}
+
+/**
+ * KeywordIDInput mirrors KeywordIdInputSchema.
+ */
+export class KeywordIDInput {
+    "id": string;
+
+    /** Creates a new KeywordIDInput instance. */
+    constructor($$source: Partial<KeywordIDInput> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new KeywordIDInput instance from a string or object.
+     */
+    static createFrom($$source: any = {}): KeywordIDInput {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new KeywordIDInput($$parsedSource as Partial<KeywordIDInput>);
+    }
+}
+
+/**
+ * KeywordListResult mirrors KeywordListResultSchema.
+ */
+export class KeywordListResult {
+    "items": KeywordSummary[];
+    "total": number;
+
+    /** Creates a new KeywordListResult instance. */
+    constructor($$source: Partial<KeywordListResult> = {}) {
+        if (!("items" in $$source)) {
+            this["items"] = [];
+        }
+        if (!("total" in $$source)) {
+            this["total"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new KeywordListResult instance from a string or object.
+     */
+    static createFrom($$source: any = {}): KeywordListResult {
+        const $$createField0_0 = $$createType37;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("items" in $$parsedSource) {
+            $$parsedSource["items"] = $$createField0_0($$parsedSource["items"]);
+        }
+        return new KeywordListResult($$parsedSource as Partial<KeywordListResult>);
+    }
+}
+
+/**
+ * KeywordMetricEstimate mirrors KeywordMetricEstimateSchema.
+ */
+export class KeywordMetricEstimate {
+    "id": string;
+    "keywordId": string;
+    "platformId"?: string | null;
+    "marketId"?: string | null;
+    "metric": string;
+    "value": number;
+    "unit"?: string | null;
+    "periodStart"?: string | null;
+    "periodEnd"?: string | null;
+    "observedAt"?: string | null;
+    "sourceId": string;
+    "method": string;
+    "confidence"?: number | null;
+    "evidenceId"?: string | null;
+    "createdAt": string;
+
+    /** Creates a new KeywordMetricEstimate instance. */
+    constructor($$source: Partial<KeywordMetricEstimate> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("keywordId" in $$source)) {
+            this["keywordId"] = "";
+        }
+        if (!("metric" in $$source)) {
+            this["metric"] = "";
+        }
+        if (!("value" in $$source)) {
+            this["value"] = 0;
+        }
+        if (!("sourceId" in $$source)) {
+            this["sourceId"] = "";
+        }
+        if (!("method" in $$source)) {
+            this["method"] = "";
+        }
+        if (!("createdAt" in $$source)) {
+            this["createdAt"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new KeywordMetricEstimate instance from a string or object.
+     */
+    static createFrom($$source: any = {}): KeywordMetricEstimate {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new KeywordMetricEstimate($$parsedSource as Partial<KeywordMetricEstimate>);
+    }
+}
+
+/**
+ * KeywordMetricImportRequest mirrors KeywordMetricImportRequestSchema.
+ */
+export class KeywordMetricImportRequest {
+    "format": string;
+    "content": string;
+    "source": KeywordMetricImportSource;
+
+    /** Creates a new KeywordMetricImportRequest instance. */
+    constructor($$source: Partial<KeywordMetricImportRequest> = {}) {
+        if (!("format" in $$source)) {
+            this["format"] = "";
+        }
+        if (!("content" in $$source)) {
+            this["content"] = "";
+        }
+        if (!("source" in $$source)) {
+            this["source"] = (new KeywordMetricImportSource());
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new KeywordMetricImportRequest instance from a string or object.
+     */
+    static createFrom($$source: any = {}): KeywordMetricImportRequest {
+        const $$createField2_0 = $$createType38;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("source" in $$parsedSource) {
+            $$parsedSource["source"] = $$createField2_0($$parsedSource["source"]);
+        }
+        return new KeywordMetricImportRequest($$parsedSource as Partial<KeywordMetricImportRequest>);
+    }
+}
+
+/**
+ * KeywordMetricImportResult mirrors KeywordMetricImportResultSchema.
+ */
+export class KeywordMetricImportResult {
+    "inserted": number;
+    "updated": number;
+    "unchanged": number;
+    "skipped": number;
+    "warnings": string[];
+
+    /** Creates a new KeywordMetricImportResult instance. */
+    constructor($$source: Partial<KeywordMetricImportResult> = {}) {
+        if (!("inserted" in $$source)) {
+            this["inserted"] = 0;
+        }
+        if (!("updated" in $$source)) {
+            this["updated"] = 0;
+        }
+        if (!("unchanged" in $$source)) {
+            this["unchanged"] = 0;
+        }
+        if (!("skipped" in $$source)) {
+            this["skipped"] = 0;
+        }
+        if (!("warnings" in $$source)) {
+            this["warnings"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new KeywordMetricImportResult instance from a string or object.
+     */
+    static createFrom($$source: any = {}): KeywordMetricImportResult {
+        const $$createField4_0 = $$createType8;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("warnings" in $$parsedSource) {
+            $$parsedSource["warnings"] = $$createField4_0($$parsedSource["warnings"]);
+        }
+        return new KeywordMetricImportResult($$parsedSource as Partial<KeywordMetricImportResult>);
+    }
+}
+
+/**
+ * KeywordMetricImportSource mirrors KeywordMetricImportSourceSchema.
+ */
+export class KeywordMetricImportSource {
+    "id": string;
+    "method": string;
+    "url"?: string;
+
+    /** Creates a new KeywordMetricImportSource instance. */
+    constructor($$source: Partial<KeywordMetricImportSource> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("method" in $$source)) {
+            this["method"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new KeywordMetricImportSource instance from a string or object.
+     */
+    static createFrom($$source: any = {}): KeywordMetricImportSource {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new KeywordMetricImportSource($$parsedSource as Partial<KeywordMetricImportSource>);
+    }
+}
+
+/**
+ * KeywordObservation mirrors KeywordObservationSchema.
+ */
+export class KeywordObservation {
+    "id": string;
+    "keywordId": string;
+    "observedAt": string;
+    "searchVolume"?: number | null;
+    "trendIndex"?: number | null;
+    "sourceId": string;
+    "evidenceId"?: string | null;
+
+    /** Creates a new KeywordObservation instance. */
+    constructor($$source: Partial<KeywordObservation> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("keywordId" in $$source)) {
+            this["keywordId"] = "";
+        }
+        if (!("observedAt" in $$source)) {
+            this["observedAt"] = "";
+        }
+        if (!("sourceId" in $$source)) {
+            this["sourceId"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new KeywordObservation instance from a string or object.
+     */
+    static createFrom($$source: any = {}): KeywordObservation {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new KeywordObservation($$parsedSource as Partial<KeywordObservation>);
+    }
+}
+
+/**
+ * KeywordProductRank mirrors KeywordProductRankSchema.
+ */
+export class KeywordProductRank {
+    "productId": string;
+    "productName": string;
+    "bestRank": number;
+    "latestRank": number;
+    "appearances": number;
+    "sponsoredAppearances": number;
+    "lastSeenAt": string;
+    "platforms": string[];
+
+    /** Creates a new KeywordProductRank instance. */
+    constructor($$source: Partial<KeywordProductRank> = {}) {
+        if (!("productId" in $$source)) {
+            this["productId"] = "";
+        }
+        if (!("productName" in $$source)) {
+            this["productName"] = "";
+        }
+        if (!("bestRank" in $$source)) {
+            this["bestRank"] = 0;
+        }
+        if (!("latestRank" in $$source)) {
+            this["latestRank"] = 0;
+        }
+        if (!("appearances" in $$source)) {
+            this["appearances"] = 0;
+        }
+        if (!("sponsoredAppearances" in $$source)) {
+            this["sponsoredAppearances"] = 0;
+        }
+        if (!("lastSeenAt" in $$source)) {
+            this["lastSeenAt"] = "";
+        }
+        if (!("platforms" in $$source)) {
+            this["platforms"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new KeywordProductRank instance from a string or object.
+     */
+    static createFrom($$source: any = {}): KeywordProductRank {
+        const $$createField7_0 = $$createType8;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("platforms" in $$parsedSource) {
+            $$parsedSource["platforms"] = $$createField7_0($$parsedSource["platforms"]);
+        }
+        return new KeywordProductRank($$parsedSource as Partial<KeywordProductRank>);
+    }
+}
+
+/**
+ * KeywordSerpResult mirrors KeywordSerpResultSchema.
+ */
+export class KeywordSerpResult {
+    "id": string;
+    "snapshotId": string;
+    "position": number;
+    "page"?: number | null;
+    "resultType": string;
+    "listingId"?: string | null;
+    "platform": string;
+    "listingExternalId": string;
+    "title"?: string | null;
+    "url"?: string | null;
+    "price"?: number | null;
+    "currency"?: string | null;
+    "rating"?: number | null;
+    "reviewCount"?: number | null;
+    "evidenceId"?: string | null;
+
+    /** Creates a new KeywordSerpResult instance. */
+    constructor($$source: Partial<KeywordSerpResult> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("snapshotId" in $$source)) {
+            this["snapshotId"] = "";
+        }
+        if (!("position" in $$source)) {
+            this["position"] = 0;
+        }
+        if (!("resultType" in $$source)) {
+            this["resultType"] = "";
+        }
+        if (!("platform" in $$source)) {
+            this["platform"] = "";
+        }
+        if (!("listingExternalId" in $$source)) {
+            this["listingExternalId"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new KeywordSerpResult instance from a string or object.
+     */
+    static createFrom($$source: any = {}): KeywordSerpResult {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new KeywordSerpResult($$parsedSource as Partial<KeywordSerpResult>);
+    }
+}
+
+/**
+ * KeywordSerpSnapshot mirrors KeywordSerpSnapshotSchema.
+ */
+export class KeywordSerpSnapshot {
+    "id": string;
+    "keywordId": string;
+    "platformId": string;
+    "marketId"?: string | null;
+    "queryText": string;
+    "observedAt": string;
+    "sourceTaskId"?: string | null;
+    "pageIndex"?: number | null;
+    "evidenceId"?: string | null;
+    "createdAt": string;
+    "results": KeywordSerpResult[];
+
+    /** Creates a new KeywordSerpSnapshot instance. */
+    constructor($$source: Partial<KeywordSerpSnapshot> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("keywordId" in $$source)) {
+            this["keywordId"] = "";
+        }
+        if (!("platformId" in $$source)) {
+            this["platformId"] = "";
+        }
+        if (!("queryText" in $$source)) {
+            this["queryText"] = "";
+        }
+        if (!("observedAt" in $$source)) {
+            this["observedAt"] = "";
+        }
+        if (!("createdAt" in $$source)) {
+            this["createdAt"] = "";
+        }
+        if (!("results" in $$source)) {
+            this["results"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new KeywordSerpSnapshot instance from a string or object.
+     */
+    static createFrom($$source: any = {}): KeywordSerpSnapshot {
+        const $$createField10_0 = $$createType40;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("results" in $$parsedSource) {
+            $$parsedSource["results"] = $$createField10_0($$parsedSource["results"]);
+        }
+        return new KeywordSerpSnapshot($$parsedSource as Partial<KeywordSerpSnapshot>);
+    }
+}
+
+/**
+ * KeywordSummary mirrors KeywordSummarySchema.
+ */
+export class KeywordSummary {
+    "id": string;
+    "term": string;
+    "normalizedTerm": string;
+    "marketId"?: string | null;
+    "snapshotCount": number;
+    "resultCount": number;
+    "productCount": number;
+    "latestObservedAt"?: string | null;
+    "platforms": string[];
+    "bestRank"?: number | null;
+    "latestSearchVolume"?: number | null;
+    "latestTrendIndex"?: number | null;
+    "latestMetricAt"?: string | null;
+
+    /** Creates a new KeywordSummary instance. */
+    constructor($$source: Partial<KeywordSummary> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("term" in $$source)) {
+            this["term"] = "";
+        }
+        if (!("normalizedTerm" in $$source)) {
+            this["normalizedTerm"] = "";
+        }
+        if (!("snapshotCount" in $$source)) {
+            this["snapshotCount"] = 0;
+        }
+        if (!("resultCount" in $$source)) {
+            this["resultCount"] = 0;
+        }
+        if (!("productCount" in $$source)) {
+            this["productCount"] = 0;
+        }
+        if (!("platforms" in $$source)) {
+            this["platforms"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new KeywordSummary instance from a string or object.
+     */
+    static createFrom($$source: any = {}): KeywordSummary {
+        const $$createField8_0 = $$createType8;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("platforms" in $$parsedSource) {
+            $$parsedSource["platforms"] = $$createField8_0($$parsedSource["platforms"]);
+        }
+        return new KeywordSummary($$parsedSource as Partial<KeywordSummary>);
+    }
+}
+
+/**
+ * KeywordsListInput mirrors KeywordListInputSchema.
+ */
+export class KeywordsListInput {
+    "query"?: string;
+    "marketId"?: string;
+    "platformId"?: string;
+    "limit"?: number;
+    "offset"?: number;
+
+    /** Creates a new KeywordsListInput instance. */
+    constructor($$source: Partial<KeywordsListInput> = {}) {
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new KeywordsListInput instance from a string or object.
+     */
+    static createFrom($$source: any = {}): KeywordsListInput {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new KeywordsListInput($$parsedSource as Partial<KeywordsListInput>);
     }
 }
 
@@ -341,6 +1572,247 @@ export class ListingSellerSummary {
 }
 
 /**
+ * Market mirrors MarketSchema.
+ */
+export class Market {
+    "id": string;
+    "countryCode": string;
+    "name": string;
+    "currency": string;
+    "language"?: string | null;
+
+    /** Creates a new Market instance. */
+    constructor($$source: Partial<Market> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("countryCode" in $$source)) {
+            this["countryCode"] = "";
+        }
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+        if (!("currency" in $$source)) {
+            this["currency"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Market instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Market {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new Market($$parsedSource as Partial<Market>);
+    }
+}
+
+/**
+ * MarketCompetitionInput mirrors CompetitionAnalysisInputSchema.
+ */
+export class MarketCompetitionInput {
+    "marketId": string;
+    "nicheId"?: string;
+
+    /** Creates a new MarketCompetitionInput instance. */
+    constructor($$source: Partial<MarketCompetitionInput> = {}) {
+        if (!("marketId" in $$source)) {
+            this["marketId"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new MarketCompetitionInput instance from a string or object.
+     */
+    static createFrom($$source: any = {}): MarketCompetitionInput {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new MarketCompetitionInput($$parsedSource as Partial<MarketCompetitionInput>);
+    }
+}
+
+/**
+ * MarketCustomerInput mirrors CustomerAnalysisInputSchema.
+ */
+export class MarketCustomerInput {
+    "marketId": string;
+    "nicheId"?: string;
+
+    /** Creates a new MarketCustomerInput instance. */
+    constructor($$source: Partial<MarketCustomerInput> = {}) {
+        if (!("marketId" in $$source)) {
+            this["marketId"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new MarketCustomerInput instance from a string or object.
+     */
+    static createFrom($$source: any = {}): MarketCustomerInput {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new MarketCustomerInput($$parsedSource as Partial<MarketCustomerInput>);
+    }
+}
+
+/**
+ * MarketOverview mirrors MarketOverviewSchema.
+ */
+export class MarketOverview {
+    "market": Market;
+    "available": boolean;
+    "listingCount": number;
+    "sellerCount": number;
+    "keywordCount": number;
+    "averagePrice"?: number | null;
+    "confidence": number;
+    "warnings": MarketWarning[];
+    "scope"?: AnalysisScope | null;
+    "metricDefinitions"?: { [_ in string]?: MetricDefinition };
+
+    /** Creates a new MarketOverview instance. */
+    constructor($$source: Partial<MarketOverview> = {}) {
+        if (!("market" in $$source)) {
+            this["market"] = (new Market());
+        }
+        if (!("available" in $$source)) {
+            this["available"] = false;
+        }
+        if (!("listingCount" in $$source)) {
+            this["listingCount"] = 0;
+        }
+        if (!("sellerCount" in $$source)) {
+            this["sellerCount"] = 0;
+        }
+        if (!("keywordCount" in $$source)) {
+            this["keywordCount"] = 0;
+        }
+        if (!("confidence" in $$source)) {
+            this["confidence"] = 0;
+        }
+        if (!("warnings" in $$source)) {
+            this["warnings"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new MarketOverview instance from a string or object.
+     */
+    static createFrom($$source: any = {}): MarketOverview {
+        const $$createField0_0 = $$createType41;
+        const $$createField7_0 = $$createType3;
+        const $$createField8_0 = $$createType5;
+        const $$createField9_0 = $$createType7;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("market" in $$parsedSource) {
+            $$parsedSource["market"] = $$createField0_0($$parsedSource["market"]);
+        }
+        if ("warnings" in $$parsedSource) {
+            $$parsedSource["warnings"] = $$createField7_0($$parsedSource["warnings"]);
+        }
+        if ("scope" in $$parsedSource) {
+            $$parsedSource["scope"] = $$createField8_0($$parsedSource["scope"]);
+        }
+        if ("metricDefinitions" in $$parsedSource) {
+            $$parsedSource["metricDefinitions"] = $$createField9_0($$parsedSource["metricDefinitions"]);
+        }
+        return new MarketOverview($$parsedSource as Partial<MarketOverview>);
+    }
+}
+
+/**
+ * MarketOverviewInput mirrors MarketIdInputSchema.
+ */
+export class MarketOverviewInput {
+    "marketId": string;
+
+    /** Creates a new MarketOverviewInput instance. */
+    constructor($$source: Partial<MarketOverviewInput> = {}) {
+        if (!("marketId" in $$source)) {
+            this["marketId"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new MarketOverviewInput instance from a string or object.
+     */
+    static createFrom($$source: any = {}): MarketOverviewInput {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new MarketOverviewInput($$parsedSource as Partial<MarketOverviewInput>);
+    }
+}
+
+/**
+ * MarketTrendsInput mirrors MarketTrendsInputSchema.
+ */
+export class MarketTrendsInput {
+    "marketId": string;
+    "keywordIds"?: string[];
+    "limit"?: number | null;
+
+    /** Creates a new MarketTrendsInput instance. */
+    constructor($$source: Partial<MarketTrendsInput> = {}) {
+        if (!("marketId" in $$source)) {
+            this["marketId"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new MarketTrendsInput instance from a string or object.
+     */
+    static createFrom($$source: any = {}): MarketTrendsInput {
+        const $$createField1_0 = $$createType8;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("keywordIds" in $$parsedSource) {
+            $$parsedSource["keywordIds"] = $$createField1_0($$parsedSource["keywordIds"]);
+        }
+        return new MarketTrendsInput($$parsedSource as Partial<MarketTrendsInput>);
+    }
+}
+
+/**
+ * MarketWarning mirrors MarketWarningSchema.
+ */
+export class MarketWarning {
+    "code": string;
+    "message": string;
+    "params"?: { [_ in string]?: any };
+
+    /** Creates a new MarketWarning instance. */
+    constructor($$source: Partial<MarketWarning> = {}) {
+        if (!("code" in $$source)) {
+            this["code"] = "";
+        }
+        if (!("message" in $$source)) {
+            this["message"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new MarketWarning instance from a string or object.
+     */
+    static createFrom($$source: any = {}): MarketWarning {
+        const $$createField2_0 = $$createType22;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("params" in $$parsedSource) {
+            $$parsedSource["params"] = $$createField2_0($$parsedSource["params"]);
+        }
+        return new MarketWarning($$parsedSource as Partial<MarketWarning>);
+    }
+}
+
+/**
  * MergeProductsInput mirrors ProductMergeInputSchema.
  */
 export class MergeProductsInput {
@@ -363,12 +1835,49 @@ export class MergeProductsInput {
      * Creates a new MergeProductsInput instance from a string or object.
      */
     static createFrom($$source: any = {}): MergeProductsInput {
-        const $$createField1_0 = $$createType2;
+        const $$createField1_0 = $$createType8;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("sourceIds" in $$parsedSource) {
             $$parsedSource["sourceIds"] = $$createField1_0($$parsedSource["sourceIds"]);
         }
         return new MergeProductsInput($$parsedSource as Partial<MergeProductsInput>);
+    }
+}
+
+/**
+ * MetricDefinition mirrors MetricDefinitionSchema.
+ */
+export class MetricDefinition {
+    "key": string;
+    "label": string;
+    "unit"?: string;
+    "basis": string;
+    "description": string;
+
+    /** Creates a new MetricDefinition instance. */
+    constructor($$source: Partial<MetricDefinition> = {}) {
+        if (!("key" in $$source)) {
+            this["key"] = "";
+        }
+        if (!("label" in $$source)) {
+            this["label"] = "";
+        }
+        if (!("basis" in $$source)) {
+            this["basis"] = "";
+        }
+        if (!("description" in $$source)) {
+            this["description"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new MetricDefinition instance from a string or object.
+     */
+    static createFrom($$source: any = {}): MetricDefinition {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new MetricDefinition($$parsedSource as Partial<MetricDefinition>);
     }
 }
 
@@ -417,6 +1926,323 @@ export class OpenStorePageOutput {
     static createFrom($$source: any = {}): OpenStorePageOutput {
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         return new OpenStorePageOutput($$parsedSource as Partial<OpenStorePageOutput>);
+    }
+}
+
+/**
+ * OpportunitiesListInput mirrors OpportunityListInputSchema.
+ */
+export class OpportunitiesListInput {
+    "nicheId"?: string;
+    "status"?: string;
+    "minScore"?: number | null;
+    "limit"?: number;
+    "offset"?: number;
+
+    /** Creates a new OpportunitiesListInput instance. */
+    constructor($$source: Partial<OpportunitiesListInput> = {}) {
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new OpportunitiesListInput instance from a string or object.
+     */
+    static createFrom($$source: any = {}): OpportunitiesListInput {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new OpportunitiesListInput($$parsedSource as Partial<OpportunitiesListInput>);
+    }
+}
+
+/**
+ * Opportunity mirrors OpportunitySchema.
+ */
+export class Opportunity {
+    "id": string;
+    "nicheId"?: string | null;
+    "name": string;
+    "description"?: string | null;
+    "targetMarkets": string[];
+    "platforms": string[];
+    "status": string;
+    "score"?: number | null;
+    "confidence"?: number | null;
+    "createdAt": string;
+
+    /** Creates a new Opportunity instance. */
+    constructor($$source: Partial<Opportunity> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+        if (!("targetMarkets" in $$source)) {
+            this["targetMarkets"] = [];
+        }
+        if (!("platforms" in $$source)) {
+            this["platforms"] = [];
+        }
+        if (!("status" in $$source)) {
+            this["status"] = "";
+        }
+        if (!("createdAt" in $$source)) {
+            this["createdAt"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Opportunity instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Opportunity {
+        const $$createField4_0 = $$createType8;
+        const $$createField5_0 = $$createType8;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("targetMarkets" in $$parsedSource) {
+            $$parsedSource["targetMarkets"] = $$createField4_0($$parsedSource["targetMarkets"]);
+        }
+        if ("platforms" in $$parsedSource) {
+            $$parsedSource["platforms"] = $$createField5_0($$parsedSource["platforms"]);
+        }
+        return new Opportunity($$parsedSource as Partial<Opportunity>);
+    }
+}
+
+/**
+ * OpportunityDetail mirrors OpportunityDetailSchema.
+ */
+export class OpportunityDetail {
+    "opportunity": Opportunity;
+    "score"?: OpportunityScore | null;
+    "evidence": OpportunityEvidence[];
+    "linkedProductIds": string[];
+    "dimensionAssessments": OpportunityDimensionAssessment[];
+
+    /** Creates a new OpportunityDetail instance. */
+    constructor($$source: Partial<OpportunityDetail> = {}) {
+        if (!("opportunity" in $$source)) {
+            this["opportunity"] = (new Opportunity());
+        }
+        if (!("evidence" in $$source)) {
+            this["evidence"] = [];
+        }
+        if (!("linkedProductIds" in $$source)) {
+            this["linkedProductIds"] = [];
+        }
+        if (!("dimensionAssessments" in $$source)) {
+            this["dimensionAssessments"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new OpportunityDetail instance from a string or object.
+     */
+    static createFrom($$source: any = {}): OpportunityDetail {
+        const $$createField0_0 = $$createType16;
+        const $$createField1_0 = $$createType43;
+        const $$createField2_0 = $$createType45;
+        const $$createField3_0 = $$createType8;
+        const $$createField4_0 = $$createType47;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("opportunity" in $$parsedSource) {
+            $$parsedSource["opportunity"] = $$createField0_0($$parsedSource["opportunity"]);
+        }
+        if ("score" in $$parsedSource) {
+            $$parsedSource["score"] = $$createField1_0($$parsedSource["score"]);
+        }
+        if ("evidence" in $$parsedSource) {
+            $$parsedSource["evidence"] = $$createField2_0($$parsedSource["evidence"]);
+        }
+        if ("linkedProductIds" in $$parsedSource) {
+            $$parsedSource["linkedProductIds"] = $$createField3_0($$parsedSource["linkedProductIds"]);
+        }
+        if ("dimensionAssessments" in $$parsedSource) {
+            $$parsedSource["dimensionAssessments"] = $$createField4_0($$parsedSource["dimensionAssessments"]);
+        }
+        return new OpportunityDetail($$parsedSource as Partial<OpportunityDetail>);
+    }
+}
+
+/**
+ * OpportunityDimensionAssessment mirrors OpportunityDimensionAssessmentSchema.
+ */
+export class OpportunityDimensionAssessment {
+    "opportunityId": string;
+    "productId": string;
+    "dimension": string;
+    "score": number;
+    "confidence"?: number | null;
+    "evidenceIds": string[];
+    "method": string;
+    "assessedAt": string;
+    "updatedAt": string;
+
+    /** Creates a new OpportunityDimensionAssessment instance. */
+    constructor($$source: Partial<OpportunityDimensionAssessment> = {}) {
+        if (!("opportunityId" in $$source)) {
+            this["opportunityId"] = "";
+        }
+        if (!("productId" in $$source)) {
+            this["productId"] = "";
+        }
+        if (!("dimension" in $$source)) {
+            this["dimension"] = "";
+        }
+        if (!("score" in $$source)) {
+            this["score"] = 0;
+        }
+        if (!("evidenceIds" in $$source)) {
+            this["evidenceIds"] = [];
+        }
+        if (!("method" in $$source)) {
+            this["method"] = "";
+        }
+        if (!("assessedAt" in $$source)) {
+            this["assessedAt"] = "";
+        }
+        if (!("updatedAt" in $$source)) {
+            this["updatedAt"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new OpportunityDimensionAssessment instance from a string or object.
+     */
+    static createFrom($$source: any = {}): OpportunityDimensionAssessment {
+        const $$createField5_0 = $$createType8;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("evidenceIds" in $$parsedSource) {
+            $$parsedSource["evidenceIds"] = $$createField5_0($$parsedSource["evidenceIds"]);
+        }
+        return new OpportunityDimensionAssessment($$parsedSource as Partial<OpportunityDimensionAssessment>);
+    }
+}
+
+/**
+ * OpportunityEvidence mirrors OpportunityEvidenceSchema.
+ */
+export class OpportunityEvidence {
+    "opportunityId": string;
+    "evidenceId": string;
+    "dimension": string;
+    "weight": number;
+
+    /** Creates a new OpportunityEvidence instance. */
+    constructor($$source: Partial<OpportunityEvidence> = {}) {
+        if (!("opportunityId" in $$source)) {
+            this["opportunityId"] = "";
+        }
+        if (!("evidenceId" in $$source)) {
+            this["evidenceId"] = "";
+        }
+        if (!("dimension" in $$source)) {
+            this["dimension"] = "";
+        }
+        if (!("weight" in $$source)) {
+            this["weight"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new OpportunityEvidence instance from a string or object.
+     */
+    static createFrom($$source: any = {}): OpportunityEvidence {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new OpportunityEvidence($$parsedSource as Partial<OpportunityEvidence>);
+    }
+}
+
+/**
+ * OpportunityIDInput mirrors OpportunityIdInputSchema.
+ */
+export class OpportunityIDInput {
+    "id": string;
+
+    /** Creates a new OpportunityIDInput instance. */
+    constructor($$source: Partial<OpportunityIDInput> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new OpportunityIDInput instance from a string or object.
+     */
+    static createFrom($$source: any = {}): OpportunityIDInput {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new OpportunityIDInput($$parsedSource as Partial<OpportunityIDInput>);
+    }
+}
+
+/**
+ * OpportunityScore mirrors OpportunityScoreSchema.
+ */
+export class OpportunityScore {
+    "opportunityId": string;
+    "totalScore"?: number | null;
+    "dimensions": { [_ in string]?: number };
+    "explanations"?: { [_ in string]?: string };
+    "evidenceConfidence": number;
+    "missingData": string[];
+    "scoreVersion": string;
+    "coverage": number;
+    "status": string;
+
+    /** Creates a new OpportunityScore instance. */
+    constructor($$source: Partial<OpportunityScore> = {}) {
+        if (!("opportunityId" in $$source)) {
+            this["opportunityId"] = "";
+        }
+        if (!("dimensions" in $$source)) {
+            this["dimensions"] = {};
+        }
+        if (!("evidenceConfidence" in $$source)) {
+            this["evidenceConfidence"] = 0;
+        }
+        if (!("missingData" in $$source)) {
+            this["missingData"] = [];
+        }
+        if (!("scoreVersion" in $$source)) {
+            this["scoreVersion"] = "";
+        }
+        if (!("coverage" in $$source)) {
+            this["coverage"] = 0;
+        }
+        if (!("status" in $$source)) {
+            this["status"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new OpportunityScore instance from a string or object.
+     */
+    static createFrom($$source: any = {}): OpportunityScore {
+        const $$createField2_0 = $$createType48;
+        const $$createField3_0 = $$createType49;
+        const $$createField5_0 = $$createType8;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("dimensions" in $$parsedSource) {
+            $$parsedSource["dimensions"] = $$createField2_0($$parsedSource["dimensions"]);
+        }
+        if ("explanations" in $$parsedSource) {
+            $$parsedSource["explanations"] = $$createField3_0($$parsedSource["explanations"]);
+        }
+        if ("missingData" in $$parsedSource) {
+            $$parsedSource["missingData"] = $$createField5_0($$parsedSource["missingData"]);
+        }
+        return new OpportunityScore($$parsedSource as Partial<OpportunityScore>);
     }
 }
 
@@ -545,9 +2371,9 @@ export class PlatformListing {
      * Creates a new PlatformListing instance from a string or object.
      */
     static createFrom($$source: any = {}): PlatformListing {
-        const $$createField11_0 = $$createType4;
-        const $$createField13_0 = $$createType2;
-        const $$createField14_0 = $$createType5;
+        const $$createField11_0 = $$createType51;
+        const $$createField13_0 = $$createType8;
+        const $$createField14_0 = $$createType22;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("seller" in $$parsedSource) {
             $$parsedSource["seller"] = $$createField11_0($$parsedSource["seller"]);
@@ -615,6 +2441,34 @@ export class PlatformUpdateInput {
     static createFrom($$source: any = {}): PlatformUpdateInput {
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         return new PlatformUpdateInput($$parsedSource as Partial<PlatformUpdateInput>);
+    }
+}
+
+/**
+ * PriceRange mirrors PriceRangeSchema.
+ */
+export class PriceRange {
+    "minimum": number;
+    "maximum": number;
+
+    /** Creates a new PriceRange instance. */
+    constructor($$source: Partial<PriceRange> = {}) {
+        if (!("minimum" in $$source)) {
+            this["minimum"] = 0;
+        }
+        if (!("maximum" in $$source)) {
+            this["maximum"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new PriceRange instance from a string or object.
+     */
+    static createFrom($$source: any = {}): PriceRange {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new PriceRange($$parsedSource as Partial<PriceRange>);
     }
 }
 
@@ -718,15 +2572,15 @@ export class ProductDetail {
      * Creates a new ProductDetail instance from a string or object.
      */
     static createFrom($$source: any = {}): ProductDetail {
-        const $$createField0_0 = $$createType6;
-        const $$createField1_0 = $$createType8;
-        const $$createField2_0 = $$createType10;
-        const $$createField3_0 = $$createType12;
-        const $$createField4_0 = $$createType14;
-        const $$createField5_0 = $$createType16;
-        const $$createField6_0 = $$createType17;
-        const $$createField7_0 = $$createType2;
-        const $$createField8_0 = $$createType2;
+        const $$createField0_0 = $$createType52;
+        const $$createField1_0 = $$createType54;
+        const $$createField2_0 = $$createType56;
+        const $$createField3_0 = $$createType58;
+        const $$createField4_0 = $$createType60;
+        const $$createField5_0 = $$createType62;
+        const $$createField6_0 = $$createType63;
+        const $$createField7_0 = $$createType8;
+        const $$createField8_0 = $$createType8;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("product" in $$parsedSource) {
             $$parsedSource["product"] = $$createField0_0($$parsedSource["product"]);
@@ -798,7 +2652,7 @@ export class ProductEvidence {
      * Creates a new ProductEvidence instance from a string or object.
      */
     static createFrom($$source: any = {}): ProductEvidence {
-        const $$createField11_0 = $$createType5;
+        const $$createField11_0 = $$createType22;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("metadata" in $$parsedSource) {
             $$parsedSource["metadata"] = $$createField11_0($$parsedSource["metadata"]);
@@ -887,6 +2741,50 @@ export class ProductKeywordFacet {
 }
 
 /**
+ * ProductKeywordInsight mirrors ProductKeywordInsightSchema.
+ */
+export class ProductKeywordInsight {
+    "keywordId": string;
+    "term": string;
+    "marketId"?: string | null;
+    "origin"?: string;
+    "status"?: string;
+    "sourceKind": string;
+    "confidence"?: number | null;
+    "latestSearchVolume"?: number | null;
+    "latestTrendIndex"?: number | null;
+    "latestMetricAt"?: string | null;
+    "latestEstimate"?: KeywordMetricEstimate | null;
+
+    /** Creates a new ProductKeywordInsight instance. */
+    constructor($$source: Partial<ProductKeywordInsight> = {}) {
+        if (!("keywordId" in $$source)) {
+            this["keywordId"] = "";
+        }
+        if (!("term" in $$source)) {
+            this["term"] = "";
+        }
+        if (!("sourceKind" in $$source)) {
+            this["sourceKind"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ProductKeywordInsight instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ProductKeywordInsight {
+        const $$createField10_0 = $$createType64;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("latestEstimate" in $$parsedSource) {
+            $$parsedSource["latestEstimate"] = $$createField10_0($$parsedSource["latestEstimate"]);
+        }
+        return new ProductKeywordInsight($$parsedSource as Partial<ProductKeywordInsight>);
+    }
+}
+
+/**
  * ProductKeywordLink mirrors ProductKeywordLinkSchema.
  */
 export class ProductKeywordLink {
@@ -961,6 +2859,70 @@ export class ProductKeywordRef {
 }
 
 /**
+ * ProductKeywordsInput mirrors ProductKeywordsInputSchema.
+ */
+export class ProductKeywordsInput {
+    "productId": string;
+
+    /** Creates a new ProductKeywordsInput instance. */
+    constructor($$source: Partial<ProductKeywordsInput> = {}) {
+        if (!("productId" in $$source)) {
+            this["productId"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ProductKeywordsInput instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ProductKeywordsInput {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new ProductKeywordsInput($$parsedSource as Partial<ProductKeywordsInput>);
+    }
+}
+
+/**
+ * ProductKeywordsResult mirrors ProductKeywordsResultSchema.
+ */
+export class ProductKeywordsResult {
+    "productId": string;
+    "keywords": ProductKeywordInsight[];
+    "observed": ProductObservedKeyword[];
+
+    /** Creates a new ProductKeywordsResult instance. */
+    constructor($$source: Partial<ProductKeywordsResult> = {}) {
+        if (!("productId" in $$source)) {
+            this["productId"] = "";
+        }
+        if (!("keywords" in $$source)) {
+            this["keywords"] = [];
+        }
+        if (!("observed" in $$source)) {
+            this["observed"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ProductKeywordsResult instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ProductKeywordsResult {
+        const $$createField1_0 = $$createType66;
+        const $$createField2_0 = $$createType68;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("keywords" in $$parsedSource) {
+            $$parsedSource["keywords"] = $$createField1_0($$parsedSource["keywords"]);
+        }
+        if ("observed" in $$parsedSource) {
+            $$parsedSource["observed"] = $$createField2_0($$parsedSource["observed"]);
+        }
+        return new ProductKeywordsResult($$parsedSource as Partial<ProductKeywordsResult>);
+    }
+}
+
+/**
  * ProductListInput mirrors ProductListInputSchema.
  */
 export class ProductListInput {
@@ -1012,7 +2974,7 @@ export class ProductListResult {
      * Creates a new ProductListResult instance from a string or object.
      */
     static createFrom($$source: any = {}): ProductListResult {
-        const $$createField0_0 = $$createType18;
+        const $$createField0_0 = $$createType69;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("items" in $$parsedSource) {
             $$parsedSource["items"] = $$createField0_0($$parsedSource["items"]);
@@ -1097,9 +3059,9 @@ export class ProductMatchGroup {
      * Creates a new ProductMatchGroup instance from a string or object.
      */
     static createFrom($$source: any = {}): ProductMatchGroup {
-        const $$createField0_0 = $$createType17;
-        const $$createField1_0 = $$createType17;
-        const $$createField2_0 = $$createType16;
+        const $$createField0_0 = $$createType63;
+        const $$createField1_0 = $$createType63;
+        const $$createField2_0 = $$createType62;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("left" in $$parsedSource) {
             $$parsedSource["left"] = $$createField0_0($$parsedSource["left"]);
@@ -1137,12 +3099,70 @@ export class ProductMatchListResult {
      * Creates a new ProductMatchListResult instance from a string or object.
      */
     static createFrom($$source: any = {}): ProductMatchListResult {
-        const $$createField0_0 = $$createType20;
+        const $$createField0_0 = $$createType71;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("groups" in $$parsedSource) {
             $$parsedSource["groups"] = $$createField0_0($$parsedSource["groups"]);
         }
         return new ProductMatchListResult($$parsedSource as Partial<ProductMatchListResult>);
+    }
+}
+
+/**
+ * ProductObservedKeyword mirrors ProductObservedKeywordSchema.
+ */
+export class ProductObservedKeyword {
+    "keywordId": string;
+    "term": string;
+    "marketId"?: string | null;
+    "bestRank": number;
+    "latestRank": number;
+    "appearances": number;
+    "sponsoredAppearances": number;
+    "lastSeenAt": string;
+    "platforms": string[];
+    "latestEvidenceId"?: string | null;
+
+    /** Creates a new ProductObservedKeyword instance. */
+    constructor($$source: Partial<ProductObservedKeyword> = {}) {
+        if (!("keywordId" in $$source)) {
+            this["keywordId"] = "";
+        }
+        if (!("term" in $$source)) {
+            this["term"] = "";
+        }
+        if (!("bestRank" in $$source)) {
+            this["bestRank"] = 0;
+        }
+        if (!("latestRank" in $$source)) {
+            this["latestRank"] = 0;
+        }
+        if (!("appearances" in $$source)) {
+            this["appearances"] = 0;
+        }
+        if (!("sponsoredAppearances" in $$source)) {
+            this["sponsoredAppearances"] = 0;
+        }
+        if (!("lastSeenAt" in $$source)) {
+            this["lastSeenAt"] = "";
+        }
+        if (!("platforms" in $$source)) {
+            this["platforms"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ProductObservedKeyword instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ProductObservedKeyword {
+        const $$createField8_0 = $$createType8;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("platforms" in $$parsedSource) {
+            $$parsedSource["platforms"] = $$createField8_0($$parsedSource["platforms"]);
+        }
+        return new ProductObservedKeyword($$parsedSource as Partial<ProductObservedKeyword>);
     }
 }
 
@@ -1274,7 +3294,7 @@ export class ProductRecord {
      * Creates a new ProductRecord instance from a string or object.
      */
     static createFrom($$source: any = {}): ProductRecord {
-        const $$createField4_0 = $$createType5;
+        const $$createField4_0 = $$createType22;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("attributes" in $$parsedSource) {
             $$parsedSource["attributes"] = $$createField4_0($$parsedSource["attributes"]);
@@ -1345,9 +3365,9 @@ export class ProductSummary {
      * Creates a new ProductSummary instance from a string or object.
      */
     static createFrom($$source: any = {}): ProductSummary {
-        const $$createField4_0 = $$createType2;
-        const $$createField6_0 = $$createType22;
-        const $$createField12_0 = $$createType24;
+        const $$createField4_0 = $$createType8;
+        const $$createField6_0 = $$createType73;
+        const $$createField12_0 = $$createType75;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("platforms" in $$parsedSource) {
             $$parsedSource["platforms"] = $$createField4_0($$parsedSource["platforms"]);
@@ -1384,9 +3404,9 @@ export class ProductUpdateCompetitorsInput {
      * Creates a new ProductUpdateCompetitorsInput instance from a string or object.
      */
     static createFrom($$source: any = {}): ProductUpdateCompetitorsInput {
-        const $$createField1_0 = $$createType2;
-        const $$createField2_0 = $$createType2;
-        const $$createField3_0 = $$createType2;
+        const $$createField1_0 = $$createType8;
+        const $$createField2_0 = $$createType8;
+        const $$createField3_0 = $$createType8;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("add" in $$parsedSource) {
             $$parsedSource["add"] = $$createField1_0($$parsedSource["add"]);
@@ -1455,10 +3475,10 @@ export class ProductUpdateKeywordsInput {
      * Creates a new ProductUpdateKeywordsInput instance from a string or object.
      */
     static createFrom($$source: any = {}): ProductUpdateKeywordsInput {
-        const $$createField1_0 = $$createType26;
-        const $$createField2_0 = $$createType2;
-        const $$createField3_0 = $$createType2;
-        const $$createField4_0 = $$createType2;
+        const $$createField1_0 = $$createType77;
+        const $$createField2_0 = $$createType8;
+        const $$createField3_0 = $$createType8;
+        const $$createField4_0 = $$createType8;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("add" in $$parsedSource) {
             $$parsedSource["add"] = $$createField1_0($$parsedSource["add"]);
@@ -1497,8 +3517,8 @@ export class ProductUpdateOpportunitiesInput {
      * Creates a new ProductUpdateOpportunitiesInput instance from a string or object.
      */
     static createFrom($$source: any = {}): ProductUpdateOpportunitiesInput {
-        const $$createField1_0 = $$createType2;
-        const $$createField2_0 = $$createType2;
+        const $$createField1_0 = $$createType8;
+        const $$createField2_0 = $$createType8;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("add" in $$parsedSource) {
             $$parsedSource["add"] = $$createField1_0($$parsedSource["add"]);
@@ -1594,7 +3614,7 @@ export class ProfitSaveScenarioInput {
      * Creates a new ProfitSaveScenarioInput instance from a string or object.
      */
     static createFrom($$source: any = {}): ProfitSaveScenarioInput {
-        const $$createField2_0 = $$createType27;
+        const $$createField2_0 = $$createType78;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("input" in $$parsedSource) {
             $$parsedSource["input"] = $$createField2_0($$parsedSource["input"]);
@@ -1662,15 +3682,15 @@ export class ProfitSimulationInput {
      * Creates a new ProfitSimulationInput instance from a string or object.
      */
     static createFrom($$source: any = {}): ProfitSimulationInput {
-        const $$createField0_0 = $$createType27;
-        const $$createField1_0 = $$createType28;
-        const $$createField2_0 = $$createType28;
-        const $$createField3_0 = $$createType28;
-        const $$createField4_0 = $$createType28;
-        const $$createField5_0 = $$createType28;
-        const $$createField6_0 = $$createType2;
-        const $$createField7_0 = $$createType2;
-        const $$createField10_0 = $$createType30;
+        const $$createField0_0 = $$createType78;
+        const $$createField1_0 = $$createType79;
+        const $$createField2_0 = $$createType79;
+        const $$createField3_0 = $$createType79;
+        const $$createField4_0 = $$createType79;
+        const $$createField5_0 = $$createType79;
+        const $$createField6_0 = $$createType8;
+        const $$createField7_0 = $$createType8;
+        const $$createField10_0 = $$createType81;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("base" in $$parsedSource) {
             $$parsedSource["base"] = $$createField0_0($$parsedSource["base"]);
@@ -1757,7 +3777,7 @@ export class ReportsExportInput {
      * Creates a new ReportsExportInput instance from a string or object.
      */
     static createFrom($$source: any = {}): ReportsExportInput {
-        const $$createField1_0 = $$createType2;
+        const $$createField1_0 = $$createType8;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("productIds" in $$parsedSource) {
             $$parsedSource["productIds"] = $$createField1_0($$parsedSource["productIds"]);
@@ -1873,6 +3893,106 @@ export class ReportsReportIDInput {
 }
 
 /**
+ * ResearchCollectReviewsInput mirrors ResearchCollectReviewsInputSchema.
+ */
+export class ResearchCollectReviewsInput {
+    "productId": string;
+    "listingId": string;
+
+    /** Creates a new ResearchCollectReviewsInput instance. */
+    constructor($$source: Partial<ResearchCollectReviewsInput> = {}) {
+        if (!("productId" in $$source)) {
+            this["productId"] = "";
+        }
+        if (!("listingId" in $$source)) {
+            this["listingId"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ResearchCollectReviewsInput instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ResearchCollectReviewsInput {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new ResearchCollectReviewsInput($$parsedSource as Partial<ResearchCollectReviewsInput>);
+    }
+}
+
+/**
+ * ResearchDeleteOutput mirrors ResearchDeleteOutputSchema.
+ */
+export class ResearchDeleteOutput {
+    "deleted": boolean;
+
+    /** Creates a new ResearchDeleteOutput instance. */
+    constructor($$source: Partial<ResearchDeleteOutput> = {}) {
+        if (!("deleted" in $$source)) {
+            this["deleted"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ResearchDeleteOutput instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ResearchDeleteOutput {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new ResearchDeleteOutput($$parsedSource as Partial<ResearchDeleteOutput>);
+    }
+}
+
+/**
+ * ResearchIDInput carries a single research task id.
+ */
+export class ResearchIDInput {
+    "id": string;
+
+    /** Creates a new ResearchIDInput instance. */
+    constructor($$source: Partial<ResearchIDInput> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ResearchIDInput instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ResearchIDInput {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new ResearchIDInput($$parsedSource as Partial<ResearchIDInput>);
+    }
+}
+
+/**
+ * ResearchListInput mirrors ResearchListInputSchema.
+ */
+export class ResearchListInput {
+    "status"?: string;
+    "collectionOnly"?: boolean;
+    "limit"?: number;
+    "offset"?: number;
+
+    /** Creates a new ResearchListInput instance. */
+    constructor($$source: Partial<ResearchListInput> = {}) {
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ResearchListInput instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ResearchListInput {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new ResearchListInput($$parsedSource as Partial<ResearchListInput>);
+    }
+}
+
+/**
  * ResearchReport mirrors ResearchReportSchema.
  */
 export class ResearchReport {
@@ -1919,9 +4039,9 @@ export class ResearchReport {
      * Creates a new ResearchReport instance from a string or object.
      */
     static createFrom($$source: any = {}): ResearchReport {
-        const $$createField2_0 = $$createType2;
-        const $$createField3_0 = $$createType2;
-        const $$createField7_0 = $$createType2;
+        const $$createField2_0 = $$createType8;
+        const $$createField3_0 = $$createType8;
+        const $$createField7_0 = $$createType8;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("opportunityIds" in $$parsedSource) {
             $$parsedSource["opportunityIds"] = $$createField2_0($$parsedSource["opportunityIds"]);
@@ -1933,6 +4053,348 @@ export class ResearchReport {
             $$parsedSource["evidenceIds"] = $$createField7_0($$parsedSource["evidenceIds"]);
         }
         return new ResearchReport($$parsedSource as Partial<ResearchReport>);
+    }
+}
+
+/**
+ * ResearchRerunStepInput mirrors ResearchRerunStepInputSchema.
+ */
+export class ResearchRerunStepInput {
+    "taskId": string;
+    "stepId": string;
+
+    /** Creates a new ResearchRerunStepInput instance. */
+    constructor($$source: Partial<ResearchRerunStepInput> = {}) {
+        if (!("taskId" in $$source)) {
+            this["taskId"] = "";
+        }
+        if (!("stepId" in $$source)) {
+            this["stepId"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ResearchRerunStepInput instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ResearchRerunStepInput {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new ResearchRerunStepInput($$parsedSource as Partial<ResearchRerunStepInput>);
+    }
+}
+
+/**
+ * ResearchRetryInput mirrors ResearchRetryInputSchema.
+ */
+export class ResearchRetryInput {
+    "id": string;
+    "mode"?: string;
+
+    /** Creates a new ResearchRetryInput instance. */
+    constructor($$source: Partial<ResearchRetryInput> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ResearchRetryInput instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ResearchRetryInput {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new ResearchRetryInput($$parsedSource as Partial<ResearchRetryInput>);
+    }
+}
+
+/**
+ * ResearchTask mirrors ResearchTaskSchema.
+ */
+export class ResearchTask {
+    "id": string;
+    "name": string;
+    "status": string;
+    "input": ResearchTaskInput;
+    "platforms": string[];
+    "progress": number;
+    "startedAt"?: string;
+    "completedAt"?: string;
+    "createdAt": string;
+    "lastFailure"?: json$0.RawMessage;
+    "lastStage"?: string;
+    "lastProgressMessage"?: string;
+    "lastActivityAt"?: string;
+    "nextAttemptAt"?: string;
+    "attemptCount": number;
+
+    /** Creates a new ResearchTask instance. */
+    constructor($$source: Partial<ResearchTask> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+        if (!("status" in $$source)) {
+            this["status"] = "";
+        }
+        if (!("input" in $$source)) {
+            this["input"] = (new ResearchTaskInput());
+        }
+        if (!("platforms" in $$source)) {
+            this["platforms"] = [];
+        }
+        if (!("progress" in $$source)) {
+            this["progress"] = 0;
+        }
+        if (!("createdAt" in $$source)) {
+            this["createdAt"] = "";
+        }
+        if (!("attemptCount" in $$source)) {
+            this["attemptCount"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ResearchTask instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ResearchTask {
+        const $$createField3_0 = $$createType82;
+        const $$createField4_0 = $$createType8;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("input" in $$parsedSource) {
+            $$parsedSource["input"] = $$createField3_0($$parsedSource["input"]);
+        }
+        if ("platforms" in $$parsedSource) {
+            $$parsedSource["platforms"] = $$createField4_0($$parsedSource["platforms"]);
+        }
+        return new ResearchTask($$parsedSource as Partial<ResearchTask>);
+    }
+}
+
+/**
+ * ResearchTaskDetail mirrors ResearchTaskDetailSchema.
+ */
+export class ResearchTaskDetail {
+    "id": string;
+    "name": string;
+    "status": string;
+    "input": ResearchTaskInput;
+    "platforms": string[];
+    "progress": number;
+    "startedAt"?: string;
+    "completedAt"?: string;
+    "createdAt": string;
+    "lastFailure"?: json$0.RawMessage;
+    "lastStage"?: string;
+    "lastProgressMessage"?: string;
+    "lastActivityAt"?: string;
+    "nextAttemptAt"?: string;
+    "attemptCount": number;
+    "steps": ResearchTaskStep[];
+    "events": CollectionTaskEvent[];
+
+    /** Creates a new ResearchTaskDetail instance. */
+    constructor($$source: Partial<ResearchTaskDetail> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+        if (!("status" in $$source)) {
+            this["status"] = "";
+        }
+        if (!("input" in $$source)) {
+            this["input"] = (new ResearchTaskInput());
+        }
+        if (!("platforms" in $$source)) {
+            this["platforms"] = [];
+        }
+        if (!("progress" in $$source)) {
+            this["progress"] = 0;
+        }
+        if (!("createdAt" in $$source)) {
+            this["createdAt"] = "";
+        }
+        if (!("attemptCount" in $$source)) {
+            this["attemptCount"] = 0;
+        }
+        if (!("steps" in $$source)) {
+            this["steps"] = [];
+        }
+        if (!("events" in $$source)) {
+            this["events"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ResearchTaskDetail instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ResearchTaskDetail {
+        const $$createField3_0 = $$createType82;
+        const $$createField4_0 = $$createType8;
+        const $$createField15_0 = $$createType84;
+        const $$createField16_0 = $$createType86;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("input" in $$parsedSource) {
+            $$parsedSource["input"] = $$createField3_0($$parsedSource["input"]);
+        }
+        if ("platforms" in $$parsedSource) {
+            $$parsedSource["platforms"] = $$createField4_0($$parsedSource["platforms"]);
+        }
+        if ("steps" in $$parsedSource) {
+            $$parsedSource["steps"] = $$createField15_0($$parsedSource["steps"]);
+        }
+        if ("events" in $$parsedSource) {
+            $$parsedSource["events"] = $$createField16_0($$parsedSource["events"]);
+        }
+        return new ResearchTaskDetail($$parsedSource as Partial<ResearchTaskDetail>);
+    }
+}
+
+/**
+ * ResearchTaskInput mirrors ResearchTaskInputSchema.
+ */
+export class ResearchTaskInput {
+    "goal": string;
+    "platforms": string[];
+    "targetProfitMargin"?: number | null;
+    "competitionPreference"?: string;
+    "timeRange"?: ResearchTimeRange | null;
+    "mode"?: string;
+    "url"?: string;
+    "marketId"?: string;
+
+    /** Creates a new ResearchTaskInput instance. */
+    constructor($$source: Partial<ResearchTaskInput> = {}) {
+        if (!("goal" in $$source)) {
+            this["goal"] = "";
+        }
+        if (!("platforms" in $$source)) {
+            this["platforms"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ResearchTaskInput instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ResearchTaskInput {
+        const $$createField1_0 = $$createType8;
+        const $$createField4_0 = $$createType88;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("platforms" in $$parsedSource) {
+            $$parsedSource["platforms"] = $$createField1_0($$parsedSource["platforms"]);
+        }
+        if ("timeRange" in $$parsedSource) {
+            $$parsedSource["timeRange"] = $$createField4_0($$parsedSource["timeRange"]);
+        }
+        return new ResearchTaskInput($$parsedSource as Partial<ResearchTaskInput>);
+    }
+}
+
+/**
+ * ResearchTaskStep mirrors ResearchTaskStepSchema.
+ */
+export class ResearchTaskStep {
+    "id": string;
+    "taskId": string;
+    "name": string;
+    "status": string;
+    "input"?: json$0.RawMessage;
+    "output"?: json$0.RawMessage;
+    "startedAt"?: string;
+    "completedAt"?: string;
+    "error"?: string;
+    "errorCode"?: string;
+    "failure"?: json$0.RawMessage;
+    "retryCount": number;
+
+    /** Creates a new ResearchTaskStep instance. */
+    constructor($$source: Partial<ResearchTaskStep> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("taskId" in $$source)) {
+            this["taskId"] = "";
+        }
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+        if (!("status" in $$source)) {
+            this["status"] = "";
+        }
+        if (!("retryCount" in $$source)) {
+            this["retryCount"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ResearchTaskStep instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ResearchTaskStep {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new ResearchTaskStep($$parsedSource as Partial<ResearchTaskStep>);
+    }
+}
+
+/**
+ * ResearchTimeRange mirrors ResearchTimeRangeSchema.
+ */
+export class ResearchTimeRange {
+    "from"?: string;
+    "to"?: string;
+
+    /** Creates a new ResearchTimeRange instance. */
+    constructor($$source: Partial<ResearchTimeRange> = {}) {
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ResearchTimeRange instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ResearchTimeRange {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new ResearchTimeRange($$parsedSource as Partial<ResearchTimeRange>);
+    }
+}
+
+/**
+ * ResearchUpdateInput mirrors ResearchUpdateInputSchema.
+ */
+export class ResearchUpdateInput {
+    "id": string;
+    "name": string;
+
+    /** Creates a new ResearchUpdateInput instance. */
+    constructor($$source: Partial<ResearchUpdateInput> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ResearchUpdateInput instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ResearchUpdateInput {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new ResearchUpdateInput($$parsedSource as Partial<ResearchUpdateInput>);
     }
 }
 
@@ -2066,6 +4528,1304 @@ export class RevokePairingOutput {
 }
 
 /**
+ * SettingsUpdateInput mirrors AppSettingsUpdateSchema (partial update).
+ */
+export class SettingsUpdateInput {
+    "theme"?: string;
+    "locale"?: string;
+    "defaultCurrency"?: string;
+    "dataRetentionDays"?: number;
+
+    /** Creates a new SettingsUpdateInput instance. */
+    constructor($$source: Partial<SettingsUpdateInput> = {}) {
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new SettingsUpdateInput instance from a string or object.
+     */
+    static createFrom($$source: any = {}): SettingsUpdateInput {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new SettingsUpdateInput($$parsedSource as Partial<SettingsUpdateInput>);
+    }
+}
+
+/**
+ * SocialAuthor mirrors the SocialAuthorSchema read model.
+ */
+export class SocialAuthor {
+    "platform": string;
+    "externalId": string;
+    "handle"?: string | null;
+    "displayName"?: string | null;
+    "avatarUrl"?: string | null;
+    "bio"?: string | null;
+    "profileUrl"?: string | null;
+    "followerCount"?: number | null;
+    "followingCount"?: number | null;
+    "postCount"?: number | null;
+    "isVerified"?: boolean | null;
+    "joinedAt"?: string | null;
+
+    /** Creates a new SocialAuthor instance. */
+    constructor($$source: Partial<SocialAuthor> = {}) {
+        if (!("platform" in $$source)) {
+            this["platform"] = "";
+        }
+        if (!("externalId" in $$source)) {
+            this["externalId"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new SocialAuthor instance from a string or object.
+     */
+    static createFrom($$source: any = {}): SocialAuthor {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new SocialAuthor($$parsedSource as Partial<SocialAuthor>);
+    }
+}
+
+/**
+ * SocialCancelCaptureInput mirrors the cancelCapture IPC input.
+ */
+export class SocialCancelCaptureInput {
+    "runId": string;
+
+    /** Creates a new SocialCancelCaptureInput instance. */
+    constructor($$source: Partial<SocialCancelCaptureInput> = {}) {
+        if (!("runId" in $$source)) {
+            this["runId"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new SocialCancelCaptureInput instance from a string or object.
+     */
+    static createFrom($$source: any = {}): SocialCancelCaptureInput {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new SocialCancelCaptureInput($$parsedSource as Partial<SocialCancelCaptureInput>);
+    }
+}
+
+/**
+ * SocialCaptureRunError is one bounded capture diagnostic.
+ */
+export class SocialCaptureRunError {
+    "code": string;
+    "message": string;
+
+    /** Creates a new SocialCaptureRunError instance. */
+    constructor($$source: Partial<SocialCaptureRunError> = {}) {
+        if (!("code" in $$source)) {
+            this["code"] = "";
+        }
+        if (!("message" in $$source)) {
+            this["message"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new SocialCaptureRunError instance from a string or object.
+     */
+    static createFrom($$source: any = {}): SocialCaptureRunError {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new SocialCaptureRunError($$parsedSource as Partial<SocialCaptureRunError>);
+    }
+}
+
+/**
+ * SocialCaptureRunSummary mirrors SocialCaptureRunSummarySchema.
+ */
+export class SocialCaptureRunSummary {
+    "id": string;
+    "platform": string;
+    "mode": string;
+    "status": string;
+    "query"?: string | null;
+    "subject"?: SocialCaptureSubject | null;
+    "postCount": number;
+    "commentCount": number;
+    "errorCount": number;
+    "warnings": string[];
+    "errors": SocialCaptureRunError[];
+    "startedAt"?: string | null;
+    "completedAt"?: string | null;
+    "createdAt": string;
+
+    /** Creates a new SocialCaptureRunSummary instance. */
+    constructor($$source: Partial<SocialCaptureRunSummary> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("platform" in $$source)) {
+            this["platform"] = "";
+        }
+        if (!("mode" in $$source)) {
+            this["mode"] = "";
+        }
+        if (!("status" in $$source)) {
+            this["status"] = "";
+        }
+        if (!("postCount" in $$source)) {
+            this["postCount"] = 0;
+        }
+        if (!("commentCount" in $$source)) {
+            this["commentCount"] = 0;
+        }
+        if (!("errorCount" in $$source)) {
+            this["errorCount"] = 0;
+        }
+        if (!("warnings" in $$source)) {
+            this["warnings"] = [];
+        }
+        if (!("errors" in $$source)) {
+            this["errors"] = [];
+        }
+        if (!("createdAt" in $$source)) {
+            this["createdAt"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new SocialCaptureRunSummary instance from a string or object.
+     */
+    static createFrom($$source: any = {}): SocialCaptureRunSummary {
+        const $$createField5_0 = $$createType90;
+        const $$createField9_0 = $$createType8;
+        const $$createField10_0 = $$createType92;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("subject" in $$parsedSource) {
+            $$parsedSource["subject"] = $$createField5_0($$parsedSource["subject"]);
+        }
+        if ("warnings" in $$parsedSource) {
+            $$parsedSource["warnings"] = $$createField9_0($$parsedSource["warnings"]);
+        }
+        if ("errors" in $$parsedSource) {
+            $$parsedSource["errors"] = $$createField10_0($$parsedSource["errors"]);
+        }
+        return new SocialCaptureRunSummary($$parsedSource as Partial<SocialCaptureRunSummary>);
+    }
+}
+
+/**
+ * SocialCaptureSubject anchors a capture run to a subject.
+ */
+export class SocialCaptureSubject {
+    "type": string;
+    "id": string;
+
+    /** Creates a new SocialCaptureSubject instance. */
+    constructor($$source: Partial<SocialCaptureSubject> = {}) {
+        if (!("type" in $$source)) {
+            this["type"] = "";
+        }
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new SocialCaptureSubject instance from a string or object.
+     */
+    static createFrom($$source: any = {}): SocialCaptureSubject {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new SocialCaptureSubject($$parsedSource as Partial<SocialCaptureSubject>);
+    }
+}
+
+/**
+ * SocialCaptureTarget is either a search or URL capture target.
+ */
+export class SocialCaptureTarget {
+    "kind": string;
+    "query"?: string;
+    "url"?: string;
+
+    /** Creates a new SocialCaptureTarget instance. */
+    constructor($$source: Partial<SocialCaptureTarget> = {}) {
+        if (!("kind" in $$source)) {
+            this["kind"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new SocialCaptureTarget instance from a string or object.
+     */
+    static createFrom($$source: any = {}): SocialCaptureTarget {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new SocialCaptureTarget($$parsedSource as Partial<SocialCaptureTarget>);
+    }
+}
+
+/**
+ * SocialCaptureWindow is an optional declared capture window.
+ */
+export class SocialCaptureWindow {
+    "from": string;
+    "to": string;
+
+    /** Creates a new SocialCaptureWindow instance. */
+    constructor($$source: Partial<SocialCaptureWindow> = {}) {
+        if (!("from" in $$source)) {
+            this["from"] = "";
+        }
+        if (!("to" in $$source)) {
+            this["to"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new SocialCaptureWindow instance from a string or object.
+     */
+    static createFrom($$source: any = {}): SocialCaptureWindow {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new SocialCaptureWindow($$parsedSource as Partial<SocialCaptureWindow>);
+    }
+}
+
+/**
+ * SocialCommentSummary mirrors SocialCommentSummarySchema.
+ */
+export class SocialCommentSummary {
+    "id": string;
+    "postId": string;
+    "platform": string;
+    "externalId": string;
+    "parentId"?: string | null;
+    "text"?: string | null;
+    "authorHandle"?: string | null;
+    "publishedAt"?: string | null;
+    "collectedAt": string;
+    "evidenceIds": string[];
+
+    /** Creates a new SocialCommentSummary instance. */
+    constructor($$source: Partial<SocialCommentSummary> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("postId" in $$source)) {
+            this["postId"] = "";
+        }
+        if (!("platform" in $$source)) {
+            this["platform"] = "";
+        }
+        if (!("externalId" in $$source)) {
+            this["externalId"] = "";
+        }
+        if (!("collectedAt" in $$source)) {
+            this["collectedAt"] = "";
+        }
+        if (!("evidenceIds" in $$source)) {
+            this["evidenceIds"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new SocialCommentSummary instance from a string or object.
+     */
+    static createFrom($$source: any = {}): SocialCommentSummary {
+        const $$createField9_0 = $$createType8;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("evidenceIds" in $$parsedSource) {
+            $$parsedSource["evidenceIds"] = $$createField9_0($$parsedSource["evidenceIds"]);
+        }
+        return new SocialCommentSummary($$parsedSource as Partial<SocialCommentSummary>);
+    }
+}
+
+/**
+ * SocialGetCaptureInput mirrors SocialGetCaptureInputSchema.
+ */
+export class SocialGetCaptureInput {
+    "runId": string;
+    "postLimit"?: number;
+    "commentLimit"?: number;
+
+    /** Creates a new SocialGetCaptureInput instance. */
+    constructor($$source: Partial<SocialGetCaptureInput> = {}) {
+        if (!("runId" in $$source)) {
+            this["runId"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new SocialGetCaptureInput instance from a string or object.
+     */
+    static createFrom($$source: any = {}): SocialGetCaptureInput {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new SocialGetCaptureInput($$parsedSource as Partial<SocialGetCaptureInput>);
+    }
+}
+
+/**
+ * SocialGetCaptureOutput mirrors SocialCaptureRunDetailSchema.
+ */
+export class SocialGetCaptureOutput {
+    "run": SocialCaptureRunSummary;
+    "posts": SocialPostSummary[];
+    "comments": SocialCommentSummary[];
+    "truncated": boolean;
+
+    /** Creates a new SocialGetCaptureOutput instance. */
+    constructor($$source: Partial<SocialGetCaptureOutput> = {}) {
+        if (!("run" in $$source)) {
+            this["run"] = (new SocialCaptureRunSummary());
+        }
+        if (!("posts" in $$source)) {
+            this["posts"] = [];
+        }
+        if (!("comments" in $$source)) {
+            this["comments"] = [];
+        }
+        if (!("truncated" in $$source)) {
+            this["truncated"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new SocialGetCaptureOutput instance from a string or object.
+     */
+    static createFrom($$source: any = {}): SocialGetCaptureOutput {
+        const $$createField0_0 = $$createType93;
+        const $$createField1_0 = $$createType95;
+        const $$createField2_0 = $$createType97;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("run" in $$parsedSource) {
+            $$parsedSource["run"] = $$createField0_0($$parsedSource["run"]);
+        }
+        if ("posts" in $$parsedSource) {
+            $$parsedSource["posts"] = $$createField1_0($$parsedSource["posts"]);
+        }
+        if ("comments" in $$parsedSource) {
+            $$parsedSource["comments"] = $$createField2_0($$parsedSource["comments"]);
+        }
+        return new SocialGetCaptureOutput($$parsedSource as Partial<SocialGetCaptureOutput>);
+    }
+}
+
+/**
+ * SocialListAuthorsInput filters the social_authors read model.
+ */
+export class SocialListAuthorsInput {
+    "platform"?: string;
+    "query"?: string;
+    "limit"?: number;
+    "offset"?: number;
+
+    /** Creates a new SocialListAuthorsInput instance. */
+    constructor($$source: Partial<SocialListAuthorsInput> = {}) {
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new SocialListAuthorsInput instance from a string or object.
+     */
+    static createFrom($$source: any = {}): SocialListAuthorsInput {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new SocialListAuthorsInput($$parsedSource as Partial<SocialListAuthorsInput>);
+    }
+}
+
+/**
+ * SocialListAuthorsOutput is the read model returned by ListAuthors.
+ */
+export class SocialListAuthorsOutput {
+    "items": SocialAuthor[];
+    "total": number;
+
+    /** Creates a new SocialListAuthorsOutput instance. */
+    constructor($$source: Partial<SocialListAuthorsOutput> = {}) {
+        if (!("items" in $$source)) {
+            this["items"] = [];
+        }
+        if (!("total" in $$source)) {
+            this["total"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new SocialListAuthorsOutput instance from a string or object.
+     */
+    static createFrom($$source: any = {}): SocialListAuthorsOutput {
+        const $$createField0_0 = $$createType99;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("items" in $$parsedSource) {
+            $$parsedSource["items"] = $$createField0_0($$parsedSource["items"]);
+        }
+        return new SocialListAuthorsOutput($$parsedSource as Partial<SocialListAuthorsOutput>);
+    }
+}
+
+/**
+ * SocialListCapturesInput mirrors SocialListCapturesInputSchema.
+ */
+export class SocialListCapturesInput {
+    "limit"?: number;
+    "status"?: string;
+
+    /** Creates a new SocialListCapturesInput instance. */
+    constructor($$source: Partial<SocialListCapturesInput> = {}) {
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new SocialListCapturesInput instance from a string or object.
+     */
+    static createFrom($$source: any = {}): SocialListCapturesInput {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new SocialListCapturesInput($$parsedSource as Partial<SocialListCapturesInput>);
+    }
+}
+
+/**
+ * SocialListCapturesOutput mirrors the listCaptures result.
+ */
+export class SocialListCapturesOutput {
+    "runs": SocialCaptureRunSummary[];
+    "truncated": boolean;
+
+    /** Creates a new SocialListCapturesOutput instance. */
+    constructor($$source: Partial<SocialListCapturesOutput> = {}) {
+        if (!("runs" in $$source)) {
+            this["runs"] = [];
+        }
+        if (!("truncated" in $$source)) {
+            this["truncated"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new SocialListCapturesOutput instance from a string or object.
+     */
+    static createFrom($$source: any = {}): SocialListCapturesOutput {
+        const $$createField0_0 = $$createType100;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("runs" in $$parsedSource) {
+            $$parsedSource["runs"] = $$createField0_0($$parsedSource["runs"]);
+        }
+        return new SocialListCapturesOutput($$parsedSource as Partial<SocialListCapturesOutput>);
+    }
+}
+
+/**
+ * SocialListCommentsInput mirrors SocialListCommentsInputSchema.
+ */
+export class SocialListCommentsInput {
+    "postId": string;
+    "limit"?: number;
+
+    /** Creates a new SocialListCommentsInput instance. */
+    constructor($$source: Partial<SocialListCommentsInput> = {}) {
+        if (!("postId" in $$source)) {
+            this["postId"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new SocialListCommentsInput instance from a string or object.
+     */
+    static createFrom($$source: any = {}): SocialListCommentsInput {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new SocialListCommentsInput($$parsedSource as Partial<SocialListCommentsInput>);
+    }
+}
+
+/**
+ * SocialListCommentsOutput mirrors the listComments result.
+ */
+export class SocialListCommentsOutput {
+    "comments": SocialCommentSummary[];
+    "truncated": boolean;
+
+    /** Creates a new SocialListCommentsOutput instance. */
+    constructor($$source: Partial<SocialListCommentsOutput> = {}) {
+        if (!("comments" in $$source)) {
+            this["comments"] = [];
+        }
+        if (!("truncated" in $$source)) {
+            this["truncated"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new SocialListCommentsOutput instance from a string or object.
+     */
+    static createFrom($$source: any = {}): SocialListCommentsOutput {
+        const $$createField0_0 = $$createType97;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("comments" in $$parsedSource) {
+            $$parsedSource["comments"] = $$createField0_0($$parsedSource["comments"]);
+        }
+        return new SocialListCommentsOutput($$parsedSource as Partial<SocialListCommentsOutput>);
+    }
+}
+
+/**
+ * SocialListPostsInput mirrors SocialPostsListInputSchema.
+ */
+export class SocialListPostsInput {
+    "platform"?: string;
+    "query"?: string;
+    "productId"?: string;
+    "limit"?: number;
+    "offset"?: number;
+
+    /** Creates a new SocialListPostsInput instance. */
+    constructor($$source: Partial<SocialListPostsInput> = {}) {
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new SocialListPostsInput instance from a string or object.
+     */
+    static createFrom($$source: any = {}): SocialListPostsInput {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new SocialListPostsInput($$parsedSource as Partial<SocialListPostsInput>);
+    }
+}
+
+/**
+ * SocialListPostsOutput mirrors SocialPostsListResultSchema.
+ */
+export class SocialListPostsOutput {
+    "items": SocialPostSummary[];
+    "total": number;
+    "warnings": string[];
+
+    /** Creates a new SocialListPostsOutput instance. */
+    constructor($$source: Partial<SocialListPostsOutput> = {}) {
+        if (!("items" in $$source)) {
+            this["items"] = [];
+        }
+        if (!("total" in $$source)) {
+            this["total"] = 0;
+        }
+        if (!("warnings" in $$source)) {
+            this["warnings"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new SocialListPostsOutput instance from a string or object.
+     */
+    static createFrom($$source: any = {}): SocialListPostsOutput {
+        const $$createField0_0 = $$createType95;
+        const $$createField2_0 = $$createType8;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("items" in $$parsedSource) {
+            $$parsedSource["items"] = $$createField0_0($$parsedSource["items"]);
+        }
+        if ("warnings" in $$parsedSource) {
+            $$parsedSource["warnings"] = $$createField2_0($$parsedSource["warnings"]);
+        }
+        return new SocialListPostsOutput($$parsedSource as Partial<SocialListPostsOutput>);
+    }
+}
+
+/**
+ * SocialListSignalsInput filters the social_signals read model.
+ */
+export class SocialListSignalsInput {
+    "subjectType"?: string;
+    "subjectId"?: string;
+    "platform"?: string;
+    "signalType"?: string;
+    "limit"?: number;
+    "offset"?: number;
+
+    /** Creates a new SocialListSignalsInput instance. */
+    constructor($$source: Partial<SocialListSignalsInput> = {}) {
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new SocialListSignalsInput instance from a string or object.
+     */
+    static createFrom($$source: any = {}): SocialListSignalsInput {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new SocialListSignalsInput($$parsedSource as Partial<SocialListSignalsInput>);
+    }
+}
+
+/**
+ * SocialListSignalsOutput is the read model returned by ListSignals.
+ */
+export class SocialListSignalsOutput {
+    "items": SocialSignal[];
+    "total": number;
+
+    /** Creates a new SocialListSignalsOutput instance. */
+    constructor($$source: Partial<SocialListSignalsOutput> = {}) {
+        if (!("items" in $$source)) {
+            this["items"] = [];
+        }
+        if (!("total" in $$source)) {
+            this["total"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new SocialListSignalsOutput instance from a string or object.
+     */
+    static createFrom($$source: any = {}): SocialListSignalsOutput {
+        const $$createField0_0 = $$createType102;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("items" in $$parsedSource) {
+            $$parsedSource["items"] = $$createField0_0($$parsedSource["items"]);
+        }
+        return new SocialListSignalsOutput($$parsedSource as Partial<SocialListSignalsOutput>);
+    }
+}
+
+/**
+ * SocialListTrendsInput filters the social_trend_points read model.
+ */
+export class SocialListTrendsInput {
+    "platform"?: string;
+    "provider"?: string;
+    "term"?: string;
+    "query"?: string;
+    "kind"?: string;
+    "region"?: string;
+    "granularity"?: string;
+    "from"?: string;
+    "to"?: string;
+    "limit"?: number;
+    "offset"?: number;
+
+    /** Creates a new SocialListTrendsInput instance. */
+    constructor($$source: Partial<SocialListTrendsInput> = {}) {
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new SocialListTrendsInput instance from a string or object.
+     */
+    static createFrom($$source: any = {}): SocialListTrendsInput {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new SocialListTrendsInput($$parsedSource as Partial<SocialListTrendsInput>);
+    }
+}
+
+/**
+ * SocialListTrendsOutput is the read model returned by ListTrends.
+ */
+export class SocialListTrendsOutput {
+    "items": SocialTrendPoint[];
+    "total": number;
+
+    /** Creates a new SocialListTrendsOutput instance. */
+    constructor($$source: Partial<SocialListTrendsOutput> = {}) {
+        if (!("items" in $$source)) {
+            this["items"] = [];
+        }
+        if (!("total" in $$source)) {
+            this["total"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new SocialListTrendsOutput instance from a string or object.
+     */
+    static createFrom($$source: any = {}): SocialListTrendsOutput {
+        const $$createField0_0 = $$createType104;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("items" in $$parsedSource) {
+            $$parsedSource["items"] = $$createField0_0($$parsedSource["items"]);
+        }
+        return new SocialListTrendsOutput($$parsedSource as Partial<SocialListTrendsOutput>);
+    }
+}
+
+/**
+ * SocialPostSummary mirrors SocialPostSummarySchema.
+ */
+export class SocialPostSummary {
+    "id": string;
+    "platform": string;
+    "externalId": string;
+    "kind": string;
+    "url": string;
+    "title"?: string | null;
+    "text"?: string | null;
+    "authorHandle"?: string | null;
+    "publishedAt"?: string | null;
+    "lastSeenAt": string;
+
+    /** Creates a new SocialPostSummary instance. */
+    constructor($$source: Partial<SocialPostSummary> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("platform" in $$source)) {
+            this["platform"] = "";
+        }
+        if (!("externalId" in $$source)) {
+            this["externalId"] = "";
+        }
+        if (!("kind" in $$source)) {
+            this["kind"] = "";
+        }
+        if (!("url" in $$source)) {
+            this["url"] = "";
+        }
+        if (!("lastSeenAt" in $$source)) {
+            this["lastSeenAt"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new SocialPostSummary instance from a string or object.
+     */
+    static createFrom($$source: any = {}): SocialPostSummary {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new SocialPostSummary($$parsedSource as Partial<SocialPostSummary>);
+    }
+}
+
+/**
+ * SocialSessionCaptureCaps are the optional session caps.
+ */
+export class SocialSessionCaptureCaps {
+    "maxItems"?: number;
+    "maxPages"?: number;
+    "maxCommentsPerPost"?: number;
+    "maxComments"?: number;
+
+    /** Creates a new SocialSessionCaptureCaps instance. */
+    constructor($$source: Partial<SocialSessionCaptureCaps> = {}) {
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new SocialSessionCaptureCaps instance from a string or object.
+     */
+    static createFrom($$source: any = {}): SocialSessionCaptureCaps {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new SocialSessionCaptureCaps($$parsedSource as Partial<SocialSessionCaptureCaps>);
+    }
+}
+
+/**
+ * SocialSignal mirrors SocialSignalSchema.
+ */
+export class SocialSignal {
+    "id": string;
+    "subjectType": string;
+    "subjectId": string;
+    "platform": string;
+    "signalType": string;
+    "score"?: number | null;
+    "confidence": number;
+    "sampleSize": number;
+    "window": SocialSignalWindow;
+    "evidenceIds": string[];
+    "methodology": string;
+    "version": string;
+    "computedAt": string;
+
+    /** Creates a new SocialSignal instance. */
+    constructor($$source: Partial<SocialSignal> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("subjectType" in $$source)) {
+            this["subjectType"] = "";
+        }
+        if (!("subjectId" in $$source)) {
+            this["subjectId"] = "";
+        }
+        if (!("platform" in $$source)) {
+            this["platform"] = "";
+        }
+        if (!("signalType" in $$source)) {
+            this["signalType"] = "";
+        }
+        if (!("confidence" in $$source)) {
+            this["confidence"] = 0;
+        }
+        if (!("sampleSize" in $$source)) {
+            this["sampleSize"] = 0;
+        }
+        if (!("window" in $$source)) {
+            this["window"] = (new SocialSignalWindow());
+        }
+        if (!("evidenceIds" in $$source)) {
+            this["evidenceIds"] = [];
+        }
+        if (!("methodology" in $$source)) {
+            this["methodology"] = "";
+        }
+        if (!("version" in $$source)) {
+            this["version"] = "";
+        }
+        if (!("computedAt" in $$source)) {
+            this["computedAt"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new SocialSignal instance from a string or object.
+     */
+    static createFrom($$source: any = {}): SocialSignal {
+        const $$createField8_0 = $$createType105;
+        const $$createField9_0 = $$createType8;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("window" in $$parsedSource) {
+            $$parsedSource["window"] = $$createField8_0($$parsedSource["window"]);
+        }
+        if ("evidenceIds" in $$parsedSource) {
+            $$parsedSource["evidenceIds"] = $$createField9_0($$parsedSource["evidenceIds"]);
+        }
+        return new SocialSignal($$parsedSource as Partial<SocialSignal>);
+    }
+}
+
+/**
+ * SocialSignalWindow mirrors SocialSignalSchema.window.
+ */
+export class SocialSignalWindow {
+    "from": string;
+    "to": string;
+
+    /** Creates a new SocialSignalWindow instance. */
+    constructor($$source: Partial<SocialSignalWindow> = {}) {
+        if (!("from" in $$source)) {
+            this["from"] = "";
+        }
+        if (!("to" in $$source)) {
+            this["to"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new SocialSignalWindow instance from a string or object.
+     */
+    static createFrom($$source: any = {}): SocialSignalWindow {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new SocialSignalWindow($$parsedSource as Partial<SocialSignalWindow>);
+    }
+}
+
+/**
+ * SocialStartCaptureInput mirrors SocialStartCaptureInputSchema.
+ */
+export class SocialStartCaptureInput {
+    "platform": string;
+    "target": SocialCaptureTarget;
+    "depth": string;
+    "subject": SocialCaptureSubject;
+    "query"?: string;
+    "window"?: SocialCaptureWindow | null;
+    "maxItems"?: number;
+    "maxPages"?: number;
+    "maxDetailPosts"?: number;
+    "maxCommentsPerPost"?: number;
+    "maxComments"?: number;
+
+    /** Creates a new SocialStartCaptureInput instance. */
+    constructor($$source: Partial<SocialStartCaptureInput> = {}) {
+        if (!("platform" in $$source)) {
+            this["platform"] = "";
+        }
+        if (!("target" in $$source)) {
+            this["target"] = (new SocialCaptureTarget());
+        }
+        if (!("depth" in $$source)) {
+            this["depth"] = "";
+        }
+        if (!("subject" in $$source)) {
+            this["subject"] = (new SocialCaptureSubject());
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new SocialStartCaptureInput instance from a string or object.
+     */
+    static createFrom($$source: any = {}): SocialStartCaptureInput {
+        const $$createField1_0 = $$createType106;
+        const $$createField3_0 = $$createType89;
+        const $$createField5_0 = $$createType108;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("target" in $$parsedSource) {
+            $$parsedSource["target"] = $$createField1_0($$parsedSource["target"]);
+        }
+        if ("subject" in $$parsedSource) {
+            $$parsedSource["subject"] = $$createField3_0($$parsedSource["subject"]);
+        }
+        if ("window" in $$parsedSource) {
+            $$parsedSource["window"] = $$createField5_0($$parsedSource["window"]);
+        }
+        return new SocialStartCaptureInput($$parsedSource as Partial<SocialStartCaptureInput>);
+    }
+}
+
+/**
+ * SocialStartSessionInput mirrors SocialStartCaptureSessionInputSchema.
+ */
+export class SocialStartSessionInput {
+    "platform": string;
+    "query": string;
+    "subject": SocialCaptureSubject;
+    "caps"?: SocialSessionCaptureCaps | null;
+
+    /** Creates a new SocialStartSessionInput instance. */
+    constructor($$source: Partial<SocialStartSessionInput> = {}) {
+        if (!("platform" in $$source)) {
+            this["platform"] = "";
+        }
+        if (!("query" in $$source)) {
+            this["query"] = "";
+        }
+        if (!("subject" in $$source)) {
+            this["subject"] = (new SocialCaptureSubject());
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new SocialStartSessionInput instance from a string or object.
+     */
+    static createFrom($$source: any = {}): SocialStartSessionInput {
+        const $$createField2_0 = $$createType89;
+        const $$createField3_0 = $$createType110;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("subject" in $$parsedSource) {
+            $$parsedSource["subject"] = $$createField2_0($$parsedSource["subject"]);
+        }
+        if ("caps" in $$parsedSource) {
+            $$parsedSource["caps"] = $$createField3_0($$parsedSource["caps"]);
+        }
+        return new SocialStartSessionInput($$parsedSource as Partial<SocialStartSessionInput>);
+    }
+}
+
+/**
+ * SocialStartSessionResult mirrors SocialStartCaptureSessionResultSchema.
+ */
+export class SocialStartSessionResult {
+    "requestId": string;
+
+    /** Creates a new SocialStartSessionResult instance. */
+    constructor($$source: Partial<SocialStartSessionResult> = {}) {
+        if (!("requestId" in $$source)) {
+            this["requestId"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new SocialStartSessionResult instance from a string or object.
+     */
+    static createFrom($$source: any = {}): SocialStartSessionResult {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new SocialStartSessionResult($$parsedSource as Partial<SocialStartSessionResult>);
+    }
+}
+
+/**
+ * SocialTrendPoint mirrors SocialTrendPointSchema for persisted trend points.
+ */
+export class SocialTrendPoint {
+    "platform": string;
+    "provider"?: string | null;
+    "term": string;
+    "kind": string;
+    "region"?: string | null;
+    "granularity"?: string | null;
+    "observedAt": string;
+    "rank"?: number | null;
+    "value"?: number | null;
+    "changePct"?: number | null;
+    "provenance"?: SocialTrendProvenance | null;
+
+    /** Creates a new SocialTrendPoint instance. */
+    constructor($$source: Partial<SocialTrendPoint> = {}) {
+        if (!("platform" in $$source)) {
+            this["platform"] = "";
+        }
+        if (!("term" in $$source)) {
+            this["term"] = "";
+        }
+        if (!("kind" in $$source)) {
+            this["kind"] = "";
+        }
+        if (!("observedAt" in $$source)) {
+            this["observedAt"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new SocialTrendPoint instance from a string or object.
+     */
+    static createFrom($$source: any = {}): SocialTrendPoint {
+        const $$createField10_0 = $$createType112;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("provenance" in $$parsedSource) {
+            $$parsedSource["provenance"] = $$createField10_0($$parsedSource["provenance"]);
+        }
+        return new SocialTrendPoint($$parsedSource as Partial<SocialTrendPoint>);
+    }
+}
+
+/**
+ * SocialTrendProvenance is derived from the source ingest run when known.
+ */
+export class SocialTrendProvenance {
+    "accessMethod": string;
+    "providerId"?: string | null;
+    "collectedAt": string;
+
+    /** Creates a new SocialTrendProvenance instance. */
+    constructor($$source: Partial<SocialTrendProvenance> = {}) {
+        if (!("accessMethod" in $$source)) {
+            this["accessMethod"] = "";
+        }
+        if (!("collectedAt" in $$source)) {
+            this["collectedAt"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new SocialTrendProvenance instance from a string or object.
+     */
+    static createFrom($$source: any = {}): SocialTrendProvenance {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new SocialTrendProvenance($$parsedSource as Partial<SocialTrendProvenance>);
+    }
+}
+
+/**
+ * SourcingDeleteOutput mirrors { deleted: boolean }.
+ */
+export class SourcingDeleteOutput {
+    "deleted": boolean;
+
+    /** Creates a new SourcingDeleteOutput instance. */
+    constructor($$source: Partial<SourcingDeleteOutput> = {}) {
+        if (!("deleted" in $$source)) {
+            this["deleted"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new SourcingDeleteOutput instance from a string or object.
+     */
+    static createFrom($$source: any = {}): SourcingDeleteOutput {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new SourcingDeleteOutput($$parsedSource as Partial<SourcingDeleteOutput>);
+    }
+}
+
+/**
+ * SourcingGetQuotesInput mirrors SourcingGetQuotesInputSchema.
+ */
+export class SourcingGetQuotesInput {
+    "supplierId"?: string | null;
+    "productId"?: string | null;
+
+    /** Creates a new SourcingGetQuotesInput instance. */
+    constructor($$source: Partial<SourcingGetQuotesInput> = {}) {
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new SourcingGetQuotesInput instance from a string or object.
+     */
+    static createFrom($$source: any = {}): SourcingGetQuotesInput {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new SourcingGetQuotesInput($$parsedSource as Partial<SourcingGetQuotesInput>);
+    }
+}
+
+/**
+ * SourcingIDInput carries a single supplier or quote id.
+ */
+export class SourcingIDInput {
+    "id": string;
+
+    /** Creates a new SourcingIDInput instance. */
+    constructor($$source: Partial<SourcingIDInput> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new SourcingIDInput instance from a string or object.
+     */
+    static createFrom($$source: any = {}): SourcingIDInput {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new SourcingIDInput($$parsedSource as Partial<SourcingIDInput>);
+    }
+}
+
+/**
+ * SourcingListSuppliersInput mirrors SourcingListSuppliersInputSchema.
+ */
+export class SourcingListSuppliersInput {
+    "query"?: string;
+    "platform"?: string;
+    "limit"?: number;
+    "offset"?: number;
+
+    /** Creates a new SourcingListSuppliersInput instance. */
+    constructor($$source: Partial<SourcingListSuppliersInput> = {}) {
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new SourcingListSuppliersInput instance from a string or object.
+     */
+    static createFrom($$source: any = {}): SourcingListSuppliersInput {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new SourcingListSuppliersInput($$parsedSource as Partial<SourcingListSuppliersInput>);
+    }
+}
+
+/**
+ * SourcingSaveQuoteInput mirrors SupplierQuoteUpsertSchema.
+ */
+export class SourcingSaveQuoteInput {
+    "id"?: string;
+    "supplierId": string;
+    "productId"?: string | null;
+    "unitPrice": number;
+    "currency": string;
+    "minimumOrderQuantity": number;
+    "leadTimeDays"?: number | null;
+    "sourceUrl"?: string | null;
+    "verifiedAt"?: string | null;
+    "evidenceId"?: string | null;
+
+    /** Creates a new SourcingSaveQuoteInput instance. */
+    constructor($$source: Partial<SourcingSaveQuoteInput> = {}) {
+        if (!("supplierId" in $$source)) {
+            this["supplierId"] = "";
+        }
+        if (!("unitPrice" in $$source)) {
+            this["unitPrice"] = 0;
+        }
+        if (!("currency" in $$source)) {
+            this["currency"] = "";
+        }
+        if (!("minimumOrderQuantity" in $$source)) {
+            this["minimumOrderQuantity"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new SourcingSaveQuoteInput instance from a string or object.
+     */
+    static createFrom($$source: any = {}): SourcingSaveQuoteInput {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new SourcingSaveQuoteInput($$parsedSource as Partial<SourcingSaveQuoteInput>);
+    }
+}
+
+/**
+ * SourcingSaveSupplierInput mirrors SupplierUpsertSchema.
+ */
+export class SourcingSaveSupplierInput {
+    "id"?: string;
+    "name": string;
+    "platform"?: string | null;
+    "url"?: string | null;
+    "country"?: string | null;
+    "contact"?: string | null;
+    "minimumOrderQuantity"?: number | null;
+    "leadTimeDays"?: number | null;
+    "verificationStatus"?: string;
+    "verifiedAt"?: string | null;
+    "metadata"?: { [_ in string]?: any };
+
+    /** Creates a new SourcingSaveSupplierInput instance. */
+    constructor($$source: Partial<SourcingSaveSupplierInput> = {}) {
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new SourcingSaveSupplierInput instance from a string or object.
+     */
+    static createFrom($$source: any = {}): SourcingSaveSupplierInput {
+        const $$createField10_0 = $$createType22;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("metadata" in $$parsedSource) {
+            $$parsedSource["metadata"] = $$createField10_0($$parsedSource["metadata"]);
+        }
+        return new SourcingSaveSupplierInput($$parsedSource as Partial<SourcingSaveSupplierInput>);
+    }
+}
+
+/**
  * SplitProductInput mirrors ProductSplitInputSchema.
  */
 export class SplitProductInput {
@@ -2093,35 +5853,2331 @@ export class SplitProductInput {
     }
 }
 
+/**
+ * Supplier mirrors SupplierSchema.
+ */
+export class Supplier {
+    "id": string;
+    "name": string;
+    "platform"?: string | null;
+    "url"?: string | null;
+    "country"?: string | null;
+    "contact"?: string | null;
+    "minimumOrderQuantity"?: number | null;
+    "leadTimeDays"?: number | null;
+    "verificationStatus": string;
+    "verifiedAt"?: string | null;
+    "metadata": { [_ in string]?: any };
+
+    /** Creates a new Supplier instance. */
+    constructor($$source: Partial<Supplier> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+        if (!("verificationStatus" in $$source)) {
+            this["verificationStatus"] = "";
+        }
+        if (!("metadata" in $$source)) {
+            this["metadata"] = {};
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Supplier instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Supplier {
+        const $$createField10_0 = $$createType22;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("metadata" in $$parsedSource) {
+            $$parsedSource["metadata"] = $$createField10_0($$parsedSource["metadata"]);
+        }
+        return new Supplier($$parsedSource as Partial<Supplier>);
+    }
+}
+
+/**
+ * SupplierQuote mirrors SupplierQuoteSchema.
+ */
+export class SupplierQuote {
+    "id": string;
+    "supplierId": string;
+    "productId"?: string | null;
+    "unitPrice": number;
+    "currency": string;
+    "minimumOrderQuantity": number;
+    "leadTimeDays"?: number | null;
+    "sourceUrl"?: string | null;
+    "verifiedAt"?: string | null;
+    "evidenceId"?: string | null;
+
+    /** Creates a new SupplierQuote instance. */
+    constructor($$source: Partial<SupplierQuote> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("supplierId" in $$source)) {
+            this["supplierId"] = "";
+        }
+        if (!("unitPrice" in $$source)) {
+            this["unitPrice"] = 0;
+        }
+        if (!("currency" in $$source)) {
+            this["currency"] = "";
+        }
+        if (!("minimumOrderQuantity" in $$source)) {
+            this["minimumOrderQuantity"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new SupplierQuote instance from a string or object.
+     */
+    static createFrom($$source: any = {}): SupplierQuote {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new SupplierQuote($$parsedSource as Partial<SupplierQuote>);
+    }
+}
+
+/**
+ * ToolsetSetting mirrors ToolsetSettingSchema ({toolset: "core"|"full"}).
+ */
+export class ToolsetSetting {
+    "toolset": string;
+
+    /** Creates a new ToolsetSetting instance. */
+    constructor($$source: Partial<ToolsetSetting> = {}) {
+        if (!("toolset" in $$source)) {
+            this["toolset"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ToolsetSetting instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ToolsetSetting {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new ToolsetSetting($$parsedSource as Partial<ToolsetSetting>);
+    }
+}
+
+/**
+ * TrackedProduct mirrors TrackedProductSchema.
+ */
+export class TrackedProduct {
+    "productId": string;
+    "name": string;
+    "decision": string;
+    "platforms": string[];
+    "listingCount": number;
+    "thumbnailUrl"?: string | null;
+    "opportunityScore"?: number | null;
+    "profitMargin"?: number | null;
+    "primaryListing"?: TrackingPrimaryListing | null;
+    "tracking": TrackingState;
+    "latestObservation"?: TrackingObservation | null;
+    "observationCount": number;
+    "delta"?: TrackingDelta | null;
+    "nextActions": TrackingNextAction[];
+
+    /** Creates a new TrackedProduct instance. */
+    constructor($$source: Partial<TrackedProduct> = {}) {
+        if (!("productId" in $$source)) {
+            this["productId"] = "";
+        }
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+        if (!("decision" in $$source)) {
+            this["decision"] = "";
+        }
+        if (!("platforms" in $$source)) {
+            this["platforms"] = [];
+        }
+        if (!("listingCount" in $$source)) {
+            this["listingCount"] = 0;
+        }
+        if (!("tracking" in $$source)) {
+            this["tracking"] = (new TrackingState());
+        }
+        if (!("observationCount" in $$source)) {
+            this["observationCount"] = 0;
+        }
+        if (!("nextActions" in $$source)) {
+            this["nextActions"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new TrackedProduct instance from a string or object.
+     */
+    static createFrom($$source: any = {}): TrackedProduct {
+        const $$createField3_0 = $$createType8;
+        const $$createField8_0 = $$createType114;
+        const $$createField9_0 = $$createType115;
+        const $$createField10_0 = $$createType117;
+        const $$createField12_0 = $$createType119;
+        const $$createField13_0 = $$createType121;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("platforms" in $$parsedSource) {
+            $$parsedSource["platforms"] = $$createField3_0($$parsedSource["platforms"]);
+        }
+        if ("primaryListing" in $$parsedSource) {
+            $$parsedSource["primaryListing"] = $$createField8_0($$parsedSource["primaryListing"]);
+        }
+        if ("tracking" in $$parsedSource) {
+            $$parsedSource["tracking"] = $$createField9_0($$parsedSource["tracking"]);
+        }
+        if ("latestObservation" in $$parsedSource) {
+            $$parsedSource["latestObservation"] = $$createField10_0($$parsedSource["latestObservation"]);
+        }
+        if ("delta" in $$parsedSource) {
+            $$parsedSource["delta"] = $$createField12_0($$parsedSource["delta"]);
+        }
+        if ("nextActions" in $$parsedSource) {
+            $$parsedSource["nextActions"] = $$createField13_0($$parsedSource["nextActions"]);
+        }
+        return new TrackedProduct($$parsedSource as Partial<TrackedProduct>);
+    }
+}
+
+/**
+ * TrackingCounts mirrors the watch/pursue tab counts.
+ */
+export class TrackingCounts {
+    "watch": number;
+    "pursue": number;
+
+    /** Creates a new TrackingCounts instance. */
+    constructor($$source: Partial<TrackingCounts> = {}) {
+        if (!("watch" in $$source)) {
+            this["watch"] = 0;
+        }
+        if (!("pursue" in $$source)) {
+            this["pursue"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new TrackingCounts instance from a string or object.
+     */
+    static createFrom($$source: any = {}): TrackingCounts {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new TrackingCounts($$parsedSource as Partial<TrackingCounts>);
+    }
+}
+
+/**
+ * TrackingDelta mirrors TrackingDeltaSchema.
+ */
+export class TrackingDelta {
+    "price"?: TrackingPriceDelta | null;
+    "rating"?: TrackingRatingDelta | null;
+    "reviewCount"?: TrackingReviewDelta | null;
+
+    /** Creates a new TrackingDelta instance. */
+    constructor($$source: Partial<TrackingDelta> = {}) {
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new TrackingDelta instance from a string or object.
+     */
+    static createFrom($$source: any = {}): TrackingDelta {
+        const $$createField0_0 = $$createType123;
+        const $$createField1_0 = $$createType125;
+        const $$createField2_0 = $$createType127;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("price" in $$parsedSource) {
+            $$parsedSource["price"] = $$createField0_0($$parsedSource["price"]);
+        }
+        if ("rating" in $$parsedSource) {
+            $$parsedSource["rating"] = $$createField1_0($$parsedSource["rating"]);
+        }
+        if ("reviewCount" in $$parsedSource) {
+            $$parsedSource["reviewCount"] = $$createField2_0($$parsedSource["reviewCount"]);
+        }
+        return new TrackingDelta($$parsedSource as Partial<TrackingDelta>);
+    }
+}
+
+/**
+ * TrackingListInput mirrors TrackingListInputSchema.
+ */
+export class TrackingListInput {
+    "stage"?: string;
+    "limit"?: number;
+    "offset"?: number;
+
+    /** Creates a new TrackingListInput instance. */
+    constructor($$source: Partial<TrackingListInput> = {}) {
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new TrackingListInput instance from a string or object.
+     */
+    static createFrom($$source: any = {}): TrackingListInput {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new TrackingListInput($$parsedSource as Partial<TrackingListInput>);
+    }
+}
+
+/**
+ * TrackingListResult mirrors TrackingListResultSchema.
+ */
+export class TrackingListResult {
+    "items": TrackedProduct[];
+    "total": number;
+    "counts": TrackingCounts;
+    "warnings": string[];
+
+    /** Creates a new TrackingListResult instance. */
+    constructor($$source: Partial<TrackingListResult> = {}) {
+        if (!("items" in $$source)) {
+            this["items"] = [];
+        }
+        if (!("total" in $$source)) {
+            this["total"] = 0;
+        }
+        if (!("counts" in $$source)) {
+            this["counts"] = (new TrackingCounts());
+        }
+        if (!("warnings" in $$source)) {
+            this["warnings"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new TrackingListResult instance from a string or object.
+     */
+    static createFrom($$source: any = {}): TrackingListResult {
+        const $$createField0_0 = $$createType129;
+        const $$createField2_0 = $$createType130;
+        const $$createField3_0 = $$createType8;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("items" in $$parsedSource) {
+            $$parsedSource["items"] = $$createField0_0($$parsedSource["items"]);
+        }
+        if ("counts" in $$parsedSource) {
+            $$parsedSource["counts"] = $$createField2_0($$parsedSource["counts"]);
+        }
+        if ("warnings" in $$parsedSource) {
+            $$parsedSource["warnings"] = $$createField3_0($$parsedSource["warnings"]);
+        }
+        return new TrackingListResult($$parsedSource as Partial<TrackingListResult>);
+    }
+}
+
+/**
+ * TrackingNextAction mirrors TrackingNextActionSchema.
+ */
+export class TrackingNextAction {
+    "code": string;
+
+    /** Creates a new TrackingNextAction instance. */
+    constructor($$source: Partial<TrackingNextAction> = {}) {
+        if (!("code" in $$source)) {
+            this["code"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new TrackingNextAction instance from a string or object.
+     */
+    static createFrom($$source: any = {}): TrackingNextAction {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new TrackingNextAction($$parsedSource as Partial<TrackingNextAction>);
+    }
+}
+
+/**
+ * TrackingObservation mirrors TrackingObservationSchema.
+ */
+export class TrackingObservation {
+    "observedAt": string;
+    "price"?: number | null;
+    "currency"?: string | null;
+    "rating"?: number | null;
+    "reviewCount"?: number | null;
+    "stockStatus"?: string | null;
+
+    /** Creates a new TrackingObservation instance. */
+    constructor($$source: Partial<TrackingObservation> = {}) {
+        if (!("observedAt" in $$source)) {
+            this["observedAt"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new TrackingObservation instance from a string or object.
+     */
+    static createFrom($$source: any = {}): TrackingObservation {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new TrackingObservation($$parsedSource as Partial<TrackingObservation>);
+    }
+}
+
+/**
+ * TrackingPriceDelta mirrors the price branch of TrackingDeltaSchema.
+ */
+export class TrackingPriceDelta {
+    "previous": number;
+    "current": number;
+    "delta": number;
+    "currency": string;
+
+    /** Creates a new TrackingPriceDelta instance. */
+    constructor($$source: Partial<TrackingPriceDelta> = {}) {
+        if (!("previous" in $$source)) {
+            this["previous"] = 0;
+        }
+        if (!("current" in $$source)) {
+            this["current"] = 0;
+        }
+        if (!("delta" in $$source)) {
+            this["delta"] = 0;
+        }
+        if (!("currency" in $$source)) {
+            this["currency"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new TrackingPriceDelta instance from a string or object.
+     */
+    static createFrom($$source: any = {}): TrackingPriceDelta {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new TrackingPriceDelta($$parsedSource as Partial<TrackingPriceDelta>);
+    }
+}
+
+/**
+ * TrackingPrimaryListing is the primary listing projection.
+ */
+export class TrackingPrimaryListing {
+    "id": string;
+    "title": string;
+    "platformId": string;
+    "url": string;
+
+    /** Creates a new TrackingPrimaryListing instance. */
+    constructor($$source: Partial<TrackingPrimaryListing> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("title" in $$source)) {
+            this["title"] = "";
+        }
+        if (!("platformId" in $$source)) {
+            this["platformId"] = "";
+        }
+        if (!("url" in $$source)) {
+            this["url"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new TrackingPrimaryListing instance from a string or object.
+     */
+    static createFrom($$source: any = {}): TrackingPrimaryListing {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new TrackingPrimaryListing($$parsedSource as Partial<TrackingPrimaryListing>);
+    }
+}
+
+/**
+ * TrackingRatingDelta mirrors the rating branch of TrackingDeltaSchema.
+ */
+export class TrackingRatingDelta {
+    "previous": number;
+    "current": number;
+    "delta": number;
+
+    /** Creates a new TrackingRatingDelta instance. */
+    constructor($$source: Partial<TrackingRatingDelta> = {}) {
+        if (!("previous" in $$source)) {
+            this["previous"] = 0;
+        }
+        if (!("current" in $$source)) {
+            this["current"] = 0;
+        }
+        if (!("delta" in $$source)) {
+            this["delta"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new TrackingRatingDelta instance from a string or object.
+     */
+    static createFrom($$source: any = {}): TrackingRatingDelta {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new TrackingRatingDelta($$parsedSource as Partial<TrackingRatingDelta>);
+    }
+}
+
+/**
+ * TrackingRefreshInput mirrors TrackingRefreshInputSchema.
+ */
+export class TrackingRefreshInput {
+    "productId": string;
+
+    /** Creates a new TrackingRefreshInput instance. */
+    constructor($$source: Partial<TrackingRefreshInput> = {}) {
+        if (!("productId" in $$source)) {
+            this["productId"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new TrackingRefreshInput instance from a string or object.
+     */
+    static createFrom($$source: any = {}): TrackingRefreshInput {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new TrackingRefreshInput($$parsedSource as Partial<TrackingRefreshInput>);
+    }
+}
+
+/**
+ * TrackingRefreshResult mirrors TrackingRefreshResultSchema.
+ */
+export class TrackingRefreshResult {
+    "status": string;
+    "taskId"?: string;
+    "message"?: string;
+
+    /** Creates a new TrackingRefreshResult instance. */
+    constructor($$source: Partial<TrackingRefreshResult> = {}) {
+        if (!("status" in $$source)) {
+            this["status"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new TrackingRefreshResult instance from a string or object.
+     */
+    static createFrom($$source: any = {}): TrackingRefreshResult {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new TrackingRefreshResult($$parsedSource as Partial<TrackingRefreshResult>);
+    }
+}
+
+/**
+ * TrackingReviewDelta mirrors the reviewCount branch of TrackingDeltaSchema.
+ */
+export class TrackingReviewDelta {
+    "previous": number;
+    "current": number;
+    "delta": number;
+
+    /** Creates a new TrackingReviewDelta instance. */
+    constructor($$source: Partial<TrackingReviewDelta> = {}) {
+        if (!("previous" in $$source)) {
+            this["previous"] = 0;
+        }
+        if (!("current" in $$source)) {
+            this["current"] = 0;
+        }
+        if (!("delta" in $$source)) {
+            this["delta"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new TrackingReviewDelta instance from a string or object.
+     */
+    static createFrom($$source: any = {}): TrackingReviewDelta {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new TrackingReviewDelta($$parsedSource as Partial<TrackingReviewDelta>);
+    }
+}
+
+/**
+ * TrackingState mirrors the nested tracking settings projection.
+ */
+export class TrackingState {
+    "cadence": string;
+    "primaryListingId"?: string | null;
+    "startedAt"?: string | null;
+    "lastRefreshAt"?: string | null;
+    "nextRefreshAt"?: string | null;
+    "lastRefreshStatus"?: string | null;
+    "lastRefreshError"?: string | null;
+    "lastRefreshTaskId"?: string | null;
+
+    /** Creates a new TrackingState instance. */
+    constructor($$source: Partial<TrackingState> = {}) {
+        if (!("cadence" in $$source)) {
+            this["cadence"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new TrackingState instance from a string or object.
+     */
+    static createFrom($$source: any = {}): TrackingState {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new TrackingState($$parsedSource as Partial<TrackingState>);
+    }
+}
+
+/**
+ * TrackingUpdateSettingsInput mirrors TrackingUpdateSettingsInputSchema.
+ */
+export class TrackingUpdateSettingsInput {
+    "productId": string;
+    "cadence": string;
+
+    /** Creates a new TrackingUpdateSettingsInput instance. */
+    constructor($$source: Partial<TrackingUpdateSettingsInput> = {}) {
+        if (!("productId" in $$source)) {
+            this["productId"] = "";
+        }
+        if (!("cadence" in $$source)) {
+            this["cadence"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new TrackingUpdateSettingsInput instance from a string or object.
+     */
+    static createFrom($$source: any = {}): TrackingUpdateSettingsInput {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new TrackingUpdateSettingsInput($$parsedSource as Partial<TrackingUpdateSettingsInput>);
+    }
+}
+
+/**
+ * TrendConsensus mirrors TrendConsensusSchema.
+ */
+export class TrendConsensus {
+    "keywordId": string;
+    "keyword": string;
+    "direction": string;
+    "agreement": string;
+    "sourceCount": number;
+    "signals": TrendConsensusSignal[];
+    "warnings": string[];
+    "evidenceIds": string[];
+
+    /** Creates a new TrendConsensus instance. */
+    constructor($$source: Partial<TrendConsensus> = {}) {
+        if (!("keywordId" in $$source)) {
+            this["keywordId"] = "";
+        }
+        if (!("keyword" in $$source)) {
+            this["keyword"] = "";
+        }
+        if (!("direction" in $$source)) {
+            this["direction"] = "";
+        }
+        if (!("agreement" in $$source)) {
+            this["agreement"] = "";
+        }
+        if (!("sourceCount" in $$source)) {
+            this["sourceCount"] = 0;
+        }
+        if (!("signals" in $$source)) {
+            this["signals"] = [];
+        }
+        if (!("warnings" in $$source)) {
+            this["warnings"] = [];
+        }
+        if (!("evidenceIds" in $$source)) {
+            this["evidenceIds"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new TrendConsensus instance from a string or object.
+     */
+    static createFrom($$source: any = {}): TrendConsensus {
+        const $$createField5_0 = $$createType132;
+        const $$createField6_0 = $$createType8;
+        const $$createField7_0 = $$createType8;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("signals" in $$parsedSource) {
+            $$parsedSource["signals"] = $$createField5_0($$parsedSource["signals"]);
+        }
+        if ("warnings" in $$parsedSource) {
+            $$parsedSource["warnings"] = $$createField6_0($$parsedSource["warnings"]);
+        }
+        if ("evidenceIds" in $$parsedSource) {
+            $$parsedSource["evidenceIds"] = $$createField7_0($$parsedSource["evidenceIds"]);
+        }
+        return new TrendConsensus($$parsedSource as Partial<TrendConsensus>);
+    }
+}
+
+/**
+ * TrendConsensusSignal mirrors TrendConsensusSignalSchema.
+ */
+export class TrendConsensusSignal {
+    "sourceId": string;
+    "sourceType"?: string | null;
+    "unit": string;
+    "direction": string;
+    "pointCount": number;
+    "latestAt": string;
+    "evidenceIds": string[];
+
+    /** Creates a new TrendConsensusSignal instance. */
+    constructor($$source: Partial<TrendConsensusSignal> = {}) {
+        if (!("sourceId" in $$source)) {
+            this["sourceId"] = "";
+        }
+        if (!("unit" in $$source)) {
+            this["unit"] = "";
+        }
+        if (!("direction" in $$source)) {
+            this["direction"] = "";
+        }
+        if (!("pointCount" in $$source)) {
+            this["pointCount"] = 0;
+        }
+        if (!("latestAt" in $$source)) {
+            this["latestAt"] = "";
+        }
+        if (!("evidenceIds" in $$source)) {
+            this["evidenceIds"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new TrendConsensusSignal instance from a string or object.
+     */
+    static createFrom($$source: any = {}): TrendConsensusSignal {
+        const $$createField6_0 = $$createType8;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("evidenceIds" in $$parsedSource) {
+            $$parsedSource["evidenceIds"] = $$createField6_0($$parsedSource["evidenceIds"]);
+        }
+        return new TrendConsensusSignal($$parsedSource as Partial<TrendConsensusSignal>);
+    }
+}
+
+/**
+ * TrendImportError mirrors TrendImportErrorSchema.
+ */
+export class TrendImportError {
+    "row"?: number | null;
+    "seriesIndex"?: number | null;
+    "field"?: string;
+    "message": string;
+
+    /** Creates a new TrendImportError instance. */
+    constructor($$source: Partial<TrendImportError> = {}) {
+        if (!("message" in $$source)) {
+            this["message"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new TrendImportError instance from a string or object.
+     */
+    static createFrom($$source: any = {}): TrendImportError {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new TrendImportError($$parsedSource as Partial<TrendImportError>);
+    }
+}
+
+/**
+ * TrendImportRequest mirrors TrendImportRequestSchema.
+ */
+export class TrendImportRequest {
+    "format": string;
+    "content": string;
+    "source": TrendImportSource;
+
+    /** Creates a new TrendImportRequest instance. */
+    constructor($$source: Partial<TrendImportRequest> = {}) {
+        if (!("format" in $$source)) {
+            this["format"] = "";
+        }
+        if (!("content" in $$source)) {
+            this["content"] = "";
+        }
+        if (!("source" in $$source)) {
+            this["source"] = (new TrendImportSource());
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new TrendImportRequest instance from a string or object.
+     */
+    static createFrom($$source: any = {}): TrendImportRequest {
+        const $$createField2_0 = $$createType133;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("source" in $$parsedSource) {
+            $$parsedSource["source"] = $$createField2_0($$parsedSource["source"]);
+        }
+        return new TrendImportRequest($$parsedSource as Partial<TrendImportRequest>);
+    }
+}
+
+/**
+ * TrendImportResult mirrors TrendImportResultSchema.
+ */
+export class TrendImportResult {
+    "status": string;
+    "sourceId": string;
+    "seriesProcessed": number;
+    "keywordsCreated": number;
+    "keywordObservations": TrendWriteCounts;
+    "trendObservations": TrendWriteCounts;
+    "errors": TrendImportError[];
+    "warnings": string[];
+
+    /** Creates a new TrendImportResult instance. */
+    constructor($$source: Partial<TrendImportResult> = {}) {
+        if (!("status" in $$source)) {
+            this["status"] = "";
+        }
+        if (!("sourceId" in $$source)) {
+            this["sourceId"] = "";
+        }
+        if (!("seriesProcessed" in $$source)) {
+            this["seriesProcessed"] = 0;
+        }
+        if (!("keywordsCreated" in $$source)) {
+            this["keywordsCreated"] = 0;
+        }
+        if (!("keywordObservations" in $$source)) {
+            this["keywordObservations"] = (new TrendWriteCounts());
+        }
+        if (!("trendObservations" in $$source)) {
+            this["trendObservations"] = (new TrendWriteCounts());
+        }
+        if (!("errors" in $$source)) {
+            this["errors"] = [];
+        }
+        if (!("warnings" in $$source)) {
+            this["warnings"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new TrendImportResult instance from a string or object.
+     */
+    static createFrom($$source: any = {}): TrendImportResult {
+        const $$createField4_0 = $$createType134;
+        const $$createField5_0 = $$createType134;
+        const $$createField6_0 = $$createType136;
+        const $$createField7_0 = $$createType8;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("keywordObservations" in $$parsedSource) {
+            $$parsedSource["keywordObservations"] = $$createField4_0($$parsedSource["keywordObservations"]);
+        }
+        if ("trendObservations" in $$parsedSource) {
+            $$parsedSource["trendObservations"] = $$createField5_0($$parsedSource["trendObservations"]);
+        }
+        if ("errors" in $$parsedSource) {
+            $$parsedSource["errors"] = $$createField6_0($$parsedSource["errors"]);
+        }
+        if ("warnings" in $$parsedSource) {
+            $$parsedSource["warnings"] = $$createField7_0($$parsedSource["warnings"]);
+        }
+        return new TrendImportResult($$parsedSource as Partial<TrendImportResult>);
+    }
+}
+
+/**
+ * TrendImportSource mirrors TrendImportSourceSchema.
+ */
+export class TrendImportSource {
+    "id": string;
+    "type": string;
+    "url"?: string;
+    "methodology"?: string;
+
+    /** Creates a new TrendImportSource instance. */
+    constructor($$source: Partial<TrendImportSource> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("type" in $$source)) {
+            this["type"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new TrendImportSource instance from a string or object.
+     */
+    static createFrom($$source: any = {}): TrendImportSource {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new TrendImportSource($$parsedSource as Partial<TrendImportSource>);
+    }
+}
+
+/**
+ * TrendListingCoverage mirrors ListingTrendViewSchema.coverage.
+ */
+export class TrendListingCoverage {
+    "observationCount": number;
+    "earliestAt"?: string | null;
+    "latestAt"?: string | null;
+
+    /** Creates a new TrendListingCoverage instance. */
+    constructor($$source: Partial<TrendListingCoverage> = {}) {
+        if (!("observationCount" in $$source)) {
+            this["observationCount"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new TrendListingCoverage instance from a string or object.
+     */
+    static createFrom($$source: any = {}): TrendListingCoverage {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new TrendListingCoverage($$parsedSource as Partial<TrendListingCoverage>);
+    }
+}
+
+/**
+ * TrendListingPoint is one observation point in a listing trend series.
+ */
+export class TrendListingPoint {
+    "at": string;
+    "value": number;
+    "currency"?: string | null;
+    "evidenceId"?: string | null;
+
+    /** Creates a new TrendListingPoint instance. */
+    constructor($$source: Partial<TrendListingPoint> = {}) {
+        if (!("at" in $$source)) {
+            this["at"] = "";
+        }
+        if (!("value" in $$source)) {
+            this["value"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new TrendListingPoint instance from a string or object.
+     */
+    static createFrom($$source: any = {}): TrendListingPoint {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new TrendListingPoint($$parsedSource as Partial<TrendListingPoint>);
+    }
+}
+
+/**
+ * TrendListingRef identifies the listing behind a listing trend view.
+ */
+export class TrendListingRef {
+    "id": string;
+    "platform": string;
+    "externalId": string;
+    "title"?: string | null;
+
+    /** Creates a new TrendListingRef instance. */
+    constructor($$source: Partial<TrendListingRef> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("platform" in $$source)) {
+            this["platform"] = "";
+        }
+        if (!("externalId" in $$source)) {
+            this["externalId"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new TrendListingRef instance from a string or object.
+     */
+    static createFrom($$source: any = {}): TrendListingRef {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new TrendListingRef($$parsedSource as Partial<TrendListingRef>);
+    }
+}
+
+/**
+ * TrendListingSeries is one metric/source grouping for a listing.
+ */
+export class TrendListingSeries {
+    "metric": string;
+    "sourceId": string;
+    "rankKind"?: string | null;
+    "unit": string;
+    "points": TrendListingPoint[];
+
+    /** Creates a new TrendListingSeries instance. */
+    constructor($$source: Partial<TrendListingSeries> = {}) {
+        if (!("metric" in $$source)) {
+            this["metric"] = "";
+        }
+        if (!("sourceId" in $$source)) {
+            this["sourceId"] = "";
+        }
+        if (!("unit" in $$source)) {
+            this["unit"] = "";
+        }
+        if (!("points" in $$source)) {
+            this["points"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new TrendListingSeries instance from a string or object.
+     */
+    static createFrom($$source: any = {}): TrendListingSeries {
+        const $$createField4_0 = $$createType138;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("points" in $$parsedSource) {
+            $$parsedSource["points"] = $$createField4_0($$parsedSource["points"]);
+        }
+        return new TrendListingSeries($$parsedSource as Partial<TrendListingSeries>);
+    }
+}
+
+/**
+ * TrendListingView mirrors ListingTrendViewSchema.
+ */
+export class TrendListingView {
+    "status": string;
+    "listing": TrendListingRef;
+    "series": TrendListingSeries[];
+    "coverage": TrendListingCoverage;
+    "warnings": string[];
+
+    /** Creates a new TrendListingView instance. */
+    constructor($$source: Partial<TrendListingView> = {}) {
+        if (!("status" in $$source)) {
+            this["status"] = "";
+        }
+        if (!("listing" in $$source)) {
+            this["listing"] = (new TrendListingRef());
+        }
+        if (!("series" in $$source)) {
+            this["series"] = [];
+        }
+        if (!("coverage" in $$source)) {
+            this["coverage"] = (new TrendListingCoverage());
+        }
+        if (!("warnings" in $$source)) {
+            this["warnings"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new TrendListingView instance from a string or object.
+     */
+    static createFrom($$source: any = {}): TrendListingView {
+        const $$createField1_0 = $$createType139;
+        const $$createField2_0 = $$createType141;
+        const $$createField3_0 = $$createType142;
+        const $$createField4_0 = $$createType8;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("listing" in $$parsedSource) {
+            $$parsedSource["listing"] = $$createField1_0($$parsedSource["listing"]);
+        }
+        if ("series" in $$parsedSource) {
+            $$parsedSource["series"] = $$createField2_0($$parsedSource["series"]);
+        }
+        if ("coverage" in $$parsedSource) {
+            $$parsedSource["coverage"] = $$createField3_0($$parsedSource["coverage"]);
+        }
+        if ("warnings" in $$parsedSource) {
+            $$parsedSource["warnings"] = $$createField4_0($$parsedSource["warnings"]);
+        }
+        return new TrendListingView($$parsedSource as Partial<TrendListingView>);
+    }
+}
+
+/**
+ * TrendListingViewInput mirrors TrendListingViewInputSchema.
+ */
+export class TrendListingViewInput {
+    "listingId"?: string;
+    "productId"?: string;
+    "from"?: string;
+    "to"?: string;
+
+    /** Creates a new TrendListingViewInput instance. */
+    constructor($$source: Partial<TrendListingViewInput> = {}) {
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new TrendListingViewInput instance from a string or object.
+     */
+    static createFrom($$source: any = {}): TrendListingViewInput {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new TrendListingViewInput($$parsedSource as Partial<TrendListingViewInput>);
+    }
+}
+
+/**
+ * TrendListingViewResult mirrors TrendListingViewResultSchema.
+ */
+export class TrendListingViewResult {
+    "status": string;
+    "listings": TrendListingView[];
+    "warnings": string[];
+
+    /** Creates a new TrendListingViewResult instance. */
+    constructor($$source: Partial<TrendListingViewResult> = {}) {
+        if (!("status" in $$source)) {
+            this["status"] = "";
+        }
+        if (!("listings" in $$source)) {
+            this["listings"] = [];
+        }
+        if (!("warnings" in $$source)) {
+            this["warnings"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new TrendListingViewResult instance from a string or object.
+     */
+    static createFrom($$source: any = {}): TrendListingViewResult {
+        const $$createField1_0 = $$createType144;
+        const $$createField2_0 = $$createType8;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("listings" in $$parsedSource) {
+            $$parsedSource["listings"] = $$createField1_0($$parsedSource["listings"]);
+        }
+        if ("warnings" in $$parsedSource) {
+            $$parsedSource["warnings"] = $$createField2_0($$parsedSource["warnings"]);
+        }
+        return new TrendListingViewResult($$parsedSource as Partial<TrendListingViewResult>);
+    }
+}
+
+/**
+ * TrendMarketCoverage mirrors TrendMarketViewSchema.coverage.
+ */
+export class TrendMarketCoverage {
+    "keywordCount": number;
+    "seriesCount": number;
+    "pointCount": number;
+    "earliestAt"?: string | null;
+    "latestAt"?: string | null;
+
+    /** Creates a new TrendMarketCoverage instance. */
+    constructor($$source: Partial<TrendMarketCoverage> = {}) {
+        if (!("keywordCount" in $$source)) {
+            this["keywordCount"] = 0;
+        }
+        if (!("seriesCount" in $$source)) {
+            this["seriesCount"] = 0;
+        }
+        if (!("pointCount" in $$source)) {
+            this["pointCount"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new TrendMarketCoverage instance from a string or object.
+     */
+    static createFrom($$source: any = {}): TrendMarketCoverage {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new TrendMarketCoverage($$parsedSource as Partial<TrendMarketCoverage>);
+    }
+}
+
+/**
+ * TrendMarketPoint is one point of a market-view keyword series.
+ */
+export class TrendMarketPoint {
+    "at": string;
+    "endAt"?: string | null;
+    "value": number;
+    "evidenceId"?: string | null;
+
+    /** Creates a new TrendMarketPoint instance. */
+    constructor($$source: Partial<TrendMarketPoint> = {}) {
+        if (!("at" in $$source)) {
+            this["at"] = "";
+        }
+        if (!("value" in $$source)) {
+            this["value"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new TrendMarketPoint instance from a string or object.
+     */
+    static createFrom($$source: any = {}): TrendMarketPoint {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new TrendMarketPoint($$parsedSource as Partial<TrendMarketPoint>);
+    }
+}
+
+/**
+ * TrendMarketSeries is one keyword/source/unit series in the market view.
+ */
+export class TrendMarketSeries {
+    "keywordId": string;
+    "keyword": string;
+    "sourceId": string;
+    "sourceType"?: string | null;
+    "unit": string;
+    "points": TrendMarketPoint[];
+
+    /** Creates a new TrendMarketSeries instance. */
+    constructor($$source: Partial<TrendMarketSeries> = {}) {
+        if (!("keywordId" in $$source)) {
+            this["keywordId"] = "";
+        }
+        if (!("keyword" in $$source)) {
+            this["keyword"] = "";
+        }
+        if (!("sourceId" in $$source)) {
+            this["sourceId"] = "";
+        }
+        if (!("unit" in $$source)) {
+            this["unit"] = "";
+        }
+        if (!("points" in $$source)) {
+            this["points"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new TrendMarketSeries instance from a string or object.
+     */
+    static createFrom($$source: any = {}): TrendMarketSeries {
+        const $$createField5_0 = $$createType146;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("points" in $$parsedSource) {
+            $$parsedSource["points"] = $$createField5_0($$parsedSource["points"]);
+        }
+        return new TrendMarketSeries($$parsedSource as Partial<TrendMarketSeries>);
+    }
+}
+
+/**
+ * TrendMarketView mirrors TrendMarketViewSchema.
+ */
+export class TrendMarketView {
+    "status": string;
+    "marketId": string;
+    "series": TrendMarketSeries[];
+    "sources": TrendSourceSummary[];
+    "consensus": TrendConsensus[];
+    "coverage": TrendMarketCoverage;
+    "warnings": string[];
+
+    /** Creates a new TrendMarketView instance. */
+    constructor($$source: Partial<TrendMarketView> = {}) {
+        if (!("status" in $$source)) {
+            this["status"] = "";
+        }
+        if (!("marketId" in $$source)) {
+            this["marketId"] = "";
+        }
+        if (!("series" in $$source)) {
+            this["series"] = [];
+        }
+        if (!("sources" in $$source)) {
+            this["sources"] = [];
+        }
+        if (!("consensus" in $$source)) {
+            this["consensus"] = [];
+        }
+        if (!("coverage" in $$source)) {
+            this["coverage"] = (new TrendMarketCoverage());
+        }
+        if (!("warnings" in $$source)) {
+            this["warnings"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new TrendMarketView instance from a string or object.
+     */
+    static createFrom($$source: any = {}): TrendMarketView {
+        const $$createField2_0 = $$createType148;
+        const $$createField3_0 = $$createType150;
+        const $$createField4_0 = $$createType152;
+        const $$createField5_0 = $$createType153;
+        const $$createField6_0 = $$createType8;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("series" in $$parsedSource) {
+            $$parsedSource["series"] = $$createField2_0($$parsedSource["series"]);
+        }
+        if ("sources" in $$parsedSource) {
+            $$parsedSource["sources"] = $$createField3_0($$parsedSource["sources"]);
+        }
+        if ("consensus" in $$parsedSource) {
+            $$parsedSource["consensus"] = $$createField4_0($$parsedSource["consensus"]);
+        }
+        if ("coverage" in $$parsedSource) {
+            $$parsedSource["coverage"] = $$createField5_0($$parsedSource["coverage"]);
+        }
+        if ("warnings" in $$parsedSource) {
+            $$parsedSource["warnings"] = $$createField6_0($$parsedSource["warnings"]);
+        }
+        return new TrendMarketView($$parsedSource as Partial<TrendMarketView>);
+    }
+}
+
+/**
+ * TrendMarketViewInput mirrors TrendMarketViewInputSchema.
+ */
+export class TrendMarketViewInput {
+    "marketId": string;
+    "keywordIds"?: string[];
+    "from"?: string;
+    "to"?: string;
+    "limit"?: number;
+
+    /** Creates a new TrendMarketViewInput instance. */
+    constructor($$source: Partial<TrendMarketViewInput> = {}) {
+        if (!("marketId" in $$source)) {
+            this["marketId"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new TrendMarketViewInput instance from a string or object.
+     */
+    static createFrom($$source: any = {}): TrendMarketViewInput {
+        const $$createField1_0 = $$createType8;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("keywordIds" in $$parsedSource) {
+            $$parsedSource["keywordIds"] = $$createField1_0($$parsedSource["keywordIds"]);
+        }
+        return new TrendMarketViewInput($$parsedSource as Partial<TrendMarketViewInput>);
+    }
+}
+
+/**
+ * TrendObservation mirrors TrendObservationSchema.
+ */
+export class TrendObservation {
+    "id": string;
+    "keywordId": string;
+    "periodStart": string;
+    "periodEnd": string;
+    "value": number;
+    "sourceId": string;
+    "evidenceId"?: string | null;
+
+    /** Creates a new TrendObservation instance. */
+    constructor($$source: Partial<TrendObservation> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("keywordId" in $$source)) {
+            this["keywordId"] = "";
+        }
+        if (!("periodStart" in $$source)) {
+            this["periodStart"] = "";
+        }
+        if (!("periodEnd" in $$source)) {
+            this["periodEnd"] = "";
+        }
+        if (!("value" in $$source)) {
+            this["value"] = 0;
+        }
+        if (!("sourceId" in $$source)) {
+            this["sourceId"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new TrendObservation instance from a string or object.
+     */
+    static createFrom($$source: any = {}): TrendObservation {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new TrendObservation($$parsedSource as Partial<TrendObservation>);
+    }
+}
+
+/**
+ * TrendSourceCapabilities mirrors TrendSourceDescriptorSchema.capabilities.
+ */
+export class TrendSourceCapabilities {
+    "search": boolean;
+    "history": boolean;
+    "refresh": boolean;
+
+    /** Creates a new TrendSourceCapabilities instance. */
+    constructor($$source: Partial<TrendSourceCapabilities> = {}) {
+        if (!("search" in $$source)) {
+            this["search"] = false;
+        }
+        if (!("history" in $$source)) {
+            this["history"] = false;
+        }
+        if (!("refresh" in $$source)) {
+            this["refresh"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new TrendSourceCapabilities instance from a string or object.
+     */
+    static createFrom($$source: any = {}): TrendSourceCapabilities {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new TrendSourceCapabilities($$parsedSource as Partial<TrendSourceCapabilities>);
+    }
+}
+
+/**
+ * TrendSourceDescriptor mirrors TrendSourceDescriptorSchema.
+ */
+export class TrendSourceDescriptor {
+    "id": string;
+    "label": string;
+    "kind": string;
+    "subjectKinds": string[];
+    "capabilities": TrendSourceCapabilities;
+    "authRequired": boolean;
+    "units": string[];
+    "status": string;
+
+    /** Creates a new TrendSourceDescriptor instance. */
+    constructor($$source: Partial<TrendSourceDescriptor> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("label" in $$source)) {
+            this["label"] = "";
+        }
+        if (!("kind" in $$source)) {
+            this["kind"] = "";
+        }
+        if (!("subjectKinds" in $$source)) {
+            this["subjectKinds"] = [];
+        }
+        if (!("capabilities" in $$source)) {
+            this["capabilities"] = (new TrendSourceCapabilities());
+        }
+        if (!("authRequired" in $$source)) {
+            this["authRequired"] = false;
+        }
+        if (!("units" in $$source)) {
+            this["units"] = [];
+        }
+        if (!("status" in $$source)) {
+            this["status"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new TrendSourceDescriptor instance from a string or object.
+     */
+    static createFrom($$source: any = {}): TrendSourceDescriptor {
+        const $$createField3_0 = $$createType8;
+        const $$createField4_0 = $$createType154;
+        const $$createField6_0 = $$createType8;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("subjectKinds" in $$parsedSource) {
+            $$parsedSource["subjectKinds"] = $$createField3_0($$parsedSource["subjectKinds"]);
+        }
+        if ("capabilities" in $$parsedSource) {
+            $$parsedSource["capabilities"] = $$createField4_0($$parsedSource["capabilities"]);
+        }
+        if ("units" in $$parsedSource) {
+            $$parsedSource["units"] = $$createField6_0($$parsedSource["units"]);
+        }
+        return new TrendSourceDescriptor($$parsedSource as Partial<TrendSourceDescriptor>);
+    }
+}
+
+/**
+ * TrendSourceSummary mirrors TrendSourceSummarySchema.
+ */
+export class TrendSourceSummary {
+    "sourceId": string;
+    "sourceType"?: string | null;
+    "units": string[];
+    "keywordCount": number;
+    "pointCount": number;
+    "earliestAt"?: string | null;
+    "latestAt"?: string | null;
+
+    /** Creates a new TrendSourceSummary instance. */
+    constructor($$source: Partial<TrendSourceSummary> = {}) {
+        if (!("sourceId" in $$source)) {
+            this["sourceId"] = "";
+        }
+        if (!("units" in $$source)) {
+            this["units"] = [];
+        }
+        if (!("keywordCount" in $$source)) {
+            this["keywordCount"] = 0;
+        }
+        if (!("pointCount" in $$source)) {
+            this["pointCount"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new TrendSourceSummary instance from a string or object.
+     */
+    static createFrom($$source: any = {}): TrendSourceSummary {
+        const $$createField2_0 = $$createType8;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("units" in $$parsedSource) {
+            $$parsedSource["units"] = $$createField2_0($$parsedSource["units"]);
+        }
+        return new TrendSourceSummary($$parsedSource as Partial<TrendSourceSummary>);
+    }
+}
+
+/**
+ * TrendWriteCounts mirrors TrendWriteCountsSchema.
+ */
+export class TrendWriteCounts {
+    "inserted": number;
+    "updated": number;
+    "unchanged": number;
+    "skipped": number;
+
+    /** Creates a new TrendWriteCounts instance. */
+    constructor($$source: Partial<TrendWriteCounts> = {}) {
+        if (!("inserted" in $$source)) {
+            this["inserted"] = 0;
+        }
+        if (!("updated" in $$source)) {
+            this["updated"] = 0;
+        }
+        if (!("unchanged" in $$source)) {
+            this["unchanged"] = 0;
+        }
+        if (!("skipped" in $$source)) {
+            this["skipped"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new TrendWriteCounts instance from a string or object.
+     */
+    static createFrom($$source: any = {}): TrendWriteCounts {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new TrendWriteCounts($$parsedSource as Partial<TrendWriteCounts>);
+    }
+}
+
+/**
+ * TrendsKeyword is the contract keyword shape used by search/keyword-trend reads.
+ */
+export class TrendsKeyword {
+    "id": string;
+    "term": string;
+    "normalizedTerm": string;
+    "marketId"?: string | null;
+
+    /** Creates a new TrendsKeyword instance. */
+    constructor($$source: Partial<TrendsKeyword> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("term" in $$source)) {
+            this["term"] = "";
+        }
+        if (!("normalizedTerm" in $$source)) {
+            this["normalizedTerm"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new TrendsKeyword instance from a string or object.
+     */
+    static createFrom($$source: any = {}): TrendsKeyword {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new TrendsKeyword($$parsedSource as Partial<TrendsKeyword>);
+    }
+}
+
+/**
+ * TrendsKeywordObservation mirrors KeywordObservationSchema.
+ */
+export class TrendsKeywordObservation {
+    "id": string;
+    "keywordId": string;
+    "observedAt": string;
+    "searchVolume"?: number | null;
+    "trendIndex"?: number | null;
+    "sourceId": string;
+    "evidenceId"?: string | null;
+
+    /** Creates a new TrendsKeywordObservation instance. */
+    constructor($$source: Partial<TrendsKeywordObservation> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("keywordId" in $$source)) {
+            this["keywordId"] = "";
+        }
+        if (!("observedAt" in $$source)) {
+            this["observedAt"] = "";
+        }
+        if (!("sourceId" in $$source)) {
+            this["sourceId"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new TrendsKeywordObservation instance from a string or object.
+     */
+    static createFrom($$source: any = {}): TrendsKeywordObservation {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new TrendsKeywordObservation($$parsedSource as Partial<TrendsKeywordObservation>);
+    }
+}
+
+/**
+ * TrendsKeywordObservationsInput filters keyword observation listing.
+ */
+export class TrendsKeywordObservationsInput {
+    "keywordIds"?: string[];
+    "limit"?: number;
+
+    /** Creates a new TrendsKeywordObservationsInput instance. */
+    constructor($$source: Partial<TrendsKeywordObservationsInput> = {}) {
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new TrendsKeywordObservationsInput instance from a string or object.
+     */
+    static createFrom($$source: any = {}): TrendsKeywordObservationsInput {
+        const $$createField0_0 = $$createType8;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("keywordIds" in $$parsedSource) {
+            $$parsedSource["keywordIds"] = $$createField0_0($$parsedSource["keywordIds"]);
+        }
+        return new TrendsKeywordObservationsInput($$parsedSource as Partial<TrendsKeywordObservationsInput>);
+    }
+}
+
+/**
+ * TrendsKeywordSearchInput filters keyword search.
+ */
+export class TrendsKeywordSearchInput {
+    "query"?: string;
+    "marketId"?: string;
+    "limit"?: number;
+    "offset"?: number;
+
+    /** Creates a new TrendsKeywordSearchInput instance. */
+    constructor($$source: Partial<TrendsKeywordSearchInput> = {}) {
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new TrendsKeywordSearchInput instance from a string or object.
+     */
+    static createFrom($$source: any = {}): TrendsKeywordSearchInput {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new TrendsKeywordSearchInput($$parsedSource as Partial<TrendsKeywordSearchInput>);
+    }
+}
+
+/**
+ * TrendsKeywordSearchResult is a page of keywords plus total count.
+ */
+export class TrendsKeywordSearchResult {
+    "items": TrendsKeyword[];
+    "total": number;
+
+    /** Creates a new TrendsKeywordSearchResult instance. */
+    constructor($$source: Partial<TrendsKeywordSearchResult> = {}) {
+        if (!("items" in $$source)) {
+            this["items"] = [];
+        }
+        if (!("total" in $$source)) {
+            this["total"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new TrendsKeywordSearchResult instance from a string or object.
+     */
+    static createFrom($$source: any = {}): TrendsKeywordSearchResult {
+        const $$createField0_0 = $$createType156;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("items" in $$parsedSource) {
+            $$parsedSource["items"] = $$createField0_0($$parsedSource["items"]);
+        }
+        return new TrendsKeywordSearchResult($$parsedSource as Partial<TrendsKeywordSearchResult>);
+    }
+}
+
+/**
+ * TrendsKeywordTrendSource describes one source/unit series for one keyword.
+ */
+export class TrendsKeywordTrendSource {
+    "sourceId": string;
+    "sourceType"?: string | null;
+    "unit": string;
+    "pointCount": number;
+    "earliest": string;
+    "latest": string;
+
+    /** Creates a new TrendsKeywordTrendSource instance. */
+    constructor($$source: Partial<TrendsKeywordTrendSource> = {}) {
+        if (!("sourceId" in $$source)) {
+            this["sourceId"] = "";
+        }
+        if (!("unit" in $$source)) {
+            this["unit"] = "";
+        }
+        if (!("pointCount" in $$source)) {
+            this["pointCount"] = 0;
+        }
+        if (!("earliest" in $$source)) {
+            this["earliest"] = "";
+        }
+        if (!("latest" in $$source)) {
+            this["latest"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new TrendsKeywordTrendSource instance from a string or object.
+     */
+    static createFrom($$source: any = {}): TrendsKeywordTrendSource {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new TrendsKeywordTrendSource($$parsedSource as Partial<TrendsKeywordTrendSource>);
+    }
+}
+
+/**
+ * TrendsKeywordTrendsInput requests keyword observations, trend points and consensus.
+ */
+export class TrendsKeywordTrendsInput {
+    "keyword": string;
+    "marketId"?: string;
+    "from"?: string;
+    "to"?: string;
+
+    /** Creates a new TrendsKeywordTrendsInput instance. */
+    constructor($$source: Partial<TrendsKeywordTrendsInput> = {}) {
+        if (!("keyword" in $$source)) {
+            this["keyword"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new TrendsKeywordTrendsInput instance from a string or object.
+     */
+    static createFrom($$source: any = {}): TrendsKeywordTrendsInput {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new TrendsKeywordTrendsInput($$parsedSource as Partial<TrendsKeywordTrendsInput>);
+    }
+}
+
+/**
+ * TrendsKeywordTrendsResult is the keyword-trends read model.
+ */
+export class TrendsKeywordTrendsResult {
+    "keyword"?: TrendsKeyword | null;
+    "observations": TrendsKeywordObservation[];
+    "trendPoints": TrendsTrendObservation[];
+    "sources": TrendsKeywordTrendSource[];
+    "directions": TrendConsensusSignal[];
+    "consensus": TrendConsensus;
+
+    /** Creates a new TrendsKeywordTrendsResult instance. */
+    constructor($$source: Partial<TrendsKeywordTrendsResult> = {}) {
+        if (!("observations" in $$source)) {
+            this["observations"] = [];
+        }
+        if (!("trendPoints" in $$source)) {
+            this["trendPoints"] = [];
+        }
+        if (!("sources" in $$source)) {
+            this["sources"] = [];
+        }
+        if (!("directions" in $$source)) {
+            this["directions"] = [];
+        }
+        if (!("consensus" in $$source)) {
+            this["consensus"] = (new TrendConsensus());
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new TrendsKeywordTrendsResult instance from a string or object.
+     */
+    static createFrom($$source: any = {}): TrendsKeywordTrendsResult {
+        const $$createField0_0 = $$createType157;
+        const $$createField1_0 = $$createType159;
+        const $$createField2_0 = $$createType161;
+        const $$createField3_0 = $$createType163;
+        const $$createField4_0 = $$createType132;
+        const $$createField5_0 = $$createType151;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("keyword" in $$parsedSource) {
+            $$parsedSource["keyword"] = $$createField0_0($$parsedSource["keyword"]);
+        }
+        if ("observations" in $$parsedSource) {
+            $$parsedSource["observations"] = $$createField1_0($$parsedSource["observations"]);
+        }
+        if ("trendPoints" in $$parsedSource) {
+            $$parsedSource["trendPoints"] = $$createField2_0($$parsedSource["trendPoints"]);
+        }
+        if ("sources" in $$parsedSource) {
+            $$parsedSource["sources"] = $$createField3_0($$parsedSource["sources"]);
+        }
+        if ("directions" in $$parsedSource) {
+            $$parsedSource["directions"] = $$createField4_0($$parsedSource["directions"]);
+        }
+        if ("consensus" in $$parsedSource) {
+            $$parsedSource["consensus"] = $$createField5_0($$parsedSource["consensus"]);
+        }
+        return new TrendsKeywordTrendsResult($$parsedSource as Partial<TrendsKeywordTrendsResult>);
+    }
+}
+
+/**
+ * TrendsSeasonalityInput requests seasonality analysis for one keyword.
+ */
+export class TrendsSeasonalityInput {
+    "keyword": string;
+    "marketId"?: string;
+    "from"?: string;
+    "to"?: string;
+    "sourceId"?: string;
+
+    /** Creates a new TrendsSeasonalityInput instance. */
+    constructor($$source: Partial<TrendsSeasonalityInput> = {}) {
+        if (!("keyword" in $$source)) {
+            this["keyword"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new TrendsSeasonalityInput instance from a string or object.
+     */
+    static createFrom($$source: any = {}): TrendsSeasonalityInput {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new TrendsSeasonalityInput($$parsedSource as Partial<TrendsSeasonalityInput>);
+    }
+}
+
+/**
+ * TrendsSeasonalityMonth mirrors MonthSeasonality.
+ */
+export class TrendsSeasonalityMonth {
+    "month": number;
+    "average": number;
+    "index": number;
+    "sampleCount": number;
+
+    /** Creates a new TrendsSeasonalityMonth instance. */
+    constructor($$source: Partial<TrendsSeasonalityMonth> = {}) {
+        if (!("month" in $$source)) {
+            this["month"] = 0;
+        }
+        if (!("average" in $$source)) {
+            this["average"] = 0;
+        }
+        if (!("index" in $$source)) {
+            this["index"] = 0;
+        }
+        if (!("sampleCount" in $$source)) {
+            this["sampleCount"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new TrendsSeasonalityMonth instance from a string or object.
+     */
+    static createFrom($$source: any = {}): TrendsSeasonalityMonth {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new TrendsSeasonalityMonth($$parsedSource as Partial<TrendsSeasonalityMonth>);
+    }
+}
+
+/**
+ * TrendsSeasonalityResult mirrors SeasonalityReport.
+ */
+export class TrendsSeasonalityResult {
+    "status": string;
+    "result"?: TrendsSeasonalitySummary | null;
+    "warnings": string[];
+    "evidenceIds": string[];
+
+    /** Creates a new TrendsSeasonalityResult instance. */
+    constructor($$source: Partial<TrendsSeasonalityResult> = {}) {
+        if (!("status" in $$source)) {
+            this["status"] = "";
+        }
+        if (!("warnings" in $$source)) {
+            this["warnings"] = [];
+        }
+        if (!("evidenceIds" in $$source)) {
+            this["evidenceIds"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new TrendsSeasonalityResult instance from a string or object.
+     */
+    static createFrom($$source: any = {}): TrendsSeasonalityResult {
+        const $$createField1_0 = $$createType165;
+        const $$createField2_0 = $$createType8;
+        const $$createField3_0 = $$createType8;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("result" in $$parsedSource) {
+            $$parsedSource["result"] = $$createField1_0($$parsedSource["result"]);
+        }
+        if ("warnings" in $$parsedSource) {
+            $$parsedSource["warnings"] = $$createField2_0($$parsedSource["warnings"]);
+        }
+        if ("evidenceIds" in $$parsedSource) {
+            $$parsedSource["evidenceIds"] = $$createField3_0($$parsedSource["evidenceIds"]);
+        }
+        return new TrendsSeasonalityResult($$parsedSource as Partial<TrendsSeasonalityResult>);
+    }
+}
+
+/**
+ * TrendsSeasonalitySummary mirrors SeasonalityResult.
+ */
+export class TrendsSeasonalitySummary {
+    "monthlyIndex": TrendsSeasonalityMonth[];
+    "peakMonth": number;
+    "troughMonth": number;
+    "amplitude"?: number | null;
+    "sampleSize": number;
+    "monthsObserved": number;
+    "methodology": string;
+    "confidence": number;
+    "evidenceIds": string[];
+
+    /** Creates a new TrendsSeasonalitySummary instance. */
+    constructor($$source: Partial<TrendsSeasonalitySummary> = {}) {
+        if (!("monthlyIndex" in $$source)) {
+            this["monthlyIndex"] = [];
+        }
+        if (!("peakMonth" in $$source)) {
+            this["peakMonth"] = 0;
+        }
+        if (!("troughMonth" in $$source)) {
+            this["troughMonth"] = 0;
+        }
+        if (!("sampleSize" in $$source)) {
+            this["sampleSize"] = 0;
+        }
+        if (!("monthsObserved" in $$source)) {
+            this["monthsObserved"] = 0;
+        }
+        if (!("methodology" in $$source)) {
+            this["methodology"] = "";
+        }
+        if (!("confidence" in $$source)) {
+            this["confidence"] = 0;
+        }
+        if (!("evidenceIds" in $$source)) {
+            this["evidenceIds"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new TrendsSeasonalitySummary instance from a string or object.
+     */
+    static createFrom($$source: any = {}): TrendsSeasonalitySummary {
+        const $$createField0_0 = $$createType167;
+        const $$createField8_0 = $$createType8;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("monthlyIndex" in $$parsedSource) {
+            $$parsedSource["monthlyIndex"] = $$createField0_0($$parsedSource["monthlyIndex"]);
+        }
+        if ("evidenceIds" in $$parsedSource) {
+            $$parsedSource["evidenceIds"] = $$createField8_0($$parsedSource["evidenceIds"]);
+        }
+        return new TrendsSeasonalitySummary($$parsedSource as Partial<TrendsSeasonalitySummary>);
+    }
+}
+
+/**
+ * TrendsTrendObservation mirrors TrendObservationSchema.
+ */
+export class TrendsTrendObservation {
+    "id": string;
+    "keywordId": string;
+    "periodStart": string;
+    "periodEnd": string;
+    "value": number;
+    "sourceId": string;
+    "evidenceId"?: string | null;
+
+    /** Creates a new TrendsTrendObservation instance. */
+    constructor($$source: Partial<TrendsTrendObservation> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("keywordId" in $$source)) {
+            this["keywordId"] = "";
+        }
+        if (!("periodStart" in $$source)) {
+            this["periodStart"] = "";
+        }
+        if (!("periodEnd" in $$source)) {
+            this["periodEnd"] = "";
+        }
+        if (!("value" in $$source)) {
+            this["value"] = 0;
+        }
+        if (!("sourceId" in $$source)) {
+            this["sourceId"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new TrendsTrendObservation instance from a string or object.
+     */
+    static createFrom($$source: any = {}): TrendsTrendObservation {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new TrendsTrendObservation($$parsedSource as Partial<TrendsTrendObservation>);
+    }
+}
+
+/**
+ * TrendsTrendObservationsInput filters trend observation listing.
+ */
+export class TrendsTrendObservationsInput {
+    "keywordIds"?: string[];
+    "limit"?: number;
+
+    /** Creates a new TrendsTrendObservationsInput instance. */
+    constructor($$source: Partial<TrendsTrendObservationsInput> = {}) {
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new TrendsTrendObservationsInput instance from a string or object.
+     */
+    static createFrom($$source: any = {}): TrendsTrendObservationsInput {
+        const $$createField0_0 = $$createType8;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("keywordIds" in $$parsedSource) {
+            $$parsedSource["keywordIds"] = $$createField0_0($$parsedSource["keywordIds"]);
+        }
+        return new TrendsTrendObservationsInput($$parsedSource as Partial<TrendsTrendObservationsInput>);
+    }
+}
+
+/**
+ * WindowSettings mirrors WindowSettingsSchema.
+ */
+export class WindowSettings {
+    "closeToTray": boolean;
+
+    /** Creates a new WindowSettings instance. */
+    constructor($$source: Partial<WindowSettings> = {}) {
+        if (!("closeToTray" in $$source)) {
+            this["closeToTray"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new WindowSettings instance from a string or object.
+     */
+    static createFrom($$source: any = {}): WindowSettings {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new WindowSettings($$parsedSource as Partial<WindowSettings>);
+    }
+}
+
+/**
+ * WindowSettingsUpdateInput mirrors WindowSettingsUpdateSchema.
+ */
+export class WindowSettingsUpdateInput {
+    "closeToTray": boolean;
+
+    /** Creates a new WindowSettingsUpdateInput instance. */
+    constructor($$source: Partial<WindowSettingsUpdateInput> = {}) {
+        if (!("closeToTray" in $$source)) {
+            this["closeToTray"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new WindowSettingsUpdateInput instance from a string or object.
+     */
+    static createFrom($$source: any = {}): WindowSettingsUpdateInput {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new WindowSettingsUpdateInput($$parsedSource as Partial<WindowSettingsUpdateInput>);
+    }
+}
+
 // Private type creation functions
-const $$createType0 = channel$0.PairingRequest.createFrom;
+const $$createType0 = PriceRange.createFrom;
 const $$createType1 = $Create.Nullable($$createType0);
-const $$createType2 = $Create.Array($Create.Any);
-const $$createType3 = ListingSellerSummary.createFrom;
-const $$createType4 = $Create.Nullable($$createType3);
-const $$createType5 = $Create.Map($Create.Any, $Create.Any);
-const $$createType6 = ProductRecord.createFrom;
-const $$createType7 = PlatformListing.createFrom;
-const $$createType8 = $Create.Array($$createType7);
-const $$createType9 = ProductKeywordLink.createFrom;
+const $$createType2 = MarketWarning.createFrom;
+const $$createType3 = $Create.Array($$createType2);
+const $$createType4 = AnalysisScope.createFrom;
+const $$createType5 = $Create.Nullable($$createType4);
+const $$createType6 = MetricDefinition.createFrom;
+const $$createType7 = $Create.Map($Create.Any, $$createType6);
+const $$createType8 = $Create.Array($Create.Any);
+const $$createType9 = CustomerAnalysisSegment.createFrom;
 const $$createType10 = $Create.Array($$createType9);
-const $$createType11 = ProductCompetitorLink.createFrom;
+const $$createType11 = CountryDistributionEntry.createFrom;
 const $$createType12 = $Create.Array($$createType11);
-const $$createType13 = ProductOpportunityLink.createFrom;
-const $$createType14 = $Create.Array($$createType13);
-const $$createType15 = ProductMatch.createFrom;
-const $$createType16 = $Create.Array($$createType15);
-const $$createType17 = ProductSummary.createFrom;
-const $$createType18 = $Create.Array($$createType17);
-const $$createType19 = ProductMatchGroup.createFrom;
-const $$createType20 = $Create.Array($$createType19);
-const $$createType21 = ProductPriceRange.createFrom;
-const $$createType22 = $Create.Array($$createType21);
-const $$createType23 = ProductKeywordRef.createFrom;
-const $$createType24 = $Create.Array($$createType23);
-const $$createType25 = ProductKeywordAddInput.createFrom;
-const $$createType26 = $Create.Array($$createType25);
-const $$createType27 = profit$0.ProfitCalculationInput.createFrom;
-const $$createType28 = $Create.Array($Create.Any);
-const $$createType29 = profit$0.PlatformFeeRule.createFrom;
-const $$createType30 = $Create.Array($$createType29);
+const $$createType13 = DashboardCounts.createFrom;
+const $$createType14 = repositories$0.DashboardResearchTask.createFrom;
+const $$createType15 = $Create.Array($$createType14);
+const $$createType16 = Opportunity.createFrom;
+const $$createType17 = $Create.Array($$createType16);
+const $$createType18 = DashboardNamedItem.createFrom;
+const $$createType19 = $Create.Array($$createType18);
+const $$createType20 = DashboardCollectionStatus.createFrom;
+const $$createType21 = $Create.Nullable($$createType20);
+const $$createType22 = $Create.Map($Create.Any, $Create.Any);
+const $$createType23 = channel$0.PairingRequest.createFrom;
+const $$createType24 = $Create.Nullable($$createType23);
+const $$createType25 = Keyword.createFrom;
+const $$createType26 = KeywordSerpSnapshot.createFrom;
+const $$createType27 = $Create.Array($$createType26);
+const $$createType28 = KeywordProductRank.createFrom;
+const $$createType29 = $Create.Array($$createType28);
+const $$createType30 = KeywordObservation.createFrom;
+const $$createType31 = $Create.Array($$createType30);
+const $$createType32 = TrendObservation.createFrom;
+const $$createType33 = $Create.Array($$createType32);
+const $$createType34 = KeywordMetricEstimate.createFrom;
+const $$createType35 = $Create.Array($$createType34);
+const $$createType36 = KeywordSummary.createFrom;
+const $$createType37 = $Create.Array($$createType36);
+const $$createType38 = KeywordMetricImportSource.createFrom;
+const $$createType39 = KeywordSerpResult.createFrom;
+const $$createType40 = $Create.Array($$createType39);
+const $$createType41 = Market.createFrom;
+const $$createType42 = OpportunityScore.createFrom;
+const $$createType43 = $Create.Nullable($$createType42);
+const $$createType44 = OpportunityEvidence.createFrom;
+const $$createType45 = $Create.Array($$createType44);
+const $$createType46 = OpportunityDimensionAssessment.createFrom;
+const $$createType47 = $Create.Array($$createType46);
+const $$createType48 = $Create.Map($Create.Any, $Create.Any);
+const $$createType49 = $Create.Map($Create.Any, $Create.Any);
+const $$createType50 = ListingSellerSummary.createFrom;
+const $$createType51 = $Create.Nullable($$createType50);
+const $$createType52 = ProductRecord.createFrom;
+const $$createType53 = PlatformListing.createFrom;
+const $$createType54 = $Create.Array($$createType53);
+const $$createType55 = ProductKeywordLink.createFrom;
+const $$createType56 = $Create.Array($$createType55);
+const $$createType57 = ProductCompetitorLink.createFrom;
+const $$createType58 = $Create.Array($$createType57);
+const $$createType59 = ProductOpportunityLink.createFrom;
+const $$createType60 = $Create.Array($$createType59);
+const $$createType61 = ProductMatch.createFrom;
+const $$createType62 = $Create.Array($$createType61);
+const $$createType63 = ProductSummary.createFrom;
+const $$createType64 = $Create.Nullable($$createType34);
+const $$createType65 = ProductKeywordInsight.createFrom;
+const $$createType66 = $Create.Array($$createType65);
+const $$createType67 = ProductObservedKeyword.createFrom;
+const $$createType68 = $Create.Array($$createType67);
+const $$createType69 = $Create.Array($$createType63);
+const $$createType70 = ProductMatchGroup.createFrom;
+const $$createType71 = $Create.Array($$createType70);
+const $$createType72 = ProductPriceRange.createFrom;
+const $$createType73 = $Create.Array($$createType72);
+const $$createType74 = ProductKeywordRef.createFrom;
+const $$createType75 = $Create.Array($$createType74);
+const $$createType76 = ProductKeywordAddInput.createFrom;
+const $$createType77 = $Create.Array($$createType76);
+const $$createType78 = profit$0.ProfitCalculationInput.createFrom;
+const $$createType79 = $Create.Array($Create.Any);
+const $$createType80 = profit$0.PlatformFeeRule.createFrom;
+const $$createType81 = $Create.Array($$createType80);
+const $$createType82 = ResearchTaskInput.createFrom;
+const $$createType83 = ResearchTaskStep.createFrom;
+const $$createType84 = $Create.Array($$createType83);
+const $$createType85 = CollectionTaskEvent.createFrom;
+const $$createType86 = $Create.Array($$createType85);
+const $$createType87 = ResearchTimeRange.createFrom;
+const $$createType88 = $Create.Nullable($$createType87);
+const $$createType89 = SocialCaptureSubject.createFrom;
+const $$createType90 = $Create.Nullable($$createType89);
+const $$createType91 = SocialCaptureRunError.createFrom;
+const $$createType92 = $Create.Array($$createType91);
+const $$createType93 = SocialCaptureRunSummary.createFrom;
+const $$createType94 = SocialPostSummary.createFrom;
+const $$createType95 = $Create.Array($$createType94);
+const $$createType96 = SocialCommentSummary.createFrom;
+const $$createType97 = $Create.Array($$createType96);
+const $$createType98 = SocialAuthor.createFrom;
+const $$createType99 = $Create.Array($$createType98);
+const $$createType100 = $Create.Array($$createType93);
+const $$createType101 = SocialSignal.createFrom;
+const $$createType102 = $Create.Array($$createType101);
+const $$createType103 = SocialTrendPoint.createFrom;
+const $$createType104 = $Create.Array($$createType103);
+const $$createType105 = SocialSignalWindow.createFrom;
+const $$createType106 = SocialCaptureTarget.createFrom;
+const $$createType107 = SocialCaptureWindow.createFrom;
+const $$createType108 = $Create.Nullable($$createType107);
+const $$createType109 = SocialSessionCaptureCaps.createFrom;
+const $$createType110 = $Create.Nullable($$createType109);
+const $$createType111 = SocialTrendProvenance.createFrom;
+const $$createType112 = $Create.Nullable($$createType111);
+const $$createType113 = TrackingPrimaryListing.createFrom;
+const $$createType114 = $Create.Nullable($$createType113);
+const $$createType115 = TrackingState.createFrom;
+const $$createType116 = TrackingObservation.createFrom;
+const $$createType117 = $Create.Nullable($$createType116);
+const $$createType118 = TrackingDelta.createFrom;
+const $$createType119 = $Create.Nullable($$createType118);
+const $$createType120 = TrackingNextAction.createFrom;
+const $$createType121 = $Create.Array($$createType120);
+const $$createType122 = TrackingPriceDelta.createFrom;
+const $$createType123 = $Create.Nullable($$createType122);
+const $$createType124 = TrackingRatingDelta.createFrom;
+const $$createType125 = $Create.Nullable($$createType124);
+const $$createType126 = TrackingReviewDelta.createFrom;
+const $$createType127 = $Create.Nullable($$createType126);
+const $$createType128 = TrackedProduct.createFrom;
+const $$createType129 = $Create.Array($$createType128);
+const $$createType130 = TrackingCounts.createFrom;
+const $$createType131 = TrendConsensusSignal.createFrom;
+const $$createType132 = $Create.Array($$createType131);
+const $$createType133 = TrendImportSource.createFrom;
+const $$createType134 = TrendWriteCounts.createFrom;
+const $$createType135 = TrendImportError.createFrom;
+const $$createType136 = $Create.Array($$createType135);
+const $$createType137 = TrendListingPoint.createFrom;
+const $$createType138 = $Create.Array($$createType137);
+const $$createType139 = TrendListingRef.createFrom;
+const $$createType140 = TrendListingSeries.createFrom;
+const $$createType141 = $Create.Array($$createType140);
+const $$createType142 = TrendListingCoverage.createFrom;
+const $$createType143 = TrendListingView.createFrom;
+const $$createType144 = $Create.Array($$createType143);
+const $$createType145 = TrendMarketPoint.createFrom;
+const $$createType146 = $Create.Array($$createType145);
+const $$createType147 = TrendMarketSeries.createFrom;
+const $$createType148 = $Create.Array($$createType147);
+const $$createType149 = TrendSourceSummary.createFrom;
+const $$createType150 = $Create.Array($$createType149);
+const $$createType151 = TrendConsensus.createFrom;
+const $$createType152 = $Create.Array($$createType151);
+const $$createType153 = TrendMarketCoverage.createFrom;
+const $$createType154 = TrendSourceCapabilities.createFrom;
+const $$createType155 = TrendsKeyword.createFrom;
+const $$createType156 = $Create.Array($$createType155);
+const $$createType157 = $Create.Nullable($$createType155);
+const $$createType158 = TrendsKeywordObservation.createFrom;
+const $$createType159 = $Create.Array($$createType158);
+const $$createType160 = TrendsTrendObservation.createFrom;
+const $$createType161 = $Create.Array($$createType160);
+const $$createType162 = TrendsKeywordTrendSource.createFrom;
+const $$createType163 = $Create.Array($$createType162);
+const $$createType164 = TrendsSeasonalitySummary.createFrom;
+const $$createType165 = $Create.Nullable($$createType164);
+const $$createType166 = TrendsSeasonalityMonth.createFrom;
+const $$createType167 = $Create.Array($$createType166);

@@ -92,6 +92,18 @@ func run() error {
 	profitService := services.NewProfitService(desktopApp.DB())
 	reportsService := services.NewReportsService(desktopApp.DB(), appPaths.Reports)
 	sourcingService := services.NewSourcingService(desktopApp.DB())
+	researchService := services.NewResearchService(desktopApp.DB(), desktopApp.TaskEngine())
+	settingsService := services.NewSettingsServiceWithOptions(services.SettingsServiceOptions{
+		DB:          desktopApp.DB(),
+		UserDataDir: appPaths.UserData,
+	})
+	dataSourcesService := services.NewDataSourcesService(desktopApp.DB())
+	dashboardService := services.NewDashboardService(desktopApp.DB())
+	marketService := services.NewMarketService(desktopApp.DB())
+	opportunitiesService := services.NewOpportunitiesService(desktopApp.DB())
+	keywordsService := services.NewKeywordsService(desktopApp.DB())
+	socialService := services.NewSocialService(desktopApp.DB())
+	trendsService := services.NewTrendsService(desktopApp.DB())
 	trackingService := services.NewTrackingServiceWithOptions(services.TrackingServiceOptions{
 		DB:       desktopApp.DB(),
 		Enqueuer: desktopApp.TaskEngine(),
@@ -113,6 +125,15 @@ func run() error {
 			application.NewService(reportsService),
 			application.NewService(sourcingService),
 			application.NewService(trackingService),
+			application.NewService(researchService),
+			application.NewService(settingsService),
+			application.NewService(dataSourcesService),
+			application.NewService(dashboardService),
+			application.NewService(marketService),
+			application.NewService(opportunitiesService),
+			application.NewService(keywordsService),
+			application.NewService(socialService),
+			application.NewService(trendsService),
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
