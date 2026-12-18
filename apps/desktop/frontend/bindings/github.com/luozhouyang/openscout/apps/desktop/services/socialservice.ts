@@ -23,6 +23,14 @@ export function CancelCapture(input: $models.SocialCancelCaptureInput): $Cancell
 }
 
 /**
+ * DeleteCaptures permanently deletes capture run records after cancelling any
+ * active run. Captured posts, comments and metrics are preserved.
+ */
+export function DeleteCaptures(input: $models.SocialDeleteCapturesInput): $CancellablePromise<$models.SocialDeleteCapturesOutput> {
+    return $Call.ByID(3510863975, input);
+}
+
+/**
  * GetCapture returns one capture run with bounded posts and comments.
  */
 export function GetCapture(input: $models.SocialGetCaptureInput): $CancellablePromise<$models.SocialGetCaptureOutput> {

@@ -627,6 +627,15 @@ export interface ListProductMatchesInput {
 }
 
 /**
+ * ListingPlatformOption is a real platform filter option derived from persisted listings.
+ */
+export interface ListingPlatformOption {
+    "id": string;
+    "displayName": string;
+    "count": number;
+}
+
+/**
  * ListingSellerSummary mirrors ListingSellerSummarySchema.
  */
 export interface ListingSellerSummary {
@@ -643,6 +652,20 @@ export interface ListingStrategy {
     "descriptionPoints": string[] | null;
     "imageGuidance": string[] | null;
     "evidenceIds": string[] | null;
+}
+
+/**
+ * ListingsDeleteInput carries the persisted listing ids to remove.
+ */
+export interface ListingsDeleteInput {
+    "ids": string[] | null;
+}
+
+/**
+ * ListingsDeleteResult reports how many listings were removed.
+ */
+export interface ListingsDeleteResult {
+    "deleted": number;
 }
 
 /**
@@ -1582,6 +1605,20 @@ export interface ResearchDeleteOutput {
 }
 
 /**
+ * ResearchDeleteTasksInput carries the task ids to delete permanently.
+ */
+export interface ResearchDeleteTasksInput {
+    "ids": string[] | null;
+}
+
+/**
+ * ResearchDeleteTasksOutput reports how many tasks were permanently deleted.
+ */
+export interface ResearchDeleteTasksOutput {
+    "deleted": number;
+}
+
+/**
  * ResearchIDInput carries a single research task id.
  */
 export interface ResearchIDInput {
@@ -1957,6 +1994,20 @@ export interface SocialCommentSummary {
     "publishedAt"?: string | null;
     "collectedAt": string;
     "evidenceIds": string[] | null;
+}
+
+/**
+ * SocialDeleteCapturesInput carries the capture run ids to delete permanently.
+ */
+export interface SocialDeleteCapturesInput {
+    "ids": string[] | null;
+}
+
+/**
+ * SocialDeleteCapturesOutput reports how many capture runs were deleted.
+ */
+export interface SocialDeleteCapturesOutput {
+    "deleted": number;
 }
 
 /**

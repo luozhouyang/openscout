@@ -15,8 +15,22 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 import * as $models from "./models.js";
 
 /**
+ * Delete removes one or more persisted listings and their dependent rows.
+ */
+export function Delete(input: $models.ListingsDeleteInput): $CancellablePromise<$models.ListingsDeleteResult> {
+    return $Call.ByID(1447233134, input);
+}
+
+/**
  * List returns one page of persisted listings filtered by platform and title.
  */
 export function List(input: $models.ListingsListInput): $CancellablePromise<$models.ListingsListResult> {
     return $Call.ByID(794633365, input);
+}
+
+/**
+ * ListPlatforms returns platform filter options derived from persisted listings.
+ */
+export function ListPlatforms(): $CancellablePromise<$models.ListingPlatformOption[] | null> {
+    return $Call.ByID(983227939);
 }

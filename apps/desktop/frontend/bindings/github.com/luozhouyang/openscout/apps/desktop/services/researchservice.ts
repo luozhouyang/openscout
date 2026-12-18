@@ -45,10 +45,18 @@ export function CreateTask(input: $models.ResearchTaskInput): $CancellablePromis
 }
 
 /**
- * Delete deletes a research task and its stored steps/events/reports.
+ * Delete deletes a research task and its execution records.
  */
 export function Delete(input: $models.ResearchIDInput): $CancellablePromise<$models.ResearchDeleteOutput> {
     return $Call.ByID(1000903646, input);
+}
+
+/**
+ * DeleteTasks permanently deletes one or more tasks with their execution
+ * records while preserving collected listings and observations.
+ */
+export function DeleteTasks(input: $models.ResearchDeleteTasksInput): $CancellablePromise<$models.ResearchDeleteTasksOutput> {
+    return $Call.ByID(1568512368, input);
 }
 
 /**
