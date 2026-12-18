@@ -1,8 +1,11 @@
 package app
 
 import (
+	"encoding/json"
+
 	"github.com/luozhouyang/openscout/apps/desktop/internal/channel"
 	"github.com/luozhouyang/openscout/apps/desktop/internal/system"
+	"github.com/luozhouyang/openscout/apps/desktop/internal/taskengine"
 )
 
 // Event names match the existing UI event channel names.
@@ -169,8 +172,76 @@ func normalizeWailsEventPayload(name string, payload any) any {
 				return extensionStatusFromChannel(*v)
 			}
 		}
+	case EventResearchTaskUpdated:
+		switch v := payload.(type) {
+		case taskengine.TaskRecord:
+			return researchTaskUpdatedFromEngine(v)
+		case *taskengine.TaskRecord:
+			if v != nil {
+				return researchTaskUpdatedFromEngine(*v)
+			}
+		}
+	case EventResearchTaskProgress:
+		switch v := payload.(type) {
+		case taskengine.ResearchTaskProgressEvent:
+			return ResearchTaskProgress{
+				TaskID:   v.TaskID,
+				Status:   v.Status,
+				Progress: v.Progress,
+				Message:  v.Message,
+			}
+		case *taskengine.ResearchTaskProgressEvent:
+			if v != nil {
+				return ResearchTaskProgress{
+					TaskID:   v.TaskID,
+					Status:   v.Status,
+					Progress: v.Progress,
+					Message:  v.Message,
+				}
+			}
+		}
 	}
 	return payload
+}
+
+func researchTaskUpdatedFromEngine(task taskengine.TaskRecord) ResearchTaskUpdated {
+	out := ResearchTaskUpdated{
+		ID:           task.ID,
+		Name:         task.Name,
+		Status:       task.Status,
+		Progress:     task.Progress,
+		AttemptCount: task.AttemptCount,
+		CreatedAt:    task.CreatedAt,
+	}
+	if task.StartedAt != nil {
+		out.StartedAt = *task.StartedAt
+	}
+	if task.CompletedAt != nil {
+		out.CompletedAt = *task.CompletedAt
+	}
+	if task.LastStage != nil {
+		out.LastStage = *task.LastStage
+	}
+	if task.LastProgressMessage != nil {
+		out.LastProgressMessage = *task.LastProgressMessage
+	}
+	if task.LastActivityAt != nil {
+		out.LastActivityAt = *task.LastActivityAt
+	}
+	if task.NextAttemptAt != nil {
+		out.NextAttemptAt = *task.NextAttemptAt
+	}
+	if len(task.Payload) > 0 {
+		var decoded struct {
+			Input     map[string]any `json:"input"`
+			Platforms []string       `json:"platforms"`
+		}
+		if json.Unmarshal(task.Payload, &decoded) == nil {
+			out.Input = decoded.Input
+			out.Platforms = decoded.Platforms
+		}
+	}
+	return out
 }
 
 func pairingRequestFromChannel(req channel.PairingRequest) ExtensionPairingRequest {

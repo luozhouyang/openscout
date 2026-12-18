@@ -22,8 +22,34 @@ var ErrTaskNotFound = errors.New("task not found")
 // ErrTaskCancelled is returned to River when a task was cancelled by the user.
 var ErrTaskCancelled = errors.New("task cancelled")
 
+// ErrHandlerNotConfigured is returned when a worker runs without a domain
+// handler; a task must never be reported as completed when nothing ran.
+var ErrHandlerNotConfigured = errors.New("taskengine: handler is not configured")
+
+type permanentTaskError struct {
+	err error
+}
+
+func (e *permanentTaskError) Error() string { return e.err.Error() }
+func (e *permanentTaskError) Unwrap() error { return e.err }
+
+// Permanent marks a handler failure as non-retryable so the task is failed
+// immediately and its River job is cancelled instead of being retried.
+func Permanent(err error) error {
+	if err == nil {
+		return nil
+	}
+	return &permanentTaskError{err: err}
+}
+
+func isPermanent(err error) bool {
+	var permanent *permanentTaskError
+	return errors.As(err, &permanent)
+}
+
 // HandlerFuncs lets domain services plug their execution logic into the
-// engine. Any nil function is treated as a no-op demo handler.
+// engine. Nil domain handlers return ErrHandlerNotConfigured instead of
+// silently succeeding; the demo worker remains a no-op.
 type HandlerFuncs struct {
 	Collection      func(ctx context.Context, args CollectionJobArgs) error
 	SocialCapture   func(ctx context.Context, args SocialCaptureJobArgs) error

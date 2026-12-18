@@ -10,6 +10,7 @@ import {
 import type { PlatformAdapter } from '@openscout/contracts';
 import type { ExtractionOutcome, ExtractionSuccess } from './extraction-runtime.ts';
 import type { PageDetection } from './page-detector.ts';
+import { isSameNavigationTarget } from './url-identity.ts';
 
 function operationFor(action: CollectAction): PlatformOperation | undefined {
   switch (action) {
@@ -26,20 +27,92 @@ function operationFor(action: CollectAction): PlatformOperation | undefined {
   }
 }
 
-function inputFor(action: CollectAction, url: string): Record<string, unknown> {
-  const parsed = new URL(url);
-  switch (action) {
-    case 'search':
-      return { query: parsed.searchParams.get('k') ?? '' };
-    case 'listing_detail': {
-      const match = parsed.pathname.match(/\/(?:dp|gp\/product)\/([A-Za-z0-9]{10})/);
-      return { externalId: match?.[1] ?? '' };
+function searchQueryFromUrl(platform: string, url: URL): string {
+  switch (platform) {
+    case 'etsy':
+      return url.searchParams.get('q') ?? url.searchParams.get('search_query') ?? '';
+    case 'temu':
+      return url.searchParams.get('search_key') ?? url.searchParams.get('q') ?? '';
+    case 'amazon':
+      return url.searchParams.get('k') ?? url.searchParams.get('q') ?? '';
+    default:
+      return (
+        url.searchParams.get('q') ??
+        url.searchParams.get('k') ??
+        url.searchParams.get('search_query') ??
+        url.searchParams.get('search_key') ??
+        ''
+      );
+  }
+}
+
+function listingExternalIdFromUrl(platform: string, url: URL): string {
+  switch (platform) {
+    case 'etsy': {
+      const match = url.pathname.match(/\/listing\/([^/?#]+)/);
+      return match?.[1] ?? url.searchParams.get('listing_id') ?? '';
     }
+    case 'temu': {
+      const match = url.pathname.match(/\/goods\/([^/?#]+)/);
+      if (match?.[1] !== undefined) return match[1].replace(/\.html$/i, '');
+      const slug = url.pathname.match(/-g-(\d+)\.html/i);
+      return slug?.[1] ?? url.searchParams.get('goods_id') ?? '';
+    }
+    case 'amazon': {
+      const match = url.pathname.match(/\/(?:dp|gp\/product|gp\/aw\/d)\/([A-Za-z0-9]{10})/);
+      return match?.[1] ?? url.searchParams.get('asin') ?? '';
+    }
+    default: {
+      const match = url.pathname.match(/\/listing\/([^/?#]+)/);
+      return match?.[1] ?? '';
+    }
+  }
+}
+
+function inputFor(
+  action: CollectAction,
+  urlString: string,
+  platform: string,
+  query?: string,
+): Record<string, unknown> {
+  const url = new URL(urlString);
+  switch (action) {
+    case 'search': {
+      const trimmed = query?.trim() ?? '';
+      return {
+        query: trimmed.length > 0 ? trimmed : searchQueryFromUrl(platform, url),
+        cursor: urlString,
+      };
+    }
+    case 'listing_detail':
+      return { externalId: listingExternalIdFromUrl(platform, url), url: urlString };
     case 'seller_detail':
-      return { externalId: parsed.searchParams.get('seller') ?? '' };
+      switch (platform) {
+        case 'etsy': {
+          const match = url.pathname.match(/\/shop\/([^/?#]+)/);
+          return {
+            externalId: match?.[1] ?? url.searchParams.get('seller') ?? '',
+            url: urlString,
+          };
+        }
+        case 'temu':
+          return {
+            externalId: url.searchParams.get('mall_id') ?? url.searchParams.get('seller') ?? '',
+            url: urlString,
+          };
+        default:
+          return { externalId: url.searchParams.get('seller') ?? '', url: urlString };
+      }
     case 'reviews': {
-      const match = parsed.pathname.match(/\/product-reviews\/([A-Za-z0-9]{10})/);
-      return { listingExternalId: match?.[1] ?? '' };
+      if (platform === 'amazon') {
+        const match = url.pathname.match(
+          /\/(?:product-reviews|customer-reviews|gp\/customer-reviews)\/([A-Za-z0-9]{10})/,
+        );
+        if (match?.[1] !== undefined) {
+          return { listingExternalId: match[1], cursor: urlString };
+        }
+      }
+      return { listingExternalId: listingExternalIdFromUrl(platform, url), cursor: urlString };
     }
   }
 }
@@ -49,7 +122,9 @@ function hostFor(currentUrl: string, currentDocument: Document): PageHost {
     now: () => new Date(),
     delay: async () => {},
     load: async (url) => {
-      if (url === currentUrl) return { ok: true, url, document: currentDocument };
+      if (isSameNavigationTarget(url, currentUrl)) {
+        return { ok: true, url, document: currentDocument };
+      }
       try {
         const response = await fetch(url, { credentials: 'include' });
         if (!response.ok) {
@@ -98,6 +173,9 @@ export async function runAmazonPlatformCollect(input: {
     platform?: string;
     action?: CollectAction;
     url?: string;
+    query?: string;
+    marketId?: string;
+    expectedCurrency?: string;
     maxItems?: number;
     pageIndex?: number;
   };
@@ -151,7 +229,7 @@ export async function runAmazonPlatformCollect(input: {
     contractVersion: CONTRACT_VERSION,
     platform,
     operation,
-    input: inputFor(action, url),
+    input: inputFor(action, url, platform, request.query),
     options: {
       maxPages: 1,
       ...(request.maxItems === undefined ? {} : { limit: request.maxItems }),

@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/luozhouyang/openscout/apps/desktop/internal/channel"
+	"github.com/luozhouyang/openscout/apps/desktop/internal/collection"
 	"github.com/luozhouyang/openscout/apps/desktop/internal/database"
 	"github.com/luozhouyang/openscout/apps/desktop/internal/events"
 	"github.com/luozhouyang/openscout/apps/desktop/internal/paths"
@@ -111,8 +112,12 @@ func (a *App) initRuntime() error {
 	if !a.cfg.ChannelDisabled {
 		statePath := channel.DefaultStatePath(a.cfg.Paths.UserData)
 		state := channel.NewStateStore(statePath)
+		collector := collection.NewRunner(collection.Options{DB: db, Engine: engine})
 		router := channel.NewRouter(channel.RouterDeps{
 			DesktopFocus: channel.MessageHandlerFunc(a.handleDesktopFocus),
+			Collect:      channel.MessageHandlerFunc(collector.HandleCollectResult),
+			TaskEvents:   channel.MessageHandlerFunc(collector.HandleTaskEvent),
+			Events:       a,
 		})
 		server := channel.NewServer(channel.Options{
 			Host:    "127.0.0.1",
@@ -122,6 +127,8 @@ func (a *App) initRuntime() error {
 			Router:  router,
 			State:   state,
 		})
+		collector.SetTransport(server)
+		engine.SetHandlers(taskengine.HandlerFuncs{Collection: collector.RunCollection})
 		a.channel = server
 	}
 	a.scheduler = taskengine.NewSchedulerWithOptions(engine, taskengine.SchedulerOptions{

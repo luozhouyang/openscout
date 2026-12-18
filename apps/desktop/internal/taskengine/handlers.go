@@ -79,7 +79,8 @@ func (e *Engine) runTaskJob(ctx context.Context, job *rivertype.JobRow, taskID s
 		At:      now,
 	}
 	failureJSON, _ := json.Marshal(failure)
-	finalAttempt := job.MaxAttempts > 0 && job.Attempt >= job.MaxAttempts
+	permanent := isPermanent(runErr)
+	finalAttempt := permanent || (job.MaxAttempts > 0 && job.Attempt >= job.MaxAttempts)
 	if finalAttempt {
 		if _, err := e.db.ExecContext(ctx, `
 			UPDATE task_jobs
@@ -102,6 +103,9 @@ func (e *Engine) runTaskJob(ctx context.Context, job *rivertype.JobRow, taskID s
 	}
 	_ = e.EmitResearchTaskUpdated(ctx, taskID)
 
+	if permanent {
+		return river.JobCancel(runErr)
+	}
 	return runErr
 }
 
@@ -114,7 +118,7 @@ func (w *collectionWorker) Work(ctx context.Context, job *river.Job[CollectionJo
 	return w.engine.runTaskJob(ctx, job.JobRow, job.Args.TaskID, func(ctx context.Context) error {
 		h := w.engine.snapshotHandlers().Collection
 		if h == nil {
-			return nil
+			return ErrHandlerNotConfigured
 		}
 		return h(ctx, job.Args)
 	})
@@ -129,7 +133,7 @@ func (w *socialCaptureWorker) Work(ctx context.Context, job *river.Job[SocialCap
 	return w.engine.runTaskJob(ctx, job.JobRow, job.Args.TaskID, func(ctx context.Context) error {
 		h := w.engine.snapshotHandlers().SocialCapture
 		if h == nil {
-			return nil
+			return ErrHandlerNotConfigured
 		}
 		return h(ctx, job.Args)
 	})
@@ -144,7 +148,7 @@ func (w *trackingRefreshWorker) Work(ctx context.Context, job *river.Job[Trackin
 	return w.engine.runTaskJob(ctx, job.JobRow, job.Args.TaskID, func(ctx context.Context) error {
 		h := w.engine.snapshotHandlers().TrackingRefresh
 		if h == nil {
-			return nil
+			return ErrHandlerNotConfigured
 		}
 		return h(ctx, job.Args)
 	})
@@ -159,7 +163,7 @@ func (w *reviewAnalysisWorker) Work(ctx context.Context, job *river.Job[ReviewAn
 	return w.engine.runTaskJob(ctx, job.JobRow, job.Args.TaskID, func(ctx context.Context) error {
 		h := w.engine.snapshotHandlers().ReviewAnalysis
 		if h == nil {
-			return nil
+			return ErrHandlerNotConfigured
 		}
 		return h(ctx, job.Args)
 	})

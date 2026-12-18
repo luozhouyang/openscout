@@ -19,6 +19,9 @@ export interface CollectRequest {
   action?: CollectAction;
   url?: string;
   checkpoint?: string;
+  query?: string;
+  marketId?: string;
+  expectedCurrency?: string;
   maxItems?: number;
   pageIndex?: number;
   expectedAuthState?: AuthState;
@@ -61,6 +64,10 @@ export function parseCollectRequest(message: Record<string, unknown>): CollectRe
     typeof message['checkpoint'] === 'string' && message['checkpoint'].length > 0
       ? message['checkpoint']
       : undefined;
+  const query = typeof message['query'] === 'string' ? message['query'] : undefined;
+  const marketId = typeof message['marketId'] === 'string' ? message['marketId'] : undefined;
+  const expectedCurrency =
+    typeof message['expectedCurrency'] === 'string' ? message['expectedCurrency'] : undefined;
   const maxItems = readPositiveInt(message['maxItems']);
   const pageIndex = readNonNegativeInt(message['pageIndex']);
   const expectedAuthState = readAuthState(message['expectedAuthState']);
@@ -72,6 +79,9 @@ export function parseCollectRequest(message: Record<string, unknown>): CollectRe
     ...(action === undefined ? {} : { action }),
     ...(url === undefined ? {} : { url }),
     ...(checkpoint === undefined ? {} : { checkpoint }),
+    ...(query === undefined ? {} : { query }),
+    ...(marketId === undefined ? {} : { marketId }),
+    ...(expectedCurrency === undefined ? {} : { expectedCurrency }),
     ...(maxItems === undefined ? {} : { maxItems }),
     ...(pageIndex === undefined ? {} : { pageIndex }),
     ...(expectedAuthState === undefined ? {} : { expectedAuthState }),

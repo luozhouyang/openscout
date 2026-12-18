@@ -564,6 +564,89 @@ func TestRetryFirstAttemptErrorThenSuccess(t *testing.T) {
 	}
 }
 
+func TestPermanentHandlerErrorFailsImmediately(t *testing.T) {
+	db := setupDB(t)
+	ctx := context.Background()
+	var attempts atomic.Int32
+	eng, err := NewWithOptions(ctx, db, &captureSink{}, Options{
+		RetryPolicy:       immediateRetryPolicy{},
+		FetchCooldown:     5 * time.Millisecond,
+		FetchPollInterval: 10 * time.Millisecond,
+		Handlers: HandlerFuncs{
+			Collection: func(ctx context.Context, args CollectionJobArgs) error {
+				attempts.Add(1)
+				return Permanent(errors.New("market mismatch"))
+			},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := eng.CreateTask(ctx, CreateTaskInput{
+		ID:         "task-permanent",
+		Name:       "Permanent failure",
+		JobArgs:    CollectionJobArgs{TaskID: "task-permanent"},
+		InsertOpts: &river.InsertOpts{MaxAttempts: 3},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := eng.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer stopEngine(t, eng)
+
+	var task *TaskRecord
+	waitFor(t, 10*time.Second, "permanent failure marks the task failed immediately", func() bool {
+		var err error
+		task, err = eng.GetTask(ctx, "task-permanent")
+		return err == nil && task.Status == StatusFailed
+	})
+	if attempts.Load() != 1 || task.AttemptCount != 1 {
+		t.Fatalf("permanent failure retried: attempts=%d task=%+v", attempts.Load(), task)
+	}
+	if task.CompletedAt == nil || task.LastFailure == nil || !strings.Contains(string(task.LastFailure), "market mismatch") {
+		t.Fatalf("unexpected permanent failure state: %+v", task)
+	}
+}
+
+func TestCollectionWorkerFailsWhenHandlerMissing(t *testing.T) {
+	db := setupDB(t)
+	ctx := context.Background()
+	eng, err := NewWithOptions(ctx, db, &captureSink{}, Options{
+		RetryPolicy:       immediateRetryPolicy{},
+		FetchCooldown:     5 * time.Millisecond,
+		FetchPollInterval: 10 * time.Millisecond,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := eng.CreateTask(ctx, CreateTaskInput{
+		ID:         "task-no-handler",
+		Name:       "Missing handler",
+		JobArgs:    CollectionJobArgs{TaskID: "task-no-handler"},
+		InsertOpts: &river.InsertOpts{MaxAttempts: 1},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := eng.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer stopEngine(t, eng)
+
+	var task *TaskRecord
+	waitFor(t, 10*time.Second, "task fails without a collection handler", func() bool {
+		var err error
+		task, err = eng.GetTask(ctx, "task-no-handler")
+		return err == nil && task.Status == StatusFailed
+	})
+	if task.CompletedAt == nil {
+		t.Fatalf("failed task must have completedAt: %+v", task)
+	}
+	if task.LastFailure == nil || !strings.Contains(string(task.LastFailure), "handler") {
+		t.Fatalf("expected missing-handler failure, got %v", task.LastFailure)
+	}
+}
+
 func TestTaskFailsAfterMaxAttempts(t *testing.T) {
 	db := setupDB(t)
 	ctx := context.Background()

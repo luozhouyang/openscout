@@ -1217,6 +1217,8 @@ export class ExtensionRuntime {
       pageIndex: input.pageIndex,
       ...(input.checkpoint === undefined ? {} : { checkpoint: input.checkpoint }),
       ...(input.query === undefined ? {} : { query: input.query }),
+      ...(input.marketId === undefined ? {} : { marketId: input.marketId }),
+      ...(input.expectedCurrency === undefined ? {} : { expectedCurrency: input.expectedCurrency }),
       ...(input.maxItems === undefined ? {} : { maxItems: input.maxItems }),
       ...(input.expectedAuthState === undefined
         ? {}

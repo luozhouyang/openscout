@@ -31,6 +31,8 @@ export interface AcceptTaskInput {
   platform: CollectPlatform;
   action: CollectAction;
   query?: string | undefined;
+  marketId?: string | undefined;
+  expectedCurrency?: string | undefined;
   url: string;
   maxItems?: number | undefined;
   /** Per-task page cap; falls back to the dispatcher default when omitted. */
@@ -65,6 +67,8 @@ export interface ExtractPageInput {
   pageIndex: number;
   checkpoint?: string | undefined;
   query?: string | undefined;
+  marketId?: string | undefined;
+  expectedCurrency?: string | undefined;
   maxItems?: number | undefined;
   /** Expected page login state; the content script fails on a mismatch. */
   expectedAuthState?: AuthState | undefined;
@@ -383,6 +387,10 @@ export class TaskDispatcher {
             : existing.attemptId === undefined
               ? {}
               : { attemptId: existing.attemptId }),
+          ...(input.marketId === undefined ? {} : { marketId: input.marketId }),
+          ...(input.expectedCurrency === undefined
+            ? {}
+            : { expectedCurrency: input.expectedCurrency }),
           ...(existing.checkpoint !== undefined || input.checkpoint === undefined
             ? {}
             : { checkpoint: input.checkpoint }),
@@ -411,6 +419,8 @@ export class TaskDispatcher {
       acceptedAt: timestamp,
       ...(input.attemptId === undefined ? {} : { attemptId: input.attemptId }),
       ...(input.query === undefined ? {} : { query: input.query }),
+      ...(input.marketId === undefined ? {} : { marketId: input.marketId }),
+      ...(input.expectedCurrency === undefined ? {} : { expectedCurrency: input.expectedCurrency }),
       url: input.url,
       ...(input.maxItems === undefined ? {} : { maxItems: input.maxItems }),
       ...(input.maxPages === undefined ? {} : { maxPages: input.maxPages }),
@@ -881,6 +891,10 @@ export class TaskDispatcher {
           firstPage,
           ...(cursor === undefined ? {} : { checkpoint: cursor }),
           ...(current.query === undefined ? {} : { query: current.query }),
+          ...(current.marketId === undefined ? {} : { marketId: current.marketId }),
+          ...(current.expectedCurrency === undefined
+            ? {}
+            : { expectedCurrency: current.expectedCurrency }),
           ...(current.maxItems === undefined ? {} : { maxItems: current.maxItems }),
           ...(current.expectedAuthState === undefined
             ? {}

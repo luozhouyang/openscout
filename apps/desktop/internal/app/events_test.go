@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/luozhouyang/openscout/apps/desktop/internal/channel"
+	"github.com/luozhouyang/openscout/apps/desktop/internal/taskengine"
 )
 
 type fakeEmitter struct {
@@ -50,6 +51,44 @@ func TestWailsEventSinkConvertsChannelPairingRequest(t *testing.T) {
 	if got.RequestID != "req-1" || got.ExtensionID != "jjkbnihikjamjkgajhhjnjjkhaonaide" ||
 		got.ExtensionVersion != "0.1.0" || got.RequestedAt != "2026-12-17T11:19:00.000Z" {
 		t.Fatalf("unexpected payload: %#v", got)
+	}
+}
+
+func TestWailsEventSinkConvertsTaskEngineEvents(t *testing.T) {
+	emitter := &fakeEmitter{}
+	sink := NewWailsEventSink(emitter)
+	started := "2026-12-18T00:00:00.000Z"
+	sink.Emit(EventResearchTaskUpdated, &taskengine.TaskRecord{
+		ID:           "task-1",
+		Name:         "ceramic mug",
+		Status:       "running",
+		Progress:     0.5,
+		Payload:      []byte(`{"input":{"goal":"ceramic mug","platforms":["etsy"]},"platforms":["etsy"]}`),
+		StartedAt:    &started,
+		AttemptCount: 1,
+		CreatedAt:    started,
+	})
+	updated, ok := emitter.payload.(ResearchTaskUpdated)
+	if !ok {
+		t.Fatalf("unexpected updated payload type: %T", emitter.payload)
+	}
+	if updated.ID != "task-1" || updated.Status != "running" || updated.Progress != 0.5 ||
+		len(updated.Platforms) != 1 || updated.Platforms[0] != "etsy" {
+		t.Fatalf("unexpected updated payload: %#v", updated)
+	}
+
+	sink.Emit(EventResearchTaskProgress, taskengine.ResearchTaskProgressEvent{
+		TaskID:   "task-1",
+		Status:   "running",
+		Progress: 0.75,
+		Message:  "Collecting etsy",
+	})
+	progress, ok := emitter.payload.(ResearchTaskProgress)
+	if !ok {
+		t.Fatalf("unexpected progress payload type: %T", emitter.payload)
+	}
+	if progress.TaskID != "task-1" || progress.Progress != 0.75 || progress.Message != "Collecting etsy" {
+		t.Fatalf("unexpected progress payload: %#v", progress)
 	}
 }
 

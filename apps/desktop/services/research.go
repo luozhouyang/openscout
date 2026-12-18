@@ -602,6 +602,9 @@ func (s *ResearchService) CreateTask(input ResearchTaskInput) (ResearchTask, err
 		if normalized.URL != "" {
 			stepInput["url"] = normalized.URL
 		}
+		if normalized.MarketID != "" {
+			stepInput["marketId"] = normalized.MarketID
+		}
 		inputJSON, err := json.Marshal(stepInput)
 		if err != nil {
 			return ResearchTask{}, internalError(err)

@@ -104,6 +104,8 @@ const NON_RETRYABLE_TASK_CODES: ReadonlySet<string> = new Set([
   'AUTH_STATE_MISMATCH',
   'TASK_CANCELLED',
   'INVALID_INPUT',
+  'MARKET_MISMATCH',
+  'MARKET_UNVERIFIED',
   'NOT_IMPLEMENTED',
 ]);
 const NON_RETRYABLE_TASK_REASONS: ReadonlySet<string> = new Set([

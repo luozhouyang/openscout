@@ -22,6 +22,10 @@ export const CollectTaskPayloadSchema = z.object({
   action: CollectActionSchema,
   query: z.string().optional(),
   url: UrlSchema,
+  /** Selected market for strict storefront/currency verification. */
+  marketId: z.string().trim().min(1).max(16).optional(),
+  /** Currency expected for the selected market (e.g. USD for US). */
+  expectedCurrency: z.string().trim().min(3).max(3).optional(),
   maxItems: z.number().int().positive().optional(),
   /** Per-task page cap; the extension rejects values above 50. */
   maxPages: z.number().int().positive().max(50).optional(),

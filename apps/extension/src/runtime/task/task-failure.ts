@@ -38,7 +38,12 @@ const NEEDS_USER_CODES: ReadonlySet<string> = new Set([
   'LOGIN_REQUIRED',
   'AUTH_STATE_MISMATCH',
 ]);
-const INVALID_INPUT_CODES: ReadonlySet<string> = new Set(['INVALID_INPUT', 'UNSUPPORTED_PAGE']);
+const INVALID_INPUT_CODES: ReadonlySet<string> = new Set([
+  'INVALID_INPUT',
+  'UNSUPPORTED_PAGE',
+  'MARKET_MISMATCH',
+  'MARKET_UNVERIFIED',
+]);
 const PERMANENT_CODES: ReadonlySet<string> = new Set([
   'PLATFORM_DISABLED',
   'NOT_IMPLEMENTED',

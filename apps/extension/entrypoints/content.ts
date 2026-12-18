@@ -14,6 +14,10 @@ import {
 } from '../src/messaging/collect-request.ts';
 import { ScrollCollector } from '../src/runtime/page/scroll-collector.ts';
 import { runAmazonPlatformCollect } from '../src/runtime/page/platform-task.ts';
+import {
+  readPageCurrencyHints,
+  validateMarketConsistency,
+} from '../src/runtime/page/market-consistency.ts';
 import { TASK_DRIVERS } from '../src/platforms/registry.ts';
 import { resolveSearchPaginationAction } from '../src/runtime/page/search-pagination.ts';
 import {
@@ -971,6 +975,32 @@ export default defineContentScript({
               signal: controller.signal,
             });
       let outcome = limitOutcome(extracted, request.maxItems);
+
+      if (outcome.ok) {
+        const marketCheck = validateMarketConsistency({
+          records: outcome.result.data,
+          action: outcome.action,
+          marketId: request.marketId,
+          expectedCurrency: request.expectedCurrency,
+          pageCurrencies: readPageCurrencyHints(document),
+        });
+        if (!marketCheck.ok) {
+          if (activeController === controller) {
+            activeController = null;
+          }
+          setOverlay({
+            status: 'error',
+            errorCode: marketCheck.code,
+            message: marketCheck.message,
+          });
+          return extractionFailure(
+            marketCheck.code,
+            marketCheck.message,
+            false,
+            outcome.pageUrl ?? liveUrl,
+          );
+        }
+      }
 
       // Search pagination is adapter-declared. Etsy follows the next-page
       // link; Temu hands the same document to ScrollCollector.

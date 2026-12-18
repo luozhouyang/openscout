@@ -27,6 +27,11 @@ func TestRuntimeWiringStartsAndStops(t *testing.T) {
 	if a.DB() == nil || a.TaskEngine() == nil || a.Channel() == nil {
 		t.Fatalf("runtime not wired: %+v", a)
 	}
+	for _, messageType := range []string{"collect.result", "task.accepted", "task.completed", "task.failed"} {
+		if !a.Channel().Router().HasHandler(messageType) {
+			t.Fatalf("channel router is missing handler for %s", messageType)
+		}
+	}
 	if err := a.Start(context.Background()); err != nil {
 		t.Fatal(err)
 	}

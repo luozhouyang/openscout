@@ -44,6 +44,10 @@ export interface TaskRecord {
   action?: string | undefined;
   query?: string | undefined;
   url?: string | undefined;
+  /** Selected market whose currency/storefront the task must match. */
+  marketId?: string | undefined;
+  /** Currency expected for the selected market (e.g. USD). */
+  expectedCurrency?: string | undefined;
   maxItems?: number | undefined;
   /** Per-task page cap; overrides the dispatcher default when present. */
   maxPages?: number | undefined;

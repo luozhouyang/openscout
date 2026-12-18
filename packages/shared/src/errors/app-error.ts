@@ -12,6 +12,8 @@ export type AppErrorCode =
   | 'BLOCKED'
   | 'FORBIDDEN'
   | 'AUTH_STATE_MISMATCH'
+  | 'MARKET_MISMATCH'
+  | 'MARKET_UNVERIFIED'
   | 'INVALID_DATA'
   | 'DATABASE_ERROR'
   | 'AGENT_ERROR'
