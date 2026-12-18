@@ -31,6 +31,7 @@ import type {
   SearchPagination,
 } from '@openscout/contracts';
 import { AMAZON_SELECTORS } from './selectors.ts';
+import { extractRatingDistribution } from '../../runtime/page/rating-distribution.ts';
 
 const PLATFORM = 'amazon';
 const BASE_URL = 'https://www.amazon.com/';
@@ -1252,6 +1253,9 @@ function buildListingDetail(
   const price = readPrice(document, AMAZON_SELECTORS.listing.price, hint);
   const rating = readRating(document, AMAZON_SELECTORS.listing.rating);
   const reviewCount = readReviewCount(document, AMAZON_SELECTORS.listing.reviewCount);
+  const ratingDistribution = extractRatingDistribution(document, [
+    AMAZON_SELECTORS.listing.ratingDistribution,
+  ]);
   const images = collectListingImages(document, sourceUrl);
   const description = featureBullets(document);
   const category = categoryText(document);
@@ -1310,6 +1314,7 @@ function buildListingDetail(
     ...(sellerId === undefined ? {} : { sellerId: buildEntityId(PLATFORM, 'seller', sellerId) }),
     ...(rating === undefined ? {} : { rating }),
     ...(reviewCount === undefined ? {} : { reviewCount }),
+    ...(ratingDistribution === undefined ? {} : { ratingDistribution }),
     ...(category === undefined ? {} : { category }),
     imageUrls: images,
     images,

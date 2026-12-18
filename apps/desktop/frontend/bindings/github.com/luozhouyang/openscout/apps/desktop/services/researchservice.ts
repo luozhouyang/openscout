@@ -22,6 +22,14 @@ export function Cancel(input: $models.ResearchIDInput): $CancellablePromise<$mod
 }
 
 /**
+ * CollectListingReviews starts a reviews-mode collection task directly for a
+ * persisted listing, without requiring it to belong to a product.
+ */
+export function CollectListingReviews(input: $models.ResearchCollectListingReviewsInput): $CancellablePromise<$models.ResearchTask> {
+    return $Call.ByID(3608290780, input);
+}
+
+/**
  * CollectReviews starts a reviews-mode collection task for a listing owned by
  * a product.
  */

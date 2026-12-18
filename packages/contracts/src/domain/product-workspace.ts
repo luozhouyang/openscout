@@ -13,6 +13,7 @@ import {
   PlatformListingSchema,
   ProductMatchSchema,
   ProductSchema,
+  RatingDistributionBucketSchema,
 } from './product.ts';
 import { AnalysisScopeSchema, MetricDefinitionsSchema } from './analysis.ts';
 import { CountryDistributionEntrySchema, SocialThemeEntrySchema } from './customer.ts';
@@ -477,6 +478,8 @@ export const ProductReviewSummarySchema = z.object({
       ratio: z.number().min(0).max(1).optional(),
     }),
   ),
+  /** Histogram declared by the platform page; absent when unavailable. */
+  declaredRatingDistribution: z.array(RatingDistributionBucketSchema).optional(),
   /** Deterministic and LLM-enriched aspect mentions, most mentioned first. */
   aspects: z.array(ReviewAspectSummarySchema).optional(),
   /** Background analysis progress; absent only for legacy callers. */
@@ -503,6 +506,8 @@ export const ProductReviewItemSchema = z.object({
   listingUrl: z.string().min(1),
   rating: z.number().min(0).max(5),
   content: z.string(),
+  language: z.string().optional(),
+  country: z.string().optional(),
   createdAt: IsoDateSchema,
   collectedAt: IsoDateSchema.optional(),
 });

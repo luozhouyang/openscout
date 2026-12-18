@@ -6,6 +6,7 @@ import {
   IdSchema,
   IsoDateSchema,
   JsonObjectSchema,
+  NonNegativeIntSchema,
   NonNegativeNumberSchema,
   UrlSchema,
 } from '../schemas/primitives.ts';
@@ -63,6 +64,20 @@ export const PlatformListingSchema = z.object({
 
 export type PlatformListing = z.infer<typeof PlatformListingSchema>;
 
+/**
+ * One 1–5 star bucket. Platforms sometimes expose only percentages and
+ * sometimes exact counts, so each bucket records whichever fields exist.
+ */
+export const RatingDistributionBucketSchema = z.object({
+  rating: z.number().int().min(1).max(5),
+  /** Normalized share of ratings in this bucket, 0–1. */
+  ratio: z.number().min(0).max(1).optional(),
+  /** Exact count when the platform declares one; absent otherwise. */
+  count: NonNegativeIntSchema.optional(),
+});
+
+export type RatingDistributionBucket = z.infer<typeof RatingDistributionBucketSchema>;
+
 export const ListingSellerRefSchema = z.object({
   externalId: z.string().min(1),
   name: z.string().optional(),
@@ -76,6 +91,8 @@ export const ListingDetailSchema = PlatformListingSchema.extend({
   seller: ListingSellerRefSchema.optional(),
   rating: z.number().min(0).max(5).optional(),
   reviewCount: z.number().int().nonnegative().optional(),
+  /** Product-scoped rating histogram declared on the listing page when present. */
+  ratingDistribution: z.array(RatingDistributionBucketSchema).optional(),
 });
 
 export type ListingDetail = z.infer<typeof ListingDetailSchema>;

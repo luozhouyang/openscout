@@ -500,6 +500,22 @@ func TestResearchServiceCollectReviews(t *testing.T) {
 	if appErr.Context["listingId"] != "listing-2" {
 		t.Fatalf("context = %+v", appErr.Context)
 	}
+
+	mustExecResearchTest(t, db, `INSERT INTO platform_listings (
+		id, product_id, platform_id, external_id, url, title, image_urls_json, attributes_json, first_seen_at, last_seen_at
+		) VALUES ('listing-3', NULL, 'platform-etsy', 'ext-3', 'https://www.etsy.com/listing/3', 'Standalone Mug', '[]', '{}', ?, ?)`, now, now)
+	direct, err := svc.CollectListingReviews(ResearchCollectListingReviewsInput{ListingID: "listing-3"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if direct.Input.Goal != "Reviews: Standalone Mug" || direct.Input.Mode != "reviews" ||
+		direct.Input.URL != "https://www.etsy.com/listing/3" || direct.Status != "waiting_for_browser" {
+		t.Fatalf("collectListingReviews task = %+v", direct)
+	}
+	_, err = svc.CollectListingReviews(ResearchCollectListingReviewsInput{})
+	requireResearchAppErr(t, err, apperr.CodeInvalidInput)
+	_, err = svc.CollectListingReviews(ResearchCollectListingReviewsInput{ListingID: "missing"})
+	requireResearchAppErr(t, err, apperr.CodeInvalidInput)
 }
 
 func TestResearchServiceWithEngineEnqueuesJob(t *testing.T) {

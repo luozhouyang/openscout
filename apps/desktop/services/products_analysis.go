@@ -334,6 +334,14 @@ type ReviewRatingBucket struct {
 	Ratio  float64 `json:"ratio"`
 }
 
+// DeclaredRatingBucket is one platform-declared histogram bucket. Platforms may
+// expose ratios, exact counts, or both, so absent fields stay nil.
+type DeclaredRatingBucket struct {
+	Rating int      `json:"rating"`
+	Ratio  *float64 `json:"ratio,omitempty"`
+	Count  *int     `json:"count,omitempty"`
+}
+
 type ReviewThemeSummary struct {
 	Name        string   `json:"name"`
 	Sentiment   string   `json:"sentiment"`
@@ -342,18 +350,19 @@ type ReviewThemeSummary struct {
 }
 
 type ProductReviewSummary struct {
-	Status                string                `json:"status"`
-	CollectedReviewCount  int                   `json:"collectedReviewCount"`
-	DeclaredReviewCount   *int                  `json:"declaredReviewCount,omitempty"`
-	ReviewCoverage        float64               `json:"reviewCoverage"`
-	DeclaredAverageRating *float64              `json:"declaredAverageRating,omitempty"`
-	AverageRating         *float64              `json:"averageRating,omitempty"`
-	RatingDistribution    []ReviewRatingBucket  `json:"ratingDistribution"`
-	Aspects               []ReviewAspectSummary `json:"aspects"`
-	Analysis              ReviewAnalysisState   `json:"analysis"`
-	Themes                []ReviewThemeSummary  `json:"themes"`
-	Warnings              []string              `json:"warnings"`
-	EvidenceIDs           []string              `json:"evidenceIds"`
+	Status                     string                 `json:"status"`
+	CollectedReviewCount       int                    `json:"collectedReviewCount"`
+	DeclaredReviewCount        *int                   `json:"declaredReviewCount,omitempty"`
+	ReviewCoverage             float64                `json:"reviewCoverage"`
+	DeclaredAverageRating      *float64               `json:"declaredAverageRating,omitempty"`
+	AverageRating              *float64               `json:"averageRating,omitempty"`
+	RatingDistribution         []ReviewRatingBucket   `json:"ratingDistribution"`
+	DeclaredRatingDistribution []DeclaredRatingBucket `json:"declaredRatingDistribution,omitempty"`
+	Aspects                    []ReviewAspectSummary  `json:"aspects"`
+	Analysis                   ReviewAnalysisState    `json:"analysis"`
+	Themes                     []ReviewThemeSummary   `json:"themes"`
+	Warnings                   []string               `json:"warnings"`
+	EvidenceIDs                []string               `json:"evidenceIds"`
 }
 
 type ProductReviewItem struct {
@@ -364,6 +373,8 @@ type ProductReviewItem struct {
 	ListingURL   string  `json:"listingUrl"`
 	Rating       float64 `json:"rating"`
 	Content      string  `json:"content"`
+	Language     *string `json:"language,omitempty"`
+	Country      *string `json:"country,omitempty"`
 	CreatedAt    string  `json:"createdAt"`
 	CollectedAt  *string `json:"collectedAt,omitempty"`
 }
@@ -2261,6 +2272,10 @@ func (s *ProductsService) GetEntryStrategy(input GetEntryStrategyInput) (Product
 // ---------------------------------------------------------------------------
 
 func (s *ProductsService) reviewAnalysisState(ctx context.Context, listingIDs []string) (ReviewAnalysisState, error) {
+	return reviewAnalysisStateForListings(ctx, s.products, listingIDs)
+}
+
+func reviewAnalysisStateForListings(ctx context.Context, products *repositories.Products, listingIDs []string) (ReviewAnalysisState, error) {
 	defaultState := ReviewAnalysisState{
 		Status:            "idle",
 		AnalyzedReviews:   0,
@@ -2270,7 +2285,7 @@ func (s *ProductsService) reviewAnalysisState(ctx context.Context, listingIDs []
 		LlmStatus:         "not_needed",
 		Warnings:          make([]string, 0),
 	}
-	jobs, err := s.products.ListReviewAnalysisJobsByListingIDs(ctx, listingIDs)
+	jobs, err := products.ListReviewAnalysisJobsByListingIDs(ctx, listingIDs)
 	if err != nil {
 		return defaultState, err
 	}
@@ -2395,6 +2410,12 @@ func (s *ProductsService) GetReviewSummary(input GetReviewSummaryInput) (Product
 	for _, listing := range listings {
 		listingIDs = append(listingIDs, listing.ID)
 	}
+	return s.reviewSummaryForListings(ctx, listingIDs)
+}
+
+// reviewSummaryForListings aggregates review metrics across the supplied
+// listings. Product and listing-scoped review views share this logic.
+func (s *ProductsService) reviewSummaryForListings(ctx context.Context, listingIDs []string) (ProductReviewSummary, error) {
 	allReviews, err := s.products.ListReviewsByListingIDs(ctx, listingIDs)
 	if err != nil {
 		return ProductReviewSummary{}, internalError(err)
@@ -2473,8 +2494,8 @@ func (s *ProductsService) GetReviewSummary(input GetReviewSummaryInput) (Product
 	latest := paLatestObservations(observations)
 	declaredCounts := make([]int, 0)
 	var declaredReviewCount *int
-	for _, listing := range listings {
-		observation, ok := latest[listing.ID]
+	for _, listingID := range listingIDs {
+		observation, ok := latest[listingID]
 		if !ok || observation.ReviewCount == nil {
 			continue
 		}
@@ -2488,13 +2509,13 @@ func (s *ProductsService) GetReviewSummary(input GetReviewSummaryInput) (Product
 		declaredReviewCount = &total
 	}
 	reviewCoverage := 0.0
-	if len(listings) > 0 {
-		reviewCoverage = float64(len(declaredCounts)) / float64(len(listings))
+	if len(listingIDs) > 0 {
+		reviewCoverage = float64(len(declaredCounts)) / float64(len(listingIDs))
 	}
 	ratingWeightTotal := 0.0
 	ratingWeightedSum := 0.0
-	for _, listing := range listings {
-		observation, ok := latest[listing.ID]
+	for _, listingID := range listingIDs {
+		observation, ok := latest[listingID]
 		if !ok || observation.Rating == nil {
 			continue
 		}
@@ -2514,6 +2535,7 @@ func (s *ProductsService) GetReviewSummary(input GetReviewSummaryInput) (Product
 		value := ratingWeightedSum / ratingWeightTotal
 		declaredAverageRating = &value
 	}
+	declaredRatingDistribution := declaredRatingDistributionFromLatest(listingIDs, latest)
 	mentions, err := s.products.ListReviewAspectMentionsByListingIDs(ctx, listingIDs)
 	if err != nil {
 		return ProductReviewSummary{}, internalError(err)
@@ -2526,11 +2548,12 @@ func (s *ProductsService) GetReviewSummary(input GetReviewSummaryInput) (Product
 		})
 	}
 	aspects := paAggregateReviewAspects(aspectInputs, 8)
-	analysis, err := s.reviewAnalysisState(ctx, listingIDs)
+	analysis, err := reviewAnalysisStateForListings(ctx, s.products, listingIDs)
 	if err != nil {
 		return ProductReviewSummary{}, internalError(err)
 	}
-	hasAnySignal := len(allReviews) > 0 || declaredAverageRating != nil || declaredReviewCount != nil
+	hasAnySignal := len(allReviews) > 0 || declaredAverageRating != nil || declaredReviewCount != nil ||
+		len(declaredRatingDistribution) > 0
 	status := "ok"
 	if !hasAnySignal {
 		status = "insufficient_data"
@@ -2547,19 +2570,94 @@ func (s *ProductsService) GetReviewSummary(input GetReviewSummaryInput) (Product
 		evidenceIDs = append(evidenceIDs, theme.EvidenceIDs...)
 	}
 	return ProductReviewSummary{
-		Status:                status,
-		CollectedReviewCount:  len(allReviews),
-		DeclaredReviewCount:   declaredReviewCount,
-		ReviewCoverage:        reviewCoverage,
-		DeclaredAverageRating: declaredAverageRating,
-		AverageRating:         averageRating,
-		RatingDistribution:    ratingDistribution,
-		Aspects:               aspects,
-		Analysis:              analysis,
-		Themes:                themes,
-		Warnings:              paUniqueStrings(warnings),
-		EvidenceIDs:           paUniqueEvidenceIDs(evidenceIDs),
+		Status:                     status,
+		CollectedReviewCount:       len(allReviews),
+		DeclaredReviewCount:        declaredReviewCount,
+		ReviewCoverage:             reviewCoverage,
+		DeclaredAverageRating:      declaredAverageRating,
+		AverageRating:              averageRating,
+		RatingDistribution:         ratingDistribution,
+		DeclaredRatingDistribution: declaredRatingDistribution,
+		Aspects:                    aspects,
+		Analysis:                   analysis,
+		Themes:                     themes,
+		Warnings:                   paUniqueStrings(warnings),
+		EvidenceIDs:                paUniqueEvidenceIDs(evidenceIDs),
 	}, nil
+}
+
+func declaredRatingDistributionFromLatest(
+	listingIDs []string,
+	latest map[string]repositories.ProductAnalysisObservation,
+) []DeclaredRatingBucket {
+	type accumulator struct {
+		ratioSum    float64
+		ratioWeight float64
+		hasRatio    bool
+		countSum    int
+		countWeight float64
+		hasCount    bool
+	}
+	accumulators := map[int]*accumulator{}
+	totalWeight := 0.0
+	for _, listingID := range listingIDs {
+		observation, ok := latest[listingID]
+		if !ok || len(observation.RatingDistribution) == 0 {
+			continue
+		}
+		weight := 1.0
+		if observation.ReviewCount != nil && *observation.ReviewCount > 0 {
+			weight = float64(*observation.ReviewCount)
+		}
+		totalWeight += weight
+		for _, bucket := range observation.RatingDistribution {
+			if bucket.Rating < 1 || bucket.Rating > 5 {
+				continue
+			}
+			acc, ok := accumulators[bucket.Rating]
+			if !ok {
+				acc = &accumulator{}
+				accumulators[bucket.Rating] = acc
+			}
+			if bucket.Ratio != nil {
+				acc.ratioSum += *bucket.Ratio * weight
+				acc.ratioWeight += weight
+				acc.hasRatio = true
+			}
+			if bucket.Count != nil {
+				acc.countSum += *bucket.Count
+				acc.countWeight += weight
+				acc.hasCount = true
+			}
+		}
+	}
+	if totalWeight <= 0 || len(accumulators) == 0 {
+		return nil
+	}
+	out := make([]DeclaredRatingBucket, 0, len(accumulators))
+	for rating := 5; rating >= 1; rating-- {
+		acc, ok := accumulators[rating]
+		if !ok {
+			continue
+		}
+		bucket := DeclaredRatingBucket{Rating: rating}
+		if acc.hasRatio && acc.ratioWeight > 0 {
+			ratio := paRound(acc.ratioSum/acc.ratioWeight, 4)
+			bucket.Ratio = &ratio
+		}
+		if acc.hasCount && acc.countWeight == totalWeight {
+			count := acc.countSum
+			bucket.Count = &count
+		}
+		if bucket.Ratio == nil && bucket.Count == nil {
+			continue
+		}
+		out = append(out, bucket)
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 func (s *ProductsService) GetReviews(input GetReviewsInput) (ProductReviewListResult, error) {
@@ -2595,6 +2693,8 @@ func (s *ProductsService) GetReviews(input GetReviewsInput) (ProductReviewListRe
 			ListingURL:   record.ListingURL,
 			Rating:       record.Rating,
 			Content:      record.Content,
+			Language:     record.Language,
+			Country:      record.Country,
 			CreatedAt:    record.CreatedAt,
 		}
 		if strings.TrimSpace(record.CollectedAt) != "" {

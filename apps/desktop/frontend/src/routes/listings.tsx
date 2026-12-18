@@ -35,11 +35,14 @@ import {
   TableHeader,
   TableRow,
 } from '@openscout/ui/components/table';
+import { Browser } from '@wailsio/runtime';
 import { CircleAlert, ExternalLink, ImageOff, PackageSearch, Trash2 } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 
 import { EmptyState } from '../components/empty-state';
 import { LoadingState } from '../components/loading-state';
+import { formatListingDate, formatListingPrice } from '../features/listings/format';
+import { ListingDetailDrawer } from '../features/listings/listing-detail-drawer';
 import { EntityDrawer, type EntityDrawerTarget } from '../features/products/entity-drawer';
 import { sellerDisplayName } from '../features/products/seller-display';
 import { useBindingQuery } from '../hooks/use-binding-query';
@@ -57,19 +60,6 @@ function truncateTitle(title: string): string {
     return chars.join('');
   }
   return chars.slice(0, MAX_TITLE_LENGTH - 1).join('') + '…';
-}
-
-function formatPrice(listing: PlatformListing, fallback: string): string {
-  if (listing.price === undefined) {
-    return fallback;
-  }
-  const amount = listing.price.toFixed(2);
-  return listing.currency === undefined ? amount : `${listing.currency} ${amount}`;
-}
-
-function formatDate(value: string): string {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
 }
 
 function errorText(error: Error | null | undefined, fallback: string): string {
@@ -163,6 +153,7 @@ export function ListingsPanel() {
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | undefined>(undefined);
   const [drawerTarget, setDrawerTarget] = useState<EntityDrawerTarget | null>(null);
+  const [selectedListing, setSelectedListing] = useState<PlatformListing | null>(null);
 
   const platformsQuery = useBindingQuery(['listings', 'platforms'], () =>
     ListingsService.ListPlatforms(),
@@ -237,6 +228,9 @@ export function ListingsPanel() {
       await ListingsService.Delete({
         ids: [...selectedIds],
       } as Parameters<typeof ListingsService.Delete>[0]);
+      if (selectedListing !== null && selectedIds.has(selectedListing.id)) {
+        setSelectedListing(null);
+      }
       setSelectedIds(new Set());
     } catch (caught) {
       setDeleteError(
@@ -457,15 +451,15 @@ export function ListingsPanel() {
                       <div className="flex items-center gap-3">
                         <ListingThumbnail url={listing.imageUrls[0]} />
                         <div className="min-w-0 flex-1">
-                          <a
-                            className="block max-w-[22rem] truncate font-medium underline-offset-3 hover:underline"
-                            href={listing.url}
-                            target="_blank"
-                            rel="noreferrer"
+                          <button
+                            type="button"
+                            className="block max-w-[22rem] cursor-pointer truncate text-left font-medium underline-offset-3 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none"
                             title={listing.title}
+                            aria-haspopup="dialog"
+                            onClick={() => setSelectedListing(listing)}
                           >
                             {title}
-                          </a>
+                          </button>
                           <p className="truncate text-xs text-muted-foreground">
                             {listing.externalId}
                           </p>
@@ -478,7 +472,7 @@ export function ListingsPanel() {
                       </Badge>
                     </TableCell>
                     <TableCell className="tabular-nums">
-                      {formatPrice(listing, t('listings.common.notAvailable'))}
+                      {formatListingPrice(listing, t('listings.common.notAvailable'))}
                     </TableCell>
                     <TableCell className="max-w-40 truncate text-xs">
                       <SellerCell
@@ -493,19 +487,22 @@ export function ListingsPanel() {
                       />
                     </TableCell>
                     <TableCell className="whitespace-nowrap text-xs text-muted-foreground">
-                      {formatDate(listing.lastSeenAt)}
+                      {formatListingDate(listing.lastSeenAt)}
                     </TableCell>
                     <TableCell>
-                      <a
-                        className="inline-flex items-center gap-1 text-sm underline-offset-3 hover:underline"
-                        href={listing.url}
-                        target="_blank"
-                        rel="noreferrer"
+                      <Button
+                        type="button"
+                        variant="link"
+                        size="sm"
+                        className="h-auto gap-1 p-0 text-sm"
                         aria-label={`${t('listings.table.open')} ${listing.title}`}
+                        onClick={() => {
+                          Browser.OpenURL(listing.url);
+                        }}
                       >
                         <ExternalLink aria-hidden="true" className="size-3.5" />
                         {t('listings.table.open')}
-                      </a>
+                      </Button>
                     </TableCell>
                   </TableRow>
                 );
@@ -547,6 +544,13 @@ export function ListingsPanel() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <ListingDetailDrawer
+        listing={selectedListing}
+        platformName={
+          selectedListing === null ? '' : platformLabel(platformOptions, selectedListing.platform)
+        }
+        onClose={() => setSelectedListing(null)}
+      />
       <EntityDrawer target={drawerTarget} onClose={() => setDrawerTarget(null)} />
     </div>
   );

@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/luozhouyang/openscout/apps/desktop/internal/apperr"
 	"github.com/luozhouyang/openscout/apps/desktop/internal/database"
 	"github.com/luozhouyang/openscout/apps/desktop/internal/database/repositories"
 )
@@ -62,6 +63,93 @@ func TestListingsServicePlatformOptionsUsesPersistedListings(t *testing.T) {
 	if options[1].ID != "etsy" || options[1].DisplayName != "Etsy" || options[1].Count != 2 {
 		t.Fatalf("unexpected etsy option: %+v", options[1])
 	}
+}
+
+func TestListingsServiceReviewSummaryAndReviews(t *testing.T) {
+	db := openListingsServiceTestDB(t)
+	now := "2026-12-18T00:00:00.000Z"
+	if _, err := db.Exec(`INSERT INTO platform_listings (
+		id, platform_id, external_id, url, title, image_urls_json, attributes_json,
+		first_seen_at, last_seen_at
+	) VALUES (?, ?, ?, ?, ?, '[]', '{}', ?, ?)`,
+		"l1", "etsy", "e1", "https://etsy.example/1", "Ceramic mug", now, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO listing_observations (
+		id, listing_id, observed_at, review_count, rating, rating_distribution_json, source_id, created_at
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		"o1", "l1", now, 13, 4.8, `[{"rating":5,"ratio":0.8,"count":10},{"rating":4,"ratio":0.2}]`, "etsy", now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO reviews (
+		id, listing_id, external_id, rating, content, language, country, created_at, collected_at, evidence_id
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		"r1", "l1", "rev1", 5, "Great mug", "en", "US", now, now, "ev-r1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO reviews (
+		id, listing_id, external_id, rating, content, language, country, created_at, collected_at, evidence_id
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		"r2", "l1", "rev2", 4, "Nice glaze", "en", "US", "2026-12-17T00:00:00.000Z", now, "ev-r2"); err != nil {
+		t.Fatal(err)
+	}
+
+	svc := NewListingsService(db)
+	summary, err := svc.GetReviewSummary(ListingReviewSummaryInput{ListingID: " l1 "})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if summary.Status != "ok" || summary.CollectedReviewCount != 2 || summary.DeclaredReviewCount == nil ||
+		*summary.DeclaredReviewCount != 13 || summary.DeclaredAverageRating == nil ||
+		*summary.DeclaredAverageRating != 4.8 || summary.AverageRating == nil || *summary.AverageRating != 4.5 {
+		t.Fatalf("listing review summary = %+v", summary)
+	}
+	if len(summary.DeclaredRatingDistribution) != 2 {
+		t.Fatalf("declared distribution = %+v", summary.DeclaredRatingDistribution)
+	}
+	top := summary.DeclaredRatingDistribution[0]
+	if top.Rating != 5 || top.Ratio == nil || *top.Ratio != 0.8 || top.Count == nil || *top.Count != 10 {
+		t.Fatalf("top declared bucket = %+v", top)
+	}
+	four := summary.DeclaredRatingDistribution[1]
+	if four.Rating != 4 || four.Ratio == nil || *four.Ratio != 0.2 || four.Count != nil {
+		t.Fatalf("four declared bucket = %+v", four)
+	}
+
+	page, err := svc.ListReviews(ListingReviewsInput{ListingID: "l1", Limit: 1, Offset: 0})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page.Total != 2 || len(page.Items) != 1 {
+		t.Fatalf("listing review page = %+v", page)
+	}
+	item := page.Items[0]
+	if item.ID != "r1" || item.ListingID != "l1" || item.Platform != "etsy" ||
+		item.ListingTitle != "Ceramic mug" || item.ListingURL != "https://etsy.example/1" ||
+		item.Content != "Great mug" || item.Language == nil || *item.Language != "en" ||
+		item.Country == nil || *item.Country != "US" {
+		t.Fatalf("listing review item = %+v", item)
+	}
+	second, err := svc.ListReviews(ListingReviewsInput{ListingID: "l1", Limit: 1, Offset: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.Total != 2 || len(second.Items) != 1 || second.Items[0].ID != "r2" {
+		t.Fatalf("second listing review page = %+v", second)
+	}
+
+	_, err = svc.GetReviewSummary(ListingReviewSummaryInput{})
+	requireProductsAppErrCode(t, err, apperr.CodeInvalidInput)
+	_, err = svc.GetReviewSummary(ListingReviewSummaryInput{ListingID: "missing"})
+	requireProductsAppErrCode(t, err, apperr.CodeNotFound)
+	_, err = svc.ListReviews(ListingReviewsInput{})
+	requireProductsAppErrCode(t, err, apperr.CodeInvalidInput)
+	_, err = svc.ListReviews(ListingReviewsInput{ListingID: "l1", Limit: 101})
+	requireProductsAppErrCode(t, err, apperr.CodeInvalidInput)
+	_, err = svc.ListReviews(ListingReviewsInput{ListingID: "l1", Offset: -1})
+	requireProductsAppErrCode(t, err, apperr.CodeInvalidInput)
+	_, err = svc.ListReviews(ListingReviewsInput{ListingID: "missing"})
+	requireProductsAppErrCode(t, err, apperr.CodeNotFound)
 }
 
 func TestListingsServiceDeleteRemovesListingsAndDependents(t *testing.T) {

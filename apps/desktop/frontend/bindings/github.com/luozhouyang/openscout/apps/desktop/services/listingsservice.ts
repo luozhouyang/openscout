@@ -22,6 +22,13 @@ export function Delete(input: $models.ListingsDeleteInput): $CancellablePromise<
 }
 
 /**
+ * GetReviewSummary returns the review aggregate for one persisted listing.
+ */
+export function GetReviewSummary(input: $models.ListingReviewSummaryInput): $CancellablePromise<$models.ProductReviewSummary> {
+    return $Call.ByID(3048589933, input);
+}
+
+/**
  * List returns one page of persisted listings filtered by platform and title.
  */
 export function List(input: $models.ListingsListInput): $CancellablePromise<$models.ListingsListResult> {
@@ -33,4 +40,11 @@ export function List(input: $models.ListingsListInput): $CancellablePromise<$mod
  */
 export function ListPlatforms(): $CancellablePromise<$models.ListingPlatformOption[] | null> {
     return $Call.ByID(983227939);
+}
+
+/**
+ * ListReviews returns one page of persisted reviews for one listing.
+ */
+export function ListReviews(input: $models.ListingReviewsInput): $CancellablePromise<$models.ProductReviewListResult> {
+    return $Call.ByID(484869414, input);
 }

@@ -12,6 +12,7 @@ import { ANALYSIS_WARNING_KEYS } from '../analysis/analysis-ui';
 import { MISSING_VALUE } from '../format';
 import { ReviewAspectsSection } from '../review-aspects-section';
 import { ReviewCollectCard } from '../review-collect-card';
+import { ReviewRatingDistribution } from '../review-rating-distribution';
 
 const SENTIMENT_KEY: Record<string, string> = {
   positive: 'products.drawer.reviews.sentiment.positive',
@@ -90,7 +91,6 @@ export function ReviewSummaryDrawer({ productId }: { productId: string }) {
     );
   }
 
-  const totalRated = data.ratingDistribution.reduce((sum, bucket) => sum + bucket.count, 0);
   const coverage =
     data.reviewCoverage === undefined ? MISSING_VALUE : `${Math.round(data.reviewCoverage * 100)}%`;
 
@@ -132,26 +132,10 @@ export function ReviewSummaryDrawer({ productId }: { productId: string }) {
 
       <section className="flex flex-col gap-2">
         <h3 className="text-sm font-medium">{t('products.drawer.reviews.distribution')}</h3>
-        {data.ratingDistribution.length === 0 ? (
-          <p className="text-sm text-muted-foreground">{t('products.drawer.reviews.noRatings')}</p>
-        ) : (
-          <ul className="flex flex-col gap-1.5">
-            {data.ratingDistribution.map((bucket) => (
-              <li key={bucket.rating} className="flex items-center gap-2 text-xs">
-                <span className="w-6 tabular-nums">{bucket.rating}★</span>
-                <span className="h-2 flex-1 overflow-hidden rounded bg-muted">
-                  <span
-                    className="block h-full bg-primary"
-                    style={{
-                      width: `${totalRated === 0 ? 0 : (bucket.count / totalRated) * 100}%`,
-                    }}
-                  />
-                </span>
-                <span className="w-8 text-right tabular-nums">{bucket.count}</span>
-              </li>
-            ))}
-          </ul>
-        )}
+        <ReviewRatingDistribution
+          declared={data.declaredRatingDistribution}
+          sample={data.ratingDistribution}
+        />
       </section>
 
       <ReviewAspectsSection aspects={data.aspects} analysis={data.analysis} />

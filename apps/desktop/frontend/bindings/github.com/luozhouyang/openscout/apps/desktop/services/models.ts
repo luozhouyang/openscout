@@ -246,6 +246,16 @@ export interface DatabaseInfo {
 }
 
 /**
+ * DeclaredRatingBucket is one platform-declared histogram bucket. Platforms may
+ * expose ratios, exact counts, or both, so absent fields stay nil.
+ */
+export interface DeclaredRatingBucket {
+    "rating": number;
+    "ratio"?: number | null;
+    "count"?: number | null;
+}
+
+/**
  * DeleteDataSourceOutput mirrors DataSourcesDeleteOutputSchema.
  */
 export interface DeleteDataSourceOutput {
@@ -633,6 +643,22 @@ export interface ListingPlatformOption {
     "id": string;
     "displayName": string;
     "count": number;
+}
+
+/**
+ * ListingReviewSummaryInput identifies one listing for review aggregation.
+ */
+export interface ListingReviewSummaryInput {
+    "listingId": string;
+}
+
+/**
+ * ListingReviewsInput selects one page of reviews for one listing.
+ */
+export interface ListingReviewsInput {
+    "listingId": string;
+    "limit"?: number;
+    "offset"?: number;
 }
 
 /**
@@ -1336,6 +1362,8 @@ export interface ProductReviewItem {
     "listingUrl": string;
     "rating": number;
     "content": string;
+    "language"?: string | null;
+    "country"?: string | null;
     "createdAt": string;
     "collectedAt"?: string | null;
 }
@@ -1353,6 +1381,7 @@ export interface ProductReviewSummary {
     "declaredAverageRating"?: number | null;
     "averageRating"?: number | null;
     "ratingDistribution": ReviewRatingBucket[] | null;
+    "declaredRatingDistribution"?: DeclaredRatingBucket[] | null;
     "aspects": ReviewAspectSummary[] | null;
     "analysis": ReviewAnalysisState;
     "themes": ReviewThemeSummary[] | null;
@@ -1587,6 +1616,13 @@ export interface ReportsOpenOutput {
  */
 export interface ReportsReportIDInput {
     "reportId": string;
+}
+
+/**
+ * ResearchCollectListingReviewsInput starts review collection for any persisted listing.
+ */
+export interface ResearchCollectListingReviewsInput {
+    "listingId": string;
 }
 
 /**

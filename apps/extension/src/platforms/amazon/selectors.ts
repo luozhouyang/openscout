@@ -51,6 +51,9 @@ export const AMAZON_SELECTORS = {
     rating:
       '#acrPopover .a-icon-alt, #acrPopover [aria-label*="out of 5"], #acrPopover [aria-label*="颗星"], #acrPopover',
     reviewCount: '#acrCustomerReviewText, [data-hook="total-review-count"]',
+    /** Product-scoped star histogram rows; absent when Amazon omits the widget. */
+    ratingDistribution:
+      '#histogramTable tr, [data-hook="histogram-row"], [data-hook="cr-histogram-row"]',
     images: '#landingImage, #imgTagWrapperId img',
     altImages: '#altImages img',
     description: '#feature-bullets li, #productDescription',

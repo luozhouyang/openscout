@@ -155,7 +155,7 @@ describe('CollectionPage', () => {
     renderPage();
 
     await user.click(screen.getByRole('tab', { name: 'Collected results' }));
-    expect(await screen.findByRole('link', { name: 'Linen wall art print' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Linen wall art print' })).toBeInTheDocument();
     expect(screen.getByText('USD 24.50')).toBeInTheDocument();
   });
 
@@ -164,7 +164,7 @@ describe('CollectionPage', () => {
 
     renderPage({ initialTab: 'results' });
 
-    expect(await screen.findByRole('link', { name: 'Linen wall art print' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Linen wall art print' })).toBeInTheDocument();
   });
 
   it('hides the extension banner while connected', () => {

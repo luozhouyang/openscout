@@ -96,6 +96,11 @@ type ResearchCollectReviewsInput struct {
 	ListingID string `json:"listingId"`
 }
 
+// ResearchCollectListingReviewsInput starts review collection for any persisted listing.
+type ResearchCollectListingReviewsInput struct {
+	ListingID string `json:"listingId"`
+}
+
 // ResearchDeleteOutput mirrors ResearchDeleteOutputSchema.
 type ResearchDeleteOutput struct {
 	Deleted bool `json:"deleted"`
@@ -1344,61 +1349,44 @@ func (s *ResearchService) deleteResearchTasks(ctx context.Context, ids []string)
 	return deleted, nil
 }
 
-// CollectReviews starts a reviews-mode collection task for a listing owned by
-// a product.
-func (s *ResearchService) CollectReviews(input ResearchCollectReviewsInput) (ResearchTask, error) {
-	if err := s.requireRepo(); err != nil {
-		return ResearchTask{}, err
-	}
-	productID := strings.TrimSpace(input.ProductID)
-	listingID := strings.TrimSpace(input.ListingID)
-	if productID == "" || listingID == "" {
-		return ResearchTask{}, invalidInput("productId and listingId are required")
-	}
-	ctx := context.Background()
-	var (
-		actualProductID string
-		platformID      string
-		title           string
-		listingURL      string
-		platformName    sql.NullString
-	)
-	err := s.db.QueryRowContext(ctx, `SELECT l.product_id, l.platform_id, l.title, l.url, p.name
+type reviewListingRow struct {
+	ListingID    string
+	ProductID    sql.NullString
+	PlatformID   string
+	Title        string
+	URL          string
+	PlatformName sql.NullString
+}
+
+func (s *ResearchService) loadListingForReviews(ctx context.Context, listingID string) (reviewListingRow, bool, error) {
+	var row reviewListingRow
+	err := s.db.QueryRowContext(ctx, `SELECT l.id, l.product_id, l.platform_id, l.title, l.url, p.name
 		FROM platform_listings l LEFT JOIN platforms p ON p.id = l.platform_id
-		WHERE l.id = ?`, listingID).Scan(&actualProductID, &platformID, &title, &listingURL, &platformName)
+		WHERE l.id = ?`, listingID).Scan(
+		&row.ListingID, &row.ProductID, &row.PlatformID, &row.Title, &row.URL, &row.PlatformName,
+	)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return ResearchTask{}, apperr.New(apperr.CodeInvalidInput,
-				fmt.Sprintf("LISTING_NOT_FOUND: listing %s does not belong to product %s", listingID, productID),
-				apperr.WithContext(map[string]any{"productId": productID, "listingId": listingID}))
+			return reviewListingRow{}, false, nil
 		}
-		return ResearchTask{}, internalError(err)
+		return reviewListingRow{}, false, err
 	}
-	if actualProductID != productID {
-		return ResearchTask{}, apperr.New(apperr.CodeInvalidInput,
-			fmt.Sprintf("LISTING_NOT_FOUND: listing %s does not belong to product %s", listingID, productID),
-			apperr.WithContext(map[string]any{"productId": productID, "listingId": listingID}))
-	}
-	var exists int
-	if err := s.db.QueryRowContext(ctx, "SELECT 1 FROM products WHERE id = ?", productID).Scan(&exists); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return ResearchTask{}, apperr.New(apperr.CodeInvalidInput,
-				fmt.Sprintf("PRODUCT_NOT_FOUND: product %s does not exist", productID),
-				apperr.WithContext(map[string]any{"productId": productID}))
-		}
-		return ResearchTask{}, internalError(err)
-	}
-	listingURL = strings.TrimSpace(listingURL)
+	return row, true, nil
+}
+
+func (s *ResearchService) startReviewCollectionTask(ctx context.Context, row reviewListingRow) (ResearchTask, error) {
+	listingID := strings.TrimSpace(row.ListingID)
+	listingURL := strings.TrimSpace(row.URL)
 	if listingURL == "" {
 		return ResearchTask{}, apperr.New(apperr.CodeInvalidInput,
 			fmt.Sprintf("LISTING_URL_MISSING: listing %s has no URL to collect reviews from", listingID),
-			apperr.WithContext(map[string]any{"productId": productID, "listingId": listingID}))
+			apperr.WithContext(map[string]any{"listingId": listingID}))
 	}
-	platform := strings.ToLower(strings.TrimSpace(platformName.String))
+	platform := strings.ToLower(strings.TrimSpace(row.PlatformName.String))
 	if platform == "" {
-		platform = strings.ToLower(strings.TrimSpace(platformID))
+		platform = strings.ToLower(strings.TrimSpace(row.PlatformID))
 	}
-	title = strings.TrimSpace(title)
+	title := strings.TrimSpace(row.Title)
 	if title == "" {
 		title = listingID
 	}
@@ -1412,4 +1400,60 @@ func (s *ResearchService) CollectReviews(input ResearchCollectReviewsInput) (Res
 		return ResearchTask{}, err
 	}
 	return s.StartTask(ResearchIDInput{ID: task.ID})
+}
+
+// CollectReviews starts a reviews-mode collection task for a listing owned by
+// a product.
+func (s *ResearchService) CollectReviews(input ResearchCollectReviewsInput) (ResearchTask, error) {
+	if err := s.requireRepo(); err != nil {
+		return ResearchTask{}, err
+	}
+	productID := strings.TrimSpace(input.ProductID)
+	listingID := strings.TrimSpace(input.ListingID)
+	if productID == "" || listingID == "" {
+		return ResearchTask{}, invalidInput("productId and listingId are required")
+	}
+	ctx := context.Background()
+	row, found, err := s.loadListingForReviews(ctx, listingID)
+	if err != nil {
+		return ResearchTask{}, internalError(err)
+	}
+	if !found || strings.TrimSpace(row.ProductID.String) != productID {
+		return ResearchTask{}, apperr.New(apperr.CodeInvalidInput,
+			fmt.Sprintf("LISTING_NOT_FOUND: listing %s does not belong to product %s", listingID, productID),
+			apperr.WithContext(map[string]any{"productId": productID, "listingId": listingID}))
+	}
+	var exists int
+	if err := s.db.QueryRowContext(ctx, "SELECT 1 FROM products WHERE id = ?", productID).Scan(&exists); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ResearchTask{}, apperr.New(apperr.CodeInvalidInput,
+				fmt.Sprintf("PRODUCT_NOT_FOUND: product %s does not exist", productID),
+				apperr.WithContext(map[string]any{"productId": productID}))
+		}
+		return ResearchTask{}, internalError(err)
+	}
+	return s.startReviewCollectionTask(ctx, row)
+}
+
+// CollectListingReviews starts a reviews-mode collection task directly for a
+// persisted listing, without requiring it to belong to a product.
+func (s *ResearchService) CollectListingReviews(input ResearchCollectListingReviewsInput) (ResearchTask, error) {
+	if err := s.requireRepo(); err != nil {
+		return ResearchTask{}, err
+	}
+	listingID := strings.TrimSpace(input.ListingID)
+	if listingID == "" {
+		return ResearchTask{}, invalidInput("listingId is required")
+	}
+	ctx := context.Background()
+	row, found, err := s.loadListingForReviews(ctx, listingID)
+	if err != nil {
+		return ResearchTask{}, internalError(err)
+	}
+	if !found {
+		return ResearchTask{}, apperr.New(apperr.CodeInvalidInput,
+			fmt.Sprintf("LISTING_NOT_FOUND: listing %s does not exist", listingID),
+			apperr.WithContext(map[string]any{"listingId": listingID}))
+	}
+	return s.startReviewCollectionTask(ctx, row)
 }

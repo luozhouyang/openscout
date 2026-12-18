@@ -168,8 +168,13 @@ func TestRunCollectionDispatchesAndPersistsResults(t *testing.T) {
 						"price":       map[string]any{"amount": 24.5, "currency": "USD"},
 						"rating":      4.8,
 						"reviewCount": 12,
-						"images":      []any{"https://i.etsystatic.com/mug.jpg"},
-						"attributes":  map[string]any{"color": "blue"},
+						"ratingDistribution": []any{
+							map[string]any{"rating": 5, "ratio": 0.8, "count": 10},
+							map[string]any{"rating": 4, "ratio": 0.2},
+							map[string]any{"rating": 9, "ratio": 0.5},
+						},
+						"images":     []any{"https://i.etsystatic.com/mug.jpg"},
+						"attributes": map[string]any{"color": "blue"},
 					},
 				},
 				"extractedAt": "2026-12-18T00:00:02.000Z",
@@ -227,6 +232,22 @@ func TestRunCollectionDispatchesAndPersistsResults(t *testing.T) {
 	var observations int
 	if err := db.QueryRow("SELECT COUNT(*) FROM listing_observations").Scan(&observations); err != nil || observations != 1 {
 		t.Fatalf("listing observations = %d, err = %v", observations, err)
+	}
+	var distributionJSON sql.NullString
+	if err := db.QueryRow("SELECT rating_distribution_json FROM listing_observations").Scan(&distributionJSON); err != nil {
+		t.Fatalf("query rating distribution: %v", err)
+	}
+	if !distributionJSON.Valid {
+		t.Fatal("rating_distribution_json = NULL, want persisted histogram")
+	}
+	var buckets []map[string]any
+	if err := json.Unmarshal([]byte(distributionJSON.String), &buckets); err != nil {
+		t.Fatalf("decode rating distribution: %v", err)
+	}
+	if len(buckets) != 2 || buckets[0]["rating"] != float64(5) || buckets[0]["ratio"] != 0.8 ||
+		buckets[0]["count"] != float64(10) || buckets[1]["rating"] != float64(4) ||
+		buckets[1]["ratio"] != 0.2 {
+		t.Fatalf("persisted rating distribution = %#v", buckets)
 	}
 	var processed int
 	if err := db.QueryRow("SELECT COUNT(*) FROM collection_result_chunks WHERE processed_at IS NOT NULL").Scan(&processed); err != nil || processed != 1 {

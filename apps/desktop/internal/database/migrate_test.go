@@ -63,7 +63,7 @@ func TestMigrateFreshDB(t *testing.T) {
 			t.Fatalf("table %s missing", table)
 		}
 	}
-	assertGooseVersion(t, db, 24)
+	assertGooseVersion(t, db, 25)
 
 	// FTS5 triggers must stay usable on the production driver.
 	if _, err := db.Exec(`
@@ -105,7 +105,7 @@ func TestMigrateFreshDB(t *testing.T) {
 	if err := Migrate(db); err != nil {
 		t.Fatalf("migrate must be idempotent: %v", err)
 	}
-	assertGooseVersion(t, db, 24)
+	assertGooseVersion(t, db, 25)
 }
 
 func TestMigrateLegacyDB(t *testing.T) {
@@ -171,13 +171,13 @@ func TestMigrateLegacyDB(t *testing.T) {
 		t.Fatalf("legacy review_fts matches = %d, want 1", ftsMatches)
 	}
 
-	// Baseline records the legacy schema, then pending migrations apply; goose ends at version 24.
+	// Baseline records the legacy schema, then pending migrations apply; goose ends at version 25.
 	// reapplying Drizzle migrations.
-	assertGooseVersion(t, db, 24)
+	assertGooseVersion(t, db, 25)
 	if err := Migrate(db); err != nil {
 		t.Fatalf("legacy migrate must be idempotent: %v", err)
 	}
-	assertGooseVersion(t, db, 24)
+	assertGooseVersion(t, db, 25)
 
 	if err := db.QueryRow(`SELECT count(*) FROM __drizzle_migrations`).Scan(&drizzleCount); err != nil {
 		t.Fatal(err)

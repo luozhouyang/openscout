@@ -506,6 +506,9 @@ describe('EtsyAdapter live detail markup', () => {
     expect(
       listing?.images.some((url: string) => /il_75x75|^https:\/\/v\.etsystatic\.com/u.test(url)),
     ).toBe(false);
+    // The captured page only carries a shop-level histogram (1.6k ratings), so
+    // it must never be reported as this listing's product-level distribution.
+    expect(listing?.ratingDistribution).toBeUndefined();
     expect(ListingDetailSchema.safeParse(listing).success).toBe(true);
   });
 

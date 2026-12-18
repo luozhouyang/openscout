@@ -23,7 +23,18 @@ import {
   TableRow,
 } from '@openscout/ui/components/table';
 import { cn } from '@openscout/ui/lib/utils';
-import { CircleAlert, ListChecks, Trash2 } from 'lucide-react';
+import {
+  CircleAlert,
+  Eye,
+  ListChecks,
+  LoaderCircle,
+  Pause,
+  Play,
+  RotateCcw,
+  RotateCw,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 import { EmptyState } from '../../components/empty-state';
@@ -71,6 +82,16 @@ const TONE_VARIANTS = {
   success: 'secondary',
   danger: 'destructive',
 } as const;
+
+const ACTION_ICONS: Record<TaskAction, typeof Play> = {
+  start: Play,
+  pause: Pause,
+  resume: Play,
+  cancel: X,
+  retry: RotateCw,
+  rerun: RotateCcw,
+  continue: Play,
+};
 
 /** `kind:id` → id, keeping any colons inside the id intact. */
 function rowId(row: CollectionRow): string {
@@ -401,7 +422,7 @@ export function CollectionTaskTable({ refreshToken, highlightKey }: CollectionTa
                   <TableHead className="w-40">{t('collection.tasks.column.progress')}</TableHead>
                   <TableHead className="w-28">{t('collection.tasks.column.status')}</TableHead>
                   <TableHead className="w-36">{t('collection.tasks.column.createdAt')}</TableHead>
-                  <TableHead className="w-60 text-right">
+                  <TableHead className="w-40 text-right">
                     {t('collection.tasks.column.actions')}
                   </TableHead>
                 </TableRow>
@@ -498,51 +519,74 @@ export function CollectionTaskTable({ refreshToken, highlightKey }: CollectionTa
                       <TableCell className="text-xs whitespace-nowrap text-muted-foreground">
                         {formatCollectionDate(row.createdAt) ?? row.createdAt}
                       </TableCell>
-                      <TableCell>
-                        <div className="flex flex-wrap justify-end gap-1">
+                      <TableCell className="w-40">
+                        <div className="flex flex-nowrap items-center justify-end gap-1">
                           {row.kind === 'marketplace' ? (
                             <>
                               <Button
                                 type="button"
-                                size="sm"
+                                size="icon-sm"
                                 variant="ghost"
+                                title={t('collection.tasks.details')}
                                 aria-label={`${t('collection.tasks.details')} ${rowId(row)}`}
                                 onClick={() => setDetailTaskId(rowId(row))}
                               >
-                                {t('collection.tasks.details')}
+                                <Eye aria-hidden="true" />
                               </Button>
-                              {marketplaceActions(row.status as TaskStatus).map((action) => (
-                                <Button
-                                  key={action}
-                                  type="button"
-                                  size="sm"
-                                  variant={action === 'cancel' ? 'destructive' : 'outline'}
-                                  disabled={pendingAction !== undefined}
-                                  aria-label={`${t(ACTION_LABEL_KEYS[action])} ${rowId(row)}`}
-                                  onClick={() => {
-                                    void handleMarketplaceAction(action, row);
-                                  }}
-                                >
-                                  {pendingAction?.key === row.key && pendingAction.action === action
-                                    ? t(ACTION_PENDING_KEYS[action])
-                                    : t(ACTION_LABEL_KEYS[action])}
-                                </Button>
-                              ))}
+                              {marketplaceActions(row.status as TaskStatus).map((action) => {
+                                const pending =
+                                  pendingAction?.key === row.key && pendingAction.action === action;
+                                const Icon = pending ? LoaderCircle : ACTION_ICONS[action];
+                                return (
+                                  <Button
+                                    key={action}
+                                    type="button"
+                                    size="icon-sm"
+                                    variant={action === 'cancel' ? 'destructive' : 'ghost'}
+                                    disabled={pendingAction !== undefined}
+                                    aria-busy={pending || undefined}
+                                    title={
+                                      pending
+                                        ? t(ACTION_PENDING_KEYS[action])
+                                        : t(ACTION_LABEL_KEYS[action])
+                                    }
+                                    aria-label={`${t(ACTION_LABEL_KEYS[action])} ${rowId(row)}`}
+                                    onClick={() => {
+                                      void handleMarketplaceAction(action, row);
+                                    }}
+                                  >
+                                    <Icon
+                                      aria-hidden="true"
+                                      className={pending ? 'animate-spin' : undefined}
+                                    />
+                                  </Button>
+                                );
+                              })}
                             </>
                           ) : row.status === 'pending' || row.status === 'running' ? (
                             <Button
                               type="button"
-                              size="sm"
+                              size="icon-sm"
                               variant="destructive"
                               disabled={pendingAction !== undefined}
+                              aria-busy={
+                                (pendingAction?.key === row.key ? true : false) || undefined
+                              }
+                              title={
+                                pendingAction?.key === row.key
+                                  ? t('collection.tasks.cancelling')
+                                  : t('collection.tasks.cancel')
+                              }
                               aria-label={`${t('collection.tasks.cancel')} ${rowId(row)}`}
                               onClick={() => {
                                 void handleCancelRun(rowId(row));
                               }}
                             >
-                              {pendingAction?.key === row.key
-                                ? t('collection.tasks.cancelling')
-                                : t('collection.tasks.cancel')}
+                              {pendingAction?.key === row.key ? (
+                                <LoaderCircle aria-hidden="true" className="animate-spin" />
+                              ) : (
+                                <X aria-hidden="true" />
+                              )}
                             </Button>
                           ) : null}
                         </div>

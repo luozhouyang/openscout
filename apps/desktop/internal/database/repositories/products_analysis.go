@@ -3,6 +3,7 @@ package repositories
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -10,29 +11,37 @@ import (
 
 // ProductAnalysisObservation is a listing observation projection that keeps
 // the evidence id used by product analysis and observed trend calculations.
+type ListingRatingDistributionBucket struct {
+	Rating int      `json:"rating"`
+	Ratio  *float64 `json:"ratio,omitempty"`
+	Count  *int     `json:"count,omitempty"`
+}
+
 type ProductAnalysisObservation struct {
-	ID          string
-	ListingID   string
-	ObservedAt  string
-	Price       *float64
-	Currency    *string
-	ReviewCount *int
-	Rating      *float64
-	EvidenceID  *string
+	ID                 string
+	ListingID          string
+	ObservedAt         string
+	Price              *float64
+	Currency           *string
+	ReviewCount        *int
+	Rating             *float64
+	EvidenceID         *string
+	RatingDistribution []ListingRatingDistributionBucket
 }
 
 func scanAnalysisObservation(scanner interface{ Scan(...any) error }) (ProductAnalysisObservation, error) {
 	var (
-		record      ProductAnalysisObservation
-		price       sql.NullFloat64
-		currency    sql.NullString
-		reviewCount sql.NullInt64
-		rating      sql.NullFloat64
-		evidenceID  sql.NullString
+		record           ProductAnalysisObservation
+		price            sql.NullFloat64
+		currency         sql.NullString
+		reviewCount      sql.NullInt64
+		rating           sql.NullFloat64
+		evidenceID       sql.NullString
+		distributionJSON sql.NullString
 	)
 	if err := scanner.Scan(
 		&record.ID, &record.ListingID, &record.ObservedAt, &price, &currency,
-		&reviewCount, &rating, &evidenceID,
+		&reviewCount, &rating, &evidenceID, &distributionJSON,
 	); err != nil {
 		return ProductAnalysisObservation{}, err
 	}
@@ -50,6 +59,12 @@ func scanAnalysisObservation(scanner interface{ Scan(...any) error }) (ProductAn
 		record.Rating = &v
 	}
 	record.EvidenceID = nullStringPtr(evidenceID)
+	if distributionJSON.Valid && strings.TrimSpace(distributionJSON.String) != "" {
+		var buckets []ListingRatingDistributionBucket
+		if err := json.Unmarshal([]byte(distributionJSON.String), &buckets); err == nil {
+			record.RatingDistribution = buckets
+		}
+	}
 	return record, nil
 }
 
@@ -62,7 +77,8 @@ func (r *Products) ListObservationsForListings(ctx context.Context, listingIDs [
 	}
 	placeholders, args := stringPlaceholders(ids)
 	rows, err := r.db.QueryContext(ctx, `
-		SELECT id, listing_id, observed_at, price, currency, review_count, rating, evidence_id
+		SELECT id, listing_id, observed_at, price, currency, review_count, rating, evidence_id,
+		       rating_distribution_json
 		  FROM listing_observations
 		 WHERE listing_id IN (`+placeholders+`)
 		 ORDER BY observed_at ASC, id ASC`, args...)
@@ -198,6 +214,55 @@ func (r *Products) ListReviewsByProduct(ctx context.Context, productID string, l
 	}
 	if err := rows.Err(); err != nil {
 		return nil, 0, fmt.Errorf("list product review page: %w", err)
+	}
+	return out, total, nil
+}
+
+// ListReviewsByListing returns one page of reviews for a single listing. The
+// result includes the listing context so the detail drawer can reuse the
+// product review item shape.
+func (r *Products) ListReviewsByListing(ctx context.Context, listingID string, limit, offset int) ([]ProductReviewPageRecord, int, error) {
+	var total int
+	if err := r.db.QueryRowContext(ctx, `
+		SELECT COUNT(*)
+		  FROM reviews r
+		  JOIN platform_listings l ON l.id = r.listing_id
+		 WHERE r.listing_id = ?`, listingID).Scan(&total); err != nil {
+		return nil, 0, fmt.Errorf("count listing reviews: %w", err)
+	}
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT r.id, r.listing_id, r.rating, r.content, r.language, r.country,
+		       r.created_at, r.collected_at, r.evidence_id,
+		       l.platform_id, l.title, l.url
+		  FROM reviews r
+		  JOIN platform_listings l ON l.id = r.listing_id
+		 WHERE r.listing_id = ?
+		 ORDER BY r.created_at DESC, r.id ASC
+		 LIMIT ? OFFSET ?`, listingID, limit, offset)
+	if err != nil {
+		return nil, 0, fmt.Errorf("list listing review page: %w", err)
+	}
+	defer rows.Close()
+	out := make([]ProductReviewPageRecord, 0)
+	for rows.Next() {
+		var (
+			record                      ProductReviewPageRecord
+			language, country, evidence sql.NullString
+		)
+		if err := rows.Scan(
+			&record.ID, &record.ListingID, &record.Rating, &record.Content,
+			&language, &country, &record.CreatedAt, &record.CollectedAt, &evidence,
+			&record.Platform, &record.ListingTitle, &record.ListingURL,
+		); err != nil {
+			return nil, 0, fmt.Errorf("scan listing review page: %w", err)
+		}
+		record.Language = nullStringPtr(language)
+		record.Country = nullStringPtr(country)
+		record.EvidenceID = nullStringPtr(evidence)
+		out = append(out, record)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, fmt.Errorf("list listing review page: %w", err)
 	}
 	return out, total, nil
 }

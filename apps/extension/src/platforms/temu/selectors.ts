@@ -33,6 +33,7 @@ export interface SelectorMap {
     price: Selector;
     rating: Selector;
     reviewCount: Selector;
+    ratingDistribution: Selector;
     images: Selector;
     description: Selector;
     sellerName: Selector;
@@ -181,6 +182,13 @@ export const TEMU_SELECTORS = {
       '[class*="stars"]',
     ],
     reviewCount: ['[data-review-count]', '[class*="review-count"]', '[class*="reviews"]'],
+    ratingDistribution: [
+      '[data-testid="rating-distribution"] [data-rating-value]',
+      '[data-testid="review-distribution"] [data-rating-value]',
+      '[class*="rating-distribution"] [data-rating-value]',
+      '[class*="review-distribution"] [data-rating-value]',
+      '[class*="rating-histogram"] [data-rating-value]',
+    ],
     images: [
       '[class*="gallery"] img',
       '[data-testid*="gallery"] img',

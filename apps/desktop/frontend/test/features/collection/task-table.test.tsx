@@ -129,6 +129,26 @@ describe('CollectionTaskTable', () => {
     expect(screen.queryByRole('button', { name: 'Pause run-1' })).not.toBeInTheDocument();
   });
 
+  it('uses compact icon actions with accessible names and tooltips', () => {
+    mockQueries({
+      tasks: { data: [TASK] },
+      runs: { data: { runs: [ACTIVE_RUN], truncated: false } },
+    });
+
+    renderTable();
+
+    expect(screen.getByRole('button', { name: 'Details task-1' })).toHaveAttribute(
+      'title',
+      'Details',
+    );
+    expect(screen.getByRole('button', { name: 'Pause task-1' })).toHaveAttribute('title', 'Pause');
+    expect(screen.getByRole('button', { name: 'Cancel task-1' })).toHaveAttribute(
+      'title',
+      'Cancel',
+    );
+    expect(screen.getByRole('button', { name: 'Cancel run-1' })).toHaveAttribute('title', 'Cancel');
+  });
+
   it('counts and filters by family', async () => {
     const user = userEvent.setup();
     mockQueries({ tasks: { data: [TASK] }, runs: { data: { runs: [RUN], truncated: false } } });

@@ -30,6 +30,7 @@ import {
   resolveUrl,
   type Selector,
 } from './selectors.ts';
+import { extractRatingDistribution } from '../../runtime/page/rating-distribution.ts';
 
 const PLATFORM = 'temu';
 const BASE_URL = 'https://www.temu.com/';
@@ -1426,6 +1427,9 @@ function buildListingDetail(
   if (rating === undefined) {
     warnings.push('rating missing');
   }
+  const ratingDistribution = extractRatingDistribution(document, [
+    TEMU_SELECTORS.product.ratingDistribution,
+  ]);
 
   const reviewCount = readReviewCount(
     document,
@@ -1474,6 +1478,7 @@ function buildListingDetail(
       : { price: priceRead.price.amount, currency: priceRead.price.currency }),
     ...(rating === undefined ? {} : { rating }),
     ...(reviewCount === undefined ? {} : { reviewCount }),
+    ...(ratingDistribution === undefined ? {} : { ratingDistribution }),
     ...(seller === undefined ? {} : { seller, sellerId: seller.externalId }),
     ...(category === undefined ? {} : { category }),
   };

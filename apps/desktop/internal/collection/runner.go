@@ -1030,11 +1030,13 @@ func (r *Runner) ingestListingsTx(
 		if count, ok := numberOf(record["reviewCount"]); ok {
 			reviewCountArg = int(count)
 		}
+		distributionArg := ratingDistributionJSON(record)
 		if _, err := tx.ExecContext(ctx, `INSERT INTO listing_observations
-			(id, listing_id, observed_at, price, currency, review_count, rating, rank, source_id, created_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			(id, listing_id, observed_at, price, currency, review_count, rating, rank, source_id,
+			 created_at, rating_distribution_json)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			r.newID("obs"), listingID, observedAt, priceArg, currencyArg, reviewCountArg,
-			ratingArg, rankArg, payload.Platform, now); err != nil {
+			ratingArg, rankArg, payload.Platform, now, distributionArg); err != nil {
 			return ingested, fmt.Errorf("collection: insert observation: %w", err)
 		}
 		ingested++
@@ -1047,6 +1049,60 @@ func nullableString(value string) any {
 		return nil
 	}
 	return value
+}
+
+// ratingDistributionJSON validates an optional platform-declared 1-5 star
+// histogram and returns a canonical JSON string, or nil when absent/invalid.
+func ratingDistributionJSON(record map[string]any) any {
+	raw, ok := record["ratingDistribution"].([]any)
+	if !ok || len(raw) == 0 {
+		return nil
+	}
+	byRating := map[int]map[string]any{}
+	for _, item := range raw {
+		bucket, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		ratingValue, ok := numberOf(bucket["rating"])
+		if !ok {
+			continue
+		}
+		rating := int(ratingValue)
+		if float64(rating) != ratingValue || rating < 1 || rating > 5 {
+			continue
+		}
+		if _, duplicate := byRating[rating]; duplicate {
+			continue
+		}
+		entry := map[string]any{"rating": rating}
+		if ratio, ok := numberOf(bucket["ratio"]); ok && ratio >= 0 && ratio <= 1 {
+			entry["ratio"] = ratio
+		}
+		if count, ok := numberOf(bucket["count"]); ok && count >= 0 && count == float64(int(count)) {
+			entry["count"] = int(count)
+		}
+		if _, hasRatio := entry["ratio"]; !hasRatio {
+			if _, hasCount := entry["count"]; !hasCount {
+				continue
+			}
+		}
+		byRating[rating] = entry
+	}
+	if len(byRating) == 0 {
+		return nil
+	}
+	ordered := make([]map[string]any, 0, len(byRating))
+	for rating := 5; rating >= 1; rating-- {
+		if bucket, ok := byRating[rating]; ok {
+			ordered = append(ordered, bucket)
+		}
+	}
+	encoded, err := json.Marshal(ordered)
+	if err != nil {
+		return nil
+	}
+	return string(encoded)
 }
 
 func (r *Runner) upsertSellerTx(

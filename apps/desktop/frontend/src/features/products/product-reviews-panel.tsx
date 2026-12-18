@@ -1,4 +1,8 @@
-import type { PlatformListing, ProductReviewSummary } from '@openscout/contracts';
+import type {
+  PlatformListing,
+  ProductReviewItem,
+  ProductReviewSummary,
+} from '@openscout/contracts';
 import { Alert, AlertDescription, AlertTitle } from '@openscout/ui/components/alert';
 import { Button } from '@openscout/ui/components/button';
 import { Star } from 'lucide-react';
@@ -11,9 +15,11 @@ import { useWailsEvent } from '../../hooks/use-wails-event';
 import { ProductsService } from '../../lib/bindings';
 import { useT } from '../../i18n';
 import { ANALYSIS_WARNING_KEYS } from './analysis/analysis-ui';
-import { MISSING_VALUE, formatDate } from './format';
+import { MISSING_VALUE } from './format';
 import { ReviewAspectsSection } from './review-aspects-section';
 import { ReviewCollectCard } from './review-collect-card';
+import { ReviewEntryList } from './review-entry-list';
+import { ReviewRatingDistribution } from './review-rating-distribution';
 
 export interface ProductReviewsPanelProps {
   productId: string;
@@ -24,8 +30,8 @@ export interface ProductReviewsPanelProps {
  * Ratings and reviews tab.
  *
  * The platform aggregate and the collected sample stay visually separate: the
- * summary is shown even before any review row exists, while the distribution
- * and review text are labelled as a sample of collected rows only.
+ * summary is shown even before any review row exists, and the distribution
+ * carries a provenance label (platform page vs. collected sample).
  */
 export function ProductReviewsPanel({ productId, listings }: ProductReviewsPanelProps) {
   const t = useT();
@@ -39,15 +45,12 @@ export function ProductReviewsPanel({ productId, listings }: ProductReviewsPanel
   const summary: ProductReviewSummary | undefined = summaryQuery.data as unknown as
     | ProductReviewSummary
     | undefined;
-  const reviews = reviewsQuery.data?.items ?? [];
+  const reviews = (reviewsQuery.data?.items ?? []) as unknown as readonly ProductReviewItem[];
   // A background aspect pass finishes after the page loaded. Refetch only this
   // tab's query; the rest of the product page stays untouched.
   useWailsEvent('products.reviewAnalysis.updated', () => {
     void summaryQuery.refetch();
   });
-  const totalRated =
-    summary?.ratingDistribution.reduce((sum, bucket) => sum + bucket.count, 0) ?? 0;
-
   return (
     <section className="flex flex-col gap-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -137,28 +140,10 @@ export function ProductReviewsPanel({ productId, listings }: ProductReviewsPanel
 
           <section className="flex flex-col gap-2">
             <h3 className="text-sm font-medium">{t('products.reviews.distribution')}</h3>
-            {summary.ratingDistribution.length === 0 ? (
-              <p className="text-sm text-muted-foreground">
-                {t('products.reviews.noDistribution')}
-              </p>
-            ) : (
-              <ul className="flex flex-col gap-1.5">
-                {summary.ratingDistribution.map((bucket) => (
-                  <li key={bucket.rating} className="flex items-center gap-2 text-xs">
-                    <span className="w-6 tabular-nums">{bucket.rating}★</span>
-                    <span className="h-2 flex-1 overflow-hidden rounded bg-muted">
-                      <span
-                        className="block h-full bg-primary"
-                        style={{
-                          width: `${totalRated === 0 ? 0 : (bucket.count / totalRated) * 100}%`,
-                        }}
-                      />
-                    </span>
-                    <span className="w-8 text-right tabular-nums">{bucket.count}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
+            <ReviewRatingDistribution
+              declared={summary.declaredRatingDistribution}
+              sample={summary.ratingDistribution}
+            />
             <p className="text-xs text-muted-foreground">
               {summary.reviewCoverage === undefined
                 ? MISSING_VALUE
@@ -194,56 +179,12 @@ export function ProductReviewsPanel({ productId, listings }: ProductReviewsPanel
         }}
       />
 
-      <section className="flex flex-col gap-2">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h3 className="text-sm font-medium">{t('products.reviews.list.title')}</h3>
-          {reviewsQuery.data === undefined || reviewsQuery.data.total <= reviews.length ? null : (
-            <span className="text-xs text-muted-foreground">
-              {t('products.reviews.list.count', {
-                shown: reviews.length,
-                total: reviewsQuery.data.total,
-              })}
-            </span>
-          )}
-        </div>
-        {reviewsQuery.isLoading ? (
-          <LoadingState
-            label={t('products.reviews.list.loading')}
-            rows={2}
-            className="border-0 p-0"
-          />
-        ) : reviewsQuery.error !== null && reviewsQuery.error !== undefined ? (
-          <p role="alert" className="text-sm text-destructive">
-            {t('products.reviews.list.error')}
-          </p>
-        ) : reviews.length === 0 ? (
-          <p className="text-sm text-muted-foreground">{t('products.reviews.list.empty')}</p>
-        ) : (
-          <ul className="flex flex-col gap-2">
-            {reviews.map((review) => (
-              <li key={review.id} className="rounded-lg border border-border p-3">
-                <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                  <span className="flex items-center gap-1 font-medium text-foreground">
-                    <Star className="size-3 fill-current" aria-hidden="true" />
-                    {review.rating.toFixed(0)}
-                  </span>
-                  <span>{formatDate(review.createdAt)}</span>
-                  <a
-                    className="underline-offset-3 hover:underline"
-                    href={review.listingUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    title={review.listingTitle}
-                  >
-                    {review.platform}
-                  </a>
-                </div>
-                <p className="mt-2 text-sm whitespace-pre-wrap break-words">{review.content}</p>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+      <ReviewEntryList
+        reviews={reviews}
+        total={reviewsQuery.data?.total}
+        isLoading={reviewsQuery.isLoading}
+        hasError={reviewsQuery.error !== null && reviewsQuery.error !== undefined}
+      />
     </section>
   );
 }

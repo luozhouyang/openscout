@@ -3,8 +3,11 @@ package services
 import (
 	"context"
 	"database/sql"
+	"errors"
+	"fmt"
 	"strings"
 
+	"github.com/luozhouyang/openscout/apps/desktop/internal/apperr"
 	"github.com/luozhouyang/openscout/apps/desktop/internal/database/repositories"
 )
 
@@ -39,15 +42,32 @@ type ListingsDeleteResult struct {
 	Deleted int `json:"deleted"`
 }
 
+// ListingReviewSummaryInput identifies one listing for review aggregation.
+type ListingReviewSummaryInput struct {
+	ListingID string `json:"listingId"`
+}
+
+// ListingReviewsInput selects one page of reviews for one listing.
+type ListingReviewsInput struct {
+	ListingID string `json:"listingId"`
+	Limit     int    `json:"limit,omitempty"`
+	Offset    int    `json:"offset,omitempty"`
+}
+
 // ListingsService exposes collected listing bindings to the frontend.
 type ListingsService struct {
 	db       *sql.DB
 	listings *repositories.Listings
+	products *repositories.Products
 }
 
 // NewListingsService creates a ListingsService backed by db.
 func NewListingsService(db *sql.DB) *ListingsService {
-	return &ListingsService{db: db, listings: repositories.NewListings(db)}
+	return &ListingsService{
+		db:       db,
+		listings: repositories.NewListings(db),
+		products: repositories.NewProducts(db),
+	}
 }
 
 func listingSellerSummaryFromRepo(summary *repositories.SellerSummary) *ListingSellerSummary {
@@ -139,6 +159,88 @@ func (s *ListingsService) ListPlatforms() ([]ListingPlatformOption, error) {
 		})
 	}
 	return out, nil
+}
+
+func (s *ListingsService) requireListing(ctx context.Context, listingID string) error {
+	var exists int
+	err := s.db.QueryRowContext(ctx, "SELECT 1 FROM platform_listings WHERE id = ?", listingID).Scan(&exists)
+	if err == nil {
+		return nil
+	}
+	if errors.Is(err, sql.ErrNoRows) {
+		return apperr.New(
+			apperr.CodeNotFound,
+			fmt.Sprintf("LISTING_NOT_FOUND: listing %s does not exist", listingID),
+			apperr.WithContext(map[string]any{"listingId": listingID}),
+		)
+	}
+	return internalError(err)
+}
+
+// GetReviewSummary returns the review aggregate for one persisted listing.
+func (s *ListingsService) GetReviewSummary(input ListingReviewSummaryInput) (ProductReviewSummary, error) {
+	if s == nil || s.db == nil || s.listings == nil || s.products == nil {
+		return ProductReviewSummary{}, internalError(sql.ErrConnDone)
+	}
+	listingID := strings.TrimSpace(input.ListingID)
+	if listingID == "" {
+		return ProductReviewSummary{}, invalidInput("listingId is required")
+	}
+	ctx := context.Background()
+	if err := s.requireListing(ctx, listingID); err != nil {
+		return ProductReviewSummary{}, err
+	}
+	return NewProductsService(s.db).reviewSummaryForListings(ctx, []string{listingID})
+}
+
+// ListReviews returns one page of persisted reviews for one listing.
+func (s *ListingsService) ListReviews(input ListingReviewsInput) (ProductReviewListResult, error) {
+	if s == nil || s.db == nil || s.listings == nil || s.products == nil {
+		return ProductReviewListResult{}, internalError(sql.ErrConnDone)
+	}
+	listingID := strings.TrimSpace(input.ListingID)
+	if listingID == "" {
+		return ProductReviewListResult{}, invalidInput("listingId is required")
+	}
+	if input.Limit < 0 || input.Limit > 100 {
+		return ProductReviewListResult{}, invalidInput("limit must be between 1 and 100")
+	}
+	if input.Offset < 0 {
+		return ProductReviewListResult{}, invalidInput("offset must not be negative")
+	}
+	limit := input.Limit
+	if limit == 0 {
+		limit = 50
+	}
+	ctx := context.Background()
+	if err := s.requireListing(ctx, listingID); err != nil {
+		return ProductReviewListResult{}, err
+	}
+	records, total, err := s.products.ListReviewsByListing(ctx, listingID, limit, input.Offset)
+	if err != nil {
+		return ProductReviewListResult{}, internalError(err)
+	}
+	items := make([]ProductReviewItem, 0, len(records))
+	for _, record := range records {
+		item := ProductReviewItem{
+			ID:           record.ID,
+			ListingID:    record.ListingID,
+			Platform:     record.Platform,
+			ListingTitle: record.ListingTitle,
+			ListingURL:   record.ListingURL,
+			Rating:       record.Rating,
+			Content:      record.Content,
+			Language:     record.Language,
+			Country:      record.Country,
+			CreatedAt:    record.CreatedAt,
+		}
+		if strings.TrimSpace(record.CollectedAt) != "" {
+			collected := record.CollectedAt
+			item.CollectedAt = &collected
+		}
+		items = append(items, item)
+	}
+	return ProductReviewListResult{Items: items, Total: total}, nil
 }
 
 // Delete removes one or more persisted listings and their dependent rows.

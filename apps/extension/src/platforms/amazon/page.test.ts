@@ -1010,6 +1010,27 @@ describe('Amazon product detail extraction', () => {
     ).not.toHaveProperty('primeEligible');
   });
 
+  it('extracts a product rating distribution when the histogram is rendered', async () => {
+    const histogram = `
+      <table id="histogramTable">
+        <tr><td>5 star</td><td><div class="a-meter"><div class="a-meter-bar" style="width: 70%"></div></div></td><td>70%</td></tr>
+        <tr><td>4 star</td><td><div class="a-meter"><div class="a-meter-bar" style="width: 20%"></div></div></td><td>20%</td></tr>
+        <tr><td>3 star</td><td><div class="a-meter"><div class="a-meter-bar" style="width: 6%"></div></div></td><td>6%</td></tr>
+        <tr><td>2 star</td><td><div class="a-meter"><div class="a-meter-bar" style="width: 2%"></div></div></td><td>2%</td></tr>
+        <tr><td>1 star</td><td><div class="a-meter"><div class="a-meter-bar" style="width: 2%"></div></div></td><td>2%</td></tr>
+      </table>
+    `;
+    const result = await amazonAdapter.extractListingDetail(detailPage(histogram));
+    expect(result.data[0]?.ratingDistribution).toEqual([
+      { rating: 5, ratio: 0.7 },
+      { rating: 4, ratio: 0.2 },
+      { rating: 3, ratio: 0.06 },
+      { rating: 2, ratio: 0.02 },
+      { rating: 1, ratio: 0.02 },
+    ]);
+    expect(ListingDetailSchema.safeParse(result.data[0]).success).toBe(true);
+  });
+
   it('does not treat a 403-B model number in bullets as a blocked page', async () => {
     const result = await amazonAdapter.extractListingDetail(detailPage());
     expect(result.data[0]?.description).toContain('403-B');

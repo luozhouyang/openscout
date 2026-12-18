@@ -684,6 +684,10 @@ func TestProductsServiceAnalysisEntryStrategy(t *testing.T) {
 func TestProductsServiceAnalysisReviewSummaryAndList(t *testing.T) {
 	db := openProductsServiceTestDB(t)
 	seedProductAnalysisFixture(t, db)
+	mustExecProductsTest(t, db, `UPDATE listing_observations
+		SET rating_distribution_json = ?
+		WHERE id = 'o2'`,
+		`[{"rating":5,"ratio":0.7,"count":100},{"rating":4,"ratio":0.3,"count":50}]`)
 	svc := NewProductsService(db)
 
 	summary, err := svc.GetReviewSummary(GetReviewSummaryInput{ProductID: "p1"})
@@ -710,6 +714,17 @@ func TestProductsServiceAnalysisReviewSummaryAndList(t *testing.T) {
 		summary.RatingDistribution[1].Rating != 4 || summary.RatingDistribution[1].Count != 1 {
 		t.Fatalf("rating distribution = %+v", summary.RatingDistribution)
 	}
+	if len(summary.DeclaredRatingDistribution) != 2 ||
+		summary.DeclaredRatingDistribution[0].Rating != 5 ||
+		summary.DeclaredRatingDistribution[0].Ratio == nil ||
+		*summary.DeclaredRatingDistribution[0].Ratio != 0.7 ||
+		summary.DeclaredRatingDistribution[0].Count == nil ||
+		*summary.DeclaredRatingDistribution[0].Count != 100 ||
+		summary.DeclaredRatingDistribution[1].Rating != 4 ||
+		summary.DeclaredRatingDistribution[1].Ratio == nil ||
+		*summary.DeclaredRatingDistribution[1].Ratio != 0.3 {
+		t.Fatalf("declared rating distribution = %+v", summary.DeclaredRatingDistribution)
+	}
 	if len(summary.Themes) != 1 || summary.Themes[0].Name != "soft linen" ||
 		summary.Themes[0].Sentiment != "positive" || summary.Themes[0].Count != 2 {
 		t.Fatalf("themes = %+v", summary.Themes)
@@ -733,7 +748,7 @@ func TestProductsServiceAnalysisReviewSummaryAndList(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, key := range []string{`"collectedReviewCount"`, `"ratingDistribution"`, `"declaredAverageRating"`, `"evidenceIds"`} {
+	for _, key := range []string{`"collectedReviewCount"`, `"ratingDistribution"`, `"declaredRatingDistribution"`, `"declaredAverageRating"`, `"evidenceIds"`} {
 		if !strings.Contains(string(rawSummary), key) {
 			t.Fatalf("review summary json missing %s: %s", key, rawSummary)
 		}
@@ -782,6 +797,31 @@ func TestProductsServiceAnalysisReviewSummaryAndList(t *testing.T) {
 	}
 	if declaredOnly.Analysis.Status != "idle" || declaredOnly.Analysis.Method != "rule" {
 		t.Fatalf("declared-only analysis = %+v", declaredOnly.Analysis)
+	}
+	// A declared histogram alone is still a usable signal, without fabricating ratings/counts.
+	mustExecProductsTest(t, db, `INSERT INTO products (
+		id, canonical_name, product_type, attributes_json, status, decision, created_at, updated_at
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		"pdist", "Distribution Product", "unknown", `{}`, "confirmed", "watch", declaredNow, declaredNow)
+	mustExecProductsTest(t, db, `INSERT INTO platform_listings (
+		id, product_id, platform_id, external_id, url, title, image_urls_json, attributes_json,
+		first_seen_at, last_seen_at
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		"ldist", "pdist", "etsy", "dist-1", "https://e.test/ldist", "Distribution Listing", `[]`, `{}`, declaredNow, declaredNow)
+	mustExecProductsTest(t, db, `INSERT INTO listing_observations (
+		id, listing_id, observed_at, rating_distribution_json, source_id, created_at
+	) VALUES (?, ?, ?, ?, ?, ?)`,
+		"odist", "ldist", declaredNow, `[{"rating":5,"ratio":0.9},{"rating":1,"ratio":0.1}]`, "fixture", declaredNow)
+	distOnly, err := svc.GetReviewSummary(GetReviewSummaryInput{ProductID: "pdist"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if distOnly.Status != "partial" || distOnly.DeclaredAverageRating != nil ||
+		distOnly.DeclaredReviewCount != nil || len(distOnly.DeclaredRatingDistribution) != 2 ||
+		distOnly.DeclaredRatingDistribution[0].Rating != 5 ||
+		distOnly.DeclaredRatingDistribution[0].Ratio == nil ||
+		*distOnly.DeclaredRatingDistribution[0].Ratio != 0.9 {
+		t.Fatalf("distribution-only summary = %+v", distOnly)
 	}
 	// Empty product stays insufficient_data with zeroed distribution.
 	empty, err := svc.GetReviewSummary(GetReviewSummaryInput{ProductID: "p3"})
