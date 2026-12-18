@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { I18nProvider } from '../../../src/i18n';
 import { TrendImportPanel } from '../../../src/features/market/trend-import-panel';
+import { chooseOption } from '../../../src/test-support/select';
 
 const { invokeIpcMock } = vi.hoisted(() => ({ invokeIpcMock: vi.fn() }));
 
@@ -149,7 +150,14 @@ describe('TrendImportPanel', () => {
     invokeIpcMock.mockResolvedValue(RESULT);
     const { container } = renderEn(<TrendImportPanel />);
 
-    await userEvent.selectOptions(screen.getByLabelText('Import preset'), 'google-trends');
+    await chooseOption(
+      userEvent,
+      screen.getByRole('combobox', { name: 'Import preset' }),
+      'Google Trends export',
+    );
+    expect(screen.getByRole('combobox', { name: 'Import preset' })).toHaveTextContent(
+      'Google Trends export',
+    );
     await userEvent.type(screen.getByLabelText('Keyword'), 'ceramic mug');
     await userEvent.type(screen.getByLabelText('Market (optional)'), 'US');
 
@@ -185,7 +193,11 @@ describe('TrendImportPanel', () => {
   it('shows an error for a Google Trends export with an unrecognized header', async () => {
     const { container } = renderEn(<TrendImportPanel />);
 
-    await userEvent.selectOptions(screen.getByLabelText('Import preset'), 'google-trends');
+    await chooseOption(
+      userEvent,
+      screen.getByRole('combobox', { name: 'Import preset' }),
+      'Google Trends export',
+    );
     await userEvent.type(screen.getByLabelText('Keyword'), 'ceramic mug');
 
     const fileInput = container.querySelector('input[type="file"]') as HTMLInputElement;
@@ -202,7 +214,11 @@ describe('TrendImportPanel', () => {
     invokeIpcMock.mockResolvedValue(RESULT);
     const { container } = renderEn(<TrendImportPanel />);
 
-    await userEvent.selectOptions(screen.getByLabelText('Import preset'), 'keyword-planner');
+    await chooseOption(
+      userEvent,
+      screen.getByRole('combobox', { name: 'Import preset' }),
+      'Keyword Planner export',
+    );
     expect(screen.getByLabelText('Source ID')).toHaveValue('keyword-planner-export');
     fireEvent.change(screen.getByLabelText('Observed at'), {
       target: { value: '2026-12-15' },

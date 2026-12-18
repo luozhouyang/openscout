@@ -76,6 +76,21 @@ export function ProductFilters({
 }: ProductFiltersProps) {
   const t = useT();
   const [draftQuery, setDraftQuery] = useState(query ?? '');
+  const platformItems = [
+    { value: ALL, label: t('products.filters.allPlatforms') },
+    ...platforms.map((option) => ({ value: option.id, label: option.displayName })),
+  ];
+  const keywordItems = [
+    { value: ALL, label: t('products.filters.allKeywords') },
+    ...keywordFacets.map((facet) => ({
+      value: facet.keywordId,
+      label: `${facet.term} (${facet.productCount})`,
+    })),
+  ];
+  const sortItems = SORT_OPTIONS.map((option) => ({
+    value: option,
+    label: t(`products.filters.sort.${option}`),
+  }));
 
   // Keep the input in step with external resets (clear all, tab changes).
   useEffect(() => {
@@ -136,6 +151,7 @@ export function ProductFilters({
         </div>
 
         <Select
+          items={platformItems}
           value={platformId === '' ? ALL : platformId}
           onValueChange={(value) => {
             onPlatformChange(typeof value === 'string' && value !== ALL ? value : '');
@@ -145,16 +161,16 @@ export function ProductFilters({
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value={ALL}>{t('products.filters.allPlatforms')}</SelectItem>
-            {platforms.map((option) => (
-              <SelectItem key={option.id} value={option.id}>
-                {option.displayName}
+            {platformItems.map((item) => (
+              <SelectItem key={item.value} value={item.value}>
+                {item.label}
               </SelectItem>
             ))}
           </SelectContent>
         </Select>
 
         <Select
+          items={keywordItems}
           value={keywordId === '' ? ALL : keywordId}
           onValueChange={(value) => {
             onKeywordChange(typeof value === 'string' && value !== ALL ? value : '');
@@ -164,16 +180,16 @@ export function ProductFilters({
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value={ALL}>{t('products.filters.allKeywords')}</SelectItem>
-            {keywordFacets.map((facet) => (
-              <SelectItem key={facet.keywordId} value={facet.keywordId}>
-                {facet.term} ({facet.productCount})
+            {keywordItems.map((item) => (
+              <SelectItem key={item.value} value={item.value}>
+                {item.label}
               </SelectItem>
             ))}
           </SelectContent>
         </Select>
 
         <Select
+          items={sortItems}
           value={sort}
           onValueChange={(value) => {
             onSortChange(asSort(value));
@@ -183,9 +199,9 @@ export function ProductFilters({
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            {SORT_OPTIONS.map((option) => (
-              <SelectItem key={option} value={option}>
-                {t(`products.filters.sort.${option}`)}
+            {sortItems.map((item) => (
+              <SelectItem key={item.value} value={item.value}>
+                {item.label}
               </SelectItem>
             ))}
           </SelectContent>

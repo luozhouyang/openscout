@@ -126,6 +126,11 @@ describe('OpportunityFilters', () => {
     );
 
     expect(screen.getByLabelText('Platform')).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Platform' })).toHaveTextContent('All platforms');
+    expect(screen.getByRole('combobox', { name: 'Confidence' })).toHaveTextContent(
+      'All confidence levels',
+    );
+    expect(screen.getByRole('combobox', { name: 'Status' })).toHaveTextContent('All statuses');
     expect(screen.getByLabelText('Confidence')).toBeInTheDocument();
     expect(screen.getByLabelText('Status')).toBeInTheDocument();
     expect(screen.getByLabelText('Minimum score')).toBeInTheDocument();

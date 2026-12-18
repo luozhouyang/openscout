@@ -99,6 +99,15 @@ describe('RunDiscoveryPanel', () => {
     expect(screen.queryByText(/secret\/path/)).not.toBeInTheDocument();
   });
 
+  it('shows the localized default platform on the trigger in Chinese', () => {
+    render(
+      <I18nProvider initialLocale="zh-CN">
+        <RunDiscoveryPanel />
+      </I18nProvider>,
+    );
+    expect(screen.getByRole('combobox', { name: '平台' })).toHaveTextContent('全部平台');
+  });
+
   it('lists enabled platforms from the platform catalogue and explains local keyword filtering', async () => {
     const user = userEvent.setup();
     render(
@@ -108,6 +117,7 @@ describe('RunDiscoveryPanel', () => {
     );
 
     const trigger = screen.getByRole('combobox', { name: /Platform/i });
+    expect(trigger).toHaveTextContent('All platforms');
     await user.click(trigger);
     expect(await screen.findByRole('option', { name: 'Etsy' })).toBeInTheDocument();
     expect(screen.getByRole('option', { name: 'Amazon' })).toBeInTheDocument();

@@ -19,6 +19,7 @@ import { adapterRegistry } from '../../src/runtime/page/registry.ts';
 import { describeConnectionError, describeResponseError, describeUiError } from '../../src/errors';
 import { hasMessage, useExtensionI18n, type Translate } from '../../src/i18n';
 import { useThemePreference } from '../../src/theme';
+import { OptionsSelect } from './options-select';
 import { SCHEDULE_PLATFORM_OPTIONS } from './platform-options';
 import {
   INTERNAL_MESSAGE_TYPE,
@@ -515,7 +516,7 @@ export function App() {
               </Field>
               <div className="grid grid-cols-2 gap-3">
                 <Field label={t('options.schedulePlatform')}>
-                  <NativeSelect
+                  <OptionsSelect
                     value={draft.platform}
                     onChange={(value) =>
                       setDraft((current) => ({ ...current, platform: value as Platform }))
@@ -524,7 +525,7 @@ export function App() {
                   />
                 </Field>
                 <Field label={t('options.scheduleAction')}>
-                  <NativeSelect
+                  <OptionsSelect
                     value={draft.action}
                     onChange={(value) =>
                       setDraft((current) => ({ ...current, action: value as Action }))
@@ -548,7 +549,7 @@ export function App() {
                   />
                 </Field>
                 <Field label={t('options.scheduleMode')}>
-                  <NativeSelect
+                  <OptionsSelect
                     value={draft.mode}
                     onChange={(value) =>
                       setDraft((current) => ({ ...current, mode: value as Mode }))
@@ -571,7 +572,7 @@ export function App() {
               </Field>
               <div className="grid grid-cols-2 gap-3">
                 <Field label={t('options.scheduleCadence')}>
-                  <NativeSelect
+                  <OptionsSelect
                     value={draft.cadenceType}
                     onChange={(value) =>
                       setDraft((current) => ({
@@ -671,7 +672,7 @@ export function App() {
                 </Field>
               </div>
               <Field label={t('options.scheduleExpectedAuth')}>
-                <NativeSelect
+                <OptionsSelect
                   value={draft.expectedAuthState}
                   onChange={(value) =>
                     setDraft((current) => ({
@@ -966,28 +967,6 @@ function Field({ label, children }: FieldProps) {
       <span className="text-xs text-muted-foreground">{label}</span>
       {children}
     </label>
-  );
-}
-
-interface NativeSelectProps {
-  value: string;
-  options: readonly { value: string; label: string }[];
-  onChange: (value: string) => void;
-}
-
-function NativeSelect({ value, options, onChange }: NativeSelectProps) {
-  return (
-    <select
-      className="h-8 w-full rounded-lg border border-input bg-transparent px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
-      value={value}
-      onChange={(event) => onChange(event.target.value)}
-    >
-      {options.map((option) => (
-        <option key={option.value} value={option.value}>
-          {option.label}
-        </option>
-      ))}
-    </select>
   );
 }
 

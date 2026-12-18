@@ -56,6 +56,10 @@ export const RunDiscoveryPanel = forwardRef<HTMLDivElement, RunDiscoveryPanelPro
     const platformOptions = platformData
       .filter((platform) => platform.enabled ?? true)
       .map((platform) => ({ value: platform.id, label: platform.displayName ?? platform.id }));
+    const platformItems = [
+      { value: 'all', label: t('discovery.niches.platform.all') },
+      ...platformOptions,
+    ];
     const [platformId, setPlatformId] = useState<string>('all');
     const [query, setQuery] = useState('');
     const [minClusterSize, setMinClusterSize] = useState(String(DEFAULT_MIN_CLUSTER_SIZE));
@@ -122,15 +126,18 @@ export const RunDiscoveryPanel = forwardRef<HTMLDivElement, RunDiscoveryPanelPro
         >
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="discovery-platform">{t('discovery.niches.platform')}</Label>
-            <Select value={platformId} onValueChange={(value) => setPlatformId(value ?? 'all')}>
+            <Select
+              items={platformItems}
+              value={platformId}
+              onValueChange={(value) => setPlatformId(value ?? 'all')}
+            >
               <SelectTrigger id="discovery-platform" className="w-36">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">{t('discovery.niches.platform.all')}</SelectItem>
-                {platformOptions.map((option) => (
-                  <SelectItem key={option.value} value={option.value}>
-                    {option.label}
+                {platformItems.map((item) => (
+                  <SelectItem key={item.value} value={item.value}>
+                    {item.label}
                   </SelectItem>
                 ))}
               </SelectContent>

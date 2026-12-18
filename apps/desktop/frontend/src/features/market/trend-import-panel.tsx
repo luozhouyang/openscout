@@ -13,6 +13,7 @@ import { Input } from '@openscout/ui/components/input';
 import { Label } from '@openscout/ui/components/label';
 import { useState, type ChangeEvent } from 'react';
 
+import { SelectField } from '../../components/select-field';
 import { useT } from '../../i18n';
 
 import { convertGoogleTrendsCsv, convertKeywordPlannerCsv } from './trend-export-presets';
@@ -111,21 +112,20 @@ export function TrendImportPanel({ onImported }: { onImported?: (() => void) | u
         <CardDescription>{t('market.trend.import.description')}</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="trend-import-preset">{t('market.trend.import.preset')}</Label>
-          <select
-            id="trend-import-preset"
-            className="h-9 rounded-md border bg-background px-3 text-sm"
-            value={preset}
-            onChange={(event) => changePreset(event.target.value as ImportPreset)}
-          >
-            <option value="manual">{t('market.trend.import.preset.manual')}</option>
-            <option value="google-trends">{t('market.trend.import.preset.googleTrends')}</option>
-            <option value="keyword-planner">
-              {t('market.trend.import.preset.keywordPlanner')}
-            </option>
-          </select>
-        </div>
+        <SelectField
+          id="trend-import-preset"
+          label={t('market.trend.import.preset')}
+          value={preset}
+          options={[
+            { value: 'manual', label: t('market.trend.import.preset.manual') },
+            { value: 'google-trends', label: t('market.trend.import.preset.googleTrends') },
+            {
+              value: 'keyword-planner',
+              label: t('market.trend.import.preset.keywordPlanner'),
+            },
+          ]}
+          onValueChange={(value) => changePreset(value as ImportPreset)}
+        />
         {preset === 'manual' ? (
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="flex flex-col gap-1.5">
@@ -136,18 +136,16 @@ export function TrendImportPanel({ onImported }: { onImported?: (() => void) | u
                 onChange={(event) => setSourceId(event.target.value)}
               />
             </div>
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="trend-source-type">{t('market.trend.import.sourceType')}</Label>
-              <select
-                id="trend-source-type"
-                className="h-9 rounded-md border bg-background px-3 text-sm"
-                value={sourceType}
-                onChange={(event) => setSourceType(event.target.value as TrendSourceType)}
-              >
-                <option value="user_provided">{t('market.trend.import.userProvided')}</option>
-                <option value="third_party">{t('market.trend.import.thirdParty')}</option>
-              </select>
-            </div>
+            <SelectField
+              id="trend-source-type"
+              label={t('market.trend.import.sourceType')}
+              value={sourceType}
+              options={[
+                { value: 'user_provided', label: t('market.trend.import.userProvided') },
+                { value: 'third_party', label: t('market.trend.import.thirdParty') },
+              ]}
+              onValueChange={(value) => setSourceType(value as TrendSourceType)}
+            />
           </div>
         ) : null}
         {preset === 'google-trends' ? (
