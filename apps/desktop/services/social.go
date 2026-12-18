@@ -94,6 +94,16 @@ type SocialCancelCaptureInput struct {
 	RunID string `json:"runId"`
 }
 
+// SocialDeleteCapturesInput carries the capture run ids to delete permanently.
+type SocialDeleteCapturesInput struct {
+	IDs []string `json:"ids"`
+}
+
+// SocialDeleteCapturesOutput reports how many capture runs were deleted.
+type SocialDeleteCapturesOutput struct {
+	Deleted int `json:"deleted"`
+}
+
 // SocialStartCaptureInput mirrors SocialStartCaptureInputSchema.
 type SocialStartCaptureInput struct {
 	Platform           string               `json:"platform"`
@@ -1219,6 +1229,63 @@ func (s *SocialService) CancelCapture(input SocialCancelCaptureInput) (SocialCap
 		return SocialCaptureRunSummary{}, socialRunNotFound(input.RunID)
 	}
 	return updatedSummary, nil
+}
+
+// DeleteCaptures permanently deletes capture run records after cancelling any
+// active run. Captured posts, comments and metrics are preserved.
+func (s *SocialService) DeleteCaptures(input SocialDeleteCapturesInput) (SocialDeleteCapturesOutput, error) {
+	repo, err := s.socialRepo()
+	if err != nil {
+		return SocialDeleteCapturesOutput{}, err
+	}
+	if len(input.IDs) == 0 {
+		return SocialDeleteCapturesOutput{}, invalidInput("at least one capture run id is required")
+	}
+	if len(input.IDs) > 500 {
+		return SocialDeleteCapturesOutput{}, invalidInput("at most 500 capture runs can be deleted at once")
+	}
+	ids := make([]string, 0, len(input.IDs))
+	seen := make(map[string]struct{}, len(input.IDs))
+	for _, raw := range input.IDs {
+		id := strings.TrimSpace(raw)
+		if id == "" {
+			return SocialDeleteCapturesOutput{}, invalidInput("capture run ids must not be empty")
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		ids = append(ids, id)
+	}
+	ctx := context.Background()
+	terminal := map[string]bool{"completed": true, "partial": true, "failed": true, "cancelled": true}
+	existing := make([]string, 0, len(ids))
+	for _, id := range ids {
+		run, err := repo.GetRun(ctx, id)
+		if err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				continue
+			}
+			return SocialDeleteCapturesOutput{}, internalError(err)
+		}
+		if !terminal[run.Status] {
+			if s.transport != nil && run.Mode != nil && *run.Mode == "task" {
+				_ = s.transport.CancelTask(ctx, id)
+			}
+			if err := repo.UpdateRunStatus(ctx, id, socialCaptureStatusCancelled, socialNowISO(s.now())); err != nil {
+				return SocialDeleteCapturesOutput{}, internalError(err)
+			}
+		}
+		existing = append(existing, id)
+	}
+	if len(existing) == 0 {
+		return SocialDeleteCapturesOutput{}, nil
+	}
+	deleted, err := repo.DeleteRuns(ctx, existing)
+	if err != nil {
+		return SocialDeleteCapturesOutput{}, internalError(err)
+	}
+	return SocialDeleteCapturesOutput{Deleted: deleted}, nil
 }
 
 // ListSignals lists persisted social signals with optional filters.

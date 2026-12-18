@@ -519,40 +519,82 @@ func (r *Research) UpdateTaskName(ctx context.Context, id, name string) (*Resear
 	return r.GetTask(ctx, id)
 }
 
-// DeleteTask deletes a task with its steps, events and report records.
+// DeleteTask deletes one task with its execution records and report rows.
 func (r *Research) DeleteTask(ctx context.Context, id string) (bool, error) {
+	deleted, err := r.DeleteTasks(ctx, []string{id})
+	return deleted > 0, err
+}
+
+// DeleteTasks permanently deletes tasks and their execution records (events,
+// steps, collection result chunks, reports and linked River jobs). Captured
+// domain data such as listings and observations is intentionally preserved.
+func (r *Research) DeleteTasks(ctx context.Context, ids []string) (int, error) {
 	if err := r.requireDB(); err != nil {
-		return false, err
+		return 0, err
+	}
+	if len(ids) == 0 {
+		return 0, nil
 	}
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
-		return false, fmt.Errorf("delete research task %q: %w", id, err)
+		return 0, fmt.Errorf("delete research tasks: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	var existing string
-	if err := tx.QueryRowContext(ctx, "SELECT id FROM task_jobs WHERE id = ?", id).Scan(&existing); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return false, nil
+	deleted := 0
+	riverJobIDs := make([]int64, 0, len(ids))
+	for _, id := range ids {
+		id = strings.TrimSpace(id)
+		if id == "" {
+			continue
 		}
-		return false, fmt.Errorf("delete research task %q: %w", id, err)
+		var riverJobID sql.NullInt64
+		if err := tx.QueryRowContext(ctx, "SELECT river_job_id FROM task_jobs WHERE id = ?", id).Scan(&riverJobID); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				continue
+			}
+			return 0, fmt.Errorf("delete research task %q: %w", id, err)
+		}
+		statements := []struct {
+			label string
+			query string
+			arg   string
+		}{
+			{"events", "DELETE FROM task_job_events WHERE job_id = ?", id},
+			{"steps", "DELETE FROM task_job_steps WHERE job_id = ?", id},
+			{"result chunks", "DELETE FROM collection_result_chunks WHERE task_id = ?", id},
+			{"reports", "DELETE FROM research_reports WHERE task_id = ?", id},
+			{"task row", "DELETE FROM task_jobs WHERE id = ?", id},
+		}
+		for _, statement := range statements {
+			if _, err := tx.ExecContext(ctx, statement.query, statement.arg); err != nil {
+				return 0, fmt.Errorf("delete research task %q %s: %w", id, statement.label, err)
+			}
+		}
+		if riverJobID.Valid {
+			riverJobIDs = append(riverJobIDs, riverJobID.Int64)
+		}
+		deleted++
 	}
-	if _, err := tx.ExecContext(ctx, "DELETE FROM task_job_events WHERE job_id = ?", id); err != nil {
-		return false, fmt.Errorf("delete research task %q events: %w", id, err)
-	}
-	if _, err := tx.ExecContext(ctx, "DELETE FROM task_job_steps WHERE job_id = ?", id); err != nil {
-		return false, fmt.Errorf("delete research task %q steps: %w", id, err)
-	}
-	if _, err := tx.ExecContext(ctx, "DELETE FROM research_reports WHERE task_id = ?", id); err != nil {
-		return false, fmt.Errorf("delete research task %q reports: %w", id, err)
-	}
-	if _, err := tx.ExecContext(ctx, "DELETE FROM task_jobs WHERE id = ?", id); err != nil {
-		return false, fmt.Errorf("delete research task %q: %w", id, err)
+	if len(riverJobIDs) > 0 {
+		var hasRiverJobs int
+		if err := tx.QueryRowContext(ctx,
+			"SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'river_job'",
+		).Scan(&hasRiverJobs); err != nil {
+			return 0, fmt.Errorf("check river job table: %w", err)
+		}
+		if hasRiverJobs > 0 {
+			for _, riverJobID := range riverJobIDs {
+				if _, err := tx.ExecContext(ctx, "DELETE FROM river_job WHERE id = ?", riverJobID); err != nil {
+					return 0, fmt.Errorf("delete river job %d: %w", riverJobID, err)
+				}
+			}
+		}
 	}
 	if err := tx.Commit(); err != nil {
-		return false, fmt.Errorf("delete research task %q: %w", id, err)
+		return 0, fmt.Errorf("delete research tasks: %w", err)
 	}
-	return true, nil
+	return deleted, nil
 }
 
 // ListSteps returns a task's steps ordered by creation time.

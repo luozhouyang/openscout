@@ -735,6 +735,42 @@ func (r *Social) CreateRun(ctx context.Context, run SocialIngestRunRecord) error
 	return nil
 }
 
+// DeleteRuns permanently deletes capture run rows while keeping captured posts,
+// comments, metrics and other social data. Missing run ids are ignored.
+func (r *Social) DeleteRuns(ctx context.Context, ids []string) (int, error) {
+	if r == nil || r.db == nil {
+		return 0, fmt.Errorf("social repository: database is nil")
+	}
+	if len(ids) == 0 {
+		return 0, nil
+	}
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, fmt.Errorf("delete social ingest runs: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	deleted := 0
+	for _, raw := range ids {
+		id := strings.TrimSpace(raw)
+		if id == "" {
+			continue
+		}
+		res, err := tx.ExecContext(ctx, "DELETE FROM social_ingest_runs WHERE id = ?", id)
+		if err != nil {
+			return 0, fmt.Errorf("delete social ingest run %q: %w", id, err)
+		}
+		affected, err := res.RowsAffected()
+		if err != nil {
+			return 0, fmt.Errorf("delete social ingest run %q: %w", id, err)
+		}
+		deleted += int(affected)
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, fmt.Errorf("delete social ingest runs: %w", err)
+	}
+	return deleted, nil
+}
+
 // UpdateRunStatus updates a run's lifecycle status and optional completion time.
 func (r *Social) UpdateRunStatus(ctx context.Context, id, status, completedAt string) error {
 	if r == nil || r.db == nil {

@@ -101,6 +101,16 @@ type ResearchDeleteOutput struct {
 	Deleted bool `json:"deleted"`
 }
 
+// ResearchDeleteTasksInput carries the task ids to delete permanently.
+type ResearchDeleteTasksInput struct {
+	IDs []string `json:"ids"`
+}
+
+// ResearchDeleteTasksOutput reports how many tasks were permanently deleted.
+type ResearchDeleteTasksOutput struct {
+	Deleted int `json:"deleted"`
+}
+
 // ResearchTask mirrors ResearchTaskSchema.
 type ResearchTask struct {
 	ID                  string            `json:"id"`
@@ -1258,7 +1268,7 @@ func (s *ResearchService) UpdateTaskName(input ResearchUpdateInput) (ResearchTas
 	return s.Update(input)
 }
 
-// Delete deletes a research task and its stored steps/events/reports.
+// Delete deletes a research task and its execution records.
 func (s *ResearchService) Delete(input ResearchIDInput) (ResearchDeleteOutput, error) {
 	if err := s.requireRepo(); err != nil {
 		return ResearchDeleteOutput{}, err
@@ -1267,25 +1277,71 @@ func (s *ResearchService) Delete(input ResearchIDInput) (ResearchDeleteOutput, e
 	if id == "" {
 		return ResearchDeleteOutput{}, invalidInput("research task id is required")
 	}
-	ctx := context.Background()
-	rec, err := s.research.GetResearchTask(ctx, id)
+	deleted, err := s.deleteResearchTasks(context.Background(), []string{id})
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return ResearchDeleteOutput{Deleted: false}, nil
-		}
-		return ResearchDeleteOutput{}, internalError(err)
+		return ResearchDeleteOutput{}, err
 	}
-	if !researchIsTerminalStatus(rec.Status) && s.engine != nil {
-		if _, err := s.engine.CancelTask(ctx, id); err != nil &&
-			!errors.Is(err, taskengine.ErrTaskNotFound) {
-			return ResearchDeleteOutput{}, internalError(err)
-		}
+	return ResearchDeleteOutput{Deleted: deleted > 0}, nil
+}
+
+// DeleteTasks permanently deletes one or more tasks with their execution
+// records while preserving collected listings and observations.
+func (s *ResearchService) DeleteTasks(input ResearchDeleteTasksInput) (ResearchDeleteTasksOutput, error) {
+	if err := s.requireRepo(); err != nil {
+		return ResearchDeleteTasksOutput{}, err
 	}
-	deleted, err := s.research.DeleteTask(ctx, id)
+	if len(input.IDs) == 0 {
+		return ResearchDeleteTasksOutput{}, invalidInput("at least one research task id is required")
+	}
+	if len(input.IDs) > 500 {
+		return ResearchDeleteTasksOutput{}, invalidInput("at most 500 research tasks can be deleted at once")
+	}
+	ids := make([]string, 0, len(input.IDs))
+	seen := make(map[string]struct{}, len(input.IDs))
+	for _, raw := range input.IDs {
+		id := strings.TrimSpace(raw)
+		if id == "" {
+			return ResearchDeleteTasksOutput{}, invalidInput("research task ids must not be empty")
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		ids = append(ids, id)
+	}
+	deleted, err := s.deleteResearchTasks(context.Background(), ids)
 	if err != nil {
-		return ResearchDeleteOutput{}, internalError(err)
+		return ResearchDeleteTasksOutput{}, err
 	}
-	return ResearchDeleteOutput{Deleted: deleted}, nil
+	return ResearchDeleteTasksOutput{Deleted: deleted}, nil
+}
+
+func (s *ResearchService) deleteResearchTasks(ctx context.Context, ids []string) (int, error) {
+	existing := make([]string, 0, len(ids))
+	for _, id := range ids {
+		rec, err := s.research.GetResearchTask(ctx, id)
+		if err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				continue
+			}
+			return 0, internalError(err)
+		}
+		if !researchIsTerminalStatus(rec.Status) && s.engine != nil {
+			if _, err := s.engine.CancelTask(ctx, id); err != nil &&
+				!errors.Is(err, taskengine.ErrTaskNotFound) {
+				return 0, internalError(err)
+			}
+		}
+		existing = append(existing, id)
+	}
+	if len(existing) == 0 {
+		return 0, nil
+	}
+	deleted, err := s.research.DeleteTasks(ctx, existing)
+	if err != nil {
+		return 0, internalError(err)
+	}
+	return deleted, nil
 }
 
 // CollectReviews starts a reviews-mode collection task for a listing owned by

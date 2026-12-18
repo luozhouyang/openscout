@@ -631,3 +631,70 @@ func TestSocialReadModelsSignalsTrendsAuthors(t *testing.T) {
 		t.Fatalf("author pagination = %+v", allAuthors)
 	}
 }
+
+func TestSocialDeleteCapturesRemovesRunsAndKeepsCapturedData(t *testing.T) {
+	db := socialTestOpenDB(t)
+	socialTestSeedPost(t, db, "p1", "reddit", "ext-1", "Post 1", "body", "alice", "2026-12-01T00:00:00.000Z", "2026-12-05T00:00:00.000Z", nil)
+	socialTestSeedRun(t, db, "run-1", "reddit", "task", "running", "ceramic mug",
+		`{"type":"keyword","id":"keyword-1"}`, `["p1"]`, "[]", "[]", "2026-12-10T00:00:00.000Z")
+	socialTestSeedRun(t, db, "run-2", "tiktok", "session", "completed", "", "", "[]", "[]", "[]", "2026-12-11T00:00:00.000Z")
+	socialTestExec(t, db, `
+		INSERT INTO social_comments (
+			id, post_id, platform, external_id, author_handle, text, published_at,
+			collected_at, source_run_id
+		) VALUES ('c1', 'p1', 'reddit', 'ce-1', 'alice', 'First comment', '2026-12-02T00:00:00.000Z', '2026-12-10T00:00:00.000Z', 'run-1')`)
+	socialTestExec(t, db, `
+		INSERT INTO social_post_metrics (
+			id, post_id, observed_at, collected_at, view_count, source_run_id
+		) VALUES ('m1', 'p1', '2026-12-10T00:00:00.000Z', '2026-12-10T00:00:00.000Z', 42, 'run-1')`)
+
+	transport := &socialTestTransport{connected: true}
+	svc := NewSocialServiceWithOptions(SocialServiceOptions{
+		DB:        db,
+		Transport: transport,
+		Now:       func() time.Time { return time.Date(2026, 12, 17, 0, 0, 0, 0, time.UTC) },
+	})
+
+	result, err := svc.DeleteCaptures(SocialDeleteCapturesInput{IDs: []string{"run-1", "run-2", "run-1", "missing"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Deleted != 2 {
+		t.Fatalf("deleted = %d, want 2", result.Deleted)
+	}
+	if len(transport.cancelled) != 1 || transport.cancelled[0] != "run-1" {
+		t.Fatalf("transport cancelled = %+v", transport.cancelled)
+	}
+	captures, err := svc.ListCaptures(SocialListCapturesInput{Limit: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(captures.Runs) != 0 {
+		t.Fatalf("runs still present: %+v", captures.Runs)
+	}
+	var posts, comments, metrics int
+	for query, target := range map[string]*int{
+		"SELECT COUNT(*) FROM social_posts WHERE id = 'p1'":        &posts,
+		"SELECT COUNT(*) FROM social_comments WHERE id = 'c1'":     &comments,
+		"SELECT COUNT(*) FROM social_post_metrics WHERE id = 'm1'": &metrics,
+	} {
+		if err := db.QueryRow(query).Scan(target); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if posts != 1 || comments != 1 || metrics != 1 {
+		t.Fatalf("captured data removed: posts=%d comments=%d metrics=%d", posts, comments, metrics)
+	}
+
+	again, err := svc.DeleteCaptures(SocialDeleteCapturesInput{IDs: []string{"run-1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.Deleted != 0 {
+		t.Fatalf("second delete = %d, want 0", again.Deleted)
+	}
+	_, err = svc.DeleteCaptures(SocialDeleteCapturesInput{})
+	socialTestRequireCode(t, err, apperr.CodeInvalidInput)
+	_, err = svc.DeleteCaptures(SocialDeleteCapturesInput{IDs: []string{" "}})
+	socialTestRequireCode(t, err, apperr.CodeInvalidInput)
+}

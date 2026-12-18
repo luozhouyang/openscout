@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"testing"
 
@@ -561,4 +562,84 @@ func TestResearchServiceWithEngineEnqueuesJob(t *testing.T) {
 			t.Fatalf("step status = %q, want cancelled", step.Status)
 		}
 	}
+}
+
+func TestResearchDeleteTasksRemovesExecutionRecordsAndKeepsCapturedData(t *testing.T) {
+	db := openResearchTestDB(t)
+	ctx := context.Background()
+	engine, err := taskengine.New(ctx, db, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = engine.Stop(context.Background()) })
+	svc := NewResearchService(db, engine)
+
+	first, err := svc.Create(ResearchTaskInput{Goal: "Keep listings", Platforms: []string{"etsy"}, Mode: "search"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := svc.Create(ResearchTaskInput{Goal: "Delete too", Platforms: []string{"etsy"}, Mode: "search"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Start(ResearchIDInput{ID: first.ID}); err != nil {
+		t.Fatal(err)
+	}
+
+	for index, taskID := range []string{first.ID, second.ID} {
+		mustExecResearchTest(t, db, `INSERT INTO collection_result_chunks (
+			id, task_id, page_index, chunk_index, payload, hash, created_at
+		) VALUES (?, ?, 0, 0, '[]', 'hash', ?)`, "chunk-"+taskID, taskID, "2026-12-17T00:00:00.000Z")
+		mustExecResearchTest(t, db, `INSERT INTO research_reports (
+			id, task_id, format, file_path, generated_at, created_at
+		) VALUES (?, ?, 'json', '/tmp/report.json', ?, ?)`, fmt.Sprintf("report-%d", index), taskID, "2026-12-17T00:00:00.000Z", "2026-12-17T00:00:00.000Z")
+	}
+
+	now := "2026-12-17T00:00:00.000Z"
+	mustExecResearchTest(t, db, `INSERT INTO platform_listings (
+		id, platform_id, external_id, url, title, image_urls_json, attributes_json, first_seen_at, last_seen_at
+	) VALUES ('listing-keep', 'platform-etsy', 'ext-keep', 'https://www.etsy.com/listing/1', 'Keep me', '[]', '{}', ?, ?)`, now, now)
+	mustExecResearchTest(t, db, `INSERT INTO listing_observations (
+		id, listing_id, observed_at, source_id, created_at
+	) VALUES ('obs-keep', 'listing-keep', ?, 'source-1', ?)`, now, now)
+
+	result, err := svc.DeleteTasks(ResearchDeleteTasksInput{IDs: []string{first.ID, second.ID, first.ID, "missing"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Deleted != 2 {
+		t.Fatalf("deleted = %d, want 2", result.Deleted)
+	}
+
+	for _, table := range []string{"task_jobs", "task_job_events", "task_job_steps", "collection_result_chunks", "research_reports", "river_job"} {
+		var count int
+		if err := db.QueryRow("SELECT COUNT(*) FROM " + table).Scan(&count); err != nil {
+			t.Fatalf("count %s: %v", table, err)
+		}
+		if count != 0 {
+			t.Fatalf("%s still has %d rows", table, count)
+		}
+	}
+	var listings, observations int
+	if err := db.QueryRow("SELECT COUNT(*) FROM platform_listings WHERE id = 'listing-keep'").Scan(&listings); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow("SELECT COUNT(*) FROM listing_observations WHERE id = 'obs-keep'").Scan(&observations); err != nil {
+		t.Fatal(err)
+	}
+	if listings != 1 || observations != 1 {
+		t.Fatalf("captured data removed: listings=%d observations=%d", listings, observations)
+	}
+
+	again, err := svc.DeleteTasks(ResearchDeleteTasksInput{IDs: []string{first.ID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.Deleted != 0 {
+		t.Fatalf("second delete = %d, want 0", again.Deleted)
+	}
+	_, err = svc.DeleteTasks(ResearchDeleteTasksInput{})
+	requireResearchAppErr(t, err, apperr.CodeInvalidInput)
+	_, err = svc.DeleteTasks(ResearchDeleteTasksInput{IDs: []string{"  "}})
+	requireResearchAppErr(t, err, apperr.CodeInvalidInput)
 }
