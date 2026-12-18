@@ -141,10 +141,8 @@ export function AppSidebar({ path }: AppSidebarProps) {
           </SidebarGroupContent>
         </SidebarGroup>
       </SidebarContent>
+      <SidebarSeparator />
       <SidebarFooter>
-        <p className="px-2 py-1 text-xs text-muted-foreground group-data-[collapsible=icon]:hidden">
-          {t('common.app.localFirst')}
-        </p>
         <NavMenu items={[SETTINGS_NAV_ITEM]} path={path} />
       </SidebarFooter>
       <SidebarRail />

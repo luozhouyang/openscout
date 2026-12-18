@@ -2,7 +2,6 @@
 export const zh: Record<string, string> = {
   'app.title': 'OpenScout',
   'app.tagline': '机会研究',
-  'app.localFirst': '本地优先工作区',
 
   'nav.dashboard': '仪表盘',
   'nav.discovery': '发现',
@@ -155,7 +154,6 @@ export const zh: Record<string, string> = {
 export const en: Record<string, string> = {
   'app.title': 'OpenScout',
   'app.tagline': 'Opportunity research',
-  'app.localFirst': 'Local-first workspace',
 
   'nav.dashboard': 'Dashboard',
   'nav.discovery': 'Discovery',

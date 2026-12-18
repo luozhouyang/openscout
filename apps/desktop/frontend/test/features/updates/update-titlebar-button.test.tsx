@@ -109,6 +109,8 @@ describe('UpdateTitlebarButton', () => {
 
     await user.click(screen.getByRole('button', { name: 'Later' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Version 0.2.0 is ready/ })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /Version 0.2.0 is ready/ }),
+    ).not.toBeInTheDocument();
   });
 });

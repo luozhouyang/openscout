@@ -54,9 +54,7 @@ function WindowControls({ platform }: { platform: 'windows' | 'linux' }) {
     };
   }, [platform]);
 
-  const maximizeLabel = t(
-    maximized ? 'common.window.restore' : 'common.window.maximize',
-  );
+  const maximizeLabel = t(maximized ? 'common.window.restore' : 'common.window.maximize');
 
   return (
     <div className="flex h-full items-center">
@@ -155,9 +153,7 @@ export function AppTitlebar({ title, platform = detectPlatform() }: AppTitlebarP
     paddingLeft: isMac && !fullscreen ? 84 : 8,
   };
   const dragRegionStyle: WailsStyle =
-    platform === 'windows'
-      ? { ...DRAG_STYLE, '--wails-non-client-region': 'caption' }
-      : DRAG_STYLE;
+    platform === 'windows' ? { ...DRAG_STYLE, '--wails-non-client-region': 'caption' } : DRAG_STYLE;
 
   return (
     <header
