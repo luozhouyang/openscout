@@ -2,7 +2,9 @@ package store
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -11,20 +13,24 @@ import (
 	"github.com/luozhouyang/openscout/apps/desktop/internal/apperr"
 )
 
-// Connection mirrors a row in ops_channel_connections.
+// Connection mirrors a row in ops_channel_connections. It stores connection
+// configuration and a secret reference only; raw tokens are never persisted.
 type Connection struct {
-	ID               string  `json:"id"`
-	Platform         string  `json:"platform"`
-	ShopExternalID   string  `json:"shopExternalId"`
-	ShopName         string  `json:"shopName"`
-	Status           string  `json:"status"`
-	ScopesJSON       string  `json:"scopesJson"`
-	CapabilitiesJSON string  `json:"capabilitiesJson"`
-	TokenSecretRef   *string `json:"tokenSecretRef,omitempty"`
-	LastSyncedAt     *string `json:"lastSyncedAt,omitempty"`
-	LastError        *string `json:"lastError,omitempty"`
-	CreatedAt        string  `json:"createdAt"`
-	UpdatedAt        string  `json:"updatedAt"`
+	ID             string          `json:"id"`
+	Platform       string          `json:"platform"`
+	AuthMethod     string          `json:"authMethod"`
+	ShopExternalID string          `json:"shopExternalId"`
+	ShopName       string          `json:"shopName"`
+	Marketplace    string          `json:"marketplace"`
+	Currency       string          `json:"currency"`
+	Status         string          `json:"status"`
+	Scopes         []string        `json:"scopes"`
+	Capabilities   map[string]bool `json:"capabilities"`
+	TokenSecretRef *string         `json:"tokenSecretRef,omitempty"`
+	LastVerifiedAt *string         `json:"lastVerifiedAt,omitempty"`
+	LastError      *string         `json:"lastError,omitempty"`
+	CreatedAt      string          `json:"createdAt"`
+	UpdatedAt      string          `json:"updatedAt"`
 }
 
 // ConnectionFilter filters and paginates ListConnections.
@@ -34,17 +40,6 @@ type ConnectionFilter struct {
 	Query    string `json:"query,omitempty"`
 	Limit    int    `json:"limit,omitempty"`
 	Offset   int    `json:"offset,omitempty"`
-}
-
-// Cursor mirrors a row in ops_sync_cursors.
-type Cursor struct {
-	ConnectionID  string  `json:"connectionId"`
-	Resource      string  `json:"resource"`
-	Cursor        *string `json:"cursor,omitempty"`
-	Watermark     *string `json:"watermark,omitempty"`
-	LastSuccessAt *string `json:"lastSuccessAt,omitempty"`
-	LastError     *string `json:"lastError,omitempty"`
-	UpdatedAt     string  `json:"updatedAt"`
 }
 
 // AuditEvent mirrors a row in audit_events.
@@ -84,15 +79,18 @@ func normalizeTime(field, value string) (string, error) {
 	return parsed.UTC().Format(time.RFC3339), nil
 }
 
-func normalizeJSON(field, value, fallback string) (string, error) {
-	value = strings.TrimSpace(value)
-	if value == "" {
-		return fallback, nil
+func normalizeTimePointer(field string, value *string) (*string, error) {
+	if value == nil {
+		return nil, nil
 	}
-	if !json.Valid([]byte(value)) {
-		return "", apperr.New(apperr.CodeInvalidInput, field+" must be valid JSON")
+	normalized, err := normalizeTime(field, *value)
+	if err != nil {
+		return nil, err
 	}
-	return value, nil
+	if normalized == "" {
+		return nil, nil
+	}
+	return &normalized, nil
 }
 
 func requireField(field, value string) error {
@@ -100,34 +98,6 @@ func requireField(field, value string) error {
 		return apperr.New(apperr.CodeInvalidInput, field+" is required")
 	}
 	return nil
-}
-
-func normalizeJSONPointer(field string, value *string) (*string, error) {
-	if value == nil {
-		return nil, nil
-	}
-	s, err := normalizeJSON(field, *value, "")
-	if err != nil {
-		return nil, err
-	}
-	if s == "" {
-		return nil, nil
-	}
-	return &s, nil
-}
-
-func normalizeTimePointer(field string, value *string) (*string, error) {
-	if value == nil || strings.TrimSpace(*value) == "" {
-		return nil, nil
-	}
-	s, err := normalizeTime(field, *value)
-	if err != nil {
-		return nil, err
-	}
-	if s == "" {
-		return nil, nil
-	}
-	return &s, nil
 }
 
 func nullString(value *string) any {
@@ -141,41 +111,92 @@ func stringPointerFromNull(ns sql.NullString) *string {
 	if !ns.Valid {
 		return nil
 	}
-	value := ns.String
-	return &value
+	v := ns.String
+	return &v
 }
 
 func (r *Repository) requireDB() error {
 	if r == nil || r.db == nil {
-		return fmt.Errorf("store repository: database is nil")
+		return fmt.Errorf("ops store repository: database is nil")
 	}
 	return nil
 }
 
-const connectionColumns = `id, platform, shop_external_id, shop_name, status, scopes_json,
-	capabilities_json, token_secret_ref, last_synced_at, last_error, created_at, updated_at`
+func encodeScopes(scopes []string) (string, error) {
+	if scopes == nil {
+		scopes = []string{}
+	}
+	data, err := json.Marshal(scopes)
+	if err != nil {
+		return "", apperr.New(apperr.CodeInvalidInput, "scopes must be JSON serializable")
+	}
+	return string(data), nil
+}
+
+func decodeScopes(raw string) []string {
+	var scopes []string
+	if strings.TrimSpace(raw) == "" || json.Unmarshal([]byte(raw), &scopes) != nil || scopes == nil {
+		return []string{}
+	}
+	return scopes
+}
+
+func encodeCapabilities(capabilities map[string]bool) (string, error) {
+	if capabilities == nil {
+		capabilities = map[string]bool{}
+	}
+	data, err := json.Marshal(capabilities)
+	if err != nil {
+		return "", apperr.New(apperr.CodeInvalidInput, "capabilities must be JSON serializable")
+	}
+	return string(data), nil
+}
+
+func decodeCapabilities(raw string) map[string]bool {
+	var capabilities map[string]bool
+	if strings.TrimSpace(raw) == "" || json.Unmarshal([]byte(raw), &capabilities) != nil || capabilities == nil {
+		return map[string]bool{}
+	}
+	return capabilities
+}
+
+const connectionColumns = `id, platform, auth_method, shop_external_id, shop_name, marketplace,
+	currency, status, scopes_json, capabilities_json, token_secret_ref,
+	last_verified_at, last_error, created_at, updated_at`
 
 type rowScanner interface {
 	Scan(dest ...any) error
 }
 
+type sqlExecer interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}
+
 func scanConnection(row rowScanner) (*Connection, error) {
-	var c Connection
-	var tokenRef, lastSynced, lastError sql.NullString
+	var (
+		out            Connection
+		scopesJSON     string
+		capabilities   string
+		tokenSecretRef sql.NullString
+		lastVerifiedAt sql.NullString
+		lastError      sql.NullString
+	)
 	if err := row.Scan(
-		&c.ID, &c.Platform, &c.ShopExternalID, &c.ShopName, &c.Status,
-		&c.ScopesJSON, &c.CapabilitiesJSON, &tokenRef, &lastSynced, &lastError,
-		&c.CreatedAt, &c.UpdatedAt,
+		&out.ID, &out.Platform, &out.AuthMethod, &out.ShopExternalID,
+		&out.ShopName, &out.Marketplace, &out.Currency, &out.Status,
+		&scopesJSON, &capabilities, &tokenSecretRef, &lastVerifiedAt,
+		&lastError, &out.CreatedAt, &out.UpdatedAt,
 	); err != nil {
 		return nil, err
 	}
-	c.TokenSecretRef = stringPointerFromNull(tokenRef)
-	c.LastSyncedAt = stringPointerFromNull(lastSynced)
-	c.LastError = stringPointerFromNull(lastError)
-	return &c, nil
+	out.Scopes = decodeScopes(scopesJSON)
+	out.Capabilities = decodeCapabilities(capabilities)
+	out.TokenSecretRef = stringPointerFromNull(tokenSecretRef)
+	out.LastVerifiedAt = stringPointerFromNull(lastVerifiedAt)
+	out.LastError = stringPointerFromNull(lastError)
+	return &out, nil
 }
 
-// UpsertConnection inserts or updates a connection keyed by (platform, shop_external_id).
 func (r *Repository) UpsertConnection(ctx context.Context, conn Connection) (*Connection, error) {
 	if err := r.requireDB(); err != nil {
 		return nil, err
@@ -189,14 +210,23 @@ func (r *Repository) UpsertConnection(ctx context.Context, conn Connection) (*Co
 	if err := requireField("shopExternalId", conn.ShopExternalID); err != nil {
 		return nil, err
 	}
+	conn.Platform = strings.TrimSpace(conn.Platform)
+	conn.ShopExternalID = strings.TrimSpace(conn.ShopExternalID)
+	conn.Marketplace = strings.TrimSpace(conn.Marketplace)
+	if strings.TrimSpace(conn.AuthMethod) == "" {
+		conn.AuthMethod = "oauth2"
+	}
+	if strings.TrimSpace(conn.Currency) == "" {
+		conn.Currency = "USD"
+	}
 	if strings.TrimSpace(conn.Status) == "" {
 		conn.Status = "disconnected"
 	}
-	scopes, err := normalizeJSON("scopesJson", conn.ScopesJSON, "[]")
+	scopesJSON, err := encodeScopes(conn.Scopes)
 	if err != nil {
 		return nil, err
 	}
-	capabilities, err := normalizeJSON("capabilitiesJson", conn.CapabilitiesJSON, "{}")
+	capabilitiesJSON, err := encodeCapabilities(conn.Capabilities)
 	if err != nil {
 		return nil, err
 	}
@@ -214,39 +244,55 @@ func (r *Repository) UpsertConnection(ctx context.Context, conn Connection) (*Co
 	if updatedAt == "" {
 		updatedAt = nowUTC()
 	}
-	lastSyncedAt, err := normalizeTimePointer("lastSyncedAt", conn.LastSyncedAt)
+	lastVerifiedAt, err := normalizeTimePointer("lastVerifiedAt", conn.LastVerifiedAt)
 	if err != nil {
 		return nil, err
 	}
+
 	_, err = r.db.ExecContext(ctx, `
 		INSERT INTO ops_channel_connections (
-			id, platform, shop_external_id, shop_name, status, scopes_json,
-			capabilities_json, token_secret_ref, last_synced_at, last_error, created_at, updated_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT(platform, shop_external_id) DO UPDATE SET
+			id, platform, auth_method, shop_external_id, shop_name, marketplace,
+			currency, status, scopes_json, capabilities_json, token_secret_ref,
+			last_verified_at, last_error, created_at, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(platform, shop_external_id, marketplace) DO UPDATE SET
+			auth_method = excluded.auth_method,
 			shop_name = excluded.shop_name,
+			currency = excluded.currency,
 			status = excluded.status,
 			scopes_json = excluded.scopes_json,
 			capabilities_json = excluded.capabilities_json,
 			token_secret_ref = excluded.token_secret_ref,
-			last_synced_at = excluded.last_synced_at,
+			last_verified_at = excluded.last_verified_at,
 			last_error = excluded.last_error,
 			updated_at = excluded.updated_at
 	`,
-		conn.ID, conn.Platform, conn.ShopExternalID, conn.ShopName, conn.Status,
-		scopes, capabilities, nullString(conn.TokenSecretRef), nullString(lastSyncedAt),
-		nullString(conn.LastError), createdAt, updatedAt,
+		conn.ID, conn.Platform, conn.AuthMethod, conn.ShopExternalID, conn.ShopName,
+		conn.Marketplace, conn.Currency, conn.Status, scopesJSON, capabilitiesJSON,
+		nullString(conn.TokenSecretRef), nullString(lastVerifiedAt), nullString(conn.LastError),
+		createdAt, updatedAt,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("upsert connection %q: %w", conn.ID, err)
 	}
 	row := r.db.QueryRowContext(ctx,
-		"SELECT "+connectionColumns+" FROM ops_channel_connections WHERE platform = ? AND shop_external_id = ?",
-		conn.Platform, conn.ShopExternalID,
+		"SELECT "+connectionColumns+" FROM ops_channel_connections WHERE platform = ? AND shop_external_id = ? AND marketplace = ?",
+		conn.Platform, conn.ShopExternalID, conn.Marketplace,
 	)
 	saved, err := scanConnection(row)
 	if err != nil {
 		return nil, fmt.Errorf("read upserted connection %q: %w", conn.ID, err)
+	}
+	if err := r.recordAutoAudit(ctx, r.db, "connection", saved.ID, "connection.upserted", map[string]any{
+		"platform":       saved.Platform,
+		"authMethod":     saved.AuthMethod,
+		"shopExternalId": saved.ShopExternalID,
+		"shopName":       saved.ShopName,
+		"marketplace":    saved.Marketplace,
+		"currency":       saved.Currency,
+		"status":         saved.Status,
+	}, saved.UpdatedAt); err != nil {
+		return nil, err
 	}
 	return saved, nil
 }
@@ -267,6 +313,32 @@ func (r *Repository) GetConnection(ctx context.Context, id string) (*Connection,
 	}
 	if err != nil {
 		return nil, fmt.Errorf("get connection %q: %w", id, err)
+	}
+	return conn, nil
+}
+
+// GetConnectionByNaturalKey looks up a connection by its unique
+// (platform, shopExternalId, marketplace) natural key.
+func (r *Repository) GetConnectionByNaturalKey(ctx context.Context, platform, shopExternalID, marketplace string) (*Connection, error) {
+	if err := r.requireDB(); err != nil {
+		return nil, err
+	}
+	if err := requireField("platform", platform); err != nil {
+		return nil, err
+	}
+	if err := requireField("shopExternalId", shopExternalID); err != nil {
+		return nil, err
+	}
+	row := r.db.QueryRowContext(ctx,
+		"SELECT "+connectionColumns+" FROM ops_channel_connections WHERE platform = ? AND shop_external_id = ? AND marketplace = ?",
+		strings.TrimSpace(platform), strings.TrimSpace(shopExternalID), strings.TrimSpace(marketplace),
+	)
+	conn, err := scanConnection(row)
+	if err == sql.ErrNoRows {
+		return nil, apperr.New(apperr.CodeNotFound, "connection not found")
+	}
+	if err != nil {
+		return nil, fmt.Errorf("get connection by natural key: %w", err)
 	}
 	return conn, nil
 }
@@ -300,9 +372,9 @@ func (r *Repository) ListConnections(ctx context.Context, filter ConnectionFilte
 		args = append(args, status)
 	}
 	if query := strings.ToLower(strings.TrimSpace(filter.Query)); query != "" {
-		where = append(where, "(lower(shop_name) LIKE ? OR lower(platform) LIKE ? OR lower(shop_external_id) LIKE ?)")
+		where = append(where, "(lower(shop_name) LIKE ? OR lower(platform) LIKE ? OR lower(shop_external_id) LIKE ? OR lower(marketplace) LIKE ?)")
 		pattern := "%" + query + "%"
-		args = append(args, pattern, pattern, pattern)
+		args = append(args, pattern, pattern, pattern, pattern)
 	}
 	querySQL := "SELECT " + connectionColumns + " FROM ops_channel_connections"
 	if len(where) > 0 {
@@ -337,52 +409,37 @@ func (r *Repository) DeleteConnection(ctx context.Context, id string) error {
 	if err := requireField("id", id); err != nil {
 		return err
 	}
-	if _, err := r.db.ExecContext(ctx, "DELETE FROM ops_channel_connections WHERE id = ?", id); err != nil {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin delete connection %q: %w", id, err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, "DELETE FROM ops_order_supplier_links WHERE connection_id = ?", id); err != nil {
+		return fmt.Errorf("delete connection supplier links %q: %w", id, err)
+	}
+	result, err := tx.ExecContext(ctx, "DELETE FROM ops_channel_connections WHERE id = ?", id)
+	if err != nil {
 		return fmt.Errorf("delete connection %q: %w", id, err)
-	}
-	return nil
-}
-
-// UpdateConnectionSyncSuccess records a successful sync, advancing
-// last_synced_at and clearing last_error.
-func (r *Repository) UpdateConnectionSyncSuccess(ctx context.Context, id, status, at string) error {
-	if err := r.requireDB(); err != nil {
-		return err
-	}
-	if err := requireField("id", id); err != nil {
-		return err
-	}
-	if err := requireField("status", status); err != nil {
-		return err
-	}
-	normalizedAt, err := normalizeTime("at", at)
-	if err != nil {
-		return err
-	}
-	if normalizedAt == "" {
-		normalizedAt = nowUTC()
-	}
-	result, err := r.db.ExecContext(ctx, `
-		UPDATE ops_channel_connections
-		SET status = ?, last_error = NULL, last_synced_at = ?, updated_at = ?
-		WHERE id = ?
-	`, status, normalizedAt, normalizedAt, id)
-	if err != nil {
-		return fmt.Errorf("update connection sync success %q: %w", id, err)
 	}
 	affected, err := result.RowsAffected()
 	if err != nil {
-		return fmt.Errorf("update connection sync success %q: %w", id, err)
+		return fmt.Errorf("delete connection %q: %w", id, err)
 	}
-	if affected == 0 {
-		return apperr.New(apperr.CodeNotFound, "connection not found")
+	if affected > 0 {
+		if err := r.recordAutoAudit(ctx, tx, "connection", id, "connection.deleted", map[string]any{"id": id}, nowUTC()); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit delete connection %q: %w", id, err)
 	}
 	return nil
 }
 
-// UpdateConnectionSyncFailure records a failed sync while preserving the last
-// successful sync timestamp.
-func (r *Repository) UpdateConnectionSyncFailure(ctx context.Context, id, status, lastError, at string) error {
+// UpdateConnectionStatus updates the connection lifecycle state. A nil
+// lastVerifiedAt preserves the previous verification timestamp; an empty
+// lastError clears the error column.
+func (r *Repository) UpdateConnectionStatus(ctx context.Context, id, status, lastError string, lastVerifiedAt *string, at string) error {
 	if err := r.requireDB(); err != nil {
 		return err
 	}
@@ -398,6 +455,10 @@ func (r *Repository) UpdateConnectionSyncFailure(ctx context.Context, id, status
 	}
 	if normalizedAt == "" {
 		normalizedAt = nowUTC()
+	}
+	normalizedVerified, err := normalizeTimePointer("lastVerifiedAt", lastVerifiedAt)
+	if err != nil {
+		return err
 	}
 	var lastErrValue any
 	if strings.TrimSpace(lastError) != "" {
@@ -405,113 +466,68 @@ func (r *Repository) UpdateConnectionSyncFailure(ctx context.Context, id, status
 	}
 	result, err := r.db.ExecContext(ctx, `
 		UPDATE ops_channel_connections
-		SET status = ?, last_error = ?, updated_at = ?
+		SET status = ?, last_error = ?, last_verified_at = COALESCE(?, last_verified_at), updated_at = ?
 		WHERE id = ?
-	`, status, lastErrValue, normalizedAt, id)
+	`, status, lastErrValue, nullString(normalizedVerified), normalizedAt, id)
 	if err != nil {
-		return fmt.Errorf("update connection sync failure %q: %w", id, err)
+		return fmt.Errorf("update connection status %q: %w", id, err)
 	}
 	affected, err := result.RowsAffected()
 	if err != nil {
-		return fmt.Errorf("update connection sync failure %q: %w", id, err)
+		return fmt.Errorf("update connection status %q: %w", id, err)
 	}
 	if affected == 0 {
 		return apperr.New(apperr.CodeNotFound, "connection not found")
 	}
+	return r.recordAutoAudit(ctx, r.db, "connection", id, "connection.status_updated", map[string]any{
+		"status":         status,
+		"lastError":      lastError,
+		"lastVerifiedAt": normalizedVerified,
+	}, normalizedAt)
+}
+
+func newAuditID() string {
+	buf := make([]byte, 8)
+	if _, err := rand.Read(buf); err == nil {
+		return "audit-" + hex.EncodeToString(buf)
+	}
+	return fmt.Sprintf("audit-%d", time.Now().UnixNano())
+}
+
+func insertAuditEvent(ctx context.Context, exec sqlExecer, event AuditEvent) error {
+	_, err := exec.ExecContext(ctx, `
+		INSERT INTO audit_events (id, workspace, aggregate_type, aggregate_id, action, payload_json, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?)
+	`, event.ID, event.Workspace, event.AggregateType, event.AggregateID, event.Action, event.PayloadJSON, event.CreatedAt)
+	if err != nil {
+		return fmt.Errorf("record audit %q: %w", event.ID, err)
+	}
 	return nil
 }
 
-// UpdateConnectionSync is retained for compatibility; failures preserve the
-// last successful sync timestamp while successes advance it.
-func (r *Repository) UpdateConnectionSync(ctx context.Context, id, status, lastError, at string) error {
-	if strings.TrimSpace(lastError) != "" || strings.EqualFold(strings.TrimSpace(status), "error") || strings.EqualFold(strings.TrimSpace(status), "failed") {
-		return r.UpdateConnectionSyncFailure(ctx, id, status, lastError, at)
+func (r *Repository) recordAutoAudit(ctx context.Context, exec sqlExecer, aggregateType, aggregateID, action string, payload any, at string) error {
+	encoded, err := json.Marshal(payload)
+	if err != nil {
+		return fmt.Errorf("encode audit payload: %w", err)
 	}
-	return r.UpdateConnectionSyncSuccess(ctx, id, status, at)
+	createdAt, err := normalizeTime("createdAt", at)
+	if err != nil {
+		return err
+	}
+	if createdAt == "" {
+		createdAt = nowUTC()
+	}
+	return insertAuditEvent(ctx, exec, AuditEvent{
+		ID:            newAuditID(),
+		Workspace:     "ops",
+		AggregateType: aggregateType,
+		AggregateID:   aggregateID,
+		Action:        action,
+		PayloadJSON:   string(encoded),
+		CreatedAt:     createdAt,
+	})
 }
 
-const cursorColumns = `connection_id, resource, cursor, watermark, last_success_at, last_error, updated_at`
-
-func scanCursor(row rowScanner) (*Cursor, error) {
-	var c Cursor
-	var cursor, watermark, lastSuccess, lastError sql.NullString
-	if err := row.Scan(
-		&c.ConnectionID, &c.Resource, &cursor, &watermark, &lastSuccess, &lastError, &c.UpdatedAt,
-	); err != nil {
-		return nil, err
-	}
-	c.Cursor = stringPointerFromNull(cursor)
-	c.Watermark = stringPointerFromNull(watermark)
-	c.LastSuccessAt = stringPointerFromNull(lastSuccess)
-	c.LastError = stringPointerFromNull(lastError)
-	return &c, nil
-}
-
-func (r *Repository) UpsertCursor(ctx context.Context, cursor Cursor) (*Cursor, error) {
-	if err := r.requireDB(); err != nil {
-		return nil, err
-	}
-	if err := requireField("connectionId", cursor.ConnectionID); err != nil {
-		return nil, err
-	}
-	if err := requireField("resource", cursor.Resource); err != nil {
-		return nil, err
-	}
-	lastSuccess, err := normalizeTimePointer("lastSuccessAt", cursor.LastSuccessAt)
-	if err != nil {
-		return nil, err
-	}
-	updatedAt, err := normalizeTime("updatedAt", cursor.UpdatedAt)
-	if err != nil {
-		return nil, err
-	}
-	if updatedAt == "" {
-		updatedAt = nowUTC()
-	}
-	_, err = r.db.ExecContext(ctx, `
-		INSERT INTO ops_sync_cursors (connection_id, resource, cursor, watermark, last_success_at, last_error, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT(connection_id, resource) DO UPDATE SET
-			cursor = excluded.cursor,
-			watermark = excluded.watermark,
-			last_success_at = excluded.last_success_at,
-			last_error = excluded.last_error,
-			updated_at = excluded.updated_at
-	`,
-		cursor.ConnectionID, cursor.Resource, nullString(cursor.Cursor), nullString(cursor.Watermark),
-		nullString(lastSuccess), nullString(cursor.LastError), updatedAt,
-	)
-	if err != nil {
-		return nil, fmt.Errorf("upsert cursor %q/%q: %w", cursor.ConnectionID, cursor.Resource, err)
-	}
-	return r.GetCursor(ctx, cursor.ConnectionID, cursor.Resource)
-}
-
-func (r *Repository) GetCursor(ctx context.Context, connectionID, resource string) (*Cursor, error) {
-	if err := r.requireDB(); err != nil {
-		return nil, err
-	}
-	if err := requireField("connectionId", connectionID); err != nil {
-		return nil, err
-	}
-	if err := requireField("resource", resource); err != nil {
-		return nil, err
-	}
-	row := r.db.QueryRowContext(ctx,
-		"SELECT "+cursorColumns+" FROM ops_sync_cursors WHERE connection_id = ? AND resource = ?",
-		connectionID, resource,
-	)
-	cursor, err := scanCursor(row)
-	if err == sql.ErrNoRows {
-		return nil, apperr.New(apperr.CodeNotFound, "sync cursor not found")
-	}
-	if err != nil {
-		return nil, fmt.Errorf("get cursor %q/%q: %w", connectionID, resource, err)
-	}
-	return cursor, nil
-}
-
-// RecordAudit appends an audit event.
 func (r *Repository) RecordAudit(ctx context.Context, event AuditEvent) error {
 	if err := r.requireDB(); err != nil {
 		return err
@@ -531,10 +547,14 @@ func (r *Repository) RecordAudit(ctx context.Context, event AuditEvent) error {
 	if strings.TrimSpace(event.Workspace) == "" {
 		event.Workspace = "ops"
 	}
-	payload, err := normalizeJSON("payloadJson", event.PayloadJSON, "{}")
-	if err != nil {
-		return err
+	payload := strings.TrimSpace(event.PayloadJSON)
+	if payload == "" {
+		payload = "{}"
 	}
+	if !json.Valid([]byte(payload)) {
+		return apperr.New(apperr.CodeInvalidInput, "payloadJson must be valid JSON")
+	}
+	event.PayloadJSON = payload
 	createdAt, err := normalizeTime("createdAt", event.CreatedAt)
 	if err != nil {
 		return err
@@ -542,14 +562,8 @@ func (r *Repository) RecordAudit(ctx context.Context, event AuditEvent) error {
 	if createdAt == "" {
 		createdAt = nowUTC()
 	}
-	_, err = r.db.ExecContext(ctx, `
-		INSERT INTO audit_events (id, workspace, aggregate_type, aggregate_id, action, payload_json, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?)
-	`, event.ID, event.Workspace, event.AggregateType, event.AggregateID, event.Action, payload, createdAt)
-	if err != nil {
-		return fmt.Errorf("record audit %q: %w", event.ID, err)
-	}
-	return nil
+	event.CreatedAt = createdAt
+	return insertAuditEvent(ctx, r.db, event)
 }
 
 func (r *Repository) ListAudit(ctx context.Context, aggregateID string, limit int) ([]AuditEvent, error) {

@@ -1,6 +1,7 @@
+import type { OpsListing } from '../../../../bindings/github.com/luozhouyang/openscout/apps/desktop/services/models';
 import { Alert, AlertDescription, AlertTitle } from '@openscout/ui/components/alert';
 import { Badge } from '@openscout/ui/components/badge';
-import { Button } from '@openscout/ui/components/button';
+import { Button, buttonVariants } from '@openscout/ui/components/button';
 import {
   Card,
   CardContent,
@@ -19,8 +20,9 @@ import {
   TableHeader,
   TableRow,
 } from '@openscout/ui/components/table';
+import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { CircleAlert, Package } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 
 import { EmptyState } from '../../../components/empty-state';
 import { LoadingState } from '../../../components/loading-state';
@@ -30,43 +32,50 @@ import { SelectField } from '../../../components/select-field';
 import { redactFailureReason } from '../../../components/task-diagnostics';
 import { useBindingQuery } from '../../../hooks/use-binding-query';
 import { useT } from '../../../i18n';
-import { OpsProductsService, OpsStoresService } from '../../../lib/bindings';
+import { OpsProductsService } from '../../../lib/bindings';
+import { fetchAllConnections } from '../shared/connections';
 import { formatMinor, minorToInputValue as formatMinorToInput } from '../shared/format';
+const LISTING_PAGE_LIMIT = 50;
 
-const CONNECTION_LIST_INPUT = { limit: 100 };
-const PRODUCT_LIST_LIMIT = 100;
-
-interface ProductCapabilities {
-  productsWrite?: boolean;
+interface ErrorInfo {
+  code?: string;
+  message: string;
 }
 
-interface ConnectionRecord {
-  id: string;
-  platform?: string;
-  shopExternalId?: string;
-  shopName?: string;
-  capabilities?: ProductCapabilities;
+interface EditTarget {
+  connectionId: string;
+  externalListingId: string;
+  title: string;
+  priceMinor: number;
+  currency: string;
 }
 
-interface ProductRecord {
-  id: string;
-  connectionId?: string;
-  externalListingId?: string;
-  title?: string;
-  status?: string;
-  priceMinor?: number;
-  currency?: string;
-  selectionProductId?: string | null;
-}
-
-function errorMessage(cause: unknown, fallback: string): string {
+function errorInfo(cause: unknown, fallback: string): ErrorInfo {
   const raw =
-    cause instanceof Error ? cause.message : typeof cause === 'string' ? cause : undefined;
-  return redactFailureReason(raw) ?? fallback;
+    cause instanceof Error
+      ? cause.message
+      : typeof cause === 'object' && cause !== null && 'message' in cause
+        ? (cause as { message?: unknown }).message
+        : typeof cause === 'string'
+          ? cause
+          : undefined;
+  const redacted = typeof raw === 'string' ? redactFailureReason(raw) : undefined;
+  const message = redacted !== undefined && redacted !== '' ? redacted : fallback;
+  const code =
+    typeof cause === 'object' && cause !== null && 'code' in cause
+      ? (cause as { code?: unknown }).code
+      : undefined;
+  return {
+    ...(typeof code === 'string' && code.length > 0 ? { code } : {}),
+    message,
+  };
 }
 
 /** Format an integer minor-unit amount for display without floating point. */
-export function formatMinorAmount(priceMinor: number, currency: string): string {
+export function formatMinorAmount(
+  priceMinor: number | null | undefined,
+  currency: string | null | undefined,
+): string {
   return formatMinor(priceMinor, currency);
 }
 
@@ -96,79 +105,231 @@ export function parsePriceToMinor(raw: string): number | null {
   return minor;
 }
 
-function connectionLabel(connection: ConnectionRecord, fallback: string): string {
-  const shopName = connection.shopName?.trim();
-  if (shopName !== undefined && shopName !== '') {
+function connectionLabel(connection: {
+  id: string;
+  shopName?: string;
+  shopExternalId?: string;
+}): string {
+  const shopName = connection.shopName?.trim() ?? '';
+  if (shopName !== '') {
     return shopName;
   }
-  const externalId = connection.shopExternalId?.trim();
-  if (externalId !== undefined && externalId !== '') {
+  const externalId = connection.shopExternalId?.trim() ?? '';
+  if (externalId !== '') {
     return externalId;
   }
-  return connection.id === '' ? fallback : connection.id;
+  return connection.id;
+}
+
+function hasAttributes(attributes: Record<string, unknown> | null | undefined): boolean {
+  return (
+    attributes !== null &&
+    attributes !== undefined &&
+    typeof attributes === 'object' &&
+    Object.keys(attributes).length > 0
+  );
+}
+
+function MetaField({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="min-w-0">
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd className="break-words text-sm">{children}</dd>
+    </div>
+  );
 }
 
 /**
- * Products page for the ops workspace. Reads synchronized platform products
- * and only allows editing when the product's connection declares the
- * productsWrite capability.
+ * Products page for the API-first ops workspace. Listings and their native
+ * Items/Variants are read live from the selected connection's platform API;
+ * edits are pushed directly to the platform when productsWrite is supported.
  */
 export function ProductsPage() {
   const t = useT();
-  const [connectionId, setConnectionId] = useState('');
+  const queryClient = useQueryClient();
+  const emptyValue = t('opsProducts.list.emptyValue');
+
+  const [platformFilter, setPlatformFilter] = useState('');
+  const [selectedConnectionId, setSelectedConnectionId] = useState('');
   const [searchDraft, setSearchDraft] = useState('');
+  const [statusDraft, setStatusDraft] = useState('');
   const [appliedQuery, setAppliedQuery] = useState('');
+  const [appliedStatus, setAppliedStatus] = useState('');
 
-  const connectionsQuery = useBindingQuery(
-    ['ops', 'products', 'connections', CONNECTION_LIST_INPUT],
-    () => OpsStoresService.ListConnections(CONNECTION_LIST_INPUT),
-  );
-
-  const listInput = {
-    ...(connectionId === '' ? {} : { connectionId }),
-    ...(appliedQuery === '' ? {} : { query: appliedQuery }),
-    limit: PRODUCT_LIST_LIMIT,
-    offset: 0,
-  };
-
-  const productsQuery = useBindingQuery(['ops', 'products', 'list', listInput], () =>
-    OpsProductsService.ListProducts(listInput),
-  );
-
-  const [editingProduct, setEditingProduct] = useState<ProductRecord | undefined>(undefined);
+  const [selectedListing, setSelectedListing] = useState<
+    { connectionId: string; externalListingId: string } | undefined
+  >(undefined);
+  const [editingListing, setEditingListing] = useState<EditTarget | undefined>(undefined);
   const [editTitle, setEditTitle] = useState('');
   const [editPrice, setEditPrice] = useState('');
   const [editError, setEditError] = useState<string | undefined>(undefined);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<string | undefined>(undefined);
 
-  const connections = (connectionsQuery.data?.connections ?? []) as ConnectionRecord[];
-  const connectionsById = new Map(connections.map((connection) => [connection.id, connection]));
-  const products = (productsQuery.data?.products ?? []) as ProductRecord[];
+  const connectionsQuery = useBindingQuery(
+    ['ops', 'products', 'connections'],
+    () => fetchAllConnections(),
+    { staleTime: 30_000 },
+  );
+  const connections = connectionsQuery.data ?? [];
 
-  const canEditProduct = (product: ProductRecord): boolean => {
-    const connection =
-      product.connectionId === undefined ? undefined : connectionsById.get(product.connectionId);
-    return connection?.capabilities?.productsWrite === true;
+  const platforms = [
+    ...new Set(
+      connections
+        .map((connection) => (connection.platform ?? '').trim())
+        .filter((platform) => platform !== ''),
+    ),
+  ];
+  const visibleConnections =
+    platformFilter === ''
+      ? connections
+      : connections.filter((connection) => (connection.platform ?? '').trim() === platformFilter);
+  const activeConnection =
+    visibleConnections.find((connection) => connection.id === selectedConnectionId) ??
+    visibleConnections[0];
+  const activeConnectionId = activeConnection?.id ?? '';
+  const productsRead = activeConnection?.capabilities?.productsRead === true;
+  const canWrite = activeConnection?.capabilities?.productsWrite === true;
+  const canLoadListings = activeConnectionId !== '' && productsRead;
+
+  const listingsQuery = useInfiniteQuery({
+    queryKey: [
+      'ops',
+      'products',
+      'listings',
+      activeConnectionId,
+      { query: appliedQuery, status: appliedStatus },
+    ],
+    queryFn: ({ pageParam }) => {
+      const input: {
+        connectionId: string;
+        query?: string;
+        status?: string;
+        cursor?: string;
+        limit: number;
+      } = { connectionId: activeConnectionId, limit: LISTING_PAGE_LIMIT };
+      if (appliedQuery !== '') {
+        input.query = appliedQuery;
+      }
+      if (appliedStatus !== '') {
+        input.status = appliedStatus;
+      }
+      if (typeof pageParam === 'string' && pageParam !== '') {
+        input.cursor = pageParam;
+      }
+      return OpsProductsService.ListListings(input);
+    },
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (lastPage) => {
+      const next = (lastPage.nextCursor ?? '').trim();
+      return next === '' ? undefined : next;
+    },
+    enabled: canLoadListings,
+    staleTime: 30_000,
+  });
+  const listings = listingsQuery.data?.pages.flatMap((page) => page.items ?? []) ?? [];
+
+  const matchingSelection =
+    selectedListing !== undefined && selectedListing.connectionId === activeConnectionId
+      ? selectedListing
+      : undefined;
+  const selectedListingId = matchingSelection?.externalListingId;
+
+  const detailQuery = useBindingQuery(
+    ['ops', 'products', 'detail', activeConnectionId, selectedListingId ?? ''],
+    () =>
+      OpsProductsService.GetListing({
+        connectionId: activeConnectionId,
+        externalListingId: selectedListingId ?? '',
+      }),
+    {
+      enabled: productsRead && activeConnectionId !== '' && selectedListingId !== undefined,
+      staleTime: 30_000,
+    },
+  );
+
+  useEffect(() => {
+    setSelectedListing(undefined);
+    setEditingListing(undefined);
+    setEditError(undefined);
+    setNotice(undefined);
+  }, [activeConnectionId]);
+
+  const clearDetailState = (): void => {
+    setSelectedListing(undefined);
+    setEditingListing(undefined);
+    setEditError(undefined);
+    setNotice(undefined);
   };
 
-  const queryError =
-    productsQuery.error === null || productsQuery.error === undefined
-      ? undefined
-      : errorMessage(productsQuery.error, t('opsProducts.errorFallback'));
+  const handlePlatformChange = (value: string): void => {
+    setPlatformFilter(value);
+    setSelectedConnectionId('');
+    clearDetailState();
+  };
 
-  const connectionsError =
-    connectionsQuery.error === null || connectionsQuery.error === undefined
-      ? undefined
-      : errorMessage(connectionsQuery.error, t('opsProducts.connectionsErrorFallback'));
+  const handleConnectionChange = (value: string): void => {
+    setSelectedConnectionId(value);
+    clearDetailState();
+  };
 
-  const startEdit = (product: ProductRecord): void => {
-    if (!canEditProduct(product)) {
+  const handleFilterSubmit = (event: FormEvent<HTMLFormElement>): void => {
+    event.preventDefault();
+    const nextQuery = searchDraft.trim();
+    const nextStatus = statusDraft.trim();
+    clearDetailState();
+    if (nextQuery === appliedQuery && nextStatus === appliedStatus) {
+      if (canLoadListings) {
+        void listingsQuery.refetch();
+      }
       return;
     }
-    setEditingProduct(product);
-    setEditTitle(product.title ?? '');
-    setEditPrice(minorToInputValue(product.priceMinor ?? 0));
+    setAppliedQuery(nextQuery);
+    setAppliedStatus(nextStatus);
+  };
+
+  const handleResetFilters = (): void => {
+    setSearchDraft('');
+    setStatusDraft('');
+    clearDetailState();
+    setAppliedQuery('');
+    setAppliedStatus('');
+  };
+
+  const handleRefresh = async (): Promise<void> => {
+    clearDetailState();
+    queryClient.removeQueries({ queryKey: ['ops', 'products', 'detail'] });
+    if (canLoadListings) {
+      await listingsQuery.refetch();
+    }
+  };
+
+  const openDetail = (listing: OpsListing): void => {
+    if (!productsRead || activeConnectionId === '') {
+      return;
+    }
+    setSelectedListing({
+      connectionId: activeConnectionId,
+      externalListingId: listing.externalListingId,
+    });
+    setEditingListing(undefined);
+    setEditError(undefined);
+    setNotice(undefined);
+  };
+
+  const startEdit = (listing: OpsListing): void => {
+    if (!canWrite || activeConnectionId === '') {
+      return;
+    }
+    setEditingListing({
+      connectionId: activeConnectionId,
+      externalListingId: listing.externalListingId,
+      title: listing.title ?? '',
+      priceMinor: listing.priceMinor ?? 0,
+      currency: listing.currency ?? '',
+    });
+    setEditTitle(listing.title ?? '');
+    setEditPrice(minorToInputValue(listing.priceMinor ?? 0));
     setEditError(undefined);
     setNotice(undefined);
   };
@@ -177,25 +338,20 @@ export function ProductsPage() {
     if (saving) {
       return;
     }
-    setEditingProduct(undefined);
+    setEditingListing(undefined);
     setEditError(undefined);
-  };
-
-  const handleSearch = (event: FormEvent<HTMLFormElement>): void => {
-    event.preventDefault();
-    setAppliedQuery(searchDraft.trim());
   };
 
   const handleUpdate = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault();
-    if (editingProduct === undefined) {
+    if (editingListing === undefined) {
+      return;
+    }
+    if (!canWrite || editingListing.connectionId !== activeConnectionId) {
+      setEditError(t('opsProducts.edit.unsupported'));
       return;
     }
     setEditError(undefined);
-    if (!canEditProduct(editingProduct)) {
-      setEditError(t('opsProducts.editUnsupported'));
-      return;
-    }
     const title = editTitle.trim();
     if (title === '') {
       setEditError(t('opsProducts.edit.titleRequired'));
@@ -208,25 +364,64 @@ export function ProductsPage() {
     }
     setSaving(true);
     try {
-      await OpsProductsService.UpdateProduct({
-        id: editingProduct.id,
+      await OpsProductsService.UpdateListing({
+        connectionId: activeConnectionId,
+        externalListingId: editingListing.externalListingId,
         title,
         priceMinor,
       });
-      setEditingProduct(undefined);
+      setEditingListing(undefined);
       setEditError(undefined);
       setNotice(t('opsProducts.updateSuccess'));
-      await productsQuery.refetch();
+      await queryClient.invalidateQueries({ queryKey: ['ops', 'products', 'listings'] });
+      await queryClient.invalidateQueries({ queryKey: ['ops', 'products', 'detail'] });
     } catch (cause) {
-      setEditError(errorMessage(cause, t('opsProducts.errorFallback')));
+      setEditError(errorInfo(cause, t('opsProducts.edit.errorFallback')).message);
     } finally {
       setSaving(false);
     }
   };
 
-  const editingCanWrite = editingProduct === undefined ? false : canEditProduct(editingProduct);
+  const connectionsError =
+    connectionsQuery.error !== null && connectionsQuery.error !== undefined
+      ? errorInfo(connectionsQuery.error, t('opsProducts.connections.errorFallback'))
+      : undefined;
+  const listingsError =
+    listingsQuery.error !== null && listingsQuery.error !== undefined
+      ? errorInfo(listingsQuery.error, t('opsProducts.list.errorFallback'))
+      : undefined;
+  const detailError =
+    detailQuery.error !== null && detailQuery.error !== undefined
+      ? errorInfo(detailQuery.error, t('opsProducts.detail.errorFallback'))
+      : undefined;
 
-  const emptyValue = t('opsProducts.table.emptyValue');
+  const showEditForm =
+    canWrite && editingListing !== undefined && editingListing.connectionId === activeConnectionId;
+  const detail = detailQuery.data;
+  const detailListing = detail?.listing;
+  const detailItems = detail?.items ?? [];
+
+  const displayText = (value: string | null | undefined): string => {
+    const trimmed = (value ?? '').trim();
+    return trimmed === '' ? emptyValue : trimmed;
+  };
+
+  const renderUrl = (url: string | null | undefined): ReactNode => {
+    const trimmed = (url ?? '').trim();
+    if (trimmed === '') {
+      return emptyValue;
+    }
+    return (
+      <a
+        href={trimmed}
+        target="_blank"
+        rel="noreferrer"
+        className="break-all underline underline-offset-3"
+      >
+        {trimmed}
+      </a>
+    );
+  };
 
   return (
     <PageShell>
@@ -237,50 +432,121 @@ export function ProductsPage() {
           <Button
             variant="outline"
             size="sm"
-            disabled={productsQuery.isFetching}
-            onClick={() => void productsQuery.refetch()}
+            disabled={!canLoadListings || listingsQuery.isFetching}
+            onClick={() => void handleRefresh()}
           >
             {t('opsProducts.refresh')}
           </Button>
         }
       />
 
-      <Card size="sm">
-        <CardContent className="pt-4">
-          <form
-            className="grid gap-4 sm:grid-cols-[1fr_2fr_auto] sm:items-end"
-            onSubmit={handleSearch}
-          >
-            <SelectField
-              id="products-filter-connection"
-              label={t('opsProducts.filter.connection')}
-              value={connectionId}
-              options={[
-                { value: '', label: t('opsProducts.filter.allConnections') },
-                ...connections.map((connection) => ({
+      {connectionsQuery.isLoading && connectionsQuery.data === undefined ? (
+        <LoadingState label={t('opsProducts.connections.loading')} rows={1} />
+      ) : null}
+
+      {connectionsError !== undefined ? (
+        <Alert variant="destructive">
+          <CircleAlert />
+          <AlertTitle>
+            {connectionsError.code ?? t('opsProducts.connections.errorTitle')}
+          </AlertTitle>
+          <AlertDescription>
+            <p>{connectionsError.message}</p>
+            <Button
+              variant="outline"
+              size="sm"
+              className="mt-2"
+              onClick={() => void connectionsQuery.refetch()}
+            >
+              {t('opsProducts.retry')}
+            </Button>
+          </AlertDescription>
+        </Alert>
+      ) : null}
+
+      {connectionsQuery.data !== undefined &&
+      connectionsQuery.error === null &&
+      connections.length === 0 ? (
+        <EmptyState
+          icon={Package}
+          title={t('opsProducts.connections.emptyTitle')}
+          description={t('opsProducts.connections.emptyDescription')}
+          action={
+            <a href="#/ops/stores" className={buttonVariants({ variant: 'outline', size: 'sm' })}>
+              {t('opsProducts.connections.emptyAction')}
+            </a>
+          }
+        />
+      ) : null}
+
+      {connections.length > 0 ? (
+        <Card size="sm">
+          <CardContent className="pt-4">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <SelectField
+                id="ops-products-platform"
+                label={t('opsProducts.connections.platformLabel')}
+                value={platformFilter}
+                options={[
+                  { value: '', label: t('opsProducts.connections.allPlatforms') },
+                  ...platforms.map((platform) => ({ value: platform, label: platform })),
+                ]}
+                onValueChange={handlePlatformChange}
+              />
+              <SelectField
+                id="ops-products-connection"
+                label={t('opsProducts.connections.connectionLabel')}
+                value={activeConnectionId}
+                options={visibleConnections.map((connection) => ({
                   value: connection.id,
-                  label: connectionLabel(connection, connection.id),
-                })),
-              ]}
-              onValueChange={setConnectionId}
-            />
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="products-search">{t('opsProducts.filter.search')}</Label>
-              <Input
-                id="products-search"
-                value={searchDraft}
-                placeholder={t('opsProducts.filter.searchPlaceholder')}
-                autoComplete="off"
-                spellCheck={false}
-                onChange={(event) => setSearchDraft(event.target.value)}
+                  label: connectionLabel(connection),
+                }))}
+                onValueChange={handleConnectionChange}
               />
             </div>
-            <Button type="submit" variant="outline" size="sm">
-              {t('opsProducts.filter.submit')}
-            </Button>
-          </form>
-        </CardContent>
-      </Card>
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {connections.length > 0 ? (
+        <Card size="sm">
+          <CardContent className="pt-4">
+            <form
+              className="grid gap-4 sm:grid-cols-[1fr_1fr_auto_auto] sm:items-end"
+              onSubmit={handleFilterSubmit}
+            >
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="ops-products-query">{t('opsProducts.filter.query')}</Label>
+                <Input
+                  id="ops-products-query"
+                  value={searchDraft}
+                  placeholder={t('opsProducts.filter.queryPlaceholder')}
+                  autoComplete="off"
+                  spellCheck={false}
+                  onChange={(event) => setSearchDraft(event.target.value)}
+                />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="ops-products-status">{t('opsProducts.filter.status')}</Label>
+                <Input
+                  id="ops-products-status"
+                  value={statusDraft}
+                  placeholder={t('opsProducts.filter.statusPlaceholder')}
+                  autoComplete="off"
+                  spellCheck={false}
+                  onChange={(event) => setStatusDraft(event.target.value)}
+                />
+              </div>
+              <Button type="submit" variant="outline" size="sm">
+                {t('opsProducts.filter.submit')}
+              </Button>
+              <Button type="button" variant="outline" size="sm" onClick={handleResetFilters}>
+                {t('opsProducts.filter.reset')}
+              </Button>
+            </form>
+          </CardContent>
+        </Card>
+      ) : null}
 
       {notice !== undefined ? (
         <Alert>
@@ -288,15 +554,23 @@ export function ProductsPage() {
         </Alert>
       ) : null}
 
-      {editingProduct !== undefined ? (
+      {activeConnection !== undefined && !productsRead ? (
+        <Alert>
+          <CircleAlert />
+          <AlertTitle>{t('opsProducts.unsupported.title')}</AlertTitle>
+          <AlertDescription>{t('opsProducts.unsupported.description')}</AlertDescription>
+        </Alert>
+      ) : null}
+
+      {activeConnection !== undefined && productsRead && !canWrite ? (
+        <p className="text-sm text-muted-foreground">{t('opsProducts.edit.unsupported')}</p>
+      ) : null}
+
+      {showEditForm ? (
         <Card size="sm">
           <CardHeader>
             <CardTitle>{t('opsProducts.edit.title')}</CardTitle>
-            <CardDescription>
-              {editingCanWrite
-                ? t('opsProducts.edit.description')
-                : t('opsProducts.editUnsupported')}
-            </CardDescription>
+            <CardDescription>{t('opsProducts.edit.description')}</CardDescription>
           </CardHeader>
           <form onSubmit={(event) => void handleUpdate(event)}>
             <CardContent className="flex flex-col gap-4">
@@ -309,34 +583,34 @@ export function ProductsPage() {
               ) : null}
               <div className="grid gap-4 sm:grid-cols-2">
                 <div className="flex flex-col gap-1.5">
-                  <Label htmlFor="product-edit-title">{t('opsProducts.edit.titleLabel')}</Label>
+                  <Label htmlFor="ops-product-edit-title">{t('opsProducts.edit.titleLabel')}</Label>
                   <Input
-                    id="product-edit-title"
+                    id="ops-product-edit-title"
                     value={editTitle}
-                    disabled={saving || !editingCanWrite}
+                    disabled={saving}
                     autoComplete="off"
                     onChange={(event) => setEditTitle(event.target.value)}
                   />
                 </div>
                 <div className="flex flex-col gap-1.5">
-                  <Label htmlFor="product-edit-price">{t('opsProducts.edit.priceLabel')}</Label>
+                  <Label htmlFor="ops-product-edit-price">{t('opsProducts.edit.priceLabel')}</Label>
                   <Input
-                    id="product-edit-price"
+                    id="ops-product-edit-price"
                     value={editPrice}
                     inputMode="decimal"
-                    disabled={saving || !editingCanWrite}
-                    aria-describedby="product-edit-price-hint"
+                    disabled={saving}
+                    aria-describedby="ops-product-edit-price-hint"
                     autoComplete="off"
                     onChange={(event) => setEditPrice(event.target.value)}
                   />
-                  <p id="product-edit-price-hint" className="text-xs text-muted-foreground">
+                  <p id="ops-product-edit-price-hint" className="text-xs text-muted-foreground">
                     {t('opsProducts.edit.priceHint')}
                   </p>
                 </div>
               </div>
             </CardContent>
             <CardFooter className="flex flex-wrap items-center gap-2">
-              <Button type="submit" size="sm" disabled={saving || !editingCanWrite}>
+              <Button type="submit" size="sm" disabled={saving}>
                 {saving ? t('opsProducts.edit.saving') : t('opsProducts.edit.save')}
               </Button>
               <Button
@@ -353,17 +627,21 @@ export function ProductsPage() {
         </Card>
       ) : null}
 
-      {connectionsError !== undefined ? (
+      {canLoadListings && listingsQuery.isLoading ? (
+        <LoadingState label={t('opsProducts.list.loading')} rows={3} />
+      ) : null}
+
+      {listingsError !== undefined ? (
         <Alert variant="destructive">
           <CircleAlert />
-          <AlertTitle>{t('opsProducts.connectionsError')}</AlertTitle>
+          <AlertTitle>{listingsError.code ?? t('opsProducts.list.errorTitle')}</AlertTitle>
           <AlertDescription>
-            <p>{connectionsError}</p>
+            <p>{listingsError.message}</p>
             <Button
               variant="outline"
               size="sm"
               className="mt-2"
-              onClick={() => void connectionsQuery.refetch()}
+              onClick={() => void listingsQuery.refetch()}
             >
               {t('opsProducts.retry')}
             </Button>
@@ -371,91 +649,79 @@ export function ProductsPage() {
         </Alert>
       ) : null}
 
-      {queryError !== undefined ? (
-        <Alert variant="destructive">
-          <CircleAlert />
-          <AlertTitle>{t('opsProducts.error')}</AlertTitle>
-          <AlertDescription>
-            <p>{queryError}</p>
-            <Button
-              variant="outline"
-              size="sm"
-              className="mt-2"
-              onClick={() => void productsQuery.refetch()}
-            >
-              {t('opsProducts.retry')}
-            </Button>
-          </AlertDescription>
-        </Alert>
-      ) : null}
-
-      {productsQuery.isLoading ? <LoadingState label={t('opsProducts.loading')} /> : null}
-
-      {!productsQuery.isLoading && products.length === 0 && queryError === undefined ? (
+      {canLoadListings &&
+      listingsQuery.isSuccess &&
+      listings.length === 0 &&
+      listingsError === undefined ? (
         <EmptyState
           icon={Package}
-          title={t('opsProducts.empty')}
-          description={t('opsProducts.emptyDescription')}
+          title={t('opsProducts.list.emptyTitle')}
+          description={t('opsProducts.list.emptyDescription')}
         />
       ) : null}
 
-      {!productsQuery.isLoading && products.length > 0 ? (
+      {canLoadListings && listings.length > 0 ? (
         <div className="rounded-lg border border-border">
-          <Table aria-label={t('opsProducts.table.aria')}>
+          <Table aria-label={t('opsProducts.list.aria')}>
             <TableHeader>
               <TableRow>
-                <TableHead>{t('opsProducts.table.title')}</TableHead>
-                <TableHead>{t('opsProducts.table.status')}</TableHead>
-                <TableHead>{t('opsProducts.table.price')}</TableHead>
-                <TableHead>{t('opsProducts.table.externalListingId')}</TableHead>
-                <TableHead>{t('opsProducts.table.selectionProductId')}</TableHead>
-                <TableHead>{t('opsProducts.table.actions')}</TableHead>
+                <TableHead>{t('opsProducts.list.title')}</TableHead>
+                <TableHead>{t('opsProducts.list.status')}</TableHead>
+                <TableHead>{t('opsProducts.list.price')}</TableHead>
+                <TableHead>{t('opsProducts.list.externalListingId')}</TableHead>
+                <TableHead>{t('opsProducts.list.url')}</TableHead>
+                <TableHead>{t('opsProducts.list.actions')}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {products.map((product) => {
-                const title = (product.title ?? '').trim();
+              {listings.map((listing, index) => {
+                const title = (listing.title ?? '').trim();
                 const displayTitle = title === '' ? emptyValue : title;
-                const status = (product.status ?? '').trim();
-                const listingId = (product.externalListingId ?? '').trim();
-                const selectionProductId = product.selectionProductId?.trim() ?? '';
-                const editable = canEditProduct(product);
-                const price =
-                  typeof product.priceMinor === 'number'
-                    ? formatMinorAmount(product.priceMinor, product.currency ?? '')
-                    : undefined;
+                const status = (listing.status ?? '').trim();
                 return (
-                  <TableRow key={product.id}>
+                  <TableRow
+                    key={`${listing.externalListingId}-${index}`}
+                    className="cursor-pointer"
+                    onClick={() => openDetail(listing)}
+                  >
                     <TableCell className="max-w-xs truncate whitespace-normal">
                       {displayTitle}
                     </TableCell>
                     <TableCell>
                       {status === '' ? emptyValue : <Badge variant="outline">{status}</Badge>}
                     </TableCell>
-                    <TableCell>{price ?? emptyValue}</TableCell>
-                    <TableCell>{listingId === '' ? emptyValue : listingId}</TableCell>
+                    <TableCell>{formatMinorAmount(listing.priceMinor, listing.currency)}</TableCell>
+                    <TableCell>{displayText(listing.externalListingId)}</TableCell>
+                    <TableCell>{renderUrl(listing.url)}</TableCell>
                     <TableCell>
-                      {selectionProductId === ''
-                        ? t('opsProducts.table.unlinked')
-                        : selectionProductId}
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex flex-col items-start gap-1">
+                      <div className="flex flex-wrap items-center gap-2">
                         <Button
                           variant="outline"
                           size="xs"
-                          aria-label={t('opsProducts.action.editNamed', {
-                            name: title === '' ? listingId || product.id : title,
+                          aria-label={t('opsProducts.action.viewNamed', {
+                            name: title === '' ? listing.externalListingId : title,
                           })}
-                          disabled={!editable || saving}
-                          onClick={() => startEdit(product)}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            openDetail(listing);
+                          }}
                         >
-                          {t('opsProducts.action.edit')}
+                          {t('opsProducts.action.view')}
                         </Button>
-                        {!editable ? (
-                          <span className="max-w-xs text-xs text-muted-foreground">
-                            {t('opsProducts.editUnsupported')}
-                          </span>
+                        {canWrite ? (
+                          <Button
+                            variant="outline"
+                            size="xs"
+                            aria-label={t('opsProducts.action.editNamed', {
+                              name: title === '' ? listing.externalListingId : title,
+                            })}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              startEdit(listing);
+                            }}
+                          >
+                            {t('opsProducts.action.edit')}
+                          </Button>
                         ) : null}
                       </div>
                     </TableCell>
@@ -465,6 +731,183 @@ export function ProductsPage() {
             </TableBody>
           </Table>
         </div>
+      ) : null}
+
+      {canLoadListings && listingsQuery.hasNextPage ? (
+        <div className="flex justify-center">
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={listingsQuery.isFetchingNextPage}
+            onClick={() => void listingsQuery.fetchNextPage()}
+          >
+            {listingsQuery.isFetchingNextPage
+              ? t('opsProducts.list.loadingMore')
+              : t('opsProducts.list.loadMore')}
+          </Button>
+        </div>
+      ) : null}
+
+      {canLoadListings && selectedListingId !== undefined ? (
+        <Card size="sm">
+          <CardHeader className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex min-w-0 flex-col gap-1">
+              <CardTitle>{t('opsProducts.detail.heading')}</CardTitle>
+              <CardDescription>{t('opsProducts.detail.description')}</CardDescription>
+            </div>
+            {canWrite && detailListing !== undefined ? (
+              <Button
+                variant="outline"
+                size="sm"
+                aria-label={t('opsProducts.action.editDetailNamed', {
+                  name: (detailListing.title ?? '').trim() || detailListing.externalListingId,
+                })}
+                onClick={() => startEdit(detailListing)}
+              >
+                {t('opsProducts.action.edit')}
+              </Button>
+            ) : null}
+          </CardHeader>
+          <CardContent className="flex flex-col gap-4">
+            {detailQuery.isLoading ? (
+              <LoadingState label={t('opsProducts.detail.loading')} rows={2} />
+            ) : null}
+
+            {detailError !== undefined ? (
+              <Alert variant="destructive">
+                <CircleAlert />
+                <AlertTitle>{detailError.code ?? t('opsProducts.detail.errorTitle')}</AlertTitle>
+                <AlertDescription>
+                  <p>{detailError.message}</p>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="mt-2"
+                    onClick={() => void detailQuery.refetch()}
+                  >
+                    {t('opsProducts.detail.retry')}
+                  </Button>
+                </AlertDescription>
+              </Alert>
+            ) : null}
+
+            {!detailQuery.isLoading && detailError === undefined && detail !== undefined ? (
+              <>
+                <dl className="grid gap-3 sm:grid-cols-2">
+                  <MetaField label={t('opsProducts.detail.title')}>
+                    {displayText(detailListing?.title)}
+                  </MetaField>
+                  <MetaField label={t('opsProducts.detail.status')}>
+                    {displayText(detailListing?.status)}
+                  </MetaField>
+                  <MetaField label={t('opsProducts.detail.price')}>
+                    {formatMinorAmount(detailListing?.priceMinor, detailListing?.currency)}
+                  </MetaField>
+                  <MetaField label={t('opsProducts.detail.externalListingId')}>
+                    {displayText(detailListing?.externalListingId)}
+                  </MetaField>
+                  <MetaField label={t('opsProducts.detail.url')}>
+                    {renderUrl(detailListing?.url)}
+                  </MetaField>
+                </dl>
+
+                {hasAttributes(detailListing?.attributes) ? (
+                  <details className="rounded-lg border border-border p-3">
+                    <summary className="cursor-pointer text-sm font-medium">
+                      {t('opsProducts.detail.listingAttributes')}
+                    </summary>
+                    <pre className="mt-2 overflow-auto text-xs whitespace-pre-wrap">
+                      {JSON.stringify(detailListing?.attributes, null, 2)}
+                    </pre>
+                  </details>
+                ) : null}
+
+                <section className="flex flex-col gap-3">
+                  <h3 className="text-base font-medium">{t('opsProducts.detail.itemsHeading')}</h3>
+                  {detailItems.length === 0 ? (
+                    <p className="text-sm text-muted-foreground">
+                      {t('opsProducts.detail.itemsEmpty')}
+                    </p>
+                  ) : (
+                    <div className="flex flex-col gap-3">
+                      {detailItems.map((item, index) => {
+                        const identifiers = item.identifiers ?? [];
+                        return (
+                          <article
+                            key={`${item.externalItemId}-${index}`}
+                            className="flex flex-col gap-3 rounded-lg border border-border p-4"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <h4 className="text-sm font-medium">{displayText(item.title)}</h4>
+                              {item.status?.trim() ? (
+                                <Badge variant="outline">{item.status}</Badge>
+                              ) : (
+                                <span className="text-sm text-muted-foreground">{emptyValue}</span>
+                              )}
+                            </div>
+                            <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                              <MetaField label={t('opsProducts.detail.item.externalItemId')}>
+                                {displayText(item.externalItemId)}
+                              </MetaField>
+                              <MetaField label={t('opsProducts.detail.item.parentItemId')}>
+                                {displayText(item.parentItemId)}
+                              </MetaField>
+                              <MetaField label={t('opsProducts.detail.item.itemType')}>
+                                {displayText(item.itemType)}
+                              </MetaField>
+                              <MetaField label={t('opsProducts.detail.item.sellerSku')}>
+                                {displayText(item.sellerSku)}
+                              </MetaField>
+                              <MetaField label={t('opsProducts.detail.item.price')}>
+                                {formatMinorAmount(item.priceMinor, item.currency)}
+                              </MetaField>
+                              <MetaField label={t('opsProducts.detail.item.status')}>
+                                {displayText(item.status)}
+                              </MetaField>
+                            </dl>
+                            <div>
+                              <dt className="text-xs text-muted-foreground">
+                                {t('opsProducts.detail.item.identifiers')}
+                              </dt>
+                              {identifiers.length === 0 ? (
+                                <dd className="text-sm">
+                                  {t('opsProducts.detail.item.identifiersNone')}
+                                </dd>
+                              ) : (
+                                <dd>
+                                  <ul className="mt-1 flex flex-wrap gap-2">
+                                    {identifiers.map((identifier) => (
+                                      <li
+                                        key={`${identifier.type}:${identifier.value}`}
+                                        className="rounded border border-border px-2 py-0.5 text-xs"
+                                      >
+                                        {identifier.type}: {identifier.value}
+                                      </li>
+                                    ))}
+                                  </ul>
+                                </dd>
+                              )}
+                            </div>
+                            {hasAttributes(item.attributes) ? (
+                              <details className="rounded-lg border border-border p-3">
+                                <summary className="cursor-pointer text-sm font-medium">
+                                  {t('opsProducts.detail.item.attributes')}
+                                </summary>
+                                <pre className="mt-2 overflow-auto text-xs whitespace-pre-wrap">
+                                  {JSON.stringify(item.attributes, null, 2)}
+                                </pre>
+                              </details>
+                            ) : null}
+                          </article>
+                        );
+                      })}
+                    </div>
+                  )}
+                </section>
+              </>
+            ) : null}
+          </CardContent>
+        </Card>
       ) : null}
     </PageShell>
   );

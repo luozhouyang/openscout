@@ -20,7 +20,10 @@ import (
 
 	"github.com/luozhouyang/openscout/apps/desktop/internal/app"
 	"github.com/luozhouyang/openscout/apps/desktop/internal/autostart"
+	"github.com/luozhouyang/openscout/apps/desktop/internal/ops/connect"
+	"github.com/luozhouyang/openscout/apps/desktop/internal/ops/gateway"
 	"github.com/luozhouyang/openscout/apps/desktop/internal/ops/integration"
+	"github.com/luozhouyang/openscout/apps/desktop/internal/ops/store"
 	"github.com/luozhouyang/openscout/apps/desktop/internal/paths"
 	"github.com/luozhouyang/openscout/apps/desktop/internal/secrets"
 	"github.com/luozhouyang/openscout/apps/desktop/internal/system"
@@ -140,33 +143,49 @@ func run() error {
 		},
 	})
 	opsTokenStore := secureStore
+	opsRegistry := integration.NewRegistry(
+		integration.NewEtsyAdapter(nil, "https://openapi.etsy.com"),
+	)
+	connectManager := connect.NewManager(connect.Config{
+		Registry:    opsRegistry,
+		Secrets:     opsTokenStore,
+		Connections: store.New(desktopApp.DB()),
+		APIKeys:     map[string]string{"etsy": os.Getenv("ETSY_API_KEY")},
+		Platforms:   []string{"etsy"},
+		RedirectURI: getenv("OPS_OAUTH_REDIRECT_URI", "http://127.0.0.1:47832/oauth/callback"),
+		ListenAddr:  getenv("OPS_OAUTH_LISTEN_ADDR", "127.0.0.1:47832"),
+		FlowTTL:     10 * time.Minute,
+	})
+	defer connectManager.Close()
+	gatewayExecutor := gateway.NewExecutor(gateway.ExecutorOptions{
+		Timeout:       30 * time.Second,
+		MaxConcurrent: 4,
+		MinInterval:   100 * time.Millisecond,
+		MaxAttempts:   3,
+		BaseBackoff:   250 * time.Millisecond,
+	})
 	opsChannelOptions := services.OpsChannelOptions{
-		TokenStore: opsTokenStore,
-		PIIStore:   opsTokenStore,
-		Registry: integration.NewRegistry(
-			integration.NewEtsyAdapter(nil, "https://openapi.etsy.com"),
-		),
-		EtsyAPIKey:  os.Getenv("ETSY_API_KEY"),
-		EtsyBaseURL: "https://openapi.etsy.com",
+		DB:       desktopApp.DB(),
+		Manager:  connectManager,
+		Executor: gatewayExecutor,
 	}
 	opsStoresService := services.NewOpsStoresServiceWithOptions(services.OpsStoresServiceOptions{
-		DB:                desktopApp.DB(),
-		OpsChannelOptions: opsChannelOptions,
+		DB:      desktopApp.DB(),
+		Manager: connectManager,
 	})
 	opsProductsService := services.NewOpsProductsServiceWithOptions(services.OpsProductsServiceOptions{
-		DB:                desktopApp.DB(),
 		OpsChannelOptions: opsChannelOptions,
 	})
 	opsOrdersService := services.NewOpsOrdersServiceWithOptions(services.OpsOrdersServiceOptions{
-		DB:       desktopApp.DB(),
-		PIIStore: opsTokenStore,
+		OpsChannelOptions: opsChannelOptions,
 	})
 	opsSuppliersService := services.NewOpsSuppliersService(desktopApp.DB())
 	opsLogisticsService := services.NewOpsLogisticsServiceWithOptions(services.OpsLogisticsServiceOptions{
-		DB:                desktopApp.DB(),
 		OpsChannelOptions: opsChannelOptions,
 	})
-	opsAdsService := services.NewOpsAdsService(desktopApp.DB())
+	opsAdsService := services.NewOpsAdsServiceWithOptions(services.OpsAdsServiceOptions{
+		OpsChannelOptions: opsChannelOptions,
+	})
 	if engine := desktopApp.TaskEngine(); engine != nil {
 		engine.SetHandlers(taskengine.HandlerFuncs{
 			ReviewAnalysis: func(ctx context.Context, args taskengine.ReviewAnalysisJobArgs) error {
@@ -265,6 +284,13 @@ func registerTypedEvents() {
 		application.RegisterEvent[app.ExtensionStatus](app.EventExtensionStatus)
 		application.RegisterEvent[app.UpdateStatusChangedEvent](app.EventUpdateStatusChanged)
 	})
+}
+
+func getenv(key, fallback string) string {
+	if value := strings.TrimSpace(os.Getenv(key)); value != "" {
+		return value
+	}
+	return fallback
 }
 
 func resolvePaths() (paths.Paths, error) {

@@ -1,136 +1,173 @@
 package services
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/luozhouyang/openscout/apps/desktop/internal/apperr"
 )
 
-func TestOpsSuppliersServiceSaveListAndLinkJSONShape(t *testing.T) {
-	db := openOpsServiceTestDB(t)
+func TestOpsSuppliersCRUDAndOrderLink(t *testing.T) {
+	db := opsRTTestOpenDB(t)
 	svc := NewOpsSuppliersService(db)
 
-	empty, err := svc.ListSuppliers(OpsListInput{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	rawEmpty := opsJSONMap(t, empty)
-	if suppliers, ok := rawEmpty["suppliers"].([]any); !ok || len(suppliers) != 0 {
-		t.Fatalf("expected empty suppliers array, got %v", rawEmpty["suppliers"])
+	if _, err := svc.SaveSupplier(OpsSaveSupplierInput{Name: "  "}); err == nil {
+		t.Fatal("expected name validation error")
+	} else {
+		opsRTTestErrorCode(t, err, apperr.CodeInvalidInput)
 	}
 
-	minQty := 10
+	generated, err := svc.SaveSupplier(OpsSaveSupplierInput{
+		Name:     "Acme Factory",
+		Platform: "1688",
+		Country:  "CN",
+		Contact:  "sales@acme.example",
+	})
+	if err != nil {
+		t.Fatalf("SaveSupplier generated: %v", err)
+	}
+	if !strings.HasPrefix(generated.ID, "sup_") || generated.Name != "Acme Factory" {
+		t.Fatalf("generated supplier = %+v", generated)
+	}
+	if generated.MetadataJSON != "{}" || generated.VerificationStatus == "" {
+		t.Fatalf("defaults = %+v", generated)
+	}
+
+	moq := 100
 	lead := 7
 	saved, err := svc.SaveSupplier(OpsSaveSupplierInput{
-		Name:                 "Acme Supply",
-		Platform:             "1688",
-		URL:                  "https://example.test/acme",
-		Country:              "CN",
-		Contact:              "acme@example.test",
-		MinimumOrderQuantity: &minQty,
+		ID:                   "sup-1",
+		Name:                 "Beta Works",
+		Platform:             "alibaba",
+		URL:                  "https://beta.example",
+		Country:              "VN",
+		Contact:              "hello@beta.example",
+		MinimumOrderQuantity: &moq,
 		LeadTimeDays:         &lead,
 		VerificationStatus:   "verified",
 		VerifiedAt:           "2026-12-01T00:00:00Z",
+		MetadataJSON:         `{"tier":"gold"}`,
 	})
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("SaveSupplier explicit: %v", err)
 	}
-	if saved.ID == "" || saved.Name != "Acme Supply" || saved.MinimumOrderQuantity == nil || *saved.MinimumOrderQuantity != 10 {
-		t.Fatalf("unexpected supplier: %+v", saved)
+	if saved.ID != "sup-1" || saved.MinimumOrderQuantity == nil || *saved.MinimumOrderQuantity != 100 || saved.LeadTimeDays == nil || *saved.LeadTimeDays != 7 {
+		t.Fatalf("saved = %+v", saved)
 	}
-	assertOpsNoSnakeCaseKeys(t, saved)
-	m := opsJSONMap(t, saved)
-	assertOpsKeysPresent(t, m, "id", "name", "platform", "url", "country", "contact", "minimumOrderQuantity", "leadTimeDays", "verificationStatus", "verifiedAt", "metadataJson", "createdAt")
+	if saved.URL == nil || *saved.URL != "https://beta.example" || saved.VerificationStatus != "verified" {
+		t.Fatalf("saved optional fields = %+v", saved)
+	}
 
 	updated, err := svc.SaveSupplier(OpsSaveSupplierInput{
-		ID:      saved.ID,
-		Name:    "Acme Supply Updated",
-		Contact: "new@example.test",
+		ID:   "sup-1",
+		Name: "Beta Works Updated",
 	})
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("update supplier: %v", err)
 	}
-	if updated.ID != saved.ID || updated.Name != "Acme Supply Updated" || updated.Contact == nil || *updated.Contact != "new@example.test" {
-		t.Fatalf("unexpected updated supplier: %+v", updated)
+	if updated.Name != "Beta Works Updated" || updated.URL != nil {
+		t.Fatalf("updated = %+v", updated)
 	}
 
-	listed, err := svc.ListSuppliers(OpsListInput{Query: "Acme"})
+	list, err := svc.ListSuppliers(OpsSupplierListInput{Query: "beta", Limit: 10, Offset: 0})
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("ListSuppliers: %v", err)
 	}
-	if len(listed.Suppliers) != 1 {
-		t.Fatalf("expected 1 supplier, got %+v", listed)
+	if len(list.Suppliers) != 1 || list.Suppliers[0].ID != "sup-1" {
+		t.Fatalf("list = %+v", list)
 	}
-	assertOpsNoSnakeCaseKeys(t, listed)
-	listMap := opsJSONMap(t, listed)
-	assertOpsKeysPresent(t, listMap, "suppliers")
+	listJSON := opsRTTestMarshal(t, list)
+	if !strings.Contains(listJSON, "\"suppliers\":[") || !strings.Contains(listJSON, "\"metadataJson\"") {
+		t.Fatalf("list JSON = %s", listJSON)
+	}
+	if _, err := svc.ListSuppliers(OpsSupplierListInput{Limit: -1}); err == nil {
+		t.Fatal("expected negative limit error")
+	} else {
+		opsRTTestErrorCode(t, err, apperr.CodeInvalidInput)
+	}
+	if _, err := svc.ListSuppliers(OpsSupplierListInput{Offset: -1}); err == nil {
+		t.Fatal("expected negative offset error")
+	} else {
+		opsRTTestErrorCode(t, err, apperr.CodeInvalidInput)
+	}
 
-	orderRecord := seedOpsOrderTest(t, db, "conn-sup", "ext-sup-order", "paid")
-	cost := int64(1200)
-	link, err := svc.LinkOrderSupplier(OpsLinkSupplierInput{
-		OrderID:           orderRecord.ID,
-		SupplierID:        saved.ID,
+	linkInput := OpsOrderSupplierLinkInput{ConnectionID: "conn-s", ExternalOrderID: "ext-o-1"}
+	missingLink, err := svc.GetOrderSupplierLink(linkInput)
+	if err != nil {
+		t.Fatalf("GetOrderSupplierLink missing: %v", err)
+	}
+	if missingLink != nil {
+		t.Fatalf("missing link = %+v, want nil", missingLink)
+	}
+
+	if _, err := svc.LinkOrderSupplier(OpsLinkSupplierInput{
+		ConnectionID:    "conn-s",
+		ExternalOrderID: "ext-o-1",
+		SupplierID:      "missing",
+	}); err == nil {
+		t.Fatal("expected supplier not found error")
+	} else {
+		opsRTTestErrorCode(t, err, apperr.CodeNotFound)
+	}
+	if _, err := svc.LinkOrderSupplier(OpsLinkSupplierInput{
+		ConnectionID: "conn-s",
+		SupplierID:   "sup-1",
+	}); err == nil {
+		t.Fatal("expected missing externalOrderId error")
+	} else {
+		opsRTTestErrorCode(t, err, apperr.CodeInvalidInput)
+	}
+	neg := int64(-5)
+	if _, err := svc.LinkOrderSupplier(OpsLinkSupplierInput{
+		ConnectionID:      "conn-s",
+		ExternalOrderID:   "ext-o-1",
+		SupplierID:        "sup-1",
+		PurchaseCostMinor: &neg,
+	}); err == nil {
+		t.Fatal("expected negative purchase cost error")
+	} else {
+		opsRTTestErrorCode(t, err, apperr.CodeInvalidInput)
+	}
+
+	linked, err := svc.LinkOrderSupplier(OpsLinkSupplierInput{
+		ConnectionID:    "conn-s",
+		ExternalOrderID: "ext-o-1",
+		SupplierID:      "sup-1",
+		Note:            "first batch",
+	})
+	if err != nil {
+		t.Fatalf("LinkOrderSupplier defaults: %v", err)
+	}
+	if linked.PurchaseStatus != "pending" || linked.Currency != "USD" || linked.PurchaseCostMinor != nil || linked.ConnectionID != "conn-s" || linked.ExternalOrderID != "ext-o-1" {
+		t.Fatalf("linked defaults = %+v", linked)
+	}
+
+	cost := int64(12345)
+	updatedLink, err := svc.LinkOrderSupplier(OpsLinkSupplierInput{
+		ConnectionID:      "conn-s",
+		ExternalOrderID:   "ext-o-1",
+		SupplierID:        "sup-1",
 		PurchaseStatus:    "ordered",
 		PurchaseCostMinor: &cost,
-		Currency:          "USD",
-		Note:              "ship direct",
+		Currency:          "EUR",
+		Note:              "paid deposit",
 	})
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("LinkOrderSupplier update: %v", err)
 	}
-	if link.SupplierID != saved.ID || link.PurchaseStatus != "ordered" || link.PurchaseCostMinor == nil || *link.PurchaseCostMinor != 1200 {
-		t.Fatalf("unexpected link: %+v", link)
+	if updatedLink.PurchaseStatus != "ordered" || updatedLink.Currency != "EUR" || updatedLink.PurchaseCostMinor == nil || *updatedLink.PurchaseCostMinor != 12345 || updatedLink.Note != "paid deposit" {
+		t.Fatalf("updated link = %+v", updatedLink)
 	}
-	assertOpsNoSnakeCaseKeys(t, link)
-	linkMap := opsJSONMap(t, link)
-	assertOpsKeysPresent(t, linkMap, "orderId", "supplierId", "purchaseStatus", "purchaseCostMinor", "currency", "note", "updatedAt")
-
-	// Re-linking the same order replaces the single link.
-	link2, err := svc.LinkOrderSupplier(OpsLinkSupplierInput{
-		OrderID:        orderRecord.ID,
-		SupplierID:     saved.ID,
-		PurchaseStatus: "shipped",
-		Note:           "updated",
-	})
+	got, err := svc.GetOrderSupplierLink(linkInput)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("GetOrderSupplierLink: %v", err)
 	}
-	if link2.PurchaseStatus != "shipped" || link2.Note != "updated" {
-		t.Fatalf("unexpected replacement link: %+v", link2)
+	if got == nil || got.PurchaseStatus != "ordered" || got.SupplierID != "sup-1" || got.UpdatedAt == "" {
+		t.Fatalf("got link = %+v", got)
 	}
-}
-
-func TestOpsSuppliersServiceErrors(t *testing.T) {
-	db := openOpsServiceTestDB(t)
-	svc := NewOpsSuppliersService(db)
-
-	_, err := svc.ListSuppliers(OpsListInput{Limit: -1})
-	wantOpsAppErrorCode(t, err, apperr.CodeInvalidInput)
-	_, err = svc.SaveSupplier(OpsSaveSupplierInput{Name: ""})
-	wantOpsAppErrorCode(t, err, apperr.CodeInvalidInput)
-	negative := -1
-	_, err = svc.SaveSupplier(OpsSaveSupplierInput{Name: "Bad", LeadTimeDays: &negative})
-	wantOpsAppErrorCode(t, err, apperr.CodeInvalidInput)
-
-	saved, err := svc.SaveSupplier(OpsSaveSupplierInput{Name: "Local Supplier"})
-	if err != nil {
-		t.Fatal(err)
+	linkJSON := opsRTTestMarshal(t, got)
+	if !strings.Contains(linkJSON, "\"connectionId\":\"conn-s\"") || !strings.Contains(linkJSON, "\"externalOrderId\":\"ext-o-1\"") {
+		t.Fatalf("link JSON = %s", linkJSON)
 	}
-	_, err = svc.LinkOrderSupplier(OpsLinkSupplierInput{OrderID: "", SupplierID: saved.ID})
-	wantOpsAppErrorCode(t, err, apperr.CodeInvalidInput)
-	_, err = svc.LinkOrderSupplier(OpsLinkSupplierInput{OrderID: "missing-order", SupplierID: saved.ID})
-	wantOpsAppErrorCode(t, err, apperr.CodeNotFound)
-	orderRecord := seedOpsOrderTest(t, db, "conn-sup-err", "ext-sup-err", "paid")
-	_, err = svc.LinkOrderSupplier(OpsLinkSupplierInput{OrderID: orderRecord.ID, SupplierID: "missing-supplier"})
-	wantOpsAppErrorCode(t, err, apperr.CodeNotFound)
-	cost := int64(-5)
-	_, err = svc.LinkOrderSupplier(OpsLinkSupplierInput{OrderID: orderRecord.ID, SupplierID: saved.ID, PurchaseCostMinor: &cost})
-	wantOpsAppErrorCode(t, err, apperr.CodeInvalidInput)
-	empty, err := svc.ListSuppliers(OpsListInput{Query: "no-such-supplier"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(empty.Suppliers) != 0 {
-		t.Fatalf("expected empty suppliers, got %+v", empty)
-	}
+	opsRTTestAssertNoMirrorTables(t, db)
 }

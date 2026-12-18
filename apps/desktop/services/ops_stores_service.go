@@ -2,108 +2,147 @@ package services
 
 import (
 	"context"
-	"crypto/rand"
-	"crypto/sha256"
 	"database/sql"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
-	"net/http"
-	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/luozhouyang/openscout/apps/desktop/internal/apperr"
-	"github.com/luozhouyang/openscout/apps/desktop/internal/ops/catalog"
+	"github.com/luozhouyang/openscout/apps/desktop/internal/ops/connect"
 	"github.com/luozhouyang/openscout/apps/desktop/internal/ops/integration"
-	"github.com/luozhouyang/openscout/apps/desktop/internal/ops/order"
 	"github.com/luozhouyang/openscout/apps/desktop/internal/ops/store"
-	"github.com/luozhouyang/openscout/apps/desktop/internal/secrets"
 )
 
-// OpsTokenStore is the small credential store surface needed by ops services.
-// *secrets.Store satisfies it in production; tests inject a fake implementation.
-type OpsTokenStore interface {
-	Get(ctx context.Context, id string) (string, error)
-	Has(ctx context.Context, id string) (bool, error)
-	Set(ctx context.Context, id, value string) error
-	Delete(ctx context.Context, id string) error
+// OpsConnection is the safe connection representation returned to the UI. It
+// never contains tokens, secrets, or secret references.
+type OpsConnection struct {
+	ID             string                   `json:"id"`
+	Platform       string                   `json:"platform"`
+	AuthMethod     string                   `json:"authMethod"`
+	ShopExternalID string                   `json:"shopExternalId"`
+	ShopName       string                   `json:"shopName"`
+	Marketplace    string                   `json:"marketplace"`
+	Currency       string                   `json:"currency"`
+	Status         string                   `json:"status"`
+	Scopes         []string                 `json:"scopes"`
+	Capabilities   integration.Capabilities `json:"capabilities"`
+	HasCredentials bool                     `json:"hasCredentials"`
+	LastVerifiedAt *string                  `json:"lastVerifiedAt"`
+	LastError      *string                  `json:"lastError"`
+	CreatedAt      string                   `json:"createdAt"`
+	UpdatedAt      string                   `json:"updatedAt"`
 }
 
-// OpsChannelOptions configures channel adapters and credential storage shared by
-// the ops services.
-type OpsChannelOptions struct {
-	TokenStore     OpsTokenStore
-	PIIStore       OpsPIIStore
-	SecretPath     string
-	DataDir        string
-	KeyProvider    secrets.MasterKeyProvider
-	Registry       *integration.Registry
-	EtsyAPIKey     string
-	EtsyBaseURL    string
-	EtsyHTTPClient *http.Client
-	Now            func() time.Time
+// OpsConnectionListResult is the list response for connections.
+type OpsConnectionListResult struct {
+	Connections []OpsConnection `json:"connections"`
 }
 
-type opsChannelDeps struct {
-	tokens   OpsTokenStore
-	pii      OpsPIIStore
-	registry *integration.Registry
-	apiKey   string
-	now      func() time.Time
+// OpsPlatformDescriptor describes how a platform can be connected.
+type OpsPlatformDescriptor struct {
+	Platform          string                             `json:"platform"`
+	DisplayName       string                             `json:"displayName"`
+	Available         bool                               `json:"available"`
+	UnavailableReason string                             `json:"unavailableReason"`
+	AuthMethods       []integration.AuthMethodDescriptor `json:"authMethods"`
+	Capabilities      integration.Capabilities           `json:"capabilities"`
 }
 
-func newOpsChannelDeps(opts OpsChannelOptions) opsChannelDeps {
-	tokens := opts.TokenStore
-	if tokens == nil {
-		path := strings.TrimSpace(opts.SecretPath)
-		if path == "" && strings.TrimSpace(opts.DataDir) != "" {
-			path = filepath.Join(opts.DataDir, "secrets.json")
-		}
-		if path != "" {
-			provider := opts.KeyProvider
-			if provider == nil {
-				provider = secrets.NewKeyringProvider(secrets.SystemKeyring{})
-			}
-			tokens = secrets.NewStore(path, provider)
-		}
-	}
-	pii := opts.PIIStore
-	if pii == nil && tokens != nil {
-		pii = tokens
-	}
-	registry := opts.Registry
-	if registry == nil {
-		baseURL := strings.TrimSpace(opts.EtsyBaseURL)
-		if baseURL == "" {
-			baseURL = "https://openapi.etsy.com"
-		}
-		registry = integration.NewRegistry(integration.NewEtsyAdapter(opts.EtsyHTTPClient, baseURL))
-	}
-	apiKey := strings.TrimSpace(opts.EtsyAPIKey)
-	if apiKey == "" {
-		apiKey = strings.TrimSpace(os.Getenv("ETSY_API_KEY"))
-	}
-	now := opts.Now
-	if now == nil {
-		now = time.Now
-	}
-	return opsChannelDeps{tokens: tokens, pii: pii, registry: registry, apiKey: apiKey, now: now}
+// OpsConnectOption is one selectable shop option in a connect step.
+type OpsConnectOption struct {
+	Value string `json:"value"`
+	Label string `json:"label"`
 }
 
-func (d opsChannelDeps) nowUTC() time.Time {
-	if d.now == nil {
-		return time.Now().UTC()
+// OpsConnectStep is the UI-safe state of a connection flow.
+type OpsConnectStep struct {
+	FlowID       string                  `json:"flowId"`
+	Platform     string                  `json:"platform"`
+	Status       string                  `json:"status"`
+	StepType     string                  `json:"stepType"`
+	AuthorizeURL string                  `json:"authorizeUrl"`
+	Scopes       []string                `json:"scopes"`
+	Fields       []integration.AuthField `json:"fields"`
+	Options      []OpsConnectOption      `json:"options"`
+	Connection   *OpsConnection          `json:"connection"`
+	ErrorCode    string                  `json:"errorCode"`
+	ErrorMessage string                  `json:"errorMessage"`
+}
+
+// OpsStoreListInput filters and paginates connections.
+type OpsStoreListInput struct {
+	Platform string `json:"platform,omitempty"`
+	Status   string `json:"status,omitempty"`
+	Query    string `json:"query,omitempty"`
+	Limit    int    `json:"limit,omitempty"`
+	Offset   int    `json:"offset,omitempty"`
+}
+
+// OpsStartConnectInput starts a connection flow.
+type OpsStartConnectInput struct {
+	Platform              string            `json:"platform"`
+	AuthMethod            string            `json:"authMethod,omitempty"`
+	Credentials           map[string]string `json:"credentials,omitempty"`
+	ReconnectConnectionID string            `json:"reconnectConnectionId,omitempty"`
+}
+
+// OpsContinueConnectInput advances a pending connection flow.
+type OpsContinueConnectInput struct {
+	FlowID         string            `json:"flowId"`
+	Values         map[string]string `json:"values,omitempty"`
+	SelectedOption string            `json:"selectedOption,omitempty"`
+}
+
+// OpsConnectSessionInput queries a connection flow session.
+type OpsConnectSessionInput struct {
+	FlowID string `json:"flowId"`
+}
+
+// OpsConnectionIDInput identifies a connection.
+type OpsConnectionIDInput struct {
+	ID string `json:"id"`
+}
+
+// OpsUpdateConnectionInput updates non-sensitive connection fields.
+type OpsUpdateConnectionInput struct {
+	ID       string `json:"id"`
+	ShopName string `json:"shopName"`
+}
+
+// OpsUpdateConnectionCredentialsInput updates stored API-key/direct
+// credentials for an existing connection without exposing secret values.
+type OpsUpdateConnectionCredentialsInput struct {
+	ID     string            `json:"id"`
+	Values map[string]string `json:"values,omitempty"`
+}
+
+// OpsStoresService exposes connection authorization and management to Wails.
+type OpsStoresService struct {
+	repo    *store.Repository
+	manager *connect.Manager
+}
+
+// OpsStoresServiceOptions configures OpsStoresService.
+type OpsStoresServiceOptions struct {
+	DB      *sql.DB
+	Manager *connect.Manager
+}
+
+// NewOpsStoresService creates a stores service with default options.
+func NewOpsStoresService(db *sql.DB) *OpsStoresService {
+	return NewOpsStoresServiceWithOptions(OpsStoresServiceOptions{DB: db})
+}
+
+// NewOpsStoresServiceWithOptions creates a stores service with an injected
+// connect manager.
+func NewOpsStoresServiceWithOptions(opts OpsStoresServiceOptions) *OpsStoresService {
+	return &OpsStoresService{
+		repo:    store.New(opts.DB),
+		manager: opts.Manager,
 	}
-	return d.now().UTC()
 }
 
-func opsTokenSecretRef(connectionID string) string {
-	return "ops:" + connectionID
-}
-
-func opsWrapError(err error) error {
+func opsStoreWrapError(err error) error {
 	if err == nil {
 		return nil
 	}
@@ -114,236 +153,259 @@ func opsWrapError(err error) error {
 	return internalError(err)
 }
 
-func opsNewID(prefix string) string {
-	buf := make([]byte, 12)
-	if _, err := rand.Read(buf); err != nil {
-		return prefix + "_" + time.Now().UTC().Format("20060102150405.000000000")
+func opsStoreEnsureManager(s *OpsStoresService) error {
+	if s == nil || s.manager == nil {
+		return apperr.New(apperr.CodeInternal, "ops connect manager is not configured")
 	}
-	return prefix + "_" + hex.EncodeToString(buf)
+	return nil
 }
 
-func opsStableID(prefix, seed string) string {
-	sum := sha256.Sum256([]byte(seed))
-	return prefix + "_" + hex.EncodeToString(sum[:8])
+func opsStoreEnsureRepo(s *OpsStoresService) error {
+	if s == nil || s.repo == nil {
+		return apperr.New(apperr.CodeInternal, "ops stores service is not configured")
+	}
+	return nil
 }
 
-func opsAuditPayload(payload map[string]any) string {
-	data, err := json.Marshal(payload)
-	if err != nil {
-		return "{}"
+func opsStoreCloneStringPtr(v *string) *string {
+	if v == nil {
+		return nil
 	}
-	return string(data)
+	out := *v
+	return &out
 }
 
-func (d opsChannelDeps) adapterFor(platform string) (integration.ChannelAdapter, error) {
-	if d.registry == nil {
-		return nil, apperr.New(apperr.CodeInvalidInput, "channel adapter registry is not configured")
-	}
-	adapter, ok := d.registry.Get(platform)
-	if !ok {
-		return nil, apperr.New(
-			apperr.CodeInvalidInput,
-			"unsupported platform: "+strings.TrimSpace(platform),
-			apperr.WithContext(map[string]any{"platform": platform}),
-		)
-	}
-	return adapter, nil
+func opsStoreCopyStrings(in []string) []string {
+	out := make([]string, 0, len(in))
+	out = append(out, in...)
+	return out
 }
 
-func (d opsChannelDeps) credentialFor(ctx context.Context, conn *store.Connection) (integration.ConnectionCredential, error) {
-	if conn == nil {
-		return integration.ConnectionCredential{}, invalidInput("connection is required")
+func opsStoreCopyAuthOptions(in []integration.AuthOption) []integration.AuthOption {
+	if in == nil {
+		return nil
 	}
-	if d.tokens == nil {
-		return integration.ConnectionCredential{}, apperr.New(apperr.CodeInternal, "secure credential storage is not available on this system")
-	}
-	ref := opsTokenSecretRef(conn.ID)
-	if conn.TokenSecretRef != nil && strings.TrimSpace(*conn.TokenSecretRef) != "" {
-		ref = strings.TrimSpace(*conn.TokenSecretRef)
-	}
-	token, err := d.tokens.Get(ctx, ref)
-	if err != nil {
-		return integration.ConnectionCredential{}, opsWrapError(err)
-	}
-	if strings.TrimSpace(token) == "" {
-		return integration.ConnectionCredential{}, apperr.New(
-			apperr.CodeUnauthorized,
-			"connection has no stored access token",
-			apperr.WithContext(map[string]any{"connectionId": conn.ID}),
-		)
-	}
-	return integration.ConnectionCredential{
-		ShopID:      conn.ShopExternalID,
-		APIKey:      d.apiKey,
-		AccessToken: token,
-	}, nil
+	out := make([]integration.AuthOption, len(in))
+	copy(out, in)
+	return out
 }
 
-func (d opsChannelDeps) hasToken(ctx context.Context, conn *store.Connection) bool {
-	if conn == nil || d.tokens == nil || conn.TokenSecretRef == nil || strings.TrimSpace(*conn.TokenSecretRef) == "" {
-		return false
+func opsStoreCopyAuthFields(in []integration.AuthField) []integration.AuthField {
+	out := make([]integration.AuthField, 0, len(in))
+	for _, field := range in {
+		copied := field
+		copied.Options = opsStoreCopyAuthOptions(field.Options)
+		out = append(out, copied)
 	}
-	ok, err := d.tokens.Has(ctx, strings.TrimSpace(*conn.TokenSecretRef))
-	return err == nil && ok
+	return out
 }
 
-// OpsListInput is shared by ops connection and supplier list endpoints.
-type OpsListInput struct {
-	Query    string `json:"query,omitempty"`
-	Platform string `json:"platform,omitempty"`
-	Status   string `json:"status,omitempty"`
-	Limit    int    `json:"limit,omitempty"`
-	Offset   int    `json:"offset,omitempty"`
+func opsStoreCopyAuthMethods(in []integration.AuthMethodDescriptor) []integration.AuthMethodDescriptor {
+	out := make([]integration.AuthMethodDescriptor, 0, len(in))
+	for _, method := range in {
+		copied := method
+		copied.Fields = opsStoreCopyAuthFields(method.Fields)
+		copied.Scopes = opsStoreCopyStrings(method.Scopes)
+		out = append(out, copied)
+	}
+	return out
 }
 
-// OpsIDInput identifies a single ops aggregate by id.
-type OpsIDInput struct {
-	ID string `json:"id"`
+func opsStoreBoolValue(values map[string]bool, keys ...string) bool {
+	for _, key := range keys {
+		if value, ok := values[key]; ok {
+			return value
+		}
+	}
+	return false
 }
 
-// OpsCapabilities mirrors the declared channel capability matrix.
-type OpsCapabilities struct {
-	ProductsRead     bool `json:"productsRead"`
-	ProductsWrite    bool `json:"productsWrite"`
-	OrdersRead       bool `json:"ordersRead"`
-	FulfillmentWrite bool `json:"fulfillmentWrite"`
-	AdsRead          bool `json:"adsRead"`
-}
-
-func opsCapabilitiesFromIntegration(caps integration.Capabilities) OpsCapabilities {
-	return OpsCapabilities{
-		ProductsRead:     caps.ProductsRead,
-		ProductsWrite:    caps.ProductsWrite,
-		OrdersRead:       caps.OrdersRead,
-		FulfillmentWrite: caps.FulfillmentWrite,
-		AdsRead:          caps.AdsRead,
+func opsStoreCapabilitiesFromMap(values map[string]bool) integration.Capabilities {
+	return integration.Capabilities{
+		ProductsRead:     opsStoreBoolValue(values, "productsRead", "products_read"),
+		ProductsWrite:    opsStoreBoolValue(values, "productsWrite", "products_write"),
+		OrdersRead:       opsStoreBoolValue(values, "ordersRead", "orders_read"),
+		OrdersDetail:     opsStoreBoolValue(values, "ordersDetail", "orders_detail"),
+		FulfillmentWrite: opsStoreBoolValue(values, "fulfillmentWrite", "fulfillment_write"),
+		AdsRead:          opsStoreBoolValue(values, "adsRead", "ads_read"),
 	}
 }
 
-func opsParseScopes(raw string) []string {
-	scopes := make([]string, 0)
-	if strings.TrimSpace(raw) == "" {
-		return scopes
+func (s *OpsStoresService) opsStoreConnection(conn store.Connection) OpsConnection {
+	capabilities := opsStoreCapabilitiesFromMap(conn.Capabilities)
+	if len(conn.Capabilities) == 0 && s != nil && s.manager != nil {
+		if adapter, ok := s.manager.Adapter(conn.Platform); ok {
+			capabilities = adapter.Capabilities()
+		}
 	}
-	if err := json.Unmarshal([]byte(raw), &scopes); err != nil {
-		return make([]string, 0)
-	}
-	if scopes == nil {
-		scopes = make([]string, 0)
-	}
-	return scopes
-}
-
-func opsParseCapabilities(raw string) OpsCapabilities {
-	var caps OpsCapabilities
-	if strings.TrimSpace(raw) == "" {
-		return caps
-	}
-	_ = json.Unmarshal([]byte(raw), &caps)
-	return caps
-}
-
-// OpsConnection is the safe connection representation returned to the UI. It
-// never contains tokens or secret references.
-type OpsConnection struct {
-	ID             string          `json:"id"`
-	Platform       string          `json:"platform"`
-	ShopExternalID string          `json:"shopExternalId"`
-	ShopName       string          `json:"shopName"`
-	Status         string          `json:"status"`
-	Scopes         []string        `json:"scopes"`
-	Capabilities   OpsCapabilities `json:"capabilities"`
-	HasToken       bool            `json:"hasToken"`
-	LastSyncedAt   *string         `json:"lastSyncedAt"`
-	LastError      *string         `json:"lastError"`
-	CreatedAt      string          `json:"createdAt"`
-	UpdatedAt      string          `json:"updatedAt"`
-}
-
-// OpsConnectionListResult is the list response for connections.
-type OpsConnectionListResult struct {
-	Connections []OpsConnection `json:"connections"`
-}
-
-// OpsSaveConnectionInput creates or updates a connection. AccessToken (or the
-// Token alias) is stored encrypted and is never returned to the UI.
-type OpsSaveConnectionInput struct {
-	ID             string           `json:"id,omitempty"`
-	Platform       string           `json:"platform"`
-	ShopExternalID string           `json:"shopExternalId"`
-	ShopName       string           `json:"shopName,omitempty"`
-	Status         string           `json:"status,omitempty"`
-	Scopes         []string         `json:"scopes,omitempty"`
-	Capabilities   *OpsCapabilities `json:"capabilities,omitempty"`
-	AccessToken    string           `json:"accessToken,omitempty"`
-	Token          string           `json:"token,omitempty"`
-}
-
-// OpsSyncResult summarizes one connection sync run.
-type OpsSyncResult struct {
-	ConnectionID   string `json:"connectionId"`
-	Status         string `json:"status"`
-	ProductsSynced int    `json:"productsSynced"`
-	OrdersSynced   int    `json:"ordersSynced"`
-	LastSyncedAt   string `json:"lastSyncedAt"`
-}
-
-// OpsStoresService exposes channel connections and sync to Wails.
-type OpsStoresService struct {
-	repo *store.Repository
-	db   *sql.DB
-	deps opsChannelDeps
-}
-
-// OpsStoresServiceOptions configures OpsStoresService; mainly useful for tests.
-type OpsStoresServiceOptions struct {
-	DB *sql.DB
-	OpsChannelOptions
-}
-
-// NewOpsStoresService creates a stores service with default options.
-func NewOpsStoresService(db *sql.DB) *OpsStoresService {
-	return NewOpsStoresServiceWithOptions(OpsStoresServiceOptions{DB: db})
-}
-
-// NewOpsStoresServiceWithOptions creates a stores service with injectable
-// adapters, token storage and clock.
-func NewOpsStoresServiceWithOptions(opts OpsStoresServiceOptions) *OpsStoresService {
-	return &OpsStoresService{
-		repo: store.New(opts.DB),
-		db:   opts.DB,
-		deps: newOpsChannelDeps(opts.OpsChannelOptions),
-	}
-}
-
-func (s *OpsStoresService) toConnection(ctx context.Context, conn store.Connection, hasTokenOverride *bool) OpsConnection {
-	hasToken := s.deps.hasToken(ctx, &conn)
-	if hasTokenOverride != nil {
-		hasToken = *hasTokenOverride
-	}
+	hasCredentials := conn.TokenSecretRef != nil && strings.TrimSpace(*conn.TokenSecretRef) != ""
 	return OpsConnection{
 		ID:             conn.ID,
 		Platform:       conn.Platform,
+		AuthMethod:     conn.AuthMethod,
 		ShopExternalID: conn.ShopExternalID,
 		ShopName:       conn.ShopName,
+		Marketplace:    conn.Marketplace,
+		Currency:       conn.Currency,
 		Status:         conn.Status,
-		Scopes:         opsParseScopes(conn.ScopesJSON),
-		Capabilities:   opsParseCapabilities(conn.CapabilitiesJSON),
-		HasToken:       hasToken,
-		LastSyncedAt:   conn.LastSyncedAt,
-		LastError:      conn.LastError,
+		Scopes:         opsStoreCopyStrings(conn.Scopes),
+		Capabilities:   capabilities,
+		HasCredentials: hasCredentials,
+		LastVerifiedAt: opsStoreCloneStringPtr(conn.LastVerifiedAt),
+		LastError:      opsStoreCloneStringPtr(conn.LastError),
 		CreatedAt:      conn.CreatedAt,
 		UpdatedAt:      conn.UpdatedAt,
 	}
 }
 
-// ListConnections lists connections without exposing token material.
-func (s *OpsStoresService) ListConnections(input OpsListInput) (OpsConnectionListResult, error) {
-	if s == nil || s.repo == nil {
-		return OpsConnectionListResult{}, apperr.New(apperr.CodeInternal, "ops stores service is not configured")
+func (s *OpsStoresService) opsStoreConnectStep(step connect.Step) OpsConnectStep {
+	mapped := OpsConnectStep{
+		FlowID:       step.FlowID,
+		Platform:     step.Platform,
+		Status:       step.Status,
+		StepType:     step.StepType,
+		AuthorizeURL: step.AuthorizeURL,
+		Scopes:       opsStoreCopyStrings(step.Scopes),
+		Fields:       opsStoreCopyAuthFields(step.Fields),
+		Options:      make([]OpsConnectOption, 0, len(step.Options)),
+		ErrorCode:    step.ErrorCode,
+		ErrorMessage: step.ErrorMessage,
 	}
-	ctx := context.Background()
-	connections, err := s.repo.ListConnections(ctx, store.ConnectionFilter{
+	for _, option := range step.Options {
+		mapped.Options = append(mapped.Options, OpsConnectOption{Value: option.Value, Label: option.Label})
+	}
+	if step.Connection != nil {
+		connection := s.opsStoreConnection(*step.Connection)
+		mapped.Connection = &connection
+	}
+	return mapped
+}
+
+// GetPlatformCatalog returns connection descriptors for configured platforms.
+func (s *OpsStoresService) GetPlatformCatalog() ([]OpsPlatformDescriptor, error) {
+	if err := opsStoreEnsureManager(s); err != nil {
+		return nil, err
+	}
+	platforms := s.manager.Platforms()
+	result := make([]OpsPlatformDescriptor, 0, len(platforms))
+	for _, platform := range platforms {
+		descriptor := OpsPlatformDescriptor{
+			Platform:     platform,
+			DisplayName:  platform,
+			AuthMethods:  []integration.AuthMethodDescriptor{},
+			Capabilities: integration.Capabilities{},
+		}
+		adapter, ok := s.manager.Adapter(platform)
+		if !ok {
+			descriptor.UnavailableReason = "platform adapter is not available"
+			result = append(result, descriptor)
+			continue
+		}
+		if displayName := strings.TrimSpace(adapter.DisplayName()); displayName != "" {
+			descriptor.DisplayName = displayName
+		}
+		descriptor.AuthMethods = opsStoreCopyAuthMethods(adapter.AuthMethods())
+		descriptor.Capabilities = adapter.Capabilities()
+		ready, reason := s.manager.Readiness(platform)
+		descriptor.Available = ready
+		if !ready {
+			if strings.TrimSpace(reason) == "" {
+				reason = "platform is not available"
+			}
+			descriptor.UnavailableReason = reason
+		}
+		result = append(result, descriptor)
+	}
+	return result, nil
+}
+
+// StartConnect starts a connection flow.
+func (s *OpsStoresService) StartConnect(input OpsStartConnectInput) (OpsConnectStep, error) {
+	if err := opsStoreEnsureManager(s); err != nil {
+		return OpsConnectStep{}, err
+	}
+	platform := strings.TrimSpace(input.Platform)
+	if platform == "" {
+		return OpsConnectStep{}, invalidInput("platform is required")
+	}
+	step, err := s.manager.Start(context.Background(), connect.StartInput{
+		Platform:              platform,
+		AuthMethod:            strings.TrimSpace(input.AuthMethod),
+		Credentials:           input.Credentials,
+		ReconnectConnectionID: strings.TrimSpace(input.ReconnectConnectionID),
+	})
+	mapped := s.opsStoreConnectStep(step)
+	if err != nil {
+		return mapped, opsStoreWrapError(err)
+	}
+	return mapped, nil
+}
+
+// ContinueConnect advances a pending connection flow.
+func (s *OpsStoresService) ContinueConnect(input OpsContinueConnectInput) (OpsConnectStep, error) {
+	if err := opsStoreEnsureManager(s); err != nil {
+		return OpsConnectStep{}, err
+	}
+	flowID := strings.TrimSpace(input.FlowID)
+	if flowID == "" {
+		return OpsConnectStep{}, invalidInput("flowId is required")
+	}
+	step, err := s.manager.Continue(context.Background(), connect.ContinueInput{
+		FlowID:         flowID,
+		Values:         input.Values,
+		SelectedOption: strings.TrimSpace(input.SelectedOption),
+	})
+	mapped := s.opsStoreConnectStep(step)
+	if err != nil {
+		return mapped, opsStoreWrapError(err)
+	}
+	return mapped, nil
+}
+
+// GetConnectSession returns the current state of a connection flow.
+func (s *OpsStoresService) GetConnectSession(input OpsConnectSessionInput) (OpsConnectStep, error) {
+	if err := opsStoreEnsureManager(s); err != nil {
+		return OpsConnectStep{}, err
+	}
+	flowID := strings.TrimSpace(input.FlowID)
+	if flowID == "" {
+		return OpsConnectStep{}, invalidInput("flowId is required")
+	}
+	step, err := s.manager.Session(context.Background(), flowID)
+	if err != nil {
+		return OpsConnectStep{}, opsStoreWrapError(err)
+	}
+	return s.opsStoreConnectStep(step), nil
+}
+
+// CancelConnect cancels a pending connection flow.
+func (s *OpsStoresService) CancelConnect(input OpsConnectSessionInput) (bool, error) {
+	if err := opsStoreEnsureManager(s); err != nil {
+		return false, err
+	}
+	flowID := strings.TrimSpace(input.FlowID)
+	if flowID == "" {
+		return false, invalidInput("flowId is required")
+	}
+	cancelled, err := s.manager.Cancel(context.Background(), flowID)
+	if err != nil {
+		return false, opsStoreWrapError(err)
+	}
+	return cancelled, nil
+}
+
+// ListConnections lists stored connections without exposing secrets.
+func (s *OpsStoresService) ListConnections(input OpsStoreListInput) (OpsConnectionListResult, error) {
+	if err := opsStoreEnsureRepo(s); err != nil {
+		return OpsConnectionListResult{}, err
+	}
+	if input.Limit < 0 {
+		return OpsConnectionListResult{}, invalidInput("limit must be >= 0")
+	}
+	if input.Offset < 0 {
+		return OpsConnectionListResult{}, invalidInput("offset must be >= 0")
+	}
+	connections, err := s.repo.ListConnections(context.Background(), store.ConnectionFilter{
 		Platform: input.Platform,
 		Status:   input.Status,
 		Query:    input.Query,
@@ -351,535 +413,126 @@ func (s *OpsStoresService) ListConnections(input OpsListInput) (OpsConnectionLis
 		Offset:   input.Offset,
 	})
 	if err != nil {
-		return OpsConnectionListResult{}, opsWrapError(err)
+		return OpsConnectionListResult{}, opsStoreWrapError(err)
 	}
 	result := OpsConnectionListResult{Connections: make([]OpsConnection, 0, len(connections))}
 	for _, conn := range connections {
-		result.Connections = append(result.Connections, s.toConnection(ctx, conn, nil))
+		result.Connections = append(result.Connections, s.opsStoreConnection(conn))
 	}
 	return result, nil
 }
 
-// SaveConnection creates or updates a connection and optionally stores its
-// access token in the encrypted token store.
-func (s *OpsStoresService) SaveConnection(input OpsSaveConnectionInput) (OpsConnection, error) {
-	if s == nil || s.repo == nil {
-		return OpsConnection{}, apperr.New(apperr.CodeInternal, "ops stores service is not configured")
+// VerifyConnection verifies a connection against the platform.
+func (s *OpsStoresService) VerifyConnection(input OpsConnectionIDInput) (OpsConnection, error) {
+	if err := opsStoreEnsureManager(s); err != nil {
+		return OpsConnection{}, err
 	}
-	ctx := context.Background()
-	platform := strings.ToLower(strings.TrimSpace(input.Platform))
-	shopExternalID := strings.TrimSpace(input.ShopExternalID)
-	if platform == "" {
-		return OpsConnection{}, invalidInput("platform is required")
+	id := strings.TrimSpace(input.ID)
+	if id == "" {
+		return OpsConnection{}, invalidInput("id is required")
 	}
-	if shopExternalID == "" {
-		return OpsConnection{}, invalidInput("shopExternalId is required")
-	}
-
-	existingID := strings.TrimSpace(input.ID)
-	if s.db != nil {
-		var byShopID string
-		err := s.db.QueryRowContext(ctx,
-			"SELECT id FROM ops_channel_connections WHERE platform = ? AND shop_external_id = ?",
-			platform, shopExternalID,
-		).Scan(&byShopID)
-		if err == nil && strings.TrimSpace(byShopID) != "" {
-			existingID = strings.TrimSpace(byShopID)
-		} else if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return OpsConnection{}, internalError(err)
-		}
-	}
-	var existing *store.Connection
-	if existingID != "" {
-		found, err := s.repo.GetConnection(ctx, existingID)
-		if err == nil {
-			existing = found
-		} else if !isOpsNotFound(err) {
-			return OpsConnection{}, opsWrapError(err)
-		}
-	}
-	if existingID == "" {
-		existingID = opsNewID("conn")
-	}
-
-	now := s.deps.nowUTC()
-	nowText := now.Format(time.RFC3339)
-	createdAt := nowText
-	if existing != nil && strings.TrimSpace(existing.CreatedAt) != "" {
-		createdAt = existing.CreatedAt
-	}
-	updatedAt := nowText
-
-	scopesJSON := "[]"
-	if input.Scopes != nil {
-		data, err := json.Marshal(input.Scopes)
-		if err != nil {
-			return OpsConnection{}, invalidInput("scopes must be a string array")
-		}
-		scopesJSON = string(data)
-	} else if existing != nil && strings.TrimSpace(existing.ScopesJSON) != "" {
-		scopesJSON = existing.ScopesJSON
-	}
-
-	capabilitiesJSON := "{}"
-	adapter, adapterErr := s.deps.registry.Get(platform)
-	if adapterErr {
-		caps := adapter.Capabilities()
-		data, err := json.Marshal(opsCapabilitiesFromIntegration(caps))
-		if err != nil {
-			return OpsConnection{}, internalError(err)
-		}
-		capabilitiesJSON = string(data)
-	} else if input.Capabilities != nil {
-		data, err := json.Marshal(*input.Capabilities)
-		if err != nil {
-			return OpsConnection{}, internalError(err)
-		}
-		capabilitiesJSON = string(data)
-	} else if existing != nil && strings.TrimSpace(existing.CapabilitiesJSON) != "" {
-		capabilitiesJSON = existing.CapabilitiesJSON
-	}
-
-	status := strings.TrimSpace(input.Status)
-	if status == "" {
-		if existing != nil && strings.TrimSpace(existing.Status) != "" {
-			status = existing.Status
-		} else if strings.TrimSpace(input.AccessToken) != "" || strings.TrimSpace(input.Token) != "" {
-			status = "connected"
-		} else {
-			status = "disconnected"
-		}
-	}
-
-	tokenValue := strings.TrimSpace(input.AccessToken)
-	if tokenValue == "" {
-		tokenValue = strings.TrimSpace(input.Token)
-	}
-	var tokenRef *string
-	if existing != nil && existing.TokenSecretRef != nil && strings.TrimSpace(*existing.TokenSecretRef) != "" {
-		ref := strings.TrimSpace(*existing.TokenSecretRef)
-		tokenRef = &ref
-	}
-	if tokenValue != "" {
-		if s.deps.tokens == nil {
-			return OpsConnection{}, apperr.New(apperr.CodeInternal, "secure credential storage is not available on this system")
-		}
-		ref := opsTokenSecretRef(existingID)
-		if err := s.deps.tokens.Set(ctx, ref, tokenValue); err != nil {
-			return OpsConnection{}, opsWrapError(err)
-		}
-		tokenRef = &ref
-	}
-
-	var lastSyncedAt, lastError *string
-	if existing != nil {
-		lastSyncedAt = existing.LastSyncedAt
-		lastError = existing.LastError
-	}
-	saved, err := s.repo.UpsertConnection(ctx, store.Connection{
-		ID:               existingID,
-		Platform:         platform,
-		ShopExternalID:   shopExternalID,
-		ShopName:         strings.TrimSpace(input.ShopName),
-		Status:           status,
-		ScopesJSON:       scopesJSON,
-		CapabilitiesJSON: capabilitiesJSON,
-		TokenSecretRef:   tokenRef,
-		LastSyncedAt:     lastSyncedAt,
-		LastError:        lastError,
-		CreatedAt:        createdAt,
-		UpdatedAt:        updatedAt,
-	})
+	conn, err := s.manager.Verify(context.Background(), id)
 	if err != nil {
-		return OpsConnection{}, opsWrapError(err)
+		return OpsConnection{}, opsStoreWrapError(err)
 	}
-
-	var hasTokenOverride *bool
-	if tokenValue != "" {
-		has := true
-		hasTokenOverride = &has
+	if conn == nil {
+		return OpsConnection{}, apperr.New(apperr.CodeInternal, "connection verification returned no connection")
 	}
-	converted := s.toConnection(ctx, *saved, hasTokenOverride)
-	if err := s.repo.RecordAudit(ctx, store.AuditEvent{
-		ID:            opsNewID("audit"),
-		Workspace:     "ops",
-		AggregateType: "channel_connection",
-		AggregateID:   saved.ID,
-		Action:        "connection.saved",
-		PayloadJSON: opsAuditPayload(map[string]any{
-			"platform":       saved.Platform,
-			"shopExternalId": saved.ShopExternalID,
-			"status":         saved.Status,
-			"hasToken":       converted.HasToken,
-		}),
-		CreatedAt: nowText,
-	}); err != nil {
-		return OpsConnection{}, opsWrapError(err)
-	}
-	return converted, nil
+	return s.opsStoreConnection(*conn), nil
 }
 
-// DeleteConnection removes a connection and its stored access token.
-func (s *OpsStoresService) DeleteConnection(input OpsIDInput) (bool, error) {
-	if s == nil || s.repo == nil {
-		return false, apperr.New(apperr.CodeInternal, "ops stores service is not configured")
+// ReauthorizeConnection starts an OAuth reauthorization flow for a connection.
+func (s *OpsStoresService) ReauthorizeConnection(input OpsConnectionIDInput) (OpsConnectStep, error) {
+	if err := opsStoreEnsureManager(s); err != nil {
+		return OpsConnectStep{}, err
+	}
+	id := strings.TrimSpace(input.ID)
+	if id == "" {
+		return OpsConnectStep{}, invalidInput("id is required")
+	}
+	step, err := s.manager.Reauthorize(context.Background(), id)
+	mapped := s.opsStoreConnectStep(step)
+	if err != nil {
+		return mapped, opsStoreWrapError(err)
+	}
+	return mapped, nil
+}
+
+// UpdateConnection updates only the non-sensitive display name.
+func (s *OpsStoresService) UpdateConnection(input OpsUpdateConnectionInput) (OpsConnection, error) {
+	if err := opsStoreEnsureRepo(s); err != nil {
+		return OpsConnection{}, err
+	}
+	id := strings.TrimSpace(input.ID)
+	if id == "" {
+		return OpsConnection{}, invalidInput("id is required")
+	}
+	shopName := strings.TrimSpace(input.ShopName)
+	if shopName == "" {
+		return OpsConnection{}, invalidInput("shopName is required")
 	}
 	ctx := context.Background()
+	existing, err := s.repo.GetConnection(ctx, id)
+	if err != nil {
+		return OpsConnection{}, opsStoreWrapError(err)
+	}
+	existing.ShopName = shopName
+	existing.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
+	saved, err := s.repo.UpsertConnection(ctx, *existing)
+	if err != nil {
+		return OpsConnection{}, opsStoreWrapError(err)
+	}
+	return s.opsStoreConnection(*saved), nil
+}
+
+// UpdateConnectionCredentials updates stored credentials for a credential-based
+// connection in place after verifying them with the platform adapter.
+func (s *OpsStoresService) UpdateConnectionCredentials(input OpsUpdateConnectionCredentialsInput) (OpsConnection, error) {
+	if err := opsStoreEnsureManager(s); err != nil {
+		return OpsConnection{}, err
+	}
+	id := strings.TrimSpace(input.ID)
+	if id == "" {
+		return OpsConnection{}, invalidInput("id is required")
+	}
+	conn, err := s.manager.UpdateCredentials(context.Background(), id, input.Values)
+	if err != nil {
+		return OpsConnection{}, opsStoreWrapError(err)
+	}
+	if conn == nil {
+		return OpsConnection{}, apperr.New(apperr.CodeInternal, "credential update returned no connection")
+	}
+	return s.opsStoreConnection(*conn), nil
+}
+
+// DeleteConnection removes a connection and its stored credentials.
+func (s *OpsStoresService) DeleteConnection(input OpsConnectionIDInput) (bool, error) {
+	if err := opsStoreEnsureRepo(s); err != nil {
+		return false, err
+	}
 	id := strings.TrimSpace(input.ID)
 	if id == "" {
 		return false, invalidInput("id is required")
 	}
+	ctx := context.Background()
 	conn, err := s.repo.GetConnection(ctx, id)
 	if err != nil {
-		if isOpsNotFound(err) {
-			return false, apperr.New(apperr.CodeNotFound, "connection not found")
+		return false, opsStoreWrapError(err)
+	}
+	ref := ""
+	if conn.TokenSecretRef != nil {
+		ref = strings.TrimSpace(*conn.TokenSecretRef)
+	}
+	if ref != "" {
+		if err := opsStoreEnsureManager(s); err != nil {
+			return false, err
 		}
-		return false, opsWrapError(err)
+		if err := s.manager.ForgetSecret(ctx, ref); err != nil {
+			return false, opsStoreWrapError(err)
+		}
 	}
 	if err := s.repo.DeleteConnection(ctx, id); err != nil {
-		return false, opsWrapError(err)
-	}
-	if s.deps.tokens != nil {
-		ref := opsTokenSecretRef(id)
-		if conn.TokenSecretRef != nil && strings.TrimSpace(*conn.TokenSecretRef) != "" {
-			ref = strings.TrimSpace(*conn.TokenSecretRef)
-		}
-		_ = s.deps.tokens.Delete(ctx, ref)
-	}
-	if err := s.repo.RecordAudit(ctx, store.AuditEvent{
-		ID:            opsNewID("audit"),
-		Workspace:     "ops",
-		AggregateType: "channel_connection",
-		AggregateID:   id,
-		Action:        "connection.deleted",
-		PayloadJSON:   opsAuditPayload(map[string]any{"platform": conn.Platform}),
-		CreatedAt:     s.deps.nowUTC().Format(time.RFC3339),
-	}); err != nil {
-		return false, opsWrapError(err)
+		return false, opsStoreWrapError(err)
 	}
 	return true, nil
-}
-
-// SyncConnection synchronizes listings and orders for one connection. Failures
-// are recorded on the connection and never affect other connections.
-func (s *OpsStoresService) SyncConnection(input OpsIDInput) (OpsSyncResult, error) {
-	if s == nil || s.repo == nil {
-		return OpsSyncResult{}, apperr.New(apperr.CodeInternal, "ops stores service is not configured")
-	}
-	ctx := context.Background()
-	id := strings.TrimSpace(input.ID)
-	if id == "" {
-		return OpsSyncResult{}, invalidInput("id is required")
-	}
-	conn, err := s.repo.GetConnection(ctx, id)
-	if err != nil {
-		if isOpsNotFound(err) {
-			return OpsSyncResult{}, apperr.New(apperr.CodeNotFound, "connection not found")
-		}
-		return OpsSyncResult{}, opsWrapError(err)
-	}
-	result, err := s.syncConnection(ctx, conn)
-	if err != nil {
-		wrapped := opsWrapError(err)
-		recordErr := s.recordSyncFailure(ctx, conn, wrapped)
-		if recordErr != nil {
-			return OpsSyncResult{}, errors.Join(wrapped, recordErr)
-		}
-		return OpsSyncResult{}, wrapped
-	}
-	return result, nil
-}
-
-func (s *OpsStoresService) recordSyncFailure(ctx context.Context, conn *store.Connection, syncErr error) error {
-	if s.repo == nil || conn == nil || syncErr == nil {
-		return nil
-	}
-	at := s.deps.nowUTC().Format(time.RFC3339)
-	updateErr := s.repo.UpdateConnectionSyncFailure(ctx, conn.ID, "error", syncErr.Error(), at)
-	if updateErr != nil {
-		updateErr = opsWrapError(updateErr)
-	}
-	auditErr := s.repo.RecordAudit(ctx, store.AuditEvent{
-		ID:            opsNewID("audit"),
-		Workspace:     "ops",
-		AggregateType: "channel_connection",
-		AggregateID:   conn.ID,
-		Action:        "connection.sync_failed",
-		PayloadJSON:   opsAuditPayload(map[string]any{"platform": conn.Platform, "error": syncErr.Error()}),
-		CreatedAt:     at,
-	})
-	if auditErr != nil {
-		auditErr = opsWrapError(auditErr)
-	}
-	return errors.Join(updateErr, auditErr)
-}
-
-func (s *OpsStoresService) syncConnection(ctx context.Context, conn *store.Connection) (OpsSyncResult, error) {
-	adapter, err := s.deps.adapterFor(conn.Platform)
-	if err != nil {
-		return OpsSyncResult{}, err
-	}
-	caps := adapter.Capabilities()
-	if !caps.ProductsRead && !caps.OrdersRead {
-		return OpsSyncResult{}, integration.CapabilityUnavailableError("sync")
-	}
-	cred, err := s.deps.credentialFor(ctx, conn)
-	if err != nil {
-		return OpsSyncResult{}, err
-	}
-	syncedAt := s.deps.nowUTC().Format(time.RFC3339)
-	productsSynced := 0
-	ordersSynced := 0
-
-	if caps.ProductsRead {
-		count, err := s.syncProducts(ctx, conn, adapter, cred, syncedAt)
-		if err != nil {
-			cursorErr := s.recordCursorError(ctx, conn.ID, "products", err, syncedAt)
-			if cursorErr != nil {
-				return OpsSyncResult{}, errors.Join(err, cursorErr)
-			}
-			return OpsSyncResult{}, err
-		}
-		productsSynced = count
-	}
-	if caps.OrdersRead {
-		count, err := s.syncOrders(ctx, conn, adapter, cred, syncedAt)
-		if err != nil {
-			cursorErr := s.recordCursorError(ctx, conn.ID, "orders", err, syncedAt)
-			if cursorErr != nil {
-				return OpsSyncResult{}, errors.Join(err, cursorErr)
-			}
-			return OpsSyncResult{}, err
-		}
-		ordersSynced = count
-	}
-
-	status := "connected"
-	if err := s.repo.UpdateConnectionSyncSuccess(ctx, conn.ID, status, syncedAt); err != nil {
-		return OpsSyncResult{}, opsWrapError(err)
-	}
-	if err := s.repo.RecordAudit(ctx, store.AuditEvent{
-		ID:            opsNewID("audit"),
-		Workspace:     "ops",
-		AggregateType: "channel_connection",
-		AggregateID:   conn.ID,
-		Action:        "connection.synced",
-		PayloadJSON: opsAuditPayload(map[string]any{
-			"platform":       conn.Platform,
-			"productsSynced": productsSynced,
-			"ordersSynced":   ordersSynced,
-		}),
-		CreatedAt: syncedAt,
-	}); err != nil {
-		return OpsSyncResult{}, opsWrapError(err)
-	}
-	return OpsSyncResult{
-		ConnectionID:   conn.ID,
-		Status:         status,
-		ProductsSynced: productsSynced,
-		OrdersSynced:   ordersSynced,
-		LastSyncedAt:   syncedAt,
-	}, nil
-}
-
-func (s *OpsStoresService) existingCursorValue(ctx context.Context, connectionID, resource string) (string, *store.Cursor) {
-	cursor, err := s.repo.GetCursor(ctx, connectionID, resource)
-	if err != nil || cursor == nil {
-		return "", nil
-	}
-	if cursor.Cursor == nil {
-		return "", cursor
-	}
-	return *cursor.Cursor, cursor
-}
-
-func (s *OpsStoresService) recordCursorError(ctx context.Context, connectionID, resource string, syncErr error, at string) error {
-	existing, _ := s.repo.GetCursor(ctx, connectionID, resource)
-	cur := store.Cursor{ConnectionID: connectionID, Resource: resource, UpdatedAt: at}
-	if existing != nil {
-		cur.Cursor = existing.Cursor
-		cur.Watermark = existing.Watermark
-		cur.LastSuccessAt = existing.LastSuccessAt
-	}
-	msg := syncErr.Error()
-	cur.LastError = &msg
-	if _, err := s.repo.UpsertCursor(ctx, cur); err != nil {
-		return opsWrapError(err)
-	}
-	return nil
-}
-
-func (s *OpsStoresService) syncProducts(ctx context.Context, conn *store.Connection, adapter integration.ChannelAdapter, cred integration.ConnectionCredential, syncedAt string) (int, error) {
-	cursorValue, existing := s.existingCursorValue(ctx, conn.ID, "products")
-	nextCursor := cursorValue
-	count := 0
-	for page := 0; page < 100; page++ {
-		result, err := adapter.ListListings(ctx, cred, nextCursor)
-		if err != nil {
-			return count, err
-		}
-		for _, listing := range result.Listings {
-			raw, err := json.Marshal(listing)
-			if err != nil {
-				return count, internalError(err)
-			}
-			title := strings.TrimSpace(listing.Title)
-			if title == "" {
-				title = listing.ExternalID
-			}
-			product := catalog.Product{
-				ID:                opsStableID("prod", conn.ID+":"+listing.ExternalID),
-				ConnectionID:      conn.ID,
-				ExternalListingID: listing.ExternalID,
-				Title:             title,
-				Status:            listing.Status,
-				PriceMinor:        listing.PriceMinor,
-				Currency:          listing.Currency,
-				RawSnapshotJSON:   string(raw),
-				SyncedAt:          syncedAt,
-				CreatedAt:         syncedAt,
-				UpdatedAt:         syncedAt,
-			}
-			if _, err := catalog.New(s.db).UpsertProduct(ctx, product); err != nil {
-				return count, opsWrapError(err)
-			}
-			count++
-		}
-		if result.NextCursor == "" || result.NextCursor == nextCursor {
-			nextCursor = ""
-			break
-		}
-		nextCursor = result.NextCursor
-	}
-	cur := store.Cursor{
-		ConnectionID:  conn.ID,
-		Resource:      "products",
-		LastSuccessAt: &syncedAt,
-		UpdatedAt:     syncedAt,
-	}
-	if existing != nil {
-		cur.Watermark = existing.Watermark
-	}
-	if nextCursor != "" {
-		value := nextCursor
-		cur.Cursor = &value
-	}
-	if _, err := s.repo.UpsertCursor(ctx, cur); err != nil {
-		return count, opsWrapError(err)
-	}
-	return count, nil
-}
-
-func (s *OpsStoresService) syncOrders(ctx context.Context, conn *store.Connection, adapter integration.ChannelAdapter, cred integration.ConnectionCredential, syncedAt string) (int, error) {
-	cursorValue, existing := s.existingCursorValue(ctx, conn.ID, "orders")
-	startCursor := cursorValue
-	since := time.Time{}
-	if existing != nil && existing.Watermark != nil && strings.TrimSpace(*existing.Watermark) != "" {
-		if parsed, err := time.Parse(time.RFC3339Nano, strings.TrimSpace(*existing.Watermark)); err == nil {
-			since = parsed
-		} else if parsed, err := time.Parse(time.RFC3339, strings.TrimSpace(*existing.Watermark)); err == nil {
-			since = parsed
-		}
-	}
-	nextCursor := startCursor
-	count := 0
-	for page := 0; page < 100; page++ {
-		result, err := adapter.ListOrders(ctx, cred, since, nextCursor)
-		if err != nil {
-			return count, err
-		}
-		for _, externalOrder := range result.Orders {
-			items := make([]order.OrderItem, 0, len(externalOrder.Items))
-			for _, item := range externalOrder.Items {
-				var skuPtr *string
-				if strings.TrimSpace(item.SKU) != "" {
-					sku := item.SKU
-					skuPtr = &sku
-				}
-				items = append(items, order.OrderItem{
-					ExternalLineID: item.ExternalLineID,
-					Title:          item.Title,
-					SKU:            skuPtr,
-					Quantity:       item.Quantity,
-					UnitPriceMinor: item.UnitPriceMinor,
-				})
-			}
-			addressJSON, err := json.Marshal(externalOrder.ShippingAddress)
-			if err != nil {
-				return count, internalError(err)
-			}
-			orderID := opsStableID("ord", conn.ID+":"+externalOrder.ExternalID)
-			if s.db != nil {
-				var existingID string
-				err := s.db.QueryRowContext(ctx,
-					"SELECT id FROM orders WHERE connection_id = ? AND external_order_id = ?",
-					conn.ID, externalOrder.ExternalID,
-				).Scan(&existingID)
-				if err == nil && strings.TrimSpace(existingID) != "" {
-					orderID = strings.TrimSpace(existingID)
-				} else if err != nil && !errors.Is(err, sql.ErrNoRows) {
-					return count, opsWrapError(err)
-				}
-			}
-			storedAddress, err := opsEncryptShippingAddress(ctx, s.deps.pii, orderID, string(addressJSON))
-			if err != nil {
-				return count, err
-			}
-			if _, err := order.New(s.db).UpsertOrder(ctx, order.Order{
-				ID:                  orderID,
-				ConnectionID:        conn.ID,
-				ExternalOrderID:     externalOrder.ExternalID,
-				Status:              externalOrder.Status,
-				Currency:            externalOrder.Currency,
-				SubtotalMinor:       externalOrder.SubtotalMinor,
-				ShippingMinor:       externalOrder.ShippingMinor,
-				TaxMinor:            externalOrder.TaxMinor,
-				TotalMinor:          externalOrder.TotalMinor,
-				BuyerName:           externalOrder.BuyerName,
-				ShippingAddressJSON: storedAddress,
-				PlacedAt:            externalOrder.PlacedAt,
-				SyncedAt:            syncedAt,
-				CreatedAt:           syncedAt,
-				UpdatedAt:           syncedAt,
-			}, items); err != nil {
-				return count, opsWrapError(err)
-			}
-			count++
-		}
-		if result.NextCursor == "" || result.NextCursor == nextCursor {
-			nextCursor = ""
-			break
-		}
-		nextCursor = result.NextCursor
-	}
-	cur := store.Cursor{
-		ConnectionID:  conn.ID,
-		Resource:      "orders",
-		LastSuccessAt: &syncedAt,
-		UpdatedAt:     syncedAt,
-	}
-	watermark := syncedAt
-	cur.Watermark = &watermark
-	if nextCursor != "" {
-		value := nextCursor
-		cur.Cursor = &value
-	}
-	if _, err := s.repo.UpsertCursor(ctx, cur); err != nil {
-		return count, opsWrapError(err)
-	}
-	return count, nil
-}
-
-func isOpsNotFound(err error) bool {
-	if err == nil {
-		return false
-	}
-	if errors.Is(err, sql.ErrNoRows) {
-		return true
-	}
-	var ae *apperr.Error
-	if errors.As(err, &ae) && ae.Code == apperr.CodeNotFound {
-		return true
-	}
-	return false
 }

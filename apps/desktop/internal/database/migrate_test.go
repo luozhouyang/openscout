@@ -63,7 +63,7 @@ func TestMigrateFreshDB(t *testing.T) {
 			t.Fatalf("table %s missing", table)
 		}
 	}
-	assertGooseVersion(t, db, 27)
+	assertGooseVersion(t, db, 28)
 
 	// FTS5 triggers must stay usable on the production driver.
 	if _, err := db.Exec(`
@@ -105,7 +105,7 @@ func TestMigrateFreshDB(t *testing.T) {
 	if err := Migrate(db); err != nil {
 		t.Fatalf("migrate must be idempotent: %v", err)
 	}
-	assertGooseVersion(t, db, 27)
+	assertGooseVersion(t, db, 28)
 }
 
 func TestMigrateLegacyDB(t *testing.T) {
@@ -171,13 +171,13 @@ func TestMigrateLegacyDB(t *testing.T) {
 		t.Fatalf("legacy review_fts matches = %d, want 1", ftsMatches)
 	}
 
-	// Baseline records the legacy schema, then pending migrations apply; goose ends at version 27.
+	// Baseline records the legacy schema, then pending migrations apply; goose ends at version 28.
 	// reapplying Drizzle migrations.
-	assertGooseVersion(t, db, 27)
+	assertGooseVersion(t, db, 28)
 	if err := Migrate(db); err != nil {
 		t.Fatalf("legacy migrate must be idempotent: %v", err)
 	}
-	assertGooseVersion(t, db, 27)
+	assertGooseVersion(t, db, 28)
 
 	if err := db.QueryRow(`SELECT count(*) FROM __drizzle_migrations`).Scan(&drizzleCount); err != nil {
 		t.Fatal(err)
@@ -225,61 +225,131 @@ func TestMigrateOpsWorkspaceSchema(t *testing.T) {
 	if err := Migrate(db); err != nil {
 		t.Fatalf("migrate ops db: %v", err)
 	}
-	assertGooseVersion(t, db, 27)
+	assertGooseVersion(t, db, 28)
 
-	tables := []string{
-		"ops_channel_connections",
+	// Local mirror tables removed by the API-first cleanup migration.
+	removed := []string{
 		"ops_sync_cursors",
 		"ops_products",
 		"orders",
 		"order_items",
-		"order_supplier_links",
 		"shipping_quote_requests",
 		"shipping_quotes",
 		"shipments",
 		"ops_ad_metrics_daily",
-		"audit_events",
-		"suppliers",
+		"order_supplier_links",
 	}
-	for _, table := range tables {
+	for _, table := range removed {
+		var count int
+		if err := db.QueryRow("SELECT count(*) FROM sqlite_master WHERE type='table' AND name = ?", table).Scan(&count); err != nil {
+			t.Fatalf("check removed table %s: %v", table, err)
+		}
+		if count != 0 {
+			t.Fatalf("expected mirror table %s to be removed", table)
+		}
+	}
+
+	retained := []string{
+		"ops_channel_connections",
+		"ops_order_supplier_links",
+		"suppliers",
+		"audit_events",
+	}
+	for _, table := range retained {
 		var count int
 		if err := db.QueryRow("SELECT count(*) FROM sqlite_master WHERE type='table' AND name = ?", table).Scan(&count); err != nil {
 			t.Fatalf("check table %s: %v", table, err)
 		}
 		if count != 1 {
-			t.Fatalf("expected ops table %s to exist", table)
+			t.Fatalf("expected table %s to exist", table)
 		}
+	}
+
+	// Connection table keeps its existing columns and gains auth_method,
+	// marketplace, currency and last_verified_at.
+	connectionColumns := map[string]struct {
+		notNull bool
+		dflt    string
+	}{
+		"auth_method":      {notNull: true, dflt: "'oauth2'"},
+		"marketplace":      {notNull: true, dflt: "''"},
+		"currency":         {notNull: true, dflt: "'USD'"},
+		"last_verified_at": {notNull: false},
+	}
+	for name, want := range connectionColumns {
+		var (
+			notNull  int
+			dflt     sql.NullString
+			columnID int
+		)
+		err := db.QueryRow("SELECT cid, \"notnull\", dflt_value FROM pragma_table_info('ops_channel_connections') WHERE name = ?", name).
+			Scan(&columnID, &notNull, &dflt)
+		if err != nil {
+			t.Fatalf("connection column %s missing: %v", name, err)
+		}
+		if (notNull == 1) != want.notNull {
+			t.Fatalf("connection column %s notnull = %d, want %v", name, notNull, want.notNull)
+		}
+		if want.dflt != "" && (!dflt.Valid || dflt.String != want.dflt) {
+			t.Fatalf("connection column %s default = %+v, want %s", name, dflt, want.dflt)
+		}
+	}
+
+	// Old unique index is gone; unique index now includes marketplace.
+	var oldIndex int
+	if err := db.QueryRow("SELECT count(*) FROM sqlite_master WHERE type='index' AND name='idx_ops_channel_connections_platform_shop'").Scan(&oldIndex); err != nil {
+		t.Fatal(err)
+	}
+	if oldIndex != 0 {
+		t.Fatal("legacy idx_ops_channel_connections_platform_shop should be removed")
+	}
+	var newIndex int
+	if err := db.QueryRow("SELECT count(*) FROM sqlite_master WHERE type='index' AND tbl_name='ops_channel_connections' AND sql LIKE '%marketplace%' AND sql LIKE 'CREATE UNIQUE INDEX%'").Scan(&newIndex); err != nil {
+		t.Fatal(err)
+	}
+	if newIndex != 1 {
+		t.Fatalf("expected unique index on (platform, shop_external_id, marketplace), found %d", newIndex)
 	}
 
 	now := "2026-01-01T00:00:00Z"
 	if _, err := db.Exec("INSERT INTO ops_channel_connections (id, platform, shop_external_id, created_at, updated_at) VALUES ('c1', 'etsy', 'shop-1', ?, ?)", now, now); err != nil {
 		t.Fatal(err)
 	}
+	var authMethod, marketplace, currency string
+	var lastVerifiedAt sql.NullString
+	if err := db.QueryRow("SELECT auth_method, marketplace, currency, last_verified_at FROM ops_channel_connections WHERE id='c1'").Scan(&authMethod, &marketplace, &currency, &lastVerifiedAt); err != nil {
+		t.Fatal(err)
+	}
+	if authMethod != "oauth2" || marketplace != "" || currency != "USD" || lastVerifiedAt.Valid {
+		t.Fatalf("connection defaults mismatch: auth=%q marketplace=%q currency=%q lastVerified=%v", authMethod, marketplace, currency, lastVerifiedAt)
+	}
 	if _, err := db.Exec("INSERT INTO ops_channel_connections (id, platform, shop_external_id, created_at, updated_at) VALUES ('c2', 'etsy', 'shop-1', ?, ?)", now, now); err == nil || !strings.Contains(strings.ToLower(err.Error()), "unique") {
-		t.Fatalf("expected unique constraint on (platform, shop_external_id), got %v", err)
+		t.Fatalf("expected unique constraint on (platform, shop_external_id, marketplace), got %v", err)
+	}
+	if _, err := db.Exec("INSERT INTO ops_channel_connections (id, platform, shop_external_id, marketplace, created_at, updated_at) VALUES ('c3', 'etsy', 'shop-1', 'UK', ?, ?)", now, now); err != nil {
+		t.Fatalf("same shop in another marketplace should be allowed: %v", err)
 	}
 
-	prodSQL := "INSERT INTO ops_products (id, connection_id, external_listing_id, title, synced_at, created_at, updated_at) VALUES (?, 'c1', 'listing-1', 'Title', ?, ?, ?)"
-	if _, err := db.Exec(prodSQL, "p1", now, now, now); err != nil {
+	// Overlay table keys supplier links by connection + external order.
+	if _, err := db.Exec("INSERT INTO ops_order_supplier_links (connection_id, external_order_id, supplier_id, updated_at) VALUES ('c1', 'ext-1', 's1', ?)", now); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Exec(prodSQL, "p2", now, now, now); err == nil || !strings.Contains(strings.ToLower(err.Error()), "unique") {
-		t.Fatalf("expected unique constraint on (connection_id, external_listing_id), got %v", err)
-	}
-
-	shipSQL := "INSERT INTO shipments (id, order_id, idempotency_key, created_at, updated_at) VALUES (?, 'o1', ?, ?, ?)"
-	if _, err := db.Exec(shipSQL, "s1", "key-1", now, now); err != nil {
+	var (
+		status  string
+		cost    sql.NullInt64
+		linkCur string
+		note    string
+	)
+	if err := db.QueryRow("SELECT purchase_status, purchase_cost_minor, currency, note FROM ops_order_supplier_links WHERE connection_id='c1' AND external_order_id='ext-1'").Scan(&status, &cost, &linkCur, &note); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Exec(shipSQL, "s2", "key-2", now, now); err == nil || !strings.Contains(strings.ToLower(err.Error()), "unique") {
-		t.Fatalf("expected unique constraint on shipments.order_id, got %v", err)
+	if status != "pending" || cost.Valid || linkCur != "USD" || note != "" {
+		t.Fatalf("order supplier link defaults mismatch: status=%q cost=%v currency=%q note=%q", status, cost, linkCur, note)
 	}
-
-	metricSQL := "INSERT INTO ops_ad_metrics_daily (id, connection_id, campaign_id, date) VALUES (?, 'c1', 'camp-1', '2026-01-01')"
-	if _, err := db.Exec(metricSQL, "m1"); err != nil {
-		t.Fatal(err)
+	if _, err := db.Exec("INSERT INTO ops_order_supplier_links (connection_id, external_order_id, supplier_id, updated_at) VALUES ('c1', 'ext-1', 's2', ?)", now); err == nil || !strings.Contains(strings.ToLower(err.Error()), "unique") && !strings.Contains(strings.ToLower(err.Error()), "constraint") {
+		t.Fatalf("expected primary key constraint on (connection_id, external_order_id), got %v", err)
 	}
-	if _, err := db.Exec(metricSQL, "m2"); err == nil || !strings.Contains(strings.ToLower(err.Error()), "unique") {
-		t.Fatalf("expected unique constraint on ad metrics, got %v", err)
+	if _, err := db.Exec("INSERT INTO ops_order_supplier_links (connection_id, external_order_id, supplier_id, updated_at) VALUES ('c1', 'ext-2', 's1', ?)", now); err != nil {
+		t.Fatalf("different external order under same connection should insert: %v", err)
 	}
 }

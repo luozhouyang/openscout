@@ -1,3 +1,4 @@
+import type { OpsConnection } from '../../../bindings/github.com/luozhouyang/openscout/apps/desktop/services/models';
 import { Alert, AlertDescription, AlertTitle } from '@openscout/ui/components/alert';
 import { Badge } from '@openscout/ui/components/badge';
 import { Button, buttonVariants } from '@openscout/ui/components/button';
@@ -16,139 +17,95 @@ import { PageHeader } from '../../components/page-header';
 import { PageShell } from '../../components/page-shell';
 import { redactFailureReason } from '../../components/task-diagnostics';
 import { useBindingQuery } from '../../hooks/use-binding-query';
-import { useT } from '../../i18n';
-import { OpsOrdersService, OpsProductsService, OpsStoresService } from '../../lib/bindings';
+import { useT, type TranslateFunction } from '../../i18n';
+import { fetchAllConnections } from '../../features/ops/shared/connections';
 
-const LIST_LIMIT = { limit: 100 };
+const QUICK_LINKS = [
+  { key: 'linkStores', href: '#/ops/stores' },
+  { key: 'linkProducts', href: '#/ops/products' },
+  { key: 'linkOrders', href: '#/ops/orders' },
+  { key: 'linkLogistics', href: '#/ops/logistics' },
+  { key: 'linkAds', href: '#/ops/ads' },
+] as const;
 
-const OPEN_ORDER_STATUSES = new Set([
-  'paid',
-  'pending',
-  'processing',
-  'open',
-  'unshipped',
-  'pending_shipment',
-  'awaiting_shipment',
-]);
-
-interface ConnectionSummary {
-  id: string;
-  platform?: string;
-  shopName?: string;
-  shopExternalId?: string;
-  status?: string;
-  lastError?: string | null;
-}
-
-interface ProductSummary {
-  id: string;
-}
-
-interface OrderSummary {
-  id: string;
-  status?: string;
-}
-
-function isSyncAbnormal(connection: ConnectionSummary): boolean {
-  if (typeof connection.lastError === 'string' && connection.lastError.trim() !== '') {
-    return true;
-  }
-  const status = (connection.status ?? '').toLowerCase();
-  return status.includes('error') || status.includes('failed');
-}
-
-function connectionLabel(connection: ConnectionSummary, fallback: string): string {
-  const name = connection.shopName?.trim();
-  if (name !== undefined && name !== '') {
-    return name;
+function connectionName(connection: OpsConnection, fallback: string): string {
+  const shopName = connection.shopName?.trim();
+  if (shopName !== undefined && shopName !== '') {
+    return shopName;
   }
   const externalId = connection.shopExternalId?.trim();
   if (externalId !== undefined && externalId !== '') {
     return externalId;
   }
-  return connection.id === '' ? fallback : connection.id;
+  const id = connection.id?.trim() ?? '';
+  return id === '' ? fallback : id;
+}
+
+function statusValue(connection: OpsConnection): string {
+  return (connection.status ?? '').trim().toLowerCase();
+}
+
+function statusLabel(status: string, t: TranslateFunction): string {
+  if (status === 'connected') {
+    return t('ops.overview.statusConnected');
+  }
+  if (status === 'error') {
+    return t('ops.overview.statusError');
+  }
+  if (status === 'needs_reauth') {
+    return t('ops.overview.statusNeedsReauth');
+  }
+  return status;
+}
+
+function statusVariant(status: string): 'secondary' | 'destructive' | 'outline' {
+  if (status === 'connected') {
+    return 'secondary';
+  }
+  if (status === 'error') {
+    return 'destructive';
+  }
+  return 'outline';
+}
+
+function connectionTimestamp(connection: OpsConnection): string {
+  return (connection.updatedAt || connection.createdAt || '').trim();
 }
 
 /**
- * Ops overview route. It reads the first page of connections, products and
- * orders for a real summary, never invents metrics for failed queries, and
- * points the user at the stores page when there is nothing to show yet.
+ * Ops overview route. It only reads stored store connections and never fans
+ * out product/order queries to fabricate counts: operational data is read
+ * live from official platform APIs on each module page instead.
  */
 export function OpsOverviewPage() {
   const t = useT();
-  const connectionsQuery = useBindingQuery(['ops', 'overview', 'connections', LIST_LIMIT], () =>
-    OpsStoresService.ListConnections(LIST_LIMIT),
-  );
-  const productsQuery = useBindingQuery(['ops', 'overview', 'products', LIST_LIMIT], () =>
-    OpsProductsService.ListProducts(LIST_LIMIT),
-  );
-  const ordersQuery = useBindingQuery(['ops', 'overview', 'orders', LIST_LIMIT], () =>
-    OpsOrdersService.ListOrders(LIST_LIMIT),
+  const connectionsQuery = useBindingQuery(['ops', 'overview', 'connections'], () =>
+    fetchAllConnections(),
   );
 
-  const connections = (connectionsQuery.data?.connections ?? []) as ConnectionSummary[];
-  const products = (productsQuery.data?.products ?? []) as ProductSummary[];
-  const orders = (ordersQuery.data?.orders ?? []) as OrderSummary[];
+  const connections: OpsConnection[] = connectionsQuery.data ?? [];
+  const queryError =
+    connectionsQuery.error === null || connectionsQuery.error === undefined
+      ? undefined
+      : (redactFailureReason(connectionsQuery.error.message) ?? t('ops.common.error'));
 
-  const errors: Error[] = [];
-  if (connectionsQuery.error !== null && connectionsQuery.error !== undefined) {
-    errors.push(connectionsQuery.error);
-  }
-  if (productsQuery.error !== null && productsQuery.error !== undefined) {
-    errors.push(productsQuery.error);
-  }
-  if (ordersQuery.error !== null && ordersQuery.error !== undefined) {
-    errors.push(ordersQuery.error);
-  }
-  const errorMessages = Array.from(
-    new Set(errors.map((error) => redactFailureReason(error.message) ?? t('ops.common.error'))),
-  );
-
-  const isLoading = connectionsQuery.isLoading || productsQuery.isLoading || ordersQuery.isLoading;
-  const allFailed = connectionsQuery.isError && productsQuery.isError && ordersQuery.isError;
-  const hasNoData =
-    !connectionsQuery.isError &&
-    !productsQuery.isError &&
-    !ordersQuery.isError &&
-    connections.length === 0 &&
-    products.length === 0 &&
-    orders.length === 0;
-  const showEmptyState = !isLoading && (allFailed || hasNoData);
-
-  const openOrders = orders.filter((order) =>
-    OPEN_ORDER_STATUSES.has((order.status ?? '').toLowerCase()),
+  const connectedCount = connections.filter(
+    (connection) => statusValue(connection) === 'connected',
   ).length;
-  const abnormalConnections = connections.filter(isSyncAbnormal);
+  const errorCount = connections.filter((connection) => statusValue(connection) === 'error').length;
+  const needsReauthCount = connections.filter(
+    (connection) => statusValue(connection) === 'needs_reauth',
+  ).length;
 
-  const handleRetry = (): void => {
-    void Promise.allSettled([
-      connectionsQuery.refetch(),
-      productsQuery.refetch(),
-      ordersQuery.refetch(),
-    ]);
-  };
+  const recentConnections = [...connections]
+    .sort((left, right) => connectionTimestamp(right).localeCompare(connectionTimestamp(left)))
+    .slice(0, 5);
 
   const stats = [
-    {
-      key: 'connections',
-      label: t('ops.overview.connections'),
-      value: connectionsQuery.isError ? undefined : connections.length,
-    },
-    {
-      key: 'products',
-      label: t('ops.overview.products'),
-      value: productsQuery.isError ? undefined : products.length,
-    },
-    {
-      key: 'orders',
-      label: t('ops.overview.orders'),
-      value: ordersQuery.isError ? undefined : orders.length,
-    },
-    {
-      key: 'openOrders',
-      label: t('ops.overview.openOrders'),
-      value: ordersQuery.isError ? undefined : openOrders,
-    },
+    { key: 'total', label: t('ops.overview.connections'), value: connections.length },
+    { key: 'connected', label: t('ops.overview.connected'), value: connectedCount },
+    { key: 'error', label: t('ops.overview.errorConnections'), value: errorCount },
+    { key: 'needsReauth', label: t('ops.overview.needsReauth'), value: needsReauthCount },
   ];
 
   return (
@@ -163,24 +120,9 @@ export function OpsOverviewPage() {
         }
       />
 
-      {errorMessages.length > 0 ? (
-        <Alert variant="destructive">
-          <CircleAlert />
-          <AlertTitle>{t('ops.common.error')}</AlertTitle>
-          <AlertDescription>
-            <ul className="space-y-1">
-              {errorMessages.map((message) => (
-                <li key={message}>{message}</li>
-              ))}
-            </ul>
-            <Button variant="outline" size="sm" className="mt-3" onClick={handleRetry}>
-              {t('ops.common.retry')}
-            </Button>
-          </AlertDescription>
-        </Alert>
-      ) : null}
+      <p className="text-sm text-muted-foreground">{t('ops.overview.liveApiNote')}</p>
 
-      {isLoading ? (
+      {connectionsQuery.isLoading ? (
         <div role="status" aria-live="polite" className="flex flex-col gap-4">
           <p className="text-sm text-muted-foreground">{t('ops.common.loading')}</p>
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -189,96 +131,128 @@ export function OpsOverviewPage() {
             ))}
           </div>
         </div>
+      ) : queryError !== undefined ? (
+        <Alert variant="destructive">
+          <CircleAlert />
+          <AlertTitle>{t('ops.common.error')}</AlertTitle>
+          <AlertDescription>
+            <p>{queryError}</p>
+            <Button
+              variant="outline"
+              size="sm"
+              className="mt-2"
+              onClick={() => void connectionsQuery.refetch()}
+            >
+              {t('ops.common.retry')}
+            </Button>
+          </AlertDescription>
+        </Alert>
+      ) : connections.length === 0 ? (
+        <EmptyState
+          icon={Store}
+          title={t('ops.overview.emptyTitle')}
+          description={t('ops.overview.emptyDescription')}
+          action={
+            <a className={buttonVariants({ variant: 'outline', size: 'sm' })} href="#/ops/stores">
+              {t('ops.overview.viewStores')}
+            </a>
+          }
+        />
       ) : (
         <div className="flex flex-col gap-4">
-          {showEmptyState ? (
-            <EmptyState
-              icon={Store}
-              title={t('ops.common.empty')}
-              description={t('ops.common.emptyDescription')}
-              action={
-                <a
-                  className={buttonVariants({ variant: 'outline', size: 'sm' })}
-                  href="#/ops/stores"
-                >
-                  {t('ops.overview.viewStores')}
-                </a>
-              }
-            />
-          ) : (
-            <>
-              <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                {stats.map((stat) => (
-                  <Card key={stat.key}>
-                    <CardHeader>
-                      <CardTitle>{stat.label}</CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                      <p className="text-2xl font-semibold tracking-tight text-foreground">
-                        {stat.value === undefined ? t('ops.overview.unavailable') : stat.value}
-                      </p>
-                    </CardContent>
-                  </Card>
-                ))}
-              </div>
-              <p className="text-xs text-muted-foreground">{t('ops.overview.statsScopeNote')}</p>
-
-              <Card>
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            {stats.map((stat) => (
+              <Card key={stat.key}>
                 <CardHeader>
-                  <CardTitle>{t('ops.overview.abnormalConnections')}</CardTitle>
-                  <CardDescription>
-                    {t('ops.overview.abnormalConnectionsDescription')}
-                  </CardDescription>
+                  <CardTitle>{stat.label}</CardTitle>
                 </CardHeader>
                 <CardContent>
-                  {connectionsQuery.isError ? (
-                    <p className="text-sm text-muted-foreground">{t('ops.overview.unavailable')}</p>
-                  ) : abnormalConnections.length === 0 ? (
-                    <p className="text-sm text-muted-foreground">
-                      {t('ops.overview.noAbnormalConnections')}
-                    </p>
-                  ) : (
-                    <ul className="flex flex-col gap-3">
-                      {abnormalConnections.map((connection) => {
-                        const reason =
-                          typeof connection.lastError === 'string'
-                            ? redactFailureReason(connection.lastError)
-                            : undefined;
-                        return (
-                          <li
-                            key={connection.id}
-                            className="flex flex-col gap-1 rounded-lg border border-border px-3 py-2"
-                          >
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="text-sm font-medium text-foreground">
-                                {connectionLabel(connection, t('ops.overview.connectionFallback'))}
-                              </span>
-                              {connection.platform ? (
-                                <Badge variant="outline">{connection.platform}</Badge>
-                              ) : null}
-                              {connection.status ? (
-                                <Badge variant="secondary">{connection.status}</Badge>
-                              ) : null}
-                            </div>
-                            {reason !== undefined && reason !== '' ? (
-                              <p className="text-sm text-muted-foreground">
-                                <span className="font-medium">
-                                  {t('ops.overview.syncErrorLabel')}:
-                                </span>{' '}
-                                {reason}
-                              </p>
-                            ) : null}
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  )}
+                  <p className="text-2xl font-semibold tracking-tight text-foreground">
+                    {stat.value}
+                  </p>
                 </CardContent>
               </Card>
-            </>
-          )}
+            ))}
+          </div>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>{t('ops.overview.recentConnections')}</CardTitle>
+              <CardDescription>{t('ops.overview.recentConnectionsDescription')}</CardDescription>
+            </CardHeader>
+            <CardContent>
+              {recentConnections.length === 0 ? (
+                <p className="text-sm text-muted-foreground">
+                  {t('ops.overview.noRecentConnections')}
+                </p>
+              ) : (
+                <ul className="flex flex-col gap-3">
+                  {recentConnections.map((connection) => {
+                    const name = connectionName(connection, t('ops.overview.connectionFallback'));
+                    const status = statusValue(connection);
+                    const lastError =
+                      typeof connection.lastError === 'string'
+                        ? redactFailureReason(connection.lastError)
+                        : undefined;
+                    const lastVerified = (connection.lastVerifiedAt ?? '').trim();
+                    return (
+                      <li
+                        key={connection.id}
+                        className="flex flex-col gap-1 rounded-lg border border-border px-3 py-2"
+                      >
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm font-medium text-foreground">{name}</span>
+                          {(connection.platform ?? '').trim() !== '' ? (
+                            <Badge variant="outline">{connection.platform}</Badge>
+                          ) : null}
+                          {status !== '' ? (
+                            <Badge variant={statusVariant(status)}>{statusLabel(status, t)}</Badge>
+                          ) : null}
+                          {(connection.authMethod ?? '').trim() !== '' ? (
+                            <span className="text-xs text-muted-foreground">
+                              {connection.authMethod}
+                            </span>
+                          ) : null}
+                        </div>
+                        {lastVerified !== '' ? (
+                          <p className="text-xs text-muted-foreground">
+                            {t('ops.overview.lastVerifiedLabel')}: {lastVerified}
+                          </p>
+                        ) : null}
+                        {lastError !== undefined && lastError !== '' ? (
+                          <p className="text-sm text-muted-foreground">
+                            <span className="font-medium">{t('ops.overview.lastErrorLabel')}:</span>{' '}
+                            {lastError}
+                          </p>
+                        ) : null}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </CardContent>
+          </Card>
         </div>
       )}
+
+      <Card>
+        <CardHeader>
+          <CardTitle>{t('ops.overview.quickLinks')}</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <div className="flex flex-wrap gap-2">
+            {QUICK_LINKS.map((link) => (
+              <a
+                key={link.key}
+                href={link.href}
+                className={buttonVariants({ variant: 'outline', size: 'sm' })}
+              >
+                {t(`ops.overview.${link.key}`)}
+              </a>
+            ))}
+          </div>
+        </CardContent>
+      </Card>
     </PageShell>
   );
 }

@@ -10,15 +10,10 @@ import (
 )
 
 const (
-	RequestStatusPending = "pending"
-
 	QuoteStatusAvailable = "available"
 	QuoteStatusExpired   = "expired"
 	QuoteStatusFailed    = "failed"
 	QuoteStatusSelected  = "selected"
-
-	ShipmentStatusPending = "pending"
-	ShipmentSyncNotSynced = "not_synced"
 )
 
 // RateProvider is a logistics channel adapter capable of returning shipping quotes.
@@ -27,7 +22,8 @@ type RateProvider interface {
 	Quote(ctx context.Context, req QuoteRequest) ([]Quote, error)
 }
 
-// QuoteRequest mirrors the shipping_quote_requests table columns.
+// QuoteRequest is the in-memory input passed to rate providers. It is never
+// persisted locally.
 type QuoteRequest struct {
 	ID               string `json:"id"`
 	OrderID          string `json:"orderId"`
@@ -36,12 +32,10 @@ type QuoteRequest struct {
 	WeightGrams      int64  `json:"weightGrams"`
 	DimensionsJSON   string `json:"dimensionsJson"`
 	RequirementsJSON string `json:"requirementsJson"`
-	Status           string `json:"status"`
-	RequestedAt      string `json:"requestedAt"`
 }
 
-// Quote mirrors the shipping_quotes table columns. Warning is only populated
-// for failed quotes returned by the engine and is not stored as its own column.
+// Quote is an in-memory shipping quote returned by the engine. Quotes live
+// only in the response and the desktop UI memory cache.
 type Quote struct {
 	ID            string `json:"id"`
 	RequestID     string `json:"requestId"`
@@ -58,22 +52,6 @@ type Quote struct {
 	Status        string `json:"status"`
 	CreatedAt     string `json:"createdAt"`
 	Warning       string `json:"warning,omitempty"`
-}
-
-// Shipment mirrors the shipments table columns. Each order has at most one shipment.
-type Shipment struct {
-	ID                 string `json:"id"`
-	OrderID            string `json:"orderId"`
-	QuoteID            string `json:"quoteId"`
-	Carrier            string `json:"carrier"`
-	TrackingNumber     string `json:"trackingNumber"`
-	Status             string `json:"status"`
-	ShippedAt          string `json:"shippedAt"`
-	ExternalSyncStatus string `json:"externalSyncStatus"`
-	IdempotencyKey     string `json:"idempotencyKey"`
-	LastError          string `json:"lastError"`
-	CreatedAt          string `json:"createdAt"`
-	UpdatedAt          string `json:"updatedAt"`
 }
 
 // IsExpired reports whether a quote validity timestamp is expired at now.
@@ -100,18 +78,4 @@ func newID(prefix string) string {
 		return fmt.Sprintf("%s_%d", prefix, time.Now().UnixNano())
 	}
 	return prefix + "_" + hex.EncodeToString(buf)
-}
-
-func normalizeTimestamp(value string) string {
-	if strings.TrimSpace(value) != "" {
-		return value
-	}
-	return time.Now().UTC().Format(time.RFC3339)
-}
-
-func jsonOrEmpty(value string) string {
-	if strings.TrimSpace(value) == "" {
-		return "{}"
-	}
-	return value
 }

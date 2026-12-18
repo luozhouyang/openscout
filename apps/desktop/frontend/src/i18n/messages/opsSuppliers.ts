@@ -1,7 +1,7 @@
 /** Ops suppliers workspace copy. */
 export const zh: Record<string, string> = {
   title: '供应商',
-  description: '管理轻量供应商记录，供订单关联使用。',
+  description: '管理本地供应商目录，用于订单的本地供应商关联覆盖；不保存或展示平台订单副本。',
   loading: '正在加载供应商…',
   empty: '暂无供应商',
   emptyDescription: '新增供应商后，可在此处编辑并在订单中关联。',
@@ -19,6 +19,7 @@ export const zh: Record<string, string> = {
   'table.url': '网址',
   'table.leadTime': '交货周期（天）',
   'table.moq': '最小起订量',
+  'table.verificationStatus': '验证状态',
   'table.metadata': '元数据',
   'table.actions': '操作',
   'table.edit': '编辑',
@@ -44,6 +45,10 @@ export const zh: Record<string, string> = {
   'form.moq': '最小起订量',
   'form.moqPlaceholder': '例如：100',
   'form.moqInvalid': '最小起订量必须是非负整数。',
+  'form.verificationStatus': '验证状态',
+  'form.verificationStatusPlaceholder': '例如：verified',
+  'form.verifiedAt': '验证时间',
+  'form.verifiedAtPlaceholder': '例如：2026-12-18T00:00:00Z',
   'form.metadataJson': '元数据 JSON',
   'form.metadataJsonPlaceholder': '例如：{"note":"已索样"}',
   'form.metadataJsonInvalid': '元数据必须是有效的 JSON 对象。',
@@ -56,10 +61,10 @@ export const zh: Record<string, string> = {
   'notice.saved': '供应商“{name}”已保存。',
   notProvided: '未提供',
 };
-
 export const en: Record<string, string> = {
   title: 'Suppliers',
-  description: 'Manage lightweight supplier records for order links.',
+  description:
+    'Manage the local supplier directory for local supplier overlays on orders. Platform order copies are never stored or shown here.',
   loading: 'Loading suppliers…',
   empty: 'No suppliers yet',
   emptyDescription: 'Add a supplier to edit it here and link it to orders.',
@@ -77,6 +82,7 @@ export const en: Record<string, string> = {
   'table.url': 'URL',
   'table.leadTime': 'Lead time (days)',
   'table.moq': 'Minimum order qty',
+  'table.verificationStatus': 'Verification status',
   'table.metadata': 'Metadata',
   'table.actions': 'Actions',
   'table.edit': 'Edit',
@@ -102,6 +108,10 @@ export const en: Record<string, string> = {
   'form.moq': 'Minimum order qty',
   'form.moqPlaceholder': 'e.g. 100',
   'form.moqInvalid': 'Minimum order quantity must be a non-negative whole number.',
+  'form.verificationStatus': 'Verification status',
+  'form.verificationStatusPlaceholder': 'e.g. verified',
+  'form.verifiedAt': 'Verified at',
+  'form.verifiedAtPlaceholder': 'e.g. 2026-12-18T00:00:00Z',
   'form.metadataJson': 'Metadata JSON',
   'form.metadataJsonPlaceholder': 'e.g. {"note":"Sample requested"}',
   'form.metadataJsonInvalid': 'Metadata must be a valid JSON object.',

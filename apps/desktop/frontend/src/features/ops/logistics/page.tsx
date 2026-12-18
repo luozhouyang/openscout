@@ -1,11 +1,9 @@
 import type {
-  OpsCreateQuoteRequestInput,
-  OpsLogisticsState,
+  OpsConnection,
+  OpsFulfillmentResult,
   OpsQuote,
+  OpsQuoteRequestInput,
   OpsQuoteResult,
-  OpsSaveShipmentInput,
-  OpsSelectQuoteInput,
-  OpsShipment,
 } from '../../../../bindings/github.com/luozhouyang/openscout/apps/desktop/services/models';
 import { Alert, AlertDescription, AlertTitle } from '@openscout/ui/components/alert';
 import { Badge } from '@openscout/ui/components/badge';
@@ -19,864 +17,1171 @@ import {
 } from '@openscout/ui/components/card';
 import { Input } from '@openscout/ui/components/input';
 import { Label } from '@openscout/ui/components/label';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@openscout/ui/components/table';
 import { Textarea } from '@openscout/ui/components/textarea';
-import { CircleAlert, CircleCheck } from 'lucide-react';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { CircleAlert } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 
 import { EmptyState } from '../../../components/empty-state';
 import { LoadingState } from '../../../components/loading-state';
 import { PageHeader } from '../../../components/page-header';
 import { PageShell } from '../../../components/page-shell';
+import { SelectField } from '../../../components/select-field';
 import { redactFailureReason } from '../../../components/task-diagnostics';
+import { useBindingQuery } from '../../../hooks/use-binding-query';
 import { useT } from '../../../i18n';
-import { OpsLogisticsService } from '../../../lib/bindings';
+import { OpsLogisticsService, OpsOrdersService } from '../../../lib/bindings';
+import { isBindingError } from '../../../lib/errors';
+import { fetchAllConnections } from '../shared/connections';
 import { formatMinor } from '../shared/format';
 
 type Translator = ReturnType<typeof useT>;
 
-interface ActionError {
+interface ErrorDisplay {
   code?: string;
   message: string;
+  retryable: boolean;
 }
 
-type NoticeKind = 'quoteSelected' | 'shipmentSaved' | 'pushSuccess';
-
-interface Notice {
-  kind: NoticeKind;
-  params?: Record<string, string>;
+interface LogisticsHashContext {
+  connectionId: string;
+  externalOrderId: string;
 }
 
-function toActionError(error: unknown, t: Translator, fallbackKey: string): ActionError {
-  const fallback = t(fallbackKey);
-  const raw =
-    error instanceof Error
-      ? error.message
-      : typeof error === 'string'
-        ? error
-        : typeof error === 'object' && error !== null && 'message' in error
-          ? (error as { message?: unknown }).message
-          : undefined;
-  const redacted = typeof raw === 'string' ? redactFailureReason(raw) : undefined;
-  const message = redacted !== undefined && redacted !== '' ? redacted : fallback;
-  const code =
-    typeof error === 'object' && error !== null && 'code' in error
-      ? (error as { code?: unknown }).code
-      : undefined;
+type QuoteJsonField = 'originJson' | 'destinationJson' | 'dimensionsJson' | 'requirementsJson';
+type QuoteErrorField = 'weightGrams' | QuoteJsonField;
+
+interface FulfillmentErrors {
+  carrier?: string;
+  trackingNumber?: string;
+}
+
+function errorDetails(error: unknown, fallback: string): ErrorDisplay {
+  let code: string | undefined;
+  let rawMessage: string | undefined;
+  let retryable = false;
+
+  if (isBindingError(error)) {
+    code = error.code;
+    retryable = error.retryable;
+    rawMessage = error.message;
+  } else if (typeof error === 'object' && error !== null) {
+    const record = error as {
+      code?: unknown;
+      message?: unknown;
+      retryable?: unknown;
+    };
+    if (typeof record.code === 'string' && record.code.trim() !== '') {
+      code = record.code.trim();
+    }
+    if (typeof record.retryable === 'boolean') {
+      retryable = record.retryable;
+    }
+    if (error instanceof Error) {
+      rawMessage = error.message;
+    } else if (typeof record.message === 'string') {
+      rawMessage = record.message;
+    }
+  } else if (typeof error === 'string') {
+    rawMessage = error;
+  }
+
+  const redacted = rawMessage === undefined ? undefined : redactFailureReason(rawMessage);
   return {
-    ...(typeof code === 'string' && code.length > 0 ? { code } : {}),
-    message,
+    ...(code === undefined ? {} : { code }),
+    message: redacted !== undefined && redacted.trim() !== '' ? redacted : fallback,
+    retryable,
   };
 }
 
-/** Parse the orderId query parameter out of the hash route. */
-export function readOrderIdFromHash(hash: string): string | undefined {
-  const queryIndex = hash.indexOf('?');
-  if (queryIndex === -1) {
-    return undefined;
+function redactedText(value: string | null | undefined): string {
+  const trimmed = (value ?? '').trim();
+  if (trimmed === '') {
+    return '';
   }
-  const params = new URLSearchParams(hash.slice(queryIndex + 1));
-  const orderId = params.get('orderId')?.trim();
-  return orderId === undefined || orderId === '' ? undefined : orderId;
+  return redactFailureReason(trimmed) ?? '';
 }
 
-export function formatMinorMoney(
-  minor: number | null | undefined,
-  currency: string | null | undefined,
-): string {
-  return formatMinor(minor, currency);
+/** Parse connectionId and externalOrderId from the hash route query string. */
+export function readLogisticsContextFromHash(hash: string): LogisticsHashContext {
+  const queryStart = hash.indexOf('?');
+  if (queryStart < 0) {
+    return { connectionId: '', externalOrderId: '' };
+  }
+  const params = new URLSearchParams(hash.slice(queryStart + 1));
+  return {
+    connectionId: (params.get('connectionId') ?? '').trim(),
+    externalOrderId: (params.get('externalOrderId') ?? '').trim(),
+  };
 }
 
-function formatBreakdown(raw: string | undefined): string {
-  const text = raw?.trim() ?? '';
-  if (text === '') {
-    return '—';
+function currentHashContext(): LogisticsHashContext {
+  if (typeof window === 'undefined') {
+    return { connectionId: '', externalOrderId: '' };
   }
-  try {
-    return JSON.stringify(JSON.parse(text), null, 2);
-  } catch {
-    return text;
-  }
+  return readLogisticsContextFromHash(window.location.hash);
 }
 
-function formatEta(quote: OpsQuote, t: Translator): string {
-  const min = quote.etaMinDays ?? null;
-  const max = quote.etaMaxDays ?? null;
-  if (min === null && max === null) {
-    return t('opsLogistics.quotes.notProvided');
-  }
-  return `${min ?? '—'}-${max ?? '—'} ${t('opsLogistics.quotes.days')}`;
-}
-
-/** An expired quote cannot be selected and must trigger a fresh quote request. */
-export function isQuoteExpired(quote: OpsQuote, nowMs: number): boolean {
-  if (quote.status === 'expired') {
+/** A quote is expired when status is expired, validUntil is empty/invalid, or validUntil <= now. */
+export function isQuoteExpired(
+  quote: Pick<OpsQuote, 'validUntil' | 'status'>,
+  now: number = Date.now(),
+): boolean {
+  if ((quote.status ?? '').trim().toLowerCase() === 'expired') {
     return true;
   }
   const raw = (quote.validUntil ?? '').trim();
   if (raw === '') {
     return true;
   }
-  const validUntilMs = Date.parse(raw);
-  if (Number.isNaN(validUntilMs)) {
-    return true;
-  }
-  return validUntilMs <= nowMs;
+  const timestamp = Date.parse(raw);
+  return Number.isNaN(timestamp) || timestamp <= now;
 }
 
-/**
- * Ops logistics page: reads orderId from the hash, requests shipping quotes,
- * compares snapshots, selects one quote, persists carrier/tracking details, and
- * pushes fulfillment to the platform without hiding failures or faking data.
- */
+export function isFailedQuote(quote: Pick<OpsQuote, 'status'>): boolean {
+  return (quote.status ?? '').trim().toLowerCase() === 'failed';
+}
+
+/** Successful quotes ascending by totalMinor, failed quotes last. */
+export function sortQuotes(quotes: readonly OpsQuote[]): OpsQuote[] {
+  return [...quotes].sort((left, right) => {
+    const leftFailed = isFailedQuote(left);
+    const rightFailed = isFailedQuote(right);
+    if (leftFailed !== rightFailed) {
+      return leftFailed ? 1 : -1;
+    }
+    if (leftFailed) {
+      return 0;
+    }
+    const leftTotal = Number.isFinite(left.totalMinor) ? left.totalMinor : Number.MAX_SAFE_INTEGER;
+    const rightTotal = Number.isFinite(right.totalMinor)
+      ? right.totalMinor
+      : Number.MAX_SAFE_INTEGER;
+    return leftTotal - rightTotal;
+  });
+}
+
+export function formatBreakdownJson(raw: string | null | undefined): string {
+  const trimmed = (raw ?? '').trim();
+  if (trimmed === '') {
+    return '—';
+  }
+  try {
+    return JSON.stringify(JSON.parse(trimmed), null, 2);
+  } catch {
+    return trimmed;
+  }
+}
+
+function formatEta(quote: OpsQuote): string {
+  const min = quote.etaMinDays;
+  const max = quote.etaMaxDays;
+  if (min === null || min === undefined) {
+    if (max === null || max === undefined) {
+      return '—';
+    }
+    return String(max);
+  }
+  if (max === null || max === undefined) {
+    return String(min);
+  }
+  return `${min}-${max}`;
+}
+
+function connectionLabel(connection: OpsConnection): string {
+  const shopName = connection.shopName?.trim() ?? '';
+  if (shopName !== '') {
+    return shopName;
+  }
+  const shopExternalId = connection.shopExternalId?.trim() ?? '';
+  if (shopExternalId !== '') {
+    return shopExternalId;
+  }
+  return connection.id;
+}
+
+function formatQuoteTotal(quote: OpsQuote, failed: boolean): string | null {
+  if (failed) {
+    return null;
+  }
+  if (typeof quote.totalMinor !== 'number' || !Number.isFinite(quote.totalMinor)) {
+    return null;
+  }
+  return formatMinor(quote.totalMinor, quote.currency);
+}
+
+function quoteStatusLabel(quote: OpsQuote, t: Translator): string {
+  const status = (quote.status ?? '').trim();
+  if (status === '') {
+    return t('opsLogistics.quotes.notAvailable');
+  }
+  const normalized = status.toLowerCase();
+  const key = 'opsLogistics.quotes.status.' + normalized;
+  const translated = t(key);
+  if (translated !== key) {
+    return translated;
+  }
+  if (normalized === 'failed') {
+    return t('opsLogistics.quotes.failed');
+  }
+  return status;
+}
+
 export function LogisticsPage() {
   const t = useT();
-  const [orderId, setOrderId] = useState<string | undefined>(() =>
-    typeof window === 'undefined' ? undefined : readOrderIdFromHash(window.location.hash),
+  const [hashContext, setHashContext] = useState<LogisticsHashContext>(() => currentHashContext());
+  const [selectedConnectionId, setSelectedConnectionId] = useState(
+    () => currentHashContext().connectionId,
   );
+
+  useEffect(() => {
+    const handleHashChange = () => {
+      const next = readLogisticsContextFromHash(window.location.hash);
+      setHashContext(next);
+      setSelectedConnectionId(next.connectionId);
+    };
+    window.addEventListener('hashchange', handleHashChange);
+    return () => window.removeEventListener('hashchange', handleHashChange);
+  }, []);
+
+  const connectionsQuery = useBindingQuery(['ops', 'logistics', 'connections'], () =>
+    fetchAllConnections(),
+  );
+  const connections = connectionsQuery.data ?? [];
+  const activeConnectionId = selectedConnectionId;
+  const externalOrderId = hashContext.externalOrderId;
+  const activeConnection = connections.find((connection) => connection.id === activeConnectionId);
+  const fulfillmentWrite = activeConnection?.capabilities?.fulfillmentWrite === true;
+  const ordersRead = activeConnection?.capabilities?.ordersRead === true;
+  const ordersDetail = activeConnection?.capabilities?.ordersDetail === true;
+  const contextKey = activeConnectionId + '\u0000' + externalOrderId;
+  const hasFulfillmentContext = activeConnectionId !== '' && externalOrderId !== '';
 
   const [weightGrams, setWeightGrams] = useState('');
   const [originJson, setOriginJson] = useState('');
   const [destinationJson, setDestinationJson] = useState('');
   const [dimensionsJson, setDimensionsJson] = useState('');
   const [requirementsJson, setRequirementsJson] = useState('');
-  const [quoteFormError, setQuoteFormError] = useState<string | undefined>(undefined);
-  const [creatingQuote, setCreatingQuote] = useState(false);
+  const [quoteErrors, setQuoteErrors] = useState<Partial<Record<QuoteErrorField, string>>>({});
+  const [quoteSubmitting, setQuoteSubmitting] = useState(false);
+  const [quoteError, setQuoteError] = useState<ErrorDisplay | null>(null);
+  const [quoteResult, setQuoteResult] = useState<OpsQuoteResult | null>(null);
+  const [selectedQuoteId, setSelectedQuoteId] = useState('');
 
-  const [quoteResult, setQuoteResult] = useState<OpsQuoteResult | undefined>(undefined);
-  const [refreshing, setRefreshing] = useState(false);
-  const [selectingQuoteId, setSelectingQuoteId] = useState<string | undefined>(undefined);
-
-  const [restoreLoading, setRestoreLoading] = useState(false);
-  const [restoreError, setRestoreError] = useState<ActionError | undefined>(undefined);
-  const [restoreAttempt, setRestoreAttempt] = useState(0);
-  const mutationVersionRef = useRef(0);
-
-  const [shipment, setShipment] = useState<OpsShipment | undefined>(undefined);
   const [carrier, setCarrier] = useState('');
   const [trackingNumber, setTrackingNumber] = useState('');
-  const [savingShipment, setSavingShipment] = useState(false);
-  const [pushingShipment, setPushingShipment] = useState(false);
+  const [fulfillmentErrors, setFulfillmentErrors] = useState<FulfillmentErrors>({});
+  const [pushSubmitting, setPushSubmitting] = useState(false);
+  const [pushError, setPushError] = useState<ErrorDisplay | null>(null);
+  const [pushResult, setPushResult] = useState<OpsFulfillmentResult | null>(null);
 
-  const [notice, setNotice] = useState<Notice | undefined>(undefined);
-  const [actionError, setActionError] = useState<ActionError | undefined>(undefined);
-
-  useEffect(() => {
-    const syncOrderId = () => {
-      setOrderId(readOrderIdFromHash(window.location.hash));
-    };
-    window.addEventListener('hashchange', syncOrderId);
-    syncOrderId();
-    return () => {
-      window.removeEventListener('hashchange', syncOrderId);
-    };
-  }, []);
+  const contextKeyRef = useRef(contextKey);
+  const quoteSeqRef = useRef(0);
+  const pushSeqRef = useRef(0);
+  const contextInitializedRef = useRef(false);
 
   useEffect(() => {
-    mutationVersionRef.current = 0;
-    setQuoteResult(undefined);
-    setShipment(undefined);
+    contextKeyRef.current = contextKey;
+    quoteSeqRef.current += 1;
+    pushSeqRef.current += 1;
+    if (!contextInitializedRef.current) {
+      contextInitializedRef.current = true;
+      return;
+    }
+    setWeightGrams('');
+    setOriginJson('');
+    setDestinationJson('');
+    setDimensionsJson('');
+    setRequirementsJson('');
+    setQuoteErrors({});
+    setQuoteSubmitting(false);
+    setQuoteError(null);
+    setQuoteResult(null);
+    setSelectedQuoteId('');
     setCarrier('');
     setTrackingNumber('');
-    setNotice(undefined);
-    setActionError(undefined);
-    setQuoteFormError(undefined);
-    setRestoreError(undefined);
-  }, [orderId]);
+    setFulfillmentErrors({});
+    setPushSubmitting(false);
+    setPushError(null);
+    setPushResult(null);
+  }, [contextKey]);
 
-  useEffect(() => {
-    if (orderId === undefined) {
-      setRestoreLoading(false);
-      setRestoreError(undefined);
+  const canPush = hasFulfillmentContext && fulfillmentWrite;
+  const orderSummaryEnabled =
+    hasFulfillmentContext && activeConnection !== undefined && ordersRead && ordersDetail;
+  const orderSummaryQuery = useBindingQuery(
+    ['ops', 'logistics', 'order-summary', activeConnectionId, externalOrderId],
+    () =>
+      OpsOrdersService.GetOrder({
+        connectionId: activeConnectionId,
+        externalOrderId,
+      }),
+    { enabled: orderSummaryEnabled, gcTime: 0, staleTime: 0 },
+  );
+  const orderSummary = orderSummaryQuery.data;
+
+  const quotes = useMemo(() => sortQuotes(quoteResult?.quotes ?? []), [quoteResult]);
+  const selectedQuote = quotes.find((quote) => quote.id === selectedQuoteId) ?? null;
+  const selectedExpired =
+    selectedQuote !== null && !isFailedQuote(selectedQuote) && isQuoteExpired(selectedQuote);
+
+  const handleConnectionChange = (nextConnectionId: string) => {
+    setSelectedConnectionId(nextConnectionId);
+    setHashContext({ connectionId: nextConnectionId, externalOrderId: '' });
+    if (typeof window === 'undefined') {
       return;
     }
-    let cancelled = false;
-    const startMutationVersion = mutationVersionRef.current;
-    setRestoreLoading(true);
-    setRestoreError(undefined);
-    void OpsLogisticsService.GetLogisticsState({ id: orderId })
-      .then((state) => {
-        if (cancelled || mutationVersionRef.current !== startMutationVersion) {
-          return;
-        }
-        const restored = state as OpsLogisticsState | null | undefined;
-        if (restored === null || restored === undefined) {
-          return;
-        }
-        const restoredRequest = restored.request ?? undefined;
-        const restoredQuotes = restored.quotes ?? undefined;
-        if (
-          restoredRequest !== undefined ||
-          (restoredQuotes !== undefined && restoredQuotes.length > 0)
-        ) {
-          setQuoteResult((current) =>
-            current === undefined
-              ? { request: restored.request ?? null, quotes: restored.quotes ?? null }
-              : current,
-          );
-        }
-        if (restored.shipment !== undefined && restored.shipment !== null) {
-          setShipment((current) => current ?? restored.shipment ?? undefined);
-        }
-      })
-      .catch((caught: unknown) => {
-        if (cancelled || mutationVersionRef.current !== startMutationVersion) {
-          return;
-        }
-        setRestoreError(toActionError(caught, t, 'opsLogistics.error'));
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setRestoreLoading(false);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- translator identity is stable per locale
-  }, [orderId, restoreAttempt]);
-
-  useEffect(() => {
-    if (shipment === undefined) {
-      return;
+    const params = new URLSearchParams();
+    if (nextConnectionId !== '') {
+      params.set('connectionId', nextConnectionId);
     }
-    setCarrier(shipment.carrier ?? '');
-    setTrackingNumber(shipment.trackingNumber ?? '');
-  }, [shipment?.id, shipment?.carrier, shipment?.trackingNumber]);
-
-  const request = quoteResult?.request ?? undefined;
-  const rawQuotes = quoteResult?.quotes ?? [];
-  const quotes = [...rawQuotes].sort((left, right) => {
-    const leftFailed = left.status === 'failed';
-    const rightFailed = right.status === 'failed';
-    if (leftFailed !== rightFailed) {
-      return leftFailed ? 1 : -1;
-    }
-    if (!leftFailed) {
-      const diff = (left.totalMinor ?? 0) - (right.totalMinor ?? 0);
-      if (diff !== 0) {
-        return diff;
-      }
-    }
-    return left.id.localeCompare(right.id);
-  });
-  const nowMs = Date.now();
-
-  if (orderId === undefined) {
-    return (
-      <PageShell>
-        <PageHeader title={t('opsLogistics.title')} description={t('opsLogistics.description')} />
-        <EmptyState
-          title={t('opsLogistics.missingOrder.title')}
-          description={t('opsLogistics.missingOrder.description')}
-        />
-      </PageShell>
-    );
-  }
-
-  const markLocalMutation = (): void => {
-    mutationVersionRef.current += 1;
-    setRestoreLoading(false);
+    const query = params.toString();
+    window.history.replaceState(null, '', '#/ops/logistics' + (query === '' ? '' : '?' + query));
   };
 
-  const handleCreateQuoteRequest = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
+  const handleQuoteSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    setQuoteFormError(undefined);
-    setActionError(undefined);
-    setNotice(undefined);
-
+    const nextErrors: Partial<Record<QuoteErrorField, string>> = {};
     const trimmedWeight = weightGrams.trim();
-    const parsedWeight = Number(trimmedWeight);
-    if (
-      trimmedWeight === '' ||
-      !/^\d+$/.test(trimmedWeight) ||
-      !Number.isSafeInteger(parsedWeight) ||
-      parsedWeight <= 0
-    ) {
-      setQuoteFormError(t('opsLogistics.quoteRequest.weightInvalid'));
-      return;
+    if (!/^\d+$/.test(trimmedWeight) || Number(trimmedWeight) <= 0) {
+      nextErrors.weightGrams = t('opsLogistics.quoteRequest.weightInvalid');
     }
 
-    const input: OpsCreateQuoteRequestInput = {
-      orderId,
-      weightGrams: parsedWeight,
-    };
-    const trimmedOrigin = originJson.trim();
-    if (trimmedOrigin !== '') {
-      input.originJson = trimmedOrigin;
-    }
-    const trimmedDestination = destinationJson.trim();
-    if (trimmedDestination !== '') {
-      input.destinationJson = trimmedDestination;
-    }
-    const trimmedDimensions = dimensionsJson.trim();
-    if (trimmedDimensions !== '') {
-      input.dimensionsJson = trimmedDimensions;
-    }
-    const trimmedRequirements = requirementsJson.trim();
-    if (trimmedRequirements !== '') {
-      input.requirementsJson = trimmedRequirements;
-    }
-
-    markLocalMutation();
-    setCreatingQuote(true);
-    try {
-      const result = await OpsLogisticsService.CreateQuoteRequest(input);
-      setQuoteResult(result ?? undefined);
-    } catch (caught) {
-      setActionError(toActionError(caught, t, 'opsLogistics.error.quoteRequest'));
-    } finally {
-      setCreatingQuote(false);
-    }
-  };
-
-  const handleRefreshQuotes = async (): Promise<void> => {
-    const requestId = request?.id;
-    if (requestId === undefined || requestId === '') {
-      return;
-    }
-    markLocalMutation();
-    setRefreshing(true);
-    setActionError(undefined);
-    setNotice(undefined);
-    try {
-      const result = await OpsLogisticsService.ListQuotes({ id: requestId });
-      if (result) {
-        setQuoteResult(result);
+    const jsonFields: Array<[QuoteJsonField, string]> = [
+      ['originJson', originJson],
+      ['destinationJson', destinationJson],
+      ['dimensionsJson', dimensionsJson],
+      ['requirementsJson', requirementsJson],
+    ];
+    const parsedJson: Partial<Record<QuoteJsonField, string>> = {};
+    for (const [field, value] of jsonFields) {
+      const trimmed = value.trim();
+      if (trimmed === '') {
+        continue;
       }
-    } catch (caught) {
-      setActionError(toActionError(caught, t, 'opsLogistics.error.refreshQuotes'));
-    } finally {
-      setRefreshing(false);
+      try {
+        JSON.parse(trimmed);
+        parsedJson[field] = trimmed;
+      } catch {
+        nextErrors[field] = t('opsLogistics.quoteRequest.jsonInvalid');
+      }
     }
-  };
 
-  const handleSelectQuote = async (quote: OpsQuote): Promise<void> => {
-    if (isQuoteExpired(quote, Date.now()) || quote.status === 'failed') {
+    setQuoteErrors(nextErrors);
+    if (Object.keys(nextErrors).length > 0) {
       return;
     }
-    markLocalMutation();
-    setSelectingQuoteId(quote.id);
-    setActionError(undefined);
-    setNotice(undefined);
-    const input: OpsSelectQuoteInput = { orderId, quoteId: quote.id };
-    try {
-      const selected = await OpsLogisticsService.SelectQuote(input);
-      if (selected) {
-        setShipment(selected);
-        setCarrier(selected.carrier ?? '');
-        setTrackingNumber(selected.trackingNumber ?? '');
-        setNotice({ kind: 'quoteSelected' });
+
+    const payload: OpsQuoteRequestInput = { weightGrams: Number(trimmedWeight) };
+    if (activeConnectionId !== '') {
+      payload.connectionId = activeConnectionId;
+    }
+    if (externalOrderId !== '') {
+      payload.externalOrderId = externalOrderId;
+    }
+    for (const [field] of jsonFields) {
+      const value = parsedJson[field];
+      if (value !== undefined) {
+        payload[field] = value;
       }
-    } catch (caught) {
-      setActionError(toActionError(caught, t, 'opsLogistics.error.selectQuote'));
+    }
+
+    const requestContextKey = contextKey;
+    const requestSeq = quoteSeqRef.current + 1;
+    quoteSeqRef.current = requestSeq;
+    setQuoteSubmitting(true);
+    setQuoteError(null);
+    setQuoteResult(null);
+    setSelectedQuoteId('');
+    setPushResult(null);
+    setPushError(null);
+    try {
+      const result = await OpsLogisticsService.CreateQuoteRequest(payload);
+      if (contextKeyRef.current !== requestContextKey || quoteSeqRef.current !== requestSeq) {
+        return;
+      }
+      setQuoteResult(result);
+    } catch (error) {
+      if (contextKeyRef.current !== requestContextKey || quoteSeqRef.current !== requestSeq) {
+        return;
+      }
+      setQuoteError(errorDetails(error, t('opsLogistics.quoteRequest.errorFallback')));
     } finally {
-      setSelectingQuoteId(undefined);
+      if (contextKeyRef.current === requestContextKey && quoteSeqRef.current === requestSeq) {
+        setQuoteSubmitting(false);
+      }
     }
   };
 
-  const handleSaveShipment = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
+  const handleSelectQuote = (quote: OpsQuote) => {
+    if (isFailedQuote(quote) || isQuoteExpired(quote)) {
+      return;
+    }
+    setSelectedQuoteId(quote.id);
+    const carrierName = (quote.carrierName ?? '').trim();
+    if (carrierName !== '') {
+      setCarrier(carrierName);
+      setFulfillmentErrors((previous) => {
+        const next = { ...previous };
+        delete next.carrier;
+        return next;
+      });
+    }
+    setPushResult(null);
+    setPushError(null);
+  };
+
+  const handlePushFulfillment = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    setActionError(undefined);
-    setNotice(undefined);
-    const input: OpsSaveShipmentInput = {
-      orderId,
-      carrier: carrier.trim(),
-      trackingNumber: trackingNumber.trim(),
-    };
-    const quoteId = shipment?.quoteId?.trim() ?? '';
-    if (quoteId !== '') {
-      input.quoteId = quoteId;
-    }
-    const status = shipment?.status?.trim() ?? '';
-    if (status !== '') {
-      input.status = status;
-    }
-    const shippedAt = shipment?.shippedAt?.trim() ?? '';
-    if (shippedAt !== '') {
-      input.shippedAt = shippedAt;
-    }
-
-    markLocalMutation();
-    setSavingShipment(true);
-    try {
-      const saved = await OpsLogisticsService.SaveShipment(input);
-      if (saved) {
-        setShipment(saved);
-        setCarrier(saved.carrier ?? input.carrier ?? '');
-        setTrackingNumber(saved.trackingNumber ?? input.trackingNumber ?? '');
-        setNotice({ kind: 'shipmentSaved' });
-      }
-    } catch (caught) {
-      setActionError(toActionError(caught, t, 'opsLogistics.error.saveShipment'));
-    } finally {
-      setSavingShipment(false);
-    }
-  };
-
-  const handlePushShipment = async (): Promise<void> => {
-    if (shipment === undefined) {
+    if (!canPush || !fulfillmentWrite) {
       return;
     }
-    markLocalMutation();
-    setPushingShipment(true);
-    setActionError(undefined);
-    setNotice(undefined);
+    if (
+      selectedQuote !== null &&
+      !isFailedQuote(selectedQuote) &&
+      isQuoteExpired(selectedQuote, Date.now())
+    ) {
+      setPushError({ message: t('opsLogistics.fulfillment.quoteExpired'), retryable: false });
+      return;
+    }
+
+    const trimmedCarrier = carrier.trim();
+    const trimmedTracking = trackingNumber.trim();
+    const nextErrors: FulfillmentErrors = {};
+    if (trimmedCarrier === '') {
+      nextErrors.carrier = t('opsLogistics.fulfillment.carrierRequired');
+    }
+    if (trimmedTracking === '') {
+      nextErrors.trackingNumber = t('opsLogistics.fulfillment.trackingRequired');
+    }
+    setFulfillmentErrors(nextErrors);
+    if (Object.keys(nextErrors).length > 0) {
+      return;
+    }
+
+    const requestContextKey = contextKey;
+    const requestSeq = pushSeqRef.current + 1;
+    pushSeqRef.current = requestSeq;
+    setPushSubmitting(true);
+    setPushError(null);
+    setPushResult(null);
     try {
-      const pushed = await OpsLogisticsService.PushShipment({ id: shipment.id });
-      if (pushed) {
-        setShipment(pushed);
-        const syncStatus = pushed.externalSyncStatus?.trim() ?? '';
-        setNotice({
-          kind: 'pushSuccess',
-          params: { status: syncStatus === '' ? t('opsLogistics.quotes.notProvided') : syncStatus },
-        });
+      const result = await OpsLogisticsService.PushFulfillment({
+        connectionId: activeConnectionId,
+        externalOrderId,
+        carrier: trimmedCarrier,
+        trackingNumber: trimmedTracking,
+      });
+      if (contextKeyRef.current !== requestContextKey || pushSeqRef.current !== requestSeq) {
+        return;
       }
-    } catch (caught) {
-      // Keep the local shipment record intact; the error is surfaced verbatim
-      // (after redaction) so the user can retry without duplicate shipments.
-      setActionError(toActionError(caught, t, 'opsLogistics.error.pushShipment'));
+      setPushResult(result);
+    } catch (error) {
+      if (contextKeyRef.current !== requestContextKey || pushSeqRef.current !== requestSeq) {
+        return;
+      }
+      setPushError(errorDetails(error, t('opsLogistics.fulfillment.errorFallback')));
     } finally {
-      setPushingShipment(false);
+      if (contextKeyRef.current === requestContextKey && pushSeqRef.current === requestSeq) {
+        setPushSubmitting(false);
+      }
     }
   };
+
+  const connectionsError = connectionsQuery.isError
+    ? errorDetails(connectionsQuery.error, t('opsLogistics.connections.errorFallback'))
+    : null;
+
+  const missingContextMessage =
+    activeConnectionId === ''
+      ? externalOrderId !== ''
+        ? t('opsLogistics.fulfillment.missingConnection')
+        : t('opsLogistics.fulfillment.missingContext')
+      : externalOrderId === ''
+        ? t('opsLogistics.fulfillment.missingOrder')
+        : '';
+
+  const selectedQuotePrice =
+    selectedQuote === null ? '' : (formatQuoteTotal(selectedQuote, false) ?? '');
+
+  const quoteRequest = quoteResult?.request;
+  const orderSummaryError = orderSummaryQuery.error
+    ? errorDetails(orderSummaryQuery.error, t('opsLogistics.orderSummary.errorFallback'))
+    : null;
+  const orderSummaryItems = orderSummary?.items ?? [];
+  const orderSummaryAddress = orderSummary?.shippingAddress;
 
   return (
     <PageShell>
       <PageHeader title={t('opsLogistics.title')} description={t('opsLogistics.description')} />
+      <p className="text-sm text-muted-foreground">{t('opsLogistics.liveNote')}</p>
 
-      {notice === undefined ? null : (
+      <section aria-labelledby="ops-logistics-order-heading" className="flex flex-col gap-3">
+        <h2 id="ops-logistics-order-heading" className="text-lg font-semibold">
+          {t('opsLogistics.order.title')}
+        </h2>
         <Alert>
-          <CircleCheck />
-          <AlertTitle>{t(`opsLogistics.notice.${notice.kind}Title`)}</AlertTitle>
           <AlertDescription>
-            {t(`opsLogistics.notice.${notice.kind}`, notice.params)}
+            <p>
+              {externalOrderId !== ''
+                ? t('opsLogistics.order.current', { externalOrderId })
+                : t('opsLogistics.order.none')}
+            </p>
+            <p>
+              {activeConnectionId !== ''
+                ? t('opsLogistics.order.connection', { connectionId: activeConnectionId })
+                : t('opsLogistics.order.connectionNone')}
+            </p>
           </AlertDescription>
         </Alert>
-      )}
-
-      {restoreLoading ? <LoadingState label={t('opsLogistics.loading')} rows={2} /> : null}
-
-      {restoreError === undefined ? null : (
-        <Alert variant="destructive">
-          <CircleAlert />
-          <AlertTitle>{restoreError.code ?? t('opsLogistics.error')}</AlertTitle>
-          <AlertDescription>
-            <p>{restoreError.message}</p>
-            <Button
-              variant="outline"
-              size="sm"
-              className="mt-3"
-              onClick={() => setRestoreAttempt((attempt) => attempt + 1)}
-            >
-              {t('opsLogistics.retry')}
-            </Button>
-          </AlertDescription>
-        </Alert>
-      )}
-
-      {actionError === undefined ? null : (
-        <Alert variant="destructive">
-          <CircleAlert />
-          <AlertTitle>{actionError.code ?? t('opsLogistics.error.actionTitle')}</AlertTitle>
-          <AlertDescription>{actionError.message}</AlertDescription>
-        </Alert>
-      )}
-
-      <section
-        aria-labelledby="ops-logistics-quote-request-heading"
-        className="flex flex-col gap-3"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 id="ops-logistics-quote-request-heading" className="text-lg font-semibold">
-            {t('opsLogistics.quoteRequest.title')}
-          </h2>
-          <span className="text-xs text-muted-foreground">
-            {t('opsLogistics.request.orderId')}: {orderId}
-          </span>
-        </div>
-        <Card size="sm">
-          <CardHeader>
-            <CardTitle>{t('opsLogistics.quoteRequest.title')}</CardTitle>
-            <CardDescription>{t('opsLogistics.quoteRequest.description')}</CardDescription>
-          </CardHeader>
-          <form onSubmit={(event) => void handleCreateQuoteRequest(event)}>
+        {hasFulfillmentContext ? (
+          <Card>
+            <CardHeader>
+              <CardTitle>{t('opsLogistics.orderSummary.title')}</CardTitle>
+              <CardDescription>{t('opsLogistics.orderSummary.description')}</CardDescription>
+            </CardHeader>
             <CardContent className="flex flex-col gap-4">
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div className="flex flex-col gap-1.5">
-                  <Label htmlFor="ops-logistics-weight">
-                    {t('opsLogistics.quoteRequest.weightLabel')}
-                  </Label>
-                  <Input
-                    id="ops-logistics-weight"
-                    inputMode="numeric"
-                    value={weightGrams}
-                    placeholder={t('opsLogistics.quoteRequest.weightPlaceholder')}
-                    aria-invalid={quoteFormError === undefined ? undefined : true}
-                    onChange={(event) => setWeightGrams(event.target.value)}
-                  />
+              {activeConnection === undefined ? (
+                connectionsQuery.isLoading || connectionsQuery.data === undefined ? (
+                  <LoadingState label={t('opsLogistics.orderSummary.loading')} rows={2} />
+                ) : (
+                  <Alert>
+                    <CircleAlert />
+                    <AlertTitle>{t('opsLogistics.orderSummary.unavailableTitle')}</AlertTitle>
+                    <AlertDescription>
+                      {t('opsLogistics.orderSummary.unavailableDescription')}
+                    </AlertDescription>
+                  </Alert>
+                )
+              ) : !ordersRead || !ordersDetail ? (
+                <Alert>
+                  <CircleAlert />
+                  <AlertTitle>{t('opsLogistics.orderSummary.unavailableTitle')}</AlertTitle>
+                  <AlertDescription>
+                    {t('opsLogistics.orderSummary.unavailableDescription')}
+                  </AlertDescription>
+                </Alert>
+              ) : orderSummaryQuery.isLoading && orderSummary === undefined ? (
+                <LoadingState label={t('opsLogistics.orderSummary.loading')} rows={2} />
+              ) : orderSummaryError !== null ? (
+                <Alert variant="destructive">
+                  <CircleAlert />
+                  <AlertTitle>{t('opsLogistics.orderSummary.errorTitle')}</AlertTitle>
+                  <AlertDescription>
+                    <p>{orderSummaryError.message}</p>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="mt-3"
+                      disabled={orderSummaryQuery.isFetching}
+                      onClick={() => void orderSummaryQuery.refetch()}
+                    >
+                      {t('opsLogistics.retry')}
+                    </Button>
+                  </AlertDescription>
+                </Alert>
+              ) : orderSummary === undefined ? null : (
+                <div className="flex flex-col gap-4">
+                  <dl className="grid gap-3 sm:grid-cols-2">
+                    <div>
+                      <dt className="text-xs text-muted-foreground">
+                        {t('opsLogistics.orderSummary.externalOrderId')}
+                      </dt>
+                      <dd className="text-sm font-medium">{orderSummary.externalOrderId}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-xs text-muted-foreground">
+                        {t('opsOrders.detail.buyer')}
+                      </dt>
+                      <dd className="text-sm">
+                        {orderSummary.buyerName || t('opsLogistics.quotes.notAvailable')}
+                      </dd>
+                    </div>
+                  </dl>
+                  <section
+                    aria-labelledby="ops-logistics-order-items-heading"
+                    className="flex flex-col gap-2"
+                  >
+                    <h3 id="ops-logistics-order-items-heading" className="text-sm font-medium">
+                      {t('opsLogistics.orderSummary.itemsTitle')}
+                    </h3>
+                    {orderSummaryItems.length === 0 ? (
+                      <p className="text-sm text-muted-foreground">
+                        {t('opsLogistics.orderSummary.itemsEmpty')}
+                      </p>
+                    ) : (
+                      <ul className="flex flex-col gap-2">
+                        {orderSummaryItems.map((item, index) => (
+                          <li
+                            key={item.externalLineId || String(index)}
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border px-3 py-2 text-sm"
+                          >
+                            <span className="font-medium">{item.title}</span>
+                            <span className="text-muted-foreground">
+                              {t('opsLogistics.orderSummary.itemQuantity', {
+                                quantity: item.quantity,
+                              })}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </section>
+                  <section
+                    aria-labelledby="ops-logistics-order-address-heading"
+                    className="flex flex-col gap-2"
+                  >
+                    <h3 id="ops-logistics-order-address-heading" className="text-sm font-medium">
+                      {t('opsLogistics.orderSummary.addressTitle')}
+                    </h3>
+                    {orderSummaryAddress === undefined || orderSummaryAddress === null ? (
+                      <p className="text-sm text-muted-foreground">
+                        {t('opsLogistics.orderSummary.addressEmpty')}
+                      </p>
+                    ) : (
+                      <dl className="grid grid-cols-1 gap-3 rounded-lg border border-border p-3 sm:grid-cols-2 xl:grid-cols-3">
+                        <div>
+                          <dt className="text-xs text-muted-foreground">
+                            {t('opsOrders.detail.addressName')}
+                          </dt>
+                          <dd className="text-sm">{orderSummaryAddress.name || '—'}</dd>
+                        </div>
+                        <div>
+                          <dt className="text-xs text-muted-foreground">
+                            {t('opsOrders.detail.addressLine1')}
+                          </dt>
+                          <dd className="text-sm">{orderSummaryAddress.line1 || '—'}</dd>
+                        </div>
+                        <div>
+                          <dt className="text-xs text-muted-foreground">
+                            {t('opsOrders.detail.addressLine2')}
+                          </dt>
+                          <dd className="text-sm">{orderSummaryAddress.line2 || '—'}</dd>
+                        </div>
+                        <div>
+                          <dt className="text-xs text-muted-foreground">
+                            {t('opsOrders.detail.addressCity')}
+                          </dt>
+                          <dd className="text-sm">{orderSummaryAddress.city || '—'}</dd>
+                        </div>
+                        <div>
+                          <dt className="text-xs text-muted-foreground">
+                            {t('opsOrders.detail.addressState')}
+                          </dt>
+                          <dd className="text-sm">{orderSummaryAddress.state || '—'}</dd>
+                        </div>
+                        <div>
+                          <dt className="text-xs text-muted-foreground">
+                            {t('opsOrders.detail.addressPostalCode')}
+                          </dt>
+                          <dd className="text-sm">{orderSummaryAddress.postalCode || '—'}</dd>
+                        </div>
+                        <div>
+                          <dt className="text-xs text-muted-foreground">
+                            {t('opsOrders.detail.addressCountry')}
+                          </dt>
+                          <dd className="text-sm">{orderSummaryAddress.country || '—'}</dd>
+                        </div>
+                      </dl>
+                    )}
+                  </section>
                 </div>
-                <div className="flex flex-col gap-1.5">
-                  <Label htmlFor="ops-logistics-origin">
-                    {t('opsLogistics.quoteRequest.originLabel')}
-                  </Label>
-                  <Textarea
-                    id="ops-logistics-origin"
-                    value={originJson}
-                    onChange={(event) => setOriginJson(event.target.value)}
-                  />
-                </div>
-                <div className="flex flex-col gap-1.5">
-                  <Label htmlFor="ops-logistics-destination">
-                    {t('opsLogistics.quoteRequest.destinationLabel')}
-                  </Label>
-                  <Textarea
-                    id="ops-logistics-destination"
-                    value={destinationJson}
-                    onChange={(event) => setDestinationJson(event.target.value)}
-                  />
-                </div>
-                <div className="flex flex-col gap-1.5">
-                  <Label htmlFor="ops-logistics-dimensions">
-                    {t('opsLogistics.quoteRequest.dimensionsLabel')}
-                  </Label>
-                  <Textarea
-                    id="ops-logistics-dimensions"
-                    value={dimensionsJson}
-                    onChange={(event) => setDimensionsJson(event.target.value)}
-                  />
-                </div>
-                <div className="flex flex-col gap-1.5 sm:col-span-2">
-                  <Label htmlFor="ops-logistics-requirements">
-                    {t('opsLogistics.quoteRequest.requirementsLabel')}
-                  </Label>
-                  <Textarea
-                    id="ops-logistics-requirements"
-                    value={requirementsJson}
-                    onChange={(event) => setRequirementsJson(event.target.value)}
-                  />
-                </div>
-              </div>
-              {quoteFormError === undefined ? null : (
-                <p role="alert" className="text-sm text-destructive">
-                  {quoteFormError}
+              )}
+            </CardContent>
+          </Card>
+        ) : null}
+      </section>
+
+      <section aria-labelledby="ops-logistics-connections-heading" className="flex flex-col gap-3">
+        <h2 id="ops-logistics-connections-heading" className="text-lg font-semibold">
+          {t('opsLogistics.connections.title')}
+        </h2>
+        {connectionsQuery.isLoading && connectionsQuery.data === undefined ? (
+          <LoadingState label={t('opsLogistics.connections.loading')} rows={1} />
+        ) : connectionsError !== null ? (
+          <Alert variant="destructive">
+            <CircleAlert />
+            <AlertTitle>
+              {connectionsError.code ?? t('opsLogistics.connections.errorTitle')}
+            </AlertTitle>
+            <AlertDescription>
+              <p>{connectionsError.message}</p>
+              <Button
+                variant="outline"
+                size="sm"
+                className="mt-3"
+                disabled={connectionsQuery.isFetching}
+                onClick={() => void connectionsQuery.refetch()}
+              >
+                {t('opsLogistics.retry')}
+              </Button>
+            </AlertDescription>
+          </Alert>
+        ) : connections.length === 0 ? (
+          <EmptyState
+            title={t('opsLogistics.connections.emptyTitle')}
+            description={t('opsLogistics.connections.emptyDescription')}
+            action={
+              <a href="#/ops/stores" className="text-sm font-medium underline underline-offset-4">
+                {t('opsLogistics.connections.goToStores')}
+              </a>
+            }
+          />
+        ) : (
+          <SelectField
+            id="ops-logistics-connection"
+            label={t('opsLogistics.connections.label')}
+            className="max-w-md"
+            value={selectedConnectionId}
+            placeholder={t('opsLogistics.connections.placeholder')}
+            options={connections.map((connection) => ({
+              value: connection.id,
+              label: connectionLabel(connection),
+            }))}
+            onValueChange={handleConnectionChange}
+          />
+        )}
+      </section>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>{t('opsLogistics.quoteRequest.title')}</CardTitle>
+          <CardDescription>{t('opsLogistics.quoteRequest.description')}</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <form
+            className="flex flex-col gap-4"
+            onSubmit={(event) => void handleQuoteSubmit(event)}
+            noValidate
+          >
+            <div className="flex flex-col gap-1.5 max-w-xs">
+              <Label htmlFor="ops-logistics-weight">
+                {t('opsLogistics.quoteRequest.weightLabel')}
+              </Label>
+              <Input
+                id="ops-logistics-weight"
+                type="number"
+                min={1}
+                step={1}
+                inputMode="numeric"
+                placeholder={t('opsLogistics.quoteRequest.weightPlaceholder')}
+                value={weightGrams}
+                onChange={(event) => setWeightGrams(event.target.value)}
+                aria-invalid={quoteErrors.weightGrams === undefined ? undefined : true}
+                aria-describedby={
+                  quoteErrors.weightGrams === undefined ? undefined : 'ops-logistics-weight-error'
+                }
+              />
+              {quoteErrors.weightGrams === undefined ? null : (
+                <p
+                  id="ops-logistics-weight-error"
+                  role="alert"
+                  className="text-xs text-destructive"
+                >
+                  {quoteErrors.weightGrams}
                 </p>
               )}
-              <div className="flex justify-end">
-                <Button type="submit" disabled={creatingQuote}>
-                  {creatingQuote
-                    ? t('opsLogistics.quoteRequest.submitting')
-                    : t('opsLogistics.quoteRequest.submit')}
-                </Button>
-              </div>
-            </CardContent>
+            </div>
+
+            <div className="grid gap-4 md:grid-cols-2">
+              {(
+                [
+                  [
+                    'originJson',
+                    'ops-logistics-origin-json',
+                    'opsLogistics.quoteRequest.originLabel',
+                    originJson,
+                    setOriginJson,
+                  ],
+                  [
+                    'destinationJson',
+                    'ops-logistics-destination-json',
+                    'opsLogistics.quoteRequest.destinationLabel',
+                    destinationJson,
+                    setDestinationJson,
+                  ],
+                  [
+                    'dimensionsJson',
+                    'ops-logistics-dimensions-json',
+                    'opsLogistics.quoteRequest.dimensionsLabel',
+                    dimensionsJson,
+                    setDimensionsJson,
+                  ],
+                  [
+                    'requirementsJson',
+                    'ops-logistics-requirements-json',
+                    'opsLogistics.quoteRequest.requirementsLabel',
+                    requirementsJson,
+                    setRequirementsJson,
+                  ],
+                ] as const
+              ).map(([field, id, labelKey, value, setValue]) => (
+                <div key={field} className="flex flex-col gap-1.5">
+                  <Label htmlFor={id}>{t(labelKey)}</Label>
+                  <Textarea
+                    id={id}
+                    rows={2}
+                    value={value}
+                    onChange={(event) => setValue(event.target.value)}
+                    aria-invalid={quoteErrors[field] === undefined ? undefined : true}
+                    aria-describedby={quoteErrors[field] === undefined ? undefined : `${id}-error`}
+                  />
+                  {quoteErrors[field] === undefined ? null : (
+                    <p id={`${id}-error`} role="alert" className="text-xs text-destructive">
+                      {quoteErrors[field]}
+                    </p>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            <div>
+              <Button type="submit" disabled={quoteSubmitting}>
+                {quoteSubmitting
+                  ? t('opsLogistics.quoteRequest.submitting')
+                  : t('opsLogistics.quoteRequest.submit')}
+              </Button>
+            </div>
           </form>
-        </Card>
-      </section>
+        </CardContent>
+      </Card>
 
-      <section aria-labelledby="ops-logistics-request-heading" className="flex flex-col gap-3">
-        <h2 id="ops-logistics-request-heading" className="text-lg font-semibold">
-          {t('opsLogistics.request.title')}
-        </h2>
-        {request === undefined ? (
-          <p className="text-sm text-muted-foreground">{t('opsLogistics.request.none')}</p>
-        ) : (
-          <Card size="sm">
-            <CardContent>
-              <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                <div className="min-w-0">
-                  <dt className="text-xs text-muted-foreground">{t('opsLogistics.request.id')}</dt>
-                  <dd className="break-words font-mono text-xs">{request.id}</dd>
-                </div>
-                <div className="min-w-0">
-                  <dt className="text-xs text-muted-foreground">
-                    {t('opsLogistics.request.orderId')}
-                  </dt>
-                  <dd className="break-words font-mono text-xs">{request.orderId}</dd>
-                </div>
-                <div className="min-w-0">
-                  <dt className="text-xs text-muted-foreground">
-                    {t('opsLogistics.request.status')}
-                  </dt>
-                  <dd className="text-sm">
-                    {request.status || t('opsLogistics.quotes.notProvided')}
-                  </dd>
-                </div>
-                <div className="min-w-0">
-                  <dt className="text-xs text-muted-foreground">
-                    {t('opsLogistics.request.weight')}
-                  </dt>
-                  <dd className="text-sm">{request.weightGrams}</dd>
-                </div>
-                <div className="min-w-0">
-                  <dt className="text-xs text-muted-foreground">
-                    {t('opsLogistics.request.requestedAt')}
-                  </dt>
-                  <dd className="break-words text-sm">
-                    {request.requestedAt || t('opsLogistics.quotes.notProvided')}
-                  </dd>
-                </div>
-              </dl>
-            </CardContent>
-          </Card>
-        )}
-      </section>
-
-      <section aria-labelledby="ops-logistics-quotes-heading" className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 id="ops-logistics-quotes-heading" className="text-lg font-semibold">
-            {t('opsLogistics.quotes.title')}
-          </h2>
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={request === undefined || refreshing}
-            onClick={() => void handleRefreshQuotes()}
-          >
-            {refreshing ? t('opsLogistics.quotes.refreshing') : t('opsLogistics.quotes.refresh')}
-          </Button>
-        </div>
-
-        {quoteResult === undefined ? (
-          <EmptyState
-            title={t('opsLogistics.quotes.notRequestedTitle')}
-            description={t('opsLogistics.quotes.notRequestedDescription')}
-          />
-        ) : quotes.length === 0 ? (
-          <EmptyState
-            title={t('opsLogistics.quotes.emptyTitle')}
-            description={t('opsLogistics.quotes.emptyDescription')}
-          />
-        ) : (
-          <Table aria-label={t('opsLogistics.quotes.title')}>
-            <TableHeader>
-              <TableRow>
-                <TableHead>{t('opsLogistics.quotes.provider')}</TableHead>
-                <TableHead>{t('opsLogistics.quotes.carrier')}</TableHead>
-                <TableHead>{t('opsLogistics.quotes.service')}</TableHead>
-                <TableHead>{t('opsLogistics.quotes.total')}</TableHead>
-                <TableHead>{t('opsLogistics.quotes.eta')}</TableHead>
-                <TableHead>{t('opsLogistics.quotes.breakdown')}</TableHead>
-                <TableHead>{t('opsLogistics.quotes.validUntil')}</TableHead>
-                <TableHead>{t('opsLogistics.quotes.status')}</TableHead>
-                <TableHead>{t('opsLogistics.quotes.action')}</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {quotes.map((quote) => {
-                const expired = isQuoteExpired(quote, nowMs);
-                const failed = quote.status === 'failed';
-                const selectDisabled = expired || failed || selectingQuoteId !== undefined;
-                return (
-                  <TableRow
-                    key={quote.id}
-                    data-quote-id={quote.id}
-                    data-expired={expired ? 'true' : undefined}
-                  >
-                    <TableCell className="font-medium">{quote.provider}</TableCell>
-                    <TableCell>{quote.carrierName}</TableCell>
-                    <TableCell className="font-mono text-xs">{quote.serviceCode}</TableCell>
-                    <TableCell className="tabular-nums">
-                      {failed ? (
-                        <span className="text-xs text-destructive">
-                          {quote.warning?.trim() || t('opsLogistics.quotes.failedReason')}
-                        </span>
-                      ) : (
-                        formatMinorMoney(quote.totalMinor, quote.currency)
-                      )}
-                    </TableCell>
-                    <TableCell>{formatEta(quote, t)}</TableCell>
-                    <TableCell>
-                      <pre className="max-w-xs overflow-x-auto whitespace-pre-wrap break-words font-mono text-xs">
-                        {formatBreakdown(quote.breakdownJson)}
-                      </pre>
-                    </TableCell>
-                    <TableCell className="text-xs">
-                      {quote.validUntil || t('opsLogistics.quotes.notProvided')}
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex flex-wrap items-center gap-1">
-                        <Badge variant={expired || failed ? 'destructive' : 'outline'}>
-                          {quote.status || t('opsLogistics.quotes.notProvided')}
-                        </Badge>
-                        {expired ? (
-                          <Badge variant="destructive">{t('opsLogistics.quotes.expired')}</Badge>
-                        ) : null}
-                        {failed && !expired ? (
-                          <Badge variant="destructive">{t('opsLogistics.quotes.failed')}</Badge>
-                        ) : null}
-                      </div>
-                    </TableCell>
-                    <TableCell>
-                      <Button
-                        size="sm"
-                        disabled={selectDisabled}
-                        aria-label={t('opsLogistics.quotes.selectNamed', {
-                          carrier:
-                            quote.carrierName?.trim() || t('opsLogistics.quotes.notProvided'),
-                          service:
-                            quote.serviceCode?.trim() || t('opsLogistics.quotes.notProvided'),
-                        })}
-                        onClick={() => void handleSelectQuote(quote)}
-                      >
-                        {selectingQuoteId === quote.id
-                          ? t('opsLogistics.quotes.selecting')
-                          : t('opsLogistics.quotes.select')}
-                      </Button>
-                      {expired ? (
-                        <p className="mt-1 max-w-48 text-xs text-destructive">
-                          {t('opsLogistics.quotes.expiredHint')}
-                        </p>
-                      ) : null}
-                    </TableCell>
-                  </TableRow>
-                );
-              })}
-            </TableBody>
-          </Table>
-        )}
-      </section>
-
-      <section aria-labelledby="ops-logistics-shipment-heading" className="flex flex-col gap-3">
-        <div className="flex flex-col gap-1">
-          <h2 id="ops-logistics-shipment-heading" className="text-lg font-semibold">
-            {t('opsLogistics.shipment.title')}
-          </h2>
-          <p className="text-sm text-muted-foreground">{t('opsLogistics.shipment.description')}</p>
-        </div>
-        <Card size="sm">
-          <CardContent>
-            <form
-              className="flex flex-col gap-4"
-              onSubmit={(event) => void handleSaveShipment(event)}
-            >
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div className="flex flex-col gap-1.5">
-                  <Label htmlFor="ops-shipment-carrier">{t('opsLogistics.shipment.carrier')}</Label>
-                  <Input
-                    id="ops-shipment-carrier"
-                    value={carrier}
-                    autoComplete="off"
-                    onChange={(event) => setCarrier(event.target.value)}
-                  />
-                </div>
-                <div className="flex flex-col gap-1.5">
-                  <Label htmlFor="ops-shipment-tracking">
-                    {t('opsLogistics.shipment.trackingNumber')}
-                  </Label>
-                  <Input
-                    id="ops-shipment-tracking"
-                    value={trackingNumber}
-                    autoComplete="off"
-                    onChange={(event) => setTrackingNumber(event.target.value)}
-                  />
-                </div>
-              </div>
-              <div className="flex flex-wrap justify-end gap-2">
-                <Button type="submit" disabled={savingShipment}>
-                  {savingShipment
-                    ? t('opsLogistics.shipment.saving')
-                    : t('opsLogistics.shipment.save')}
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={shipment === undefined || pushingShipment}
-                  onClick={() => void handlePushShipment()}
+      <Card>
+        <CardHeader>
+          <CardTitle>{t('opsLogistics.quotes.title')}</CardTitle>
+          <CardDescription>{t('opsLogistics.quotes.description')}</CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-4">
+          {quoteSubmitting ? (
+            <LoadingState label={t('opsLogistics.quoteRequest.submitting')} rows={2} />
+          ) : quoteError !== null ? (
+            <Alert variant="destructive">
+              <CircleAlert />
+              <AlertTitle>
+                {quoteError.code ?? t('opsLogistics.quoteRequest.errorFallback')}
+              </AlertTitle>
+              <AlertDescription>
+                <p>{quoteError.message}</p>
+              </AlertDescription>
+            </Alert>
+          ) : quoteResult === null ? (
+            <p className="text-sm text-muted-foreground">{t('opsLogistics.quotes.notRequested')}</p>
+          ) : (
+            <>
+              {quoteRequest ? (
+                <dl
+                  aria-label={t('opsLogistics.quotes.requestTitle')}
+                  className="grid gap-3 sm:grid-cols-2"
                 >
-                  {pushingShipment
-                    ? t('opsLogistics.shipment.pushing')
-                    : t('opsLogistics.shipment.push')}
-                </Button>
-              </div>
-            </form>
-          </CardContent>
-        </Card>
-
-        {shipment === undefined ? (
-          <p className="text-sm text-muted-foreground">{t('opsLogistics.shipment.none')}</p>
-        ) : (
-          <Card size="sm">
-            <CardContent>
-              <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                <div className="min-w-0">
-                  <dt className="text-xs text-muted-foreground">{t('opsLogistics.shipment.id')}</dt>
-                  <dd className="break-words font-mono text-xs">{shipment.id}</dd>
-                </div>
-                <div className="min-w-0">
-                  <dt className="text-xs text-muted-foreground">
-                    {t('opsLogistics.shipment.orderId')}
-                  </dt>
-                  <dd className="break-words font-mono text-xs">{shipment.orderId}</dd>
-                </div>
-                <div className="min-w-0">
-                  <dt className="text-xs text-muted-foreground">
-                    {t('opsLogistics.shipment.quoteId')}
-                  </dt>
-                  <dd className="break-words font-mono text-xs">
-                    {shipment.quoteId || t('opsLogistics.quotes.notProvided')}
-                  </dd>
-                </div>
-                <div className="min-w-0">
-                  <dt className="text-xs text-muted-foreground">
-                    {t('opsLogistics.shipment.carrier')}
-                  </dt>
-                  <dd className="text-sm">
-                    {shipment.carrier || t('opsLogistics.quotes.notProvided')}
-                  </dd>
-                </div>
-                <div className="min-w-0">
-                  <dt className="text-xs text-muted-foreground">
-                    {t('opsLogistics.shipment.trackingNumber')}
-                  </dt>
-                  <dd className="break-words font-mono text-xs">
-                    {shipment.trackingNumber || t('opsLogistics.quotes.notProvided')}
-                  </dd>
-                </div>
-                <div className="min-w-0">
-                  <dt className="text-xs text-muted-foreground">
-                    {t('opsLogistics.shipment.status')}
-                  </dt>
-                  <dd className="text-sm">
-                    {shipment.status || t('opsLogistics.quotes.notProvided')}
-                  </dd>
-                </div>
-                <div className="min-w-0">
-                  <dt className="text-xs text-muted-foreground">
-                    {t('opsLogistics.shipment.shippedAt')}
-                  </dt>
-                  <dd className="text-sm">
-                    {shipment.shippedAt || t('opsLogistics.quotes.notProvided')}
-                  </dd>
-                </div>
-                <div className="min-w-0">
-                  <dt className="text-xs text-muted-foreground">
-                    {t('opsLogistics.shipment.externalSyncStatus')}
-                  </dt>
-                  <dd className="text-sm">
-                    {shipment.externalSyncStatus || t('opsLogistics.quotes.notProvided')}
-                  </dd>
-                </div>
-                {shipment.lastError !== undefined && shipment.lastError !== '' ? (
-                  <div className="min-w-0 sm:col-span-2 lg:col-span-3">
+                  <div className="rounded-lg border border-border p-3">
                     <dt className="text-xs text-muted-foreground">
-                      {t('opsLogistics.shipment.lastError')}
+                      {t('opsLogistics.quotes.requestedAt')}
                     </dt>
-                    <dd className="break-words text-sm text-destructive">{shipment.lastError}</dd>
+                    <dd className="text-sm font-medium">
+                      {(quoteRequest.requestedAt ?? '').trim() !== ''
+                        ? quoteRequest.requestedAt
+                        : t('opsLogistics.quotes.notAvailable')}
+                    </dd>
                   </div>
-                ) : null}
-              </dl>
-            </CardContent>
-          </Card>
-        )}
-      </section>
+                  <div className="rounded-lg border border-border p-3">
+                    <dt className="text-xs text-muted-foreground">
+                      {t('opsLogistics.quotes.weightRequested')}
+                    </dt>
+                    <dd className="text-sm font-medium tabular-nums">{quoteRequest.weightGrams}</dd>
+                  </div>
+                </dl>
+              ) : null}
+
+              {quotes.length === 0 ? (
+                <EmptyState
+                  title={t('opsLogistics.quotes.emptyTitle')}
+                  description={t('opsLogistics.quotes.emptyDescription')}
+                />
+              ) : (
+                <ul aria-label={t('opsLogistics.quotes.title')} className="flex flex-col gap-3">
+                  {quotes.map((quote) => {
+                    const failed = isFailedQuote(quote);
+                    const expired = !failed && isQuoteExpired(quote);
+                    const statusIsExpired = (quote.status ?? '').trim().toLowerCase() === 'expired';
+                    const isSelected = quote.id === selectedQuoteId;
+                    const totalText = formatQuoteTotal(quote, failed);
+                    const warningText = redactedText(quote.warning);
+                    const etaText = formatEta(quote);
+                    const validUntilText = (quote.validUntil ?? '').trim();
+                    const statusText = quoteStatusLabel(quote, t);
+                    const breakdownText = formatBreakdownJson(quote.breakdownJson);
+                    return (
+                      <li
+                        key={quote.id}
+                        data-testid={`quote-row-${quote.id}`}
+                        className="flex flex-col gap-3 rounded-lg border border-border p-4"
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                          <div className="flex flex-col gap-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-base font-semibold">
+                                {quote.carrierName?.trim() !== ''
+                                  ? quote.carrierName
+                                  : t('opsLogistics.quotes.notProvided')}
+                              </span>
+                              <Badge variant={failed ? 'destructive' : 'outline'}>
+                                {statusText}
+                              </Badge>
+                              {expired && !statusIsExpired ? (
+                                <Badge variant="destructive">
+                                  {t('opsLogistics.quotes.expired')}
+                                </Badge>
+                              ) : null}
+                            </div>
+                            <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                              <span>
+                                {t('opsLogistics.quotes.provider')}：{quote.provider?.trim() || '—'}
+                              </span>
+                              <span>
+                                {t('opsLogistics.quotes.service')}：
+                                {quote.serviceCode?.trim() || '—'}
+                              </span>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-3">
+                            <span className="text-base font-semibold tabular-nums">
+                              {totalText ?? t('opsLogistics.quotes.notAvailable')}
+                            </span>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant={isSelected ? 'default' : 'outline'}
+                              disabled={failed || expired}
+                              aria-pressed={isSelected}
+                              onClick={() => handleSelectQuote(quote)}
+                            >
+                              {isSelected
+                                ? t('opsLogistics.quotes.selected')
+                                : t('opsLogistics.quotes.select')}
+                            </Button>
+                          </div>
+                        </div>
+
+                        <dl className="grid gap-2 text-sm sm:grid-cols-3">
+                          <div>
+                            <dt className="text-xs text-muted-foreground">
+                              {t('opsLogistics.quotes.eta')}
+                            </dt>
+                            <dd>
+                              {etaText === '—'
+                                ? t('opsLogistics.quotes.notAvailable')
+                                : `${etaText} ${t('opsLogistics.quotes.days')}`}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt className="text-xs text-muted-foreground">
+                              {t('opsLogistics.quotes.validUntil')}
+                            </dt>
+                            <dd>
+                              {validUntilText === ''
+                                ? t('opsLogistics.quotes.notAvailable')
+                                : validUntilText}
+                            </dd>
+                          </div>
+                        </dl>
+
+                        {expired ? (
+                          <p className="text-xs text-destructive">
+                            {t('opsLogistics.quotes.expiredHint')}
+                          </p>
+                        ) : null}
+
+                        {warningText !== '' || failed ? (
+                          <div className="flex flex-col gap-1 text-sm">
+                            <span className="text-xs text-muted-foreground">
+                              {t('opsLogistics.quotes.warning')}
+                            </span>
+                            <p className="text-destructive">
+                              {warningText !== ''
+                                ? warningText
+                                : t('opsLogistics.quotes.failedReason')}
+                            </p>
+                          </div>
+                        ) : null}
+
+                        <div className="flex flex-col gap-1">
+                          <span className="text-xs text-muted-foreground">
+                            {t('opsLogistics.quotes.breakdown')}
+                          </span>
+                          <pre className="max-h-40 overflow-auto rounded-md bg-muted p-2 text-xs whitespace-pre-wrap break-all">
+                            {breakdownText}
+                          </pre>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>{t('opsLogistics.fulfillment.title')}</CardTitle>
+          <CardDescription>{t('opsLogistics.fulfillment.description')}</CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-4">
+          <p className="text-sm text-muted-foreground">
+            {t('opsLogistics.fulfillment.platformNote')}
+          </p>
+
+          {selectedQuote !== null ? (
+            <p className="text-sm font-medium">
+              {t('opsLogistics.fulfillment.selectedQuote', {
+                carrier: selectedQuote.carrierName?.trim() || '—',
+                service: selectedQuote.serviceCode?.trim() || '—',
+                price: selectedQuotePrice,
+              })}
+            </p>
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              {t('opsLogistics.fulfillment.noQuoteSelected')}
+            </p>
+          )}
+
+          {!canPush ? (
+            <Alert>
+              <CircleAlert />
+              <AlertTitle>
+                {hasFulfillmentContext
+                  ? t('opsLogistics.fulfillment.capabilityTitle')
+                  : t('opsLogistics.fulfillment.missingContextTitle')}
+              </AlertTitle>
+              <AlertDescription>
+                {hasFulfillmentContext
+                  ? t('opsLogistics.fulfillment.capabilityDescription')
+                  : missingContextMessage}
+              </AlertDescription>
+            </Alert>
+          ) : null}
+
+          <form
+            className="flex flex-col gap-4"
+            onSubmit={(event) => void handlePushFulfillment(event)}
+            noValidate
+          >
+            <div className="grid gap-4 md:grid-cols-2">
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="ops-logistics-carrier">
+                  {t('opsLogistics.fulfillment.carrier')}
+                </Label>
+                <Input
+                  id="ops-logistics-carrier"
+                  placeholder={t('opsLogistics.fulfillment.carrierPlaceholder')}
+                  value={carrier}
+                  disabled={!canPush || pushSubmitting}
+                  onChange={(event) => setCarrier(event.target.value)}
+                  aria-invalid={fulfillmentErrors.carrier === undefined ? undefined : true}
+                  aria-describedby={
+                    fulfillmentErrors.carrier === undefined
+                      ? undefined
+                      : 'ops-logistics-carrier-error'
+                  }
+                />
+                {fulfillmentErrors.carrier === undefined ? null : (
+                  <p
+                    id="ops-logistics-carrier-error"
+                    role="alert"
+                    className="text-xs text-destructive"
+                  >
+                    {fulfillmentErrors.carrier}
+                  </p>
+                )}
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="ops-logistics-tracking">
+                  {t('opsLogistics.fulfillment.trackingNumber')}
+                </Label>
+                <Input
+                  id="ops-logistics-tracking"
+                  placeholder={t('opsLogistics.fulfillment.trackingPlaceholder')}
+                  value={trackingNumber}
+                  disabled={!canPush || pushSubmitting}
+                  onChange={(event) => setTrackingNumber(event.target.value)}
+                  aria-invalid={fulfillmentErrors.trackingNumber === undefined ? undefined : true}
+                  aria-describedby={
+                    fulfillmentErrors.trackingNumber === undefined
+                      ? undefined
+                      : 'ops-logistics-tracking-error'
+                  }
+                />
+                {fulfillmentErrors.trackingNumber === undefined ? null : (
+                  <p
+                    id="ops-logistics-tracking-error"
+                    role="alert"
+                    className="text-xs text-destructive"
+                  >
+                    {fulfillmentErrors.trackingNumber}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <div>
+              <Button type="submit" disabled={!canPush || pushSubmitting || selectedExpired}>
+                {pushSubmitting
+                  ? t('opsLogistics.fulfillment.pushing')
+                  : t('opsLogistics.fulfillment.push')}
+              </Button>
+            </div>
+          </form>
+
+          {pushError !== null ? (
+            <Alert variant="destructive">
+              <CircleAlert />
+              <AlertTitle>{pushError.code ?? t('opsLogistics.fulfillment.errorTitle')}</AlertTitle>
+              <AlertDescription>
+                <p>{pushError.message}</p>
+                <p className="mt-2">{t('opsLogistics.fulfillment.retryHint')}</p>
+              </AlertDescription>
+            </Alert>
+          ) : null}
+
+          {pushResult !== null ? (
+            <Alert>
+              <AlertDescription>
+                <p className="font-medium text-foreground">
+                  {t('opsLogistics.fulfillment.successTitle')}
+                </p>
+                <p>{t('opsLogistics.fulfillment.successDescription')}</p>
+                <dl className="mt-3 grid gap-2 sm:grid-cols-2">
+                  <div>
+                    <dt className="text-xs text-muted-foreground">
+                      {t('opsLogistics.fulfillment.synced')}
+                    </dt>
+                    <dd>{String(pushResult.synced)}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-muted-foreground">
+                      {t('opsLogistics.fulfillment.externalOrderId')}
+                    </dt>
+                    <dd>{pushResult.externalOrderId}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-muted-foreground">
+                      {t('opsLogistics.fulfillment.carrierResult')}
+                    </dt>
+                    <dd>{pushResult.carrier}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-muted-foreground">
+                      {t('opsLogistics.fulfillment.trackingResult')}
+                    </dt>
+                    <dd>{pushResult.trackingNumber}</dd>
+                  </div>
+                </dl>
+              </AlertDescription>
+            </Alert>
+          ) : null}
+        </CardContent>
+      </Card>
     </PageShell>
   );
 }

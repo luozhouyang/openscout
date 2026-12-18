@@ -1,26 +1,33 @@
 /** Ops ads workspace copy. */
 export const zh: Record<string, string> = {
   title: '广告',
-  description: '只读查看官方 API 返回的每日广告指标与汇总。',
+  description: '只读查看平台官方 API 返回的实时广告指标与汇总。',
   loading: '加载中…',
   empty: '暂无数据',
   error: '加载失败',
   retry: '重试',
   readOnlyNote: '广告数据为只读展示，不提供预算或出价写入。',
+  liveWindowNote: '本页只展示当前查询窗口的实时指标，不保存本地历史，也不生成定时报表。',
 
   'connections.title': '店铺连接',
   'connections.label': '选择连接',
   'connections.loading': '正在加载店铺连接…',
   'connections.emptyTitle': '暂无店铺连接',
   'connections.emptyDescription': '请先在店铺页面连接支持的平台后再查看广告指标。',
+  'connections.goToStores': '前往店铺页面',
   'connections.errorTitle': '加载店铺连接失败',
   'connections.errorFallback': '无法加载店铺连接。',
 
+  'filters.title': '查询窗口',
+  'filters.description': '选择日期范围（YYYY-MM-DD）以查询该窗口内的实时指标。',
+  'filters.from': '开始日期',
+  'filters.to': '结束日期',
+
   'metrics.title': '每日广告指标',
-  'metrics.description': '仅展示平台官方 API 返回的指标，不提供预算或出价写入。',
+  'metrics.description': '仅展示当前查询窗口内平台官方 API 返回的只读指标。',
   'metrics.loading': '正在加载广告指标…',
   'metrics.emptyTitle': '暂无广告指标',
-  'metrics.emptyDescription': '当前连接暂无广告指标数据。',
+  'metrics.emptyDescription': '当前连接在此查询窗口内暂无广告指标数据。',
   'metrics.errorTitle': '加载广告指标失败',
   'metrics.errorFallback': '无法加载广告指标。',
   'metrics.refresh': '刷新',
@@ -31,7 +38,6 @@ export const zh: Record<string, string> = {
   'metrics.clicks': '点击',
   'metrics.spend': '花费',
   'metrics.revenue': '收入',
-  'metrics.currency': '币种',
 
   'summary.title': '汇总',
   'summary.label': '汇总',
@@ -40,7 +46,8 @@ export const zh: Record<string, string> = {
   'summary.ctr': '点击率',
   'summary.spend': '总花费',
   'summary.revenue': '总收入',
-  'summary.noData': '—',
+  'summary.roi': '投入产出比（ROI）',
+  'summary.noData': '-',
 
   'unsupported.title': '当前平台不支持广告数据',
   'unsupported.description':
@@ -49,12 +56,14 @@ export const zh: Record<string, string> = {
 
 export const en: Record<string, string> = {
   title: 'Ads',
-  description: 'Read-only daily ad metrics and totals returned by official platform APIs.',
+  description: 'Read-only live ad metrics and totals returned by official platform APIs.',
   loading: 'Loading…',
   empty: 'No data yet',
   error: 'Failed to load',
   retry: 'Retry',
   readOnlyNote: 'Ad metrics are read-only; budgets and bids cannot be changed here.',
+  liveWindowNote:
+    'This page shows live metrics for the current query window only; it keeps no local history and creates no scheduled reports.',
 
   'connections.title': 'Store connections',
   'connections.label': 'Connection',
@@ -62,15 +71,21 @@ export const en: Record<string, string> = {
   'connections.emptyTitle': 'No store connections',
   'connections.emptyDescription':
     'Connect a supported platform on the Stores page before viewing ad metrics.',
+  'connections.goToStores': 'Go to Stores',
   'connections.errorTitle': 'Failed to load store connections',
   'connections.errorFallback': 'Could not load store connections.',
 
+  'filters.title': 'Query window',
+  'filters.description': 'Select a date range (YYYY-MM-DD) to query live metrics for that window.',
+  'filters.from': 'From date',
+  'filters.to': 'To date',
+
   'metrics.title': 'Daily ad metrics',
   'metrics.description':
-    'Shows only metrics returned by official platform APIs; budgets and bids are read-only.',
+    'Shows read-only metrics returned by official platform APIs for the current query window.',
   'metrics.loading': 'Loading ad metrics…',
   'metrics.emptyTitle': 'No ad metrics',
-  'metrics.emptyDescription': 'This connection has no ad metric rows yet.',
+  'metrics.emptyDescription': 'This connection has no ad metric rows in the current query window.',
   'metrics.errorTitle': 'Failed to load ad metrics',
   'metrics.errorFallback': 'Could not load ad metrics.',
   'metrics.refresh': 'Refresh',
@@ -81,7 +96,6 @@ export const en: Record<string, string> = {
   'metrics.clicks': 'Clicks',
   'metrics.spend': 'Spend',
   'metrics.revenue': 'Revenue',
-  'metrics.currency': 'Currency',
 
   'summary.title': 'Summary',
   'summary.label': 'Total',
@@ -90,7 +104,8 @@ export const en: Record<string, string> = {
   'summary.ctr': 'CTR',
   'summary.spend': 'Spend',
   'summary.revenue': 'Revenue',
-  'summary.noData': '—',
+  'summary.roi': 'ROI',
+  'summary.noData': '-',
 
   'unsupported.title': 'Ads are not supported for this platform',
   'unsupported.description':

@@ -2,17 +2,23 @@ package services
 
 import (
 	"context"
-	"database/sql"
 	"strings"
 
-	"github.com/luozhouyang/openscout/apps/desktop/internal/apperr"
-	"github.com/luozhouyang/openscout/apps/desktop/internal/ops/ads"
+	"github.com/luozhouyang/openscout/apps/desktop/internal/ops/integration"
+	"github.com/luozhouyang/openscout/apps/desktop/internal/ops/store"
 )
 
-// OpsAdMetric mirrors a daily read-only advertising metric row.
-type OpsAdMetric struct {
-	ID           string `json:"id"`
+// OpsAdMetricsInput describes a live advertising metrics query window.
+type OpsAdMetricsInput struct {
 	ConnectionID string `json:"connectionId"`
+	From         string `json:"from"`
+	To           string `json:"to"`
+	Level        string `json:"level,omitempty"`
+	Limit        int    `json:"limit,omitempty"`
+}
+
+// OpsAdMetric is one platform-reported advertising metric row.
+type OpsAdMetric struct {
 	CampaignID   string `json:"campaignId"`
 	CampaignName string `json:"campaignName"`
 	Date         string `json:"date"`
@@ -23,68 +29,73 @@ type OpsAdMetric struct {
 	Currency     string `json:"currency"`
 }
 
-// OpsAdsMetricsInput selects metrics for a connection.
-type OpsAdsMetricsInput struct {
-	ConnectionID string `json:"connectionId"`
-	Limit        int    `json:"limit,omitempty"`
+// OpsAdMetricsResult is the in-memory advertising metrics response.
+type OpsAdMetricsResult struct {
+	ConnectionID string        `json:"connectionId"`
+	Platform     string        `json:"platform"`
+	Metrics      []OpsAdMetric `json:"metrics"`
 }
 
-// OpsAdsMetricsResult is the read-only metrics list response.
-type OpsAdsMetricsResult struct {
-	Metrics []OpsAdMetric `json:"metrics"`
-}
-
-// OpsAdsService exposes read-only advertising metrics to Wails.
-type OpsAdsService struct {
-	repo *ads.Repository
-	db   *sql.DB
-}
-
-// OpsAdsServiceOptions configures OpsAdsService.
+// OpsAdsServiceOptions configures the live ads service.
 type OpsAdsServiceOptions struct {
-	DB *sql.DB
+	OpsChannelOptions
 }
 
-// NewOpsAdsService creates an ads service with default options.
-func NewOpsAdsService(db *sql.DB) *OpsAdsService {
-	return NewOpsAdsServiceWithOptions(OpsAdsServiceOptions{DB: db})
+// OpsAdsService reads advertising metrics live from platform APIs.
+type OpsAdsService struct {
+	rt *opsRuntime
 }
 
-// NewOpsAdsServiceWithOptions creates an ads service.
+// NewOpsAdsServiceWithOptions creates a live ads service.
 func NewOpsAdsServiceWithOptions(opts OpsAdsServiceOptions) *OpsAdsService {
-	return &OpsAdsService{repo: ads.New(opts.DB), db: opts.DB}
+	return &OpsAdsService{rt: newOpsRuntime(opts.OpsChannelOptions)}
 }
 
-// ListMetrics lists read-only daily ad metrics for a connection.
-func (s *OpsAdsService) ListMetrics(input OpsAdsMetricsInput) (OpsAdsMetricsResult, error) {
-	if s == nil || s.repo == nil {
-		return OpsAdsMetricsResult{}, apperr.New(apperr.CodeInternal, "ops ads service is not configured")
-	}
-	connectionID := strings.TrimSpace(input.ConnectionID)
-	if connectionID == "" {
-		return OpsAdsMetricsResult{}, invalidInput("connectionId is required")
-	}
-	if input.Limit < 0 {
-		return OpsAdsMetricsResult{}, invalidInput("limit must be >= 0")
-	}
-	metrics, err := s.repo.ListMetrics(context.Background(), connectionID, input.Limit)
-	if err != nil {
-		return OpsAdsMetricsResult{}, opsWrapError(err)
-	}
-	result := OpsAdsMetricsResult{Metrics: make([]OpsAdMetric, 0, len(metrics))}
-	for _, metric := range metrics {
-		result.Metrics = append(result.Metrics, OpsAdMetric{
-			ID:           metric.ID,
-			ConnectionID: metric.ConnectionID,
-			CampaignID:   metric.CampaignID,
-			CampaignName: metric.CampaignName,
-			Date:         metric.Date,
-			Impressions:  metric.Impressions,
-			Clicks:       metric.Clicks,
-			SpendMinor:   metric.SpendMinor,
-			RevenueMinor: metric.RevenueMinor,
-			Currency:     metric.Currency,
+// GetAdMetrics queries live advertising metrics for a connection. Platforms
+// without ads support return capability_unavailable unchanged.
+func (s *OpsAdsService) GetAdMetrics(input OpsAdMetricsInput) (OpsAdMetricsResult, error) {
+	ctx := context.Background()
+	return opsRTRead(ctx, s.runtime(), input.ConnectionID, "ads", func(callCtx context.Context, conn *store.Connection, adapter integration.ChannelAdapter, cred integration.ConnectionCredential) (OpsAdMetricsResult, error) {
+		if !opsRTConnectionCapability(conn, "adsRead") {
+			return OpsAdMetricsResult{}, integration.CapabilityUnavailableError("adsRead")
+		}
+		result, err := adapter.GetAdMetrics(callCtx, cred, integration.AdMetricsQuery{
+			From:  input.From,
+			To:    input.To,
+			Level: input.Level,
+			Limit: input.Limit,
 		})
+		if err != nil {
+			return OpsAdMetricsResult{}, err
+		}
+		metrics := make([]OpsAdMetric, 0, len(result.Metrics))
+		for _, metric := range result.Metrics {
+			metrics = append(metrics, OpsAdMetric{
+				CampaignID:   metric.CampaignID,
+				CampaignName: metric.CampaignName,
+				Date:         metric.Date,
+				Impressions:  metric.Impressions,
+				Clicks:       metric.Clicks,
+				SpendMinor:   metric.SpendMinor,
+				RevenueMinor: metric.RevenueMinor,
+				Currency:     metric.Currency,
+			})
+		}
+		platform := conn.Platform
+		if strings.TrimSpace(platform) == "" {
+			platform = adapter.Platform()
+		}
+		return OpsAdMetricsResult{
+			ConnectionID: conn.ID,
+			Platform:     platform,
+			Metrics:      metrics,
+		}, nil
+	})
+}
+
+func (s *OpsAdsService) runtime() *opsRuntime {
+	if s == nil {
+		return nil
 	}
-	return result, nil
+	return s.rt
 }

@@ -5,6 +5,9 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -13,13 +16,270 @@ import (
 
 	"github.com/luozhouyang/openscout/apps/desktop/internal/apperr"
 	"github.com/luozhouyang/openscout/apps/desktop/internal/database"
+	"github.com/luozhouyang/openscout/apps/desktop/internal/ops/connect"
 	"github.com/luozhouyang/openscout/apps/desktop/internal/ops/integration"
 	"github.com/luozhouyang/openscout/apps/desktop/internal/ops/store"
+	"golang.org/x/oauth2"
 )
 
-func openOpsServiceTestDB(t *testing.T) *sql.DB {
+type opsStoreTestClock struct {
+	mu  sync.Mutex
+	now time.Time
+}
+
+func (c *opsStoreTestClock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.now
+}
+
+func (c *opsStoreTestClock) Advance(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.now = c.now.Add(d)
+}
+
+type opsStoreTestSecretStore struct {
+	mu   sync.Mutex
+	data map[string]string
+}
+
+func newOpsStoreTestSecretStore() *opsStoreTestSecretStore {
+	return &opsStoreTestSecretStore{data: map[string]string{}}
+}
+
+func (s *opsStoreTestSecretStore) Get(_ context.Context, id string) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.data[id], nil
+}
+
+func (s *opsStoreTestSecretStore) Set(_ context.Context, id, value string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.data[id] = value
+	return nil
+}
+
+func (s *opsStoreTestSecretStore) Delete(_ context.Context, id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.data, id)
+	return nil
+}
+
+func (s *opsStoreTestSecretStore) count() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.data)
+}
+
+func (s *opsStoreTestSecretStore) has(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, ok := s.data[id]
+	return ok
+}
+
+type opsStoreTestOAuthAdapter struct {
+	platform     string
+	displayName  string
+	capabilities integration.Capabilities
+	methods      []integration.AuthMethodDescriptor
+	checkAPIKey  bool
+	shops        []integration.ShopIdentity
+	token        integration.OAuthToken
+	discoverFn   func(context.Context, integration.ConnectionCredential) ([]integration.ShopIdentity, error)
+}
+
+func newOpsStoreTestOAuthAdapter() *opsStoreTestOAuthAdapter {
+	return &opsStoreTestOAuthAdapter{
+		platform:    "etsy",
+		displayName: "Etsy",
+		capabilities: integration.Capabilities{
+			ProductsRead:     true,
+			ProductsWrite:    true,
+			OrdersRead:       true,
+			OrdersDetail:     true,
+			FulfillmentWrite: true,
+			AdsRead:          false,
+		},
+		methods: []integration.AuthMethodDescriptor{
+			{ID: "oauth2", Label: "Etsy OAuth", Kind: "oauth", Scopes: []string{"shops_r", "listings_r"}},
+		},
+		checkAPIKey: true,
+		shops: []integration.ShopIdentity{
+			{ShopExternalID: "shop-1", ShopName: "Shop One", Marketplace: "etsy", Currency: "USD"},
+		},
+		token: integration.OAuthToken{
+			AccessToken:  "svc-access-token-1",
+			RefreshToken: "svc-refresh-token-1",
+			ExpiresIn:    3600,
+			Scope:        "shops_r listings_r",
+		},
+	}
+}
+
+func (a *opsStoreTestOAuthAdapter) Platform() string    { return a.platform }
+func (a *opsStoreTestOAuthAdapter) DisplayName() string { return a.displayName }
+func (a *opsStoreTestOAuthAdapter) Capabilities() integration.Capabilities {
+	return a.capabilities
+}
+func (a *opsStoreTestOAuthAdapter) AuthMethods() []integration.AuthMethodDescriptor {
+	return a.methods
+}
+func (a *opsStoreTestOAuthAdapter) Readiness(cfg integration.AuthConfig) (bool, string) {
+	if a.checkAPIKey && strings.TrimSpace(cfg.APIKey) == "" {
+		return false, "ETSY_API_KEY is not configured"
+	}
+	return true, ""
+}
+func (a *opsStoreTestOAuthAdapter) ListListings(context.Context, integration.ConnectionCredential, integration.ListingQuery) (integration.ListingPage, error) {
+	return integration.ListingPage{}, nil
+}
+func (a *opsStoreTestOAuthAdapter) GetListing(context.Context, integration.ConnectionCredential, string) (integration.ListingDetail, error) {
+	return integration.ListingDetail{}, nil
+}
+func (a *opsStoreTestOAuthAdapter) UpdateListing(context.Context, integration.ConnectionCredential, string, integration.ListingUpdate) error {
+	return nil
+}
+func (a *opsStoreTestOAuthAdapter) ListOrders(context.Context, integration.ConnectionCredential, integration.OrderQuery) (integration.OrderPage, error) {
+	return integration.OrderPage{}, nil
+}
+func (a *opsStoreTestOAuthAdapter) GetOrder(context.Context, integration.ConnectionCredential, string) (integration.OrderDetail, error) {
+	return integration.Order{}, nil
+}
+func (a *opsStoreTestOAuthAdapter) PushFulfillment(context.Context, integration.ConnectionCredential, string, integration.FulfillmentInput) error {
+	return nil
+}
+func (a *opsStoreTestOAuthAdapter) GetAdMetrics(context.Context, integration.ConnectionCredential, integration.AdMetricsQuery) (integration.AdMetricsResult, error) {
+	return integration.AdMetricsResult{}, nil
+}
+func (a *opsStoreTestOAuthAdapter) BuildAuthorizeURL(clientID, redirectURI string, scopes []string, state, codeVerifier string) string {
+	if len(scopes) == 0 {
+		scopes = []string{"shops_r", "listings_r"}
+	}
+	cfg := &oauth2.Config{
+		ClientID:    clientID,
+		RedirectURL: redirectURI,
+		Scopes:      scopes,
+		Endpoint: oauth2.Endpoint{
+			AuthStyle: oauth2.AuthStyleInParams,
+			AuthURL:   "https://example.test/oauth/connect",
+			TokenURL:  "https://example.test/oauth/token",
+		},
+	}
+	return cfg.AuthCodeURL(state, oauth2.S256ChallengeOption(codeVerifier))
+}
+func (a *opsStoreTestOAuthAdapter) ExchangeOAuthCode(_ context.Context, _ string, _ string, code, verifier string) (integration.OAuthToken, error) {
+	if strings.TrimSpace(code) == "" || strings.TrimSpace(verifier) == "" {
+		return integration.OAuthToken{}, errors.New("missing code or verifier")
+	}
+	return a.token, nil
+}
+func (a *opsStoreTestOAuthAdapter) RefreshOAuthToken(context.Context, string, string) (integration.OAuthToken, error) {
+	return integration.OAuthToken{
+		AccessToken:  "svc-refreshed-access",
+		RefreshToken: "svc-refreshed-refresh",
+		ExpiresIn:    3600,
+		Scope:        "shops_r",
+	}, nil
+}
+func (a *opsStoreTestOAuthAdapter) DiscoverShops(ctx context.Context, cred integration.ConnectionCredential) ([]integration.ShopIdentity, error) {
+	if a.discoverFn != nil {
+		return a.discoverFn(ctx, cred)
+	}
+	out := make([]integration.ShopIdentity, len(a.shops))
+	copy(out, a.shops)
+	return out, nil
+}
+
+type opsStoreTestCredsAdapter struct {
+	platform    string
+	displayName string
+	fields      []integration.AuthField
+	verifyFn    func(context.Context, integration.ConnectionCredential) error
+}
+
+func newOpsStoreTestCredsAdapter() *opsStoreTestCredsAdapter {
+	return &opsStoreTestCredsAdapter{
+		platform:    "woo",
+		displayName: "Woo",
+		fields: []integration.AuthField{
+			{Key: "baseUrl", Label: "Store URL", Type: "url", Required: true},
+			{Key: "apiKey", Label: "API Key", Type: "password", Required: true, Secret: true},
+		},
+	}
+}
+
+func (a *opsStoreTestCredsAdapter) Platform() string    { return a.platform }
+func (a *opsStoreTestCredsAdapter) DisplayName() string { return a.displayName }
+func (a *opsStoreTestCredsAdapter) Capabilities() integration.Capabilities {
+	return integration.Capabilities{
+		ProductsRead: true,
+		OrdersRead:   true,
+		OrdersDetail: true,
+	}
+}
+func (a *opsStoreTestCredsAdapter) AuthMethods() []integration.AuthMethodDescriptor {
+	return []integration.AuthMethodDescriptor{
+		{ID: "api_key", Label: "Woo API Key", Kind: "credentials", Fields: a.fields},
+	}
+}
+func (a *opsStoreTestCredsAdapter) Readiness(integration.AuthConfig) (bool, string) {
+	return true, ""
+}
+func (a *opsStoreTestCredsAdapter) ListListings(context.Context, integration.ConnectionCredential, integration.ListingQuery) (integration.ListingPage, error) {
+	return integration.ListingPage{}, nil
+}
+func (a *opsStoreTestCredsAdapter) GetListing(context.Context, integration.ConnectionCredential, string) (integration.ListingDetail, error) {
+	return integration.ListingDetail{}, nil
+}
+func (a *opsStoreTestCredsAdapter) UpdateListing(context.Context, integration.ConnectionCredential, string, integration.ListingUpdate) error {
+	return nil
+}
+func (a *opsStoreTestCredsAdapter) ListOrders(context.Context, integration.ConnectionCredential, integration.OrderQuery) (integration.OrderPage, error) {
+	return integration.OrderPage{}, nil
+}
+func (a *opsStoreTestCredsAdapter) GetOrder(context.Context, integration.ConnectionCredential, string) (integration.OrderDetail, error) {
+	return integration.Order{}, nil
+}
+func (a *opsStoreTestCredsAdapter) PushFulfillment(context.Context, integration.ConnectionCredential, string, integration.FulfillmentInput) error {
+	return nil
+}
+func (a *opsStoreTestCredsAdapter) GetAdMetrics(context.Context, integration.ConnectionCredential, integration.AdMetricsQuery) (integration.AdMetricsResult, error) {
+	return integration.AdMetricsResult{}, nil
+}
+func (a *opsStoreTestCredsAdapter) VerifyCredentials(_ context.Context, _ string, values map[string]string) (integration.ConnectionCredential, integration.ShopIdentity, error) {
+	cred := integration.ConnectionCredential{BaseURL: values["baseUrl"], APIKey: values["apiKey"]}
+	identity := integration.ShopIdentity{
+		ShopExternalID: "woo-shop-1",
+		ShopName:       "Woo Shop",
+		Marketplace:    "US",
+		Currency:       "USD",
+	}
+	return cred, identity, nil
+}
+func (a *opsStoreTestCredsAdapter) VerifyConnection(ctx context.Context, cred integration.ConnectionCredential) error {
+	if a.verifyFn != nil {
+		return a.verifyFn(ctx, cred)
+	}
+	return nil
+}
+
+type opsStoreTestEnv struct {
+	t       *testing.T
+	clock   *opsStoreTestClock
+	secrets *opsStoreTestSecretStore
+	repo    *store.Repository
+	db      *sql.DB
+	manager *connect.Manager
+	service *OpsStoresService
+}
+
+func newOpsStoreTestEnv(t *testing.T, adapter integration.ChannelAdapter, platforms []string, apiKeys map[string]string) *opsStoreTestEnv {
 	t.Helper()
-	db, err := database.Open(filepath.Join(t.TempDir(), "ops.db"))
+	db, err := database.Open(filepath.Join(t.TempDir(), "ops-stores.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -27,15 +287,29 @@ func openOpsServiceTestDB(t *testing.T) *sql.DB {
 		_ = db.Close()
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = db.Close() })
-	return db
+	repo := store.New(db)
+	clock := &opsStoreTestClock{now: time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC)}
+	secrets := newOpsStoreTestSecretStore()
+	manager := connect.NewManager(connect.Config{
+		Registry:    integration.NewRegistry(adapter),
+		Secrets:     secrets,
+		Connections: repo,
+		APIKeys:     apiKeys,
+		Platforms:   platforms,
+		RedirectURI: "http://127.0.0.1:47832/oauth/callback",
+		ListenAddr:  "127.0.0.1:0",
+		FlowTTL:     10 * time.Minute,
+		Now:         clock.Now,
+	})
+	service := NewOpsStoresServiceWithOptions(OpsStoresServiceOptions{DB: db, Manager: manager})
+	t.Cleanup(func() {
+		_ = manager.Close()
+		_ = db.Close()
+	})
+	return &opsStoreTestEnv{t: t, clock: clock, secrets: secrets, repo: repo, db: db, manager: manager, service: service}
 }
 
-func fixedOpsNow() time.Time {
-	return time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC)
-}
-
-func wantOpsAppErrorCode(t *testing.T, err error, code string) *apperr.Error {
+func opsStoreTestWantCode(t *testing.T, err error, code string) *apperr.Error {
 	t.Helper()
 	if err == nil {
 		t.Fatalf("expected apperr code %s, got nil", code)
@@ -45,674 +319,674 @@ func wantOpsAppErrorCode(t *testing.T, err error, code string) *apperr.Error {
 		t.Fatalf("expected apperr, got %T: %v", err, err)
 	}
 	if ae.Code != code {
-		t.Fatalf("error code = %s, want %s (%v)", ae.Code, code, err)
+		t.Fatalf("error code = %s, want %s (%s)", ae.Code, code, ae.Message)
 	}
 	return ae
 }
 
-func opsJSONMap(t *testing.T, value any) map[string]any {
+func opsStoreTestJSON(t *testing.T, value any) (string, map[string]any) {
 	t.Helper()
 	raw, err := json.Marshal(value)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var out map[string]any
-	if err := json.Unmarshal(raw, &out); err != nil {
+	var m map[string]any
+	if err := json.Unmarshal(raw, &m); err != nil {
 		t.Fatal(err)
 	}
-	return out
+	return string(raw), m
 }
 
-func assertOpsNoSnakeCaseKeys(t *testing.T, value any) {
+func opsStoreTestAssertNoSecrets(t *testing.T, value any, secrets ...string) {
 	t.Helper()
 	raw, err := json.Marshal(value)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var generic any
-	if err := json.Unmarshal(raw, &generic); err != nil {
-		t.Fatal(err)
-	}
-	var walk func(any)
-	walk = func(node any) {
-		switch typed := node.(type) {
-		case map[string]any:
-			for key, child := range typed {
-				if strings.Contains(key, "_") {
-					t.Fatalf("unexpected snake_case JSON key %q in %s", key, string(raw))
-				}
-				walk(child)
-			}
-		case []any:
-			for _, child := range typed {
-				walk(child)
-			}
-		}
-	}
-	walk(generic)
-}
-
-func assertOpsKeysPresent(t *testing.T, m map[string]any, keys ...string) {
-	t.Helper()
-	for _, key := range keys {
-		if _, ok := m[key]; !ok {
-			t.Fatalf("missing JSON key %q in %v", key, m)
-		}
-	}
-}
-
-type fakeOpsTokenStore struct {
-	mu     sync.Mutex
-	data   map[string]string
-	getErr error
-	setErr error
-}
-
-func newFakeOpsTokenStore() *fakeOpsTokenStore {
-	return &fakeOpsTokenStore{data: map[string]string{}}
-}
-
-func (f *fakeOpsTokenStore) Get(_ context.Context, id string) (string, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.getErr != nil {
-		return "", f.getErr
-	}
-	return f.data[id], nil
-}
-
-func (f *fakeOpsTokenStore) Has(_ context.Context, id string) (bool, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	_, ok := f.data[id]
-	return ok, nil
-}
-
-func (f *fakeOpsTokenStore) Set(_ context.Context, id, value string) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.setErr != nil {
-		return f.setErr
-	}
-	f.data[id] = value
-	return nil
-}
-
-func (f *fakeOpsTokenStore) Delete(_ context.Context, id string) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	delete(f.data, id)
-	return nil
-}
-
-func (f *fakeOpsTokenStore) value(id string) string {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.data[id]
-}
-
-type fakeOpsAdapter struct {
-	mu                 sync.Mutex
-	platform           string
-	caps               integration.Capabilities
-	listingPages       map[string]integration.ListingPage
-	orderPages         map[string]integration.OrderPage
-	listingsErr        error
-	ordersErr          error
-	updateErr          error
-	pushErr            error
-	listingCalls       int
-	orderCalls         int
-	updateCalls        []integration.ListingUpdate
-	pushCalls          []integration.Shipment
-	lastCred           integration.ConnectionCredential
-	lastSince          time.Time
-	lastFulfillmentRef integration.ExternalOrderRef
-}
-
-func newFakeOpsEtsyAdapter() *fakeOpsAdapter {
-	return &fakeOpsAdapter{
-		platform: "etsy",
-		caps: integration.Capabilities{
-			ProductsRead:     true,
-			ProductsWrite:    true,
-			OrdersRead:       true,
-			FulfillmentWrite: true,
-		},
-	}
-}
-
-func (a *fakeOpsAdapter) Platform() string { return a.platform }
-
-func (a *fakeOpsAdapter) Capabilities() integration.Capabilities { return a.caps }
-
-func (a *fakeOpsAdapter) ListListings(_ context.Context, cred integration.ConnectionCredential, cursor string) (integration.ListingPage, error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.listingCalls++
-	a.lastCred = cred
-	if a.listingsErr != nil {
-		return integration.ListingPage{}, a.listingsErr
-	}
-	if page, ok := a.listingPages[cursor]; ok {
-		return page, nil
-	}
-	return integration.ListingPage{Listings: []integration.Listing{}}, nil
-}
-
-func (a *fakeOpsAdapter) UpdateListing(_ context.Context, cred integration.ConnectionCredential, update integration.ListingUpdate) error {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.lastCred = cred
-	a.updateCalls = append(a.updateCalls, update)
-	return a.updateErr
-}
-
-func (a *fakeOpsAdapter) ListOrders(_ context.Context, cred integration.ConnectionCredential, since time.Time, cursor string) (integration.OrderPage, error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.orderCalls++
-	a.lastCred = cred
-	a.lastSince = since
-	if a.ordersErr != nil {
-		return integration.OrderPage{}, a.ordersErr
-	}
-	if page, ok := a.orderPages[cursor]; ok {
-		return page, nil
-	}
-	return integration.OrderPage{Orders: []integration.Order{}}, nil
-}
-
-func (a *fakeOpsAdapter) PushFulfillment(_ context.Context, cred integration.ConnectionCredential, order integration.ExternalOrderRef, shipment integration.Shipment) error {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.lastCred = cred
-	a.lastFulfillmentRef = order
-	a.pushCalls = append(a.pushCalls, shipment)
-	return a.pushErr
-}
-
-func newOpsStoresTestService(db *sql.DB, adapter integration.ChannelAdapter, tokens *fakeOpsTokenStore) *OpsStoresService {
-	reg := integration.NewRegistry(adapter)
-	return NewOpsStoresServiceWithOptions(OpsStoresServiceOptions{
-		DB: db,
-		OpsChannelOptions: OpsChannelOptions{
-			TokenStore: tokens,
-			Registry:   reg,
-			EtsyAPIKey: "test-api-key",
-			Now:        fixedOpsNow,
-		},
-	})
-}
-
-func TestOpsStoresServiceConnectionJSONShapeAndTokenNotLeaked(t *testing.T) {
-	db := openOpsServiceTestDB(t)
-	tokens := newFakeOpsTokenStore()
-	adapter := newFakeOpsEtsyAdapter()
-	svc := newOpsStoresTestService(db, adapter, tokens)
-
-	saved, err := svc.SaveConnection(OpsSaveConnectionInput{
-		Platform:       "Etsy",
-		ShopExternalID: "12345",
-		ShopName:       "Test Shop",
-		Status:         "connected",
-		Scopes:         []string{"listings_r", "transactions_r"},
-		AccessToken:    "super-secret-token",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !saved.HasToken {
-		t.Fatal("expected hasToken true")
-	}
-	if tokens.value("ops:"+saved.ID) != "super-secret-token" {
-		t.Fatalf("token not stored under ops:<connectionID>: %#v", tokens.data)
-	}
-	if saved.Platform != "etsy" || saved.ShopExternalID != "12345" || saved.ShopName != "Test Shop" {
-		t.Fatalf("unexpected connection: %+v", saved)
-	}
-	if !saved.Capabilities.ProductsRead || !saved.Capabilities.FulfillmentWrite || saved.Capabilities.AdsRead {
-		t.Fatalf("unexpected capabilities: %+v", saved.Capabilities)
-	}
-	m := opsJSONMap(t, saved)
-	assertOpsKeysPresent(t, m, "id", "platform", "shopExternalId", "shopName", "status", "scopes", "capabilities", "hasToken", "lastSyncedAt", "lastError", "createdAt", "updatedAt")
-	assertOpsNoSnakeCaseKeys(t, saved)
-	raw, _ := json.Marshal(saved)
-	if strings.Contains(string(raw), "super-secret-token") || strings.Contains(string(raw), "tokenSecretRef") || strings.Contains(string(raw), "token_secret_ref") {
-		t.Fatalf("token material leaked: %s", raw)
-	}
-	if _, ok := m["token"]; ok {
-		t.Fatalf("connection JSON must not contain token key: %v", m)
-	}
-
-	listed, err := svc.ListConnections(OpsListInput{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(listed.Connections) != 1 || !listed.Connections[0].HasToken {
-		t.Fatalf("unexpected list: %+v", listed)
-	}
-	listMap := opsJSONMap(t, listed)
-	assertOpsKeysPresent(t, listMap, "connections")
-	assertOpsNoSnakeCaseKeys(t, listed)
-
-	// Updating without a token preserves the existing stored token.
-	updated, err := svc.SaveConnection(OpsSaveConnectionInput{
-		ID:             saved.ID,
-		Platform:       "etsy",
-		ShopExternalID: "12345",
-		ShopName:       "Renamed",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !updated.HasToken || tokens.value("ops:"+saved.ID) != "super-secret-token" {
-		t.Fatalf("token should be preserved on update: %+v", updated)
-	}
-
-	deleted, err := svc.DeleteConnection(OpsIDInput{ID: saved.ID})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !deleted {
-		t.Fatal("expected deleted true")
-	}
-	if tokens.value("ops:"+saved.ID) != "" {
-		t.Fatal("token secret should be deleted")
-	}
-	_, err = svc.DeleteConnection(OpsIDInput{ID: saved.ID})
-	wantOpsAppErrorCode(t, err, apperr.CodeNotFound)
-}
-
-func TestOpsStoresServiceSaveConnectionWithoutTokenStoreReturnsClearError(t *testing.T) {
-	db := openOpsServiceTestDB(t)
-	svc := NewOpsStoresServiceWithOptions(OpsStoresServiceOptions{DB: db})
-	_, err := svc.SaveConnection(OpsSaveConnectionInput{
-		Platform:       "etsy",
-		ShopExternalID: "shop-1",
-		AccessToken:    "secret",
-	})
-	ae := wantOpsAppErrorCode(t, err, apperr.CodeInternal)
-	if !strings.Contains(strings.ToLower(ae.Message), "credential storage") {
-		t.Fatalf("unexpected message: %s", ae.Message)
-	}
-}
-
-func TestOpsStoresServiceSyncConnectionSyncsProductsOrdersCursorsAndAudit(t *testing.T) {
-	db := openOpsServiceTestDB(t)
-	tokens := newFakeOpsTokenStore()
-	adapter := newFakeOpsEtsyAdapter()
-	adapter.listingPages = map[string]integration.ListingPage{
-		"": {
-			Listings: []integration.Listing{
-				{ExternalID: "lst-1", Title: "Mug One", Status: "active", PriceMinor: 1999, Currency: "USD", ShopID: "shop-7"},
-				{ExternalID: "lst-2", Title: "Mug Two", Status: "active", PriceMinor: 2499, Currency: "USD", ShopID: "shop-7"},
-			},
-		},
-	}
-	adapter.orderPages = map[string]integration.OrderPage{
-		"": {
-			Orders: []integration.Order{
-				{
-					ExternalID:    "rec-1",
-					Status:        "paid",
-					Currency:      "USD",
-					SubtotalMinor: 1999,
-					ShippingMinor: 500,
-					TaxMinor:      100,
-					TotalMinor:    2599,
-					BuyerName:     "Alice",
-					ShippingAddress: integration.ShippingAddress{
-						Name: "Alice", Line1: "1 Main St", City: "Austin", PostalCode: "78701", Country: "US",
-					},
-					PlacedAt: "2026-12-17T09:00:00Z",
-					Items: []integration.OrderItem{
-						{ExternalLineID: "line-1", Title: "Mug One", SKU: "MUG-1", Quantity: 1, UnitPriceMinor: 1999},
-					},
-				},
-			},
-		},
-	}
-	svc := newOpsStoresTestService(db, adapter, tokens)
-	conn, err := svc.SaveConnection(OpsSaveConnectionInput{
-		Platform:       "etsy",
-		ShopExternalID: "shop-7",
-		ShopName:       "Seven",
-		AccessToken:    "sync-token",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	result, err := svc.SyncConnection(OpsIDInput{ID: conn.ID})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if result.ConnectionID != conn.ID || result.ProductsSynced != 2 || result.OrdersSynced != 1 {
-		t.Fatalf("unexpected sync result: %+v", result)
-	}
-	if result.LastSyncedAt != fixedOpsNow().Format(time.RFC3339) {
-		t.Fatalf("unexpected syncedAt: %s", result.LastSyncedAt)
-	}
-	assertOpsNoSnakeCaseKeys(t, result)
-	if adapter.lastCred.AccessToken != "sync-token" || adapter.lastCred.ShopID != "shop-7" || adapter.lastCred.APIKey != "test-api-key" {
-		t.Fatalf("unexpected adapter credential: %+v", adapter.lastCred)
-	}
-
-	// Establish a local selection mapping before resync; sync must preserve it.
-	if _, err := db.Exec("UPDATE ops_products SET selection_product_id = 'sel-local' WHERE external_listing_id = 'lst-1'"); err != nil {
-		t.Fatal(err)
-	}
-	// Syncing again is idempotent and keeps one product/order row per external id.
-	if _, err := svc.SyncConnection(OpsIDInput{ID: conn.ID}); err != nil {
-		t.Fatal(err)
-	}
-	var preservedSelection sql.NullString
-	if err := db.QueryRow("SELECT selection_product_id FROM ops_products WHERE external_listing_id = 'lst-1'").Scan(&preservedSelection); err != nil {
-		t.Fatal(err)
-	}
-	if !preservedSelection.Valid || preservedSelection.String != "sel-local" {
-		t.Fatalf("selection mapping lost after resync: %+v", preservedSelection)
-	}
-	repo := store.New(db)
-	storedConn, err := repo.GetConnection(context.Background(), conn.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if storedConn.Status != "connected" || storedConn.LastError != nil || storedConn.LastSyncedAt == nil || *storedConn.LastSyncedAt != fixedOpsNow().Format(time.RFC3339) {
-		t.Fatalf("unexpected connection state: %+v", storedConn)
-	}
-	var productCount int
-	if err := db.QueryRow("SELECT COUNT(*) FROM ops_products WHERE connection_id = ?", conn.ID).Scan(&productCount); err != nil {
-		t.Fatal(err)
-	}
-	if productCount != 2 {
-		t.Fatalf("product count = %d, want 2", productCount)
-	}
-	var orderCount, itemCount int
-	if err := db.QueryRow("SELECT COUNT(*) FROM orders WHERE connection_id = ?", conn.ID).Scan(&orderCount); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.QueryRow("SELECT COUNT(*) FROM order_items").Scan(&itemCount); err != nil {
-		t.Fatal(err)
-	}
-	if orderCount != 1 || itemCount != 1 {
-		t.Fatalf("order count = %d, item count = %d", orderCount, itemCount)
-	}
-	productsCursor, err := repo.GetCursor(context.Background(), conn.ID, "products")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if productsCursor.LastSuccessAt == nil || *productsCursor.LastSuccessAt != fixedOpsNow().Format(time.RFC3339) || productsCursor.LastError != nil {
-		t.Fatalf("unexpected products cursor: %+v", productsCursor)
-	}
-	ordersCursor, err := repo.GetCursor(context.Background(), conn.ID, "orders")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if ordersCursor.Watermark == nil || *ordersCursor.Watermark != fixedOpsNow().Format(time.RFC3339) || ordersCursor.LastSuccessAt == nil {
-		t.Fatalf("unexpected orders cursor: %+v", ordersCursor)
-	}
-	if adapter.lastSince.IsZero() {
-		t.Fatal("second order sync should use cursor watermark as since")
-	}
-	audits, err := repo.ListAudit(context.Background(), conn.ID, 50)
-	if err != nil {
-		t.Fatal(err)
-	}
-	syncedAudits := 0
-	for _, event := range audits {
-		if event.Action == "connection.synced" {
-			syncedAudits++
-			if strings.Contains(event.PayloadJSON, "sync-token") {
-				t.Fatalf("audit leaked token: %s", event.PayloadJSON)
-			}
-		}
-	}
-	if syncedAudits != 2 {
-		t.Fatalf("expected 2 connection.synced audits, got %d", syncedAudits)
-	}
-}
-
-type mutableOpsClock struct {
-	mu  sync.Mutex
-	now time.Time
-}
-
-func (c *mutableOpsClock) Now() time.Time {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.now
-}
-
-func (c *mutableOpsClock) Advance(d time.Duration) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.now = c.now.Add(d)
-}
-
-func TestOpsStoresServiceSaveConnectionUpdatesUpdatedAtAndAuditTime(t *testing.T) {
-	db := openOpsServiceTestDB(t)
-	tokens := newFakeOpsTokenStore()
-	adapter := newFakeOpsEtsyAdapter()
-	clock := &mutableOpsClock{now: time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC)}
-	svc := NewOpsStoresServiceWithOptions(OpsStoresServiceOptions{
-		DB: db,
-		OpsChannelOptions: OpsChannelOptions{
-			TokenStore: tokens,
-			Registry:   integration.NewRegistry(adapter),
-			EtsyAPIKey: "test-api-key",
-			Now:        clock.Now,
-		},
-	})
-	created, err := svc.SaveConnection(OpsSaveConnectionInput{
-		Platform: "etsy", ShopExternalID: "shop-clock", ShopName: "Before", AccessToken: "token",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	createdAt := "2026-12-18T10:00:00Z"
-	if created.CreatedAt != createdAt || created.UpdatedAt != createdAt {
-		t.Fatalf("created timestamps = %+v", created)
-	}
-	clock.Advance(2 * time.Hour)
-	updated, err := svc.SaveConnection(OpsSaveConnectionInput{
-		ID: created.ID, Platform: "etsy", ShopExternalID: "shop-clock", ShopName: "After",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	updatedAt := "2026-12-18T12:00:00Z"
-	if updated.CreatedAt != createdAt {
-		t.Fatalf("createdAt changed on update: %q", updated.CreatedAt)
-	}
-	if updated.UpdatedAt != updatedAt {
-		t.Fatalf("updatedAt = %q, want %q", updated.UpdatedAt, updatedAt)
-	}
-	audits, err := store.New(db).ListAudit(context.Background(), created.ID, 10)
-	if err != nil {
-		t.Fatal(err)
-	}
-	savedAudits := 0
-	foundLatestTime := false
-	for _, event := range audits {
-		if event.Action != "connection.saved" {
+	text := string(raw)
+	for _, secret := range secrets {
+		if secret == "" {
 			continue
 		}
-		savedAudits++
-		if event.CreatedAt == updatedAt {
-			foundLatestTime = true
+		if strings.Contains(text, secret) {
+			t.Fatalf("response leaked secret %q: %s", secret, text)
 		}
 	}
-	if savedAudits != 2 || !foundLatestTime {
-		t.Fatalf("audit timestamps mismatch: count=%d foundLatest=%v audits=%+v", savedAudits, foundLatestTime, audits)
+	for _, forbiddenKey := range []string{"tokenSecretRef", "accessToken", "refreshToken", "apiToken"} {
+		if strings.Contains(text, "\""+forbiddenKey+"\"") {
+			t.Fatalf("response contains forbidden key %q: %s", forbiddenKey, text)
+		}
 	}
 }
 
-func TestOpsStoresServiceSaveConnectionAuditFailureNotSwallowed(t *testing.T) {
-	db := openOpsServiceTestDB(t)
-	tokens := newFakeOpsTokenStore()
-	adapter := newFakeOpsEtsyAdapter()
-	svc := newOpsStoresTestService(db, adapter, tokens)
-	if _, err := db.Exec(`CREATE TRIGGER fail_connection_audit BEFORE INSERT ON audit_events WHEN NEW.action = 'connection.saved' BEGIN SELECT RAISE(ABORT, 'audit boom'); END;`); err != nil {
+func opsStoreTestAuthorizeState(t *testing.T, authorizeURL string) string {
+	t.Helper()
+	parsed, err := url.Parse(authorizeURL)
+	if err != nil {
 		t.Fatal(err)
 	}
-	_, err := svc.SaveConnection(OpsSaveConnectionInput{
-		Platform: "etsy", ShopExternalID: "shop-audit-fail", AccessToken: "token",
+	state := parsed.Query().Get("state")
+	if state == "" {
+		t.Fatalf("missing state in %q", authorizeURL)
+	}
+	return state
+}
+
+func opsStoreTestCallback(manager *connect.Manager, state, code string) *httptest.ResponseRecorder {
+	query := url.Values{}
+	query.Set("state", state)
+	query.Set("code", code)
+	req := httptest.NewRequest(http.MethodGet, "/oauth/callback?"+query.Encode(), nil)
+	rec := httptest.NewRecorder()
+	manager.CallbackHandler().ServeHTTP(rec, req)
+	return rec
+}
+
+func opsStoreTestCompleteOAuth(t *testing.T, env *opsStoreTestEnv) OpsConnectStep {
+	t.Helper()
+	started, err := env.service.StartConnect(OpsStartConnectInput{Platform: "etsy"})
+	if err != nil {
+		t.Fatalf("start connect: %v", err)
+	}
+	if started.Status != "awaiting_oauth" || started.StepType != "oauth_authorize" {
+		t.Fatalf("unexpected start step: %+v", started)
+	}
+	state := opsStoreTestAuthorizeState(t, started.AuthorizeURL)
+	rec := opsStoreTestCallback(env.manager, state, "auth-code")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("callback status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	session, err := env.service.GetConnectSession(OpsConnectSessionInput{FlowID: started.FlowID})
+	if err != nil {
+		t.Fatalf("session: %v", err)
+	}
+	if session.Status != "completed" || session.Connection == nil {
+		t.Fatalf("expected completed session: %+v", session)
+	}
+	return session
+}
+
+func TestOpsStoresPlatformCatalog(t *testing.T) {
+	oauth := newOpsStoreTestOAuthAdapter()
+	creds := newOpsStoreTestCredsAdapter()
+	env := newOpsStoreTestEnv(t, oauth, []string{}, map[string]string{"etsy": "svc-app-key"})
+	// Registry needs both adapters for this test.
+	manager := connect.NewManager(connect.Config{
+		Registry:    integration.NewRegistry(oauth, creds),
+		Secrets:     env.secrets,
+		Connections: env.repo,
+		APIKeys:     map[string]string{"etsy": "svc-app-key"},
+		Platforms:   []string{"etsy", "woo", "missing"},
+		Now:         env.clock.Now,
 	})
+	t.Cleanup(func() { _ = manager.Close() })
+	env.service = NewOpsStoresServiceWithOptions(OpsStoresServiceOptions{DB: env.db, Manager: manager})
+
+	catalog, err := env.service.GetPlatformCatalog()
+	if err != nil {
+		t.Fatalf("catalog: %v", err)
+	}
+	if len(catalog) != 3 {
+		t.Fatalf("catalog len = %d", len(catalog))
+	}
+	etsy := catalog[0]
+	if etsy.Platform != "etsy" || etsy.DisplayName != "Etsy" || !etsy.Available || etsy.UnavailableReason != "" {
+		t.Fatalf("unexpected etsy descriptor: %+v", etsy)
+	}
+	if len(etsy.AuthMethods) != 1 || etsy.AuthMethods[0].ID != "oauth2" || etsy.AuthMethods[0].Kind != "oauth" {
+		t.Fatalf("unexpected etsy auth methods: %+v", etsy.AuthMethods)
+	}
+	if !etsy.Capabilities.ProductsRead || etsy.Capabilities.AdsRead {
+		t.Fatalf("unexpected etsy capabilities: %+v", etsy.Capabilities)
+	}
+	woo := catalog[1]
+	if woo.Platform != "woo" || !woo.Available || len(woo.AuthMethods) != 1 || len(woo.AuthMethods[0].Fields) != 2 {
+		t.Fatalf("unexpected woo descriptor: %+v", woo)
+	}
+	missing := catalog[2]
+	if missing.Platform != "missing" || missing.Available || missing.UnavailableReason == "" || len(missing.AuthMethods) != 0 {
+		t.Fatalf("unexpected missing descriptor: %+v", missing)
+	}
+	rawBytes, err := json.Marshal(catalog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw := string(rawBytes)
+	var items []map[string]any
+	if err := json.Unmarshal(rawBytes, &items); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"platform", "displayName", "available", "unavailableReason", "authMethods", "capabilities"} {
+		if _, ok := items[0][key]; !ok {
+			t.Fatalf("catalog descriptor missing key %q in %s", key, raw)
+		}
+	}
+	for _, snakeKey := range []string{"\"display_name\"", "\"unavailable_reason\"", "\"auth_methods\""} {
+		if strings.Contains(raw, snakeKey) {
+			t.Fatalf("catalog JSON contains snake_case key %s: %s", snakeKey, raw)
+		}
+	}
+
+	// Unavailable platform reports reason and StartConnect fails clearly.
+	notReadyManager := connect.NewManager(connect.Config{
+		Registry:    integration.NewRegistry(oauth),
+		Secrets:     env.secrets,
+		Connections: env.repo,
+		Platforms:   []string{"etsy"},
+		Now:         env.clock.Now,
+	})
+	t.Cleanup(func() { _ = notReadyManager.Close() })
+	notReadyService := NewOpsStoresServiceWithOptions(OpsStoresServiceOptions{DB: env.db, Manager: notReadyManager})
+	notReadyCatalog, err := notReadyService.GetPlatformCatalog()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(notReadyCatalog) != 1 || notReadyCatalog[0].Available || !strings.Contains(notReadyCatalog[0].UnavailableReason, "ETSY_API_KEY") {
+		t.Fatalf("unexpected not ready catalog: %+v", notReadyCatalog)
+	}
+	step, err := notReadyService.StartConnect(OpsStartConnectInput{Platform: "etsy"})
 	if err == nil {
-		t.Fatal("expected SaveConnection audit error")
+		t.Fatalf("expected not ready start error")
 	}
-	if !strings.Contains(err.Error(), "audit boom") {
-		t.Fatalf("unexpected error: %v", err)
-	}
-}
-
-func TestOpsStoresServiceSyncFailurePreservesLastSyncedAt(t *testing.T) {
-	db := openOpsServiceTestDB(t)
-	tokens := newFakeOpsTokenStore()
-	adapter := newFakeOpsEtsyAdapter()
-	clock := &mutableOpsClock{now: time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC)}
-	svc := NewOpsStoresServiceWithOptions(OpsStoresServiceOptions{
-		DB: db,
-		OpsChannelOptions: OpsChannelOptions{
-			TokenStore: tokens,
-			Registry:   integration.NewRegistry(adapter),
-			EtsyAPIKey: "test-api-key",
-			Now:        clock.Now,
-		},
-	})
-	conn, err := svc.SaveConnection(OpsSaveConnectionInput{
-		Platform: "etsy", ShopExternalID: "shop-sync-fail", AccessToken: "token",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := svc.SyncConnection(OpsIDInput{ID: conn.ID}); err != nil {
-		t.Fatal(err)
-	}
-	firstSynced := "2026-12-18T10:00:00Z"
-	stored, err := store.New(db).GetConnection(context.Background(), conn.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if stored.LastSyncedAt == nil || *stored.LastSyncedAt != firstSynced {
-		t.Fatalf("initial last_synced_at = %+v", stored.LastSyncedAt)
-	}
-	clock.Advance(time.Hour)
-	adapter.ordersErr = errors.New("upstream orders down")
-	_, err = svc.SyncConnection(OpsIDInput{ID: conn.ID})
-	wantOpsAppErrorCode(t, err, apperr.CodeInternal)
-	stored, err = store.New(db).GetConnection(context.Background(), conn.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if stored.Status != "error" || stored.LastError == nil || !strings.Contains(*stored.LastError, "upstream orders down") {
-		t.Fatalf("failure not recorded: %+v", stored)
-	}
-	if stored.LastSyncedAt == nil || *stored.LastSyncedAt != firstSynced {
-		t.Fatalf("sync failure overwrote last_synced_at: %+v", stored.LastSyncedAt)
-	}
-	if stored.UpdatedAt != "2026-12-18T11:00:00Z" {
-		t.Fatalf("updated_at = %q, want failure time", stored.UpdatedAt)
+	opsStoreTestWantCode(t, err, apperr.CodeInvalidInput)
+	if step.Status != "failed" || step.StepType != "failed" || !strings.Contains(step.ErrorMessage, "ETSY_API_KEY") {
+		t.Fatalf("unexpected not ready step: %+v", step)
 	}
 }
 
-func TestOpsStoresServiceSyncConnectionErrorsRecordedOnConnection(t *testing.T) {
-	db := openOpsServiceTestDB(t)
-	tokens := newFakeOpsTokenStore()
-	adapter := newFakeOpsEtsyAdapter()
-	svc := newOpsStoresTestService(db, adapter, tokens)
-	conn, err := svc.SaveConnection(OpsSaveConnectionInput{
-		Platform:       "etsy",
-		ShopExternalID: "shop-err",
-		ShopName:       "Err",
-	})
+func TestOpsStoresOAuthConnectFlowAndSecretSafety(t *testing.T) {
+	adapter := newOpsStoreTestOAuthAdapter()
+	adapter.shops = []integration.ShopIdentity{
+		{ShopExternalID: "shop-1", ShopName: "Alpha", Marketplace: "etsy", Currency: "USD"},
+		{ShopExternalID: "shop-2", ShopName: "Beta", Marketplace: "etsy", Currency: "EUR"},
+	}
+	env := newOpsStoreTestEnv(t, adapter, []string{"etsy"}, map[string]string{"etsy": "svc-app-key"})
+
+	started, err := env.service.StartConnect(OpsStartConnectInput{Platform: "etsy"})
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("start %v", err)
 	}
-	_, err = svc.SyncConnection(OpsIDInput{ID: conn.ID})
-	ae := wantOpsAppErrorCode(t, err, apperr.CodeUnauthorized)
-	if !strings.Contains(ae.Message, "access token") {
-		t.Fatalf("unexpected message: %s", ae.Message)
+	if started.FlowID == "" || started.Status != "awaiting_oauth" || started.StepType != "oauth_authorize" ||
+		started.AuthorizeURL == "" || len(started.Scopes) != 2 || started.Connection != nil {
+		t.Fatalf("unexpected started step: %+v", started)
 	}
-	stored, err := store.New(db).GetConnection(context.Background(), conn.ID)
-	if err != nil {
-		t.Fatal(err)
+	opsStoreTestAssertNoSecrets(t, started, "svc-access-token-1", "svc-refresh-token-1")
+	if conns, err := env.repo.ListConnections(context.Background(), store.ConnectionFilter{}); err != nil || len(conns) != 0 {
+		t.Fatalf("unexpected connections after start: %v %v", conns, err)
 	}
-	if stored.Status != "error" || stored.LastError == nil || !strings.Contains(*stored.LastError, "access token") {
-		t.Fatalf("failure not recorded on connection: %+v", stored)
+	if env.secrets.count() != 0 {
+		t.Fatalf("start persisted secret")
 	}
 
-	// Capability unavailable.
-	noCaps := newFakeOpsEtsyAdapter()
-	noCaps.caps = integration.Capabilities{}
-	noCapsSvc := newOpsStoresTestService(db, noCaps, tokens)
-	conn2, err := noCapsSvc.SaveConnection(OpsSaveConnectionInput{
-		Platform:       "etsy",
-		ShopExternalID: "shop-nocaps",
-		AccessToken:    "token-2",
-	})
+	state := opsStoreTestAuthorizeState(t, started.AuthorizeURL)
+	rec := opsStoreTestCallback(env.manager, state, "auth-code")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("callback status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	waiting, err := env.service.GetConnectSession(OpsConnectSessionInput{FlowID: started.FlowID})
+	if err != nil {
+		t.Fatalf("session %v", err)
+	}
+	if waiting.Status != "awaiting_option" || waiting.StepType != "select_option" || len(waiting.Options) != 2 || waiting.Connection != nil {
+		t.Fatalf("unexpected waiting step: %+v", waiting)
+	}
+	if waiting.Options[1].Value != "shop-2" || !strings.Contains(waiting.Options[1].Label, "Beta") {
+		t.Fatalf("unexpected options: %+v", waiting.Options)
+	}
+	opsStoreTestAssertNoSecrets(t, waiting, "svc-access-token-1", "svc-refresh-token-1", "svc-app-key")
+	if len(waiting.Scopes) != 2 || len(waiting.Fields) != 0 {
+		t.Fatalf("unexpected slice fields: %+v", waiting)
+	}
+
+	completed, err := env.service.ContinueConnect(OpsContinueConnectInput{FlowID: started.FlowID, SelectedOption: "shop-2"})
+	if err != nil {
+		t.Fatalf("continue %v", err)
+	}
+	if completed.Status != "completed" || completed.StepType != "completed" || completed.Connection == nil {
+		t.Fatalf("unexpected completed step: %+v", completed)
+	}
+	conn := completed.Connection
+	if conn.ID == "" || conn.Platform != "etsy" || conn.AuthMethod != "oauth2" || conn.ShopExternalID != "shop-2" ||
+		conn.ShopName != "Beta" || conn.Marketplace != "etsy" || conn.Currency != "EUR" || conn.Status != "connected" ||
+		!conn.HasCredentials || conn.LastVerifiedAt == nil || conn.LastError != nil {
+		t.Fatalf("unexpected connection DTO: %+v", conn)
+	}
+	if len(conn.Scopes) != 2 || !conn.Capabilities.ProductsRead || !conn.Capabilities.OrdersDetail || conn.Capabilities.AdsRead {
+		t.Fatalf("unexpected scopes/capabilities: %+v %+v", conn.Scopes, conn.Capabilities)
+	}
+	opsStoreTestAssertNoSecrets(t, completed, "svc-access-token-1", "svc-refresh-token-1", "svc-app-key", "tokenSecretRef")
+	_, connMap := opsStoreTestJSON(t, conn)
+	for _, key := range []string{"id", "platform", "authMethod", "shopExternalId", "shopName", "marketplace", "currency", "status", "scopes", "capabilities", "hasCredentials", "lastVerifiedAt", "lastError", "createdAt", "updatedAt"} {
+		if _, ok := connMap[key]; !ok {
+			t.Fatalf("connection DTO missing key %q", key)
+		}
+	}
+	if _, ok := connMap["tokenSecretRef"]; ok {
+		t.Fatalf("connection DTO contains tokenSecretRef")
+	}
+	if env.secrets.count() != 1 || !env.secrets.has("ops:"+conn.ID) {
+		t.Fatalf("expected secret at ops:%s", conn.ID)
+	}
+
+	listed, err := env.service.ListConnections(OpsStoreListInput{Platform: "etsy", Status: "connected", Query: "Beta"})
+	if err != nil {
+		t.Fatalf("list %v", err)
+	}
+	if len(listed.Connections) != 1 || listed.Connections[0].ID != conn.ID || !listed.Connections[0].HasCredentials {
+		t.Fatalf("unexpected listed connections: %+v", listed)
+	}
+	emptyList, err := env.service.ListConnections(OpsStoreListInput{Query: "no-match"})
+	if err != nil || emptyList.Connections == nil || len(emptyList.Connections) != 0 {
+		t.Fatalf("unexpected empty list: %+v err=%v", emptyList, err)
+	}
+	opsStoreTestAssertNoSecrets(t, listed, "svc-access-token-1", "svc-refresh-token-1", "svc-app-key", "tokenSecretRef")
+	if _, err := env.service.ListConnections(OpsStoreListInput{Limit: -1}); err == nil {
+		t.Fatalf("expected negative limit error")
+	} else {
+		opsStoreTestWantCode(t, err, apperr.CodeInvalidInput)
+	}
+	if _, err := env.service.ListConnections(OpsStoreListInput{Offset: -1}); err == nil {
+		t.Fatalf("expected negative offset error")
+	} else {
+		opsStoreTestWantCode(t, err, apperr.CodeInvalidInput)
+	}
+
+	// Verify connection updates timestamps and remains secret-free.
+	env.clock.Advance(2 * time.Minute)
+	verified, err := env.service.VerifyConnection(OpsConnectionIDInput{ID: conn.ID})
+	if err != nil {
+		t.Fatalf("verify %v", err)
+	}
+	if verified.Status != "connected" || verified.LastVerifiedAt == nil || *verified.LastVerifiedAt != env.clock.Now().Format(time.RFC3339) || verified.LastError != nil {
+		t.Fatalf("unexpected verified DTO: %+v", verified)
+	}
+	opsStoreTestAssertNoSecrets(t, verified, "svc-access-token-1", "svc-refresh-token-1", "tokenSecretRef")
+
+	// Update only changes shopName.
+	beforeSecretCount := env.secrets.count()
+	updated, err := env.service.UpdateConnection(OpsUpdateConnectionInput{ID: conn.ID, ShopName: "  Renamed Shop  "})
+	if err != nil {
+		t.Fatalf("update %v", err)
+	}
+	if updated.ShopName != "Renamed Shop" || updated.Status != conn.Status || updated.Platform != conn.Platform ||
+		updated.AuthMethod != conn.AuthMethod || updated.ShopExternalID != conn.ShopExternalID ||
+		updated.Marketplace != conn.Marketplace || updated.Currency != conn.Currency ||
+		updated.HasCredentials != conn.HasCredentials || updated.Capabilities != conn.Capabilities {
+		t.Fatalf("unexpected updated DTO: %+v", updated)
+	}
+	storedAfterUpdate, err := env.repo.GetConnection(context.Background(), conn.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = noCapsSvc.SyncConnection(OpsIDInput{ID: conn2.ID})
-	wantOpsAppErrorCode(t, err, integration.CodeCapabilityUnavailable)
+	if storedAfterUpdate.TokenSecretRef == nil || *storedAfterUpdate.TokenSecretRef != "ops:"+conn.ID {
+		t.Fatalf("update changed secret ref: %+v", storedAfterUpdate.TokenSecretRef)
+	}
+	if env.secrets.count() != beforeSecretCount {
+		t.Fatalf("update changed secrets")
+	}
+	if _, err := env.service.UpdateConnection(OpsUpdateConnectionInput{ID: conn.ID, ShopName: "   "}); err == nil {
+		t.Fatalf("expected empty shopName error")
+	} else {
+		opsStoreTestWantCode(t, err, apperr.CodeInvalidInput)
+	}
+	if _, err := env.service.UpdateConnection(OpsUpdateConnectionInput{ID: "missing", ShopName: "Name"}); err == nil {
+		t.Fatalf("expected missing update error")
+	} else {
+		opsStoreTestWantCode(t, err, apperr.CodeNotFound)
+	}
 
-	// Unsupported platform has no registered adapter.
-	unknownSvc := NewOpsStoresServiceWithOptions(OpsStoresServiceOptions{
-		DB: db,
-		OpsChannelOptions: OpsChannelOptions{
-			TokenStore: tokens,
-			Registry:   integration.NewRegistry(),
-			Now:        fixedOpsNow,
+	// Reauthorize starts a new flow for the same connection.
+	reauth, err := env.service.ReauthorizeConnection(OpsConnectionIDInput{ID: conn.ID})
+	if err != nil {
+		t.Fatalf("reauthorize %v", err)
+	}
+	if reauth.Status != "awaiting_oauth" || reauth.StepType != "oauth_authorize" || reauth.FlowID == "" || reauth.AuthorizeURL == "" {
+		t.Fatalf("unexpected reauthorize step: %+v", reauth)
+	}
+	if _, err := env.service.ReauthorizeConnection(OpsConnectionIDInput{ID: "missing"}); err == nil {
+		t.Fatalf("expected missing reauthorize error")
+	} else {
+		opsStoreTestWantCode(t, err, apperr.CodeNotFound)
+	}
+
+	// Delete removes connection and secret.
+	deleted, err := env.service.DeleteConnection(OpsConnectionIDInput{ID: conn.ID})
+	if err != nil || !deleted {
+		t.Fatalf("delete deleted=%v err=%v", deleted, err)
+	}
+	if env.secrets.has("ops:" + conn.ID) {
+		t.Fatalf("delete did not remove secret")
+	}
+	if _, err := env.repo.GetConnection(context.Background(), conn.ID); err == nil {
+		t.Fatalf("delete did not remove connection")
+	} else {
+		opsStoreTestWantCode(t, err, apperr.CodeNotFound)
+	}
+	if _, err := env.service.DeleteConnection(OpsConnectionIDInput{ID: conn.ID}); err == nil {
+		t.Fatalf("expected delete missing error")
+	} else {
+		opsStoreTestWantCode(t, err, apperr.CodeNotFound)
+	}
+
+	// Cancel a fresh flow and reject late callback.
+	fresh, err := env.service.StartConnect(OpsStartConnectInput{Platform: "etsy"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cancelled, err := env.service.CancelConnect(OpsConnectSessionInput{FlowID: fresh.FlowID})
+	if err != nil || !cancelled {
+		t.Fatalf("cancel cancelled=%v err=%v", cancelled, err)
+	}
+	cancelledSession, err := env.service.GetConnectSession(OpsConnectSessionInput{FlowID: fresh.FlowID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cancelledSession.Status != "cancelled" || cancelledSession.StepType != "failed" || cancelledSession.ErrorCode != "cancelled" {
+		t.Fatalf("unexpected cancelled session: %+v", cancelledSession)
+	}
+	freshState := opsStoreTestAuthorizeState(t, fresh.AuthorizeURL)
+	// AuthorizeURL is cleared in session, but state came from started step above.
+	_ = freshState
+}
+
+func TestOpsStoresOAuthValidationAndCancel(t *testing.T) {
+	adapter := newOpsStoreTestOAuthAdapter()
+	env := newOpsStoreTestEnv(t, adapter, []string{"etsy"}, map[string]string{"etsy": "svc-app-key"})
+
+	if _, err := env.service.StartConnect(OpsStartConnectInput{}); err == nil {
+		t.Fatalf("expected empty platform error")
+	} else {
+		opsStoreTestWantCode(t, err, apperr.CodeInvalidInput)
+	}
+	if _, err := env.service.StartConnect(OpsStartConnectInput{Platform: "unknown"}); err == nil {
+		t.Fatalf("expected unknown platform error")
+	} else {
+		opsStoreTestWantCode(t, err, apperr.CodeInvalidInput)
+	}
+	if _, err := env.service.ContinueConnect(OpsContinueConnectInput{}); err == nil {
+		t.Fatalf("expected empty flow error")
+	} else {
+		opsStoreTestWantCode(t, err, apperr.CodeInvalidInput)
+	}
+	if _, err := env.service.GetConnectSession(OpsConnectSessionInput{}); err == nil {
+		t.Fatalf("expected empty session flow error")
+	} else {
+		opsStoreTestWantCode(t, err, apperr.CodeInvalidInput)
+	}
+	if _, err := env.service.GetConnectSession(OpsConnectSessionInput{FlowID: "missing"}); err == nil {
+		t.Fatalf("expected missing session error")
+	} else {
+		opsStoreTestWantCode(t, err, apperr.CodeNotFound)
+	}
+	if _, err := env.service.CancelConnect(OpsConnectSessionInput{}); err == nil {
+		t.Fatalf("expected empty cancel id error")
+	} else {
+		opsStoreTestWantCode(t, err, apperr.CodeInvalidInput)
+	}
+	if _, err := env.service.CancelConnect(OpsConnectSessionInput{FlowID: "missing"}); err == nil {
+		t.Fatalf("expected missing cancel error")
+	} else {
+		opsStoreTestWantCode(t, err, apperr.CodeNotFound)
+	}
+	if _, err := env.service.VerifyConnection(OpsConnectionIDInput{}); err == nil {
+		t.Fatalf("expected empty verify id error")
+	} else {
+		opsStoreTestWantCode(t, err, apperr.CodeInvalidInput)
+	}
+	if _, err := env.service.VerifyConnection(OpsConnectionIDInput{ID: "missing"}); err == nil {
+		t.Fatalf("expected missing verify id error")
+	} else {
+		opsStoreTestWantCode(t, err, apperr.CodeNotFound)
+	}
+	if _, err := env.service.ReauthorizeConnection(OpsConnectionIDInput{}); err == nil {
+		t.Fatalf("expected empty reauth id error")
+	} else {
+		opsStoreTestWantCode(t, err, apperr.CodeInvalidInput)
+	}
+	if _, err := env.service.UpdateConnection(OpsUpdateConnectionInput{ID: " ", ShopName: "Name"}); err == nil {
+		t.Fatalf("expected empty update id error")
+	} else {
+		opsStoreTestWantCode(t, err, apperr.CodeInvalidInput)
+	}
+	if _, err := env.service.DeleteConnection(OpsConnectionIDInput{}); err == nil {
+		t.Fatalf("expected empty delete id error")
+	} else {
+		opsStoreTestWantCode(t, err, apperr.CodeInvalidInput)
+	}
+
+	started, err := env.service.StartConnect(OpsStartConnectInput{Platform: "etsy"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := opsStoreTestAuthorizeState(t, started.AuthorizeURL)
+	cancelled, err := env.service.CancelConnect(OpsConnectSessionInput{FlowID: started.FlowID})
+	if err != nil || !cancelled {
+		t.Fatalf("cancel cancelled=%v err=%v", cancelled, err)
+	}
+	session, err := env.service.GetConnectSession(OpsConnectSessionInput{FlowID: started.FlowID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if session.Status != "cancelled" || session.ErrorCode != "cancelled" || session.AuthorizeURL != "" {
+		t.Fatalf("unexpected cancelled session: %+v", session)
+	}
+	rec := opsStoreTestCallback(env.manager, state, "auth-code")
+	if rec.Code == http.StatusOK {
+		t.Fatalf("callback after cancel should fail")
+	}
+	if env.secrets.count() != 0 {
+		t.Fatalf("cancelled flow persisted secret")
+	}
+	if conns, err := env.repo.ListConnections(context.Background(), store.ConnectionFilter{}); err != nil || len(conns) != 0 {
+		t.Fatalf("cancelled flow persisted connection: %v %v", conns, err)
+	}
+	if cancelledAgain, err := env.service.CancelConnect(OpsConnectSessionInput{FlowID: started.FlowID}); err != nil || cancelledAgain {
+		t.Fatalf("second cancel cancelled=%v err=%v", cancelledAgain, err)
+	}
+}
+
+func TestOpsStoresCredentialsConnectFlow(t *testing.T) {
+	adapter := newOpsStoreTestCredsAdapter()
+	env := newOpsStoreTestEnv(t, adapter, []string{"woo"}, nil)
+
+	started, err := env.service.StartConnect(OpsStartConnectInput{Platform: "woo"})
+	if err != nil {
+		t.Fatalf("start %v", err)
+	}
+	if started.Status != "awaiting_credentials" || started.StepType != "credentials" || len(started.Fields) != 2 || started.Connection != nil {
+		t.Fatalf("unexpected started step: %+v", started)
+	}
+	if started.Fields[1].Key != "apiKey" || !started.Fields[1].Secret {
+		t.Fatalf("unexpected fields: %+v", started.Fields)
+	}
+	if env.secrets.count() != 0 {
+		t.Fatalf("awaiting credentials persisted secret")
+	}
+
+	missing, err := env.service.ContinueConnect(OpsContinueConnectInput{FlowID: started.FlowID, Values: map[string]string{"baseUrl": "https://woo.test"}})
+	if err != nil {
+		t.Fatalf("continue missing %v", err)
+	}
+	if missing.Status != "failed" || missing.StepType != "failed" || missing.ErrorCode != "invalid_input" || missing.Connection != nil {
+		t.Fatalf("unexpected missing step: %+v", missing)
+	}
+	if env.secrets.count() != 0 {
+		t.Fatalf("failed credential flow persisted secret")
+	}
+
+	direct, err := env.service.StartConnect(OpsStartConnectInput{
+		Platform:    "woo",
+		Credentials: map[string]string{"baseUrl": "https://woo.test", "apiKey": "svc-user-key-1"},
+	})
+	if err != nil {
+		t.Fatalf("start direct %v", err)
+	}
+	if direct.Status != "completed" || direct.StepType != "completed" || direct.Connection == nil {
+		t.Fatalf("unexpected direct step: %+v", direct)
+	}
+	conn := direct.Connection
+	if conn.ID == "" || conn.Platform != "woo" || conn.AuthMethod != "api_key" || conn.ShopExternalID != "woo-shop-1" ||
+		conn.ShopName != "Woo Shop" || conn.Marketplace != "US" || conn.Currency != "USD" || conn.Status != "connected" ||
+		!conn.HasCredentials || conn.LastVerifiedAt == nil {
+		t.Fatalf("unexpected connection DTO: %+v", conn)
+	}
+	if !conn.Capabilities.ProductsRead || conn.Capabilities.ProductsWrite || !conn.Capabilities.OrdersDetail {
+		t.Fatalf("unexpected capabilities: %+v", conn.Capabilities)
+	}
+	opsStoreTestAssertNoSecrets(t, direct, "svc-user-key-1", "tokenSecretRef")
+	if env.secrets.count() != 1 || !env.secrets.has("ops:"+conn.ID) {
+		t.Fatalf("expected credential secret stored")
+	}
+	stored, err := env.repo.GetConnection(context.Background(), conn.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cred, err := env.manager.Credential(context.Background(), *stored)
+	if err != nil {
+		t.Fatalf("credential %v", err)
+	}
+	if cred.APIKey != "svc-user-key-1" || cred.BaseURL != "https://woo.test" || cred.ShopID != "woo-shop-1" {
+		t.Fatalf("unexpected restored credential: %+v", cred)
+	}
+
+	// Stored verifier is used by VerifyConnection.
+	env.clock.Advance(1 * time.Minute)
+	verified, err := env.service.VerifyConnection(OpsConnectionIDInput{ID: conn.ID})
+	if err != nil {
+		t.Fatalf("verify %v", err)
+	}
+	if verified.Status != "connected" || verified.LastVerifiedAt == nil || *verified.LastVerifiedAt != env.clock.Now().Format(time.RFC3339) {
+		t.Fatalf("unexpected verified: %+v", verified)
+	}
+	adapter.verifyFn = func(context.Context, integration.ConnectionCredential) error {
+		return errors.New("stored credential rejected svc-user-key-1")
+	}
+	env.clock.Advance(1 * time.Minute)
+	if _, err := env.service.VerifyConnection(OpsConnectionIDInput{ID: conn.ID}); err == nil {
+		t.Fatalf("expected verify failure")
+	}
+	failed, err := env.repo.GetConnection(context.Background(), conn.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if failed.Status != "error" || failed.LastError == nil || strings.Contains(*failed.LastError, "svc-user-key-1") {
+		t.Fatalf("unexpected failed connection state: %+v", failed)
+	}
+
+	// Non-OAuth ReauthorizeConnection returns explicit error.
+	if _, err := env.service.ReauthorizeConnection(OpsConnectionIDInput{ID: conn.ID}); err == nil {
+		t.Fatalf("expected non-oauth reauthorize error")
+	} else {
+		ae := opsStoreTestWantCode(t, err, apperr.CodeInvalidInput)
+		if !strings.Contains(strings.ToLower(ae.Message), "oauth") {
+			t.Fatalf("unexpected message: %q", ae.Message)
+		}
+	}
+
+	// Delete cleans connection and secret.
+	deleted, err := env.service.DeleteConnection(OpsConnectionIDInput{ID: conn.ID})
+	if err != nil || !deleted {
+		t.Fatalf("delete deleted=%v err=%v", deleted, err)
+	}
+	if env.secrets.has("ops:" + conn.ID) {
+		t.Fatalf("delete did not clean secret")
+	}
+}
+
+func TestOpsStoresConnectionMappingAndCapabilitiesFallback(t *testing.T) {
+	adapter := newOpsStoreTestOAuthAdapter()
+	env := newOpsStoreTestEnv(t, adapter, []string{"etsy"}, map[string]string{"etsy": "svc-app-key"})
+	ctx := context.Background()
+
+	lastErr := "temporary failure"
+	verifiedAt := "2026-12-18T09:00:00Z"
+	connWithMap, err := env.repo.UpsertConnection(ctx, store.Connection{
+		ID:             "conn_map",
+		Platform:       "etsy",
+		AuthMethod:     "oauth2",
+		ShopExternalID: "shop-map",
+		ShopName:       "Mapped Shop",
+		Marketplace:    "etsy",
+		Currency:       "USD",
+		Status:         "error",
+		Scopes:         []string{"shops_r"},
+		Capabilities: map[string]bool{
+			"productsRead": true,
+			"ordersDetail": true,
+			"adsRead":      false,
 		},
-	})
-	conn3, err := unknownSvc.SaveConnection(OpsSaveConnectionInput{
-		Platform:       "unknown",
-		ShopExternalID: "shop-unknown",
+		LastVerifiedAt: &verifiedAt,
+		LastError:      &lastErr,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = unknownSvc.SyncConnection(OpsIDInput{ID: conn3.ID})
-	if err == nil {
-		t.Fatal("expected unsupported platform error")
-	}
-	if _, isNotFound := err.(*apperr.Error); !isNotFound {
-		t.Fatalf("expected apperr, got %T: %v", err, err)
-	}
-
-	// Default Etsy adapter with missing API key returns a clear error without network access.
-	t.Setenv("ETSY_API_KEY", "")
-	defaultSvc := NewOpsStoresServiceWithOptions(OpsStoresServiceOptions{
-		DB: db,
-		OpsChannelOptions: OpsChannelOptions{
-			TokenStore: tokens,
-			Now:        fixedOpsNow,
-		},
-	})
-	conn4, err := defaultSvc.SaveConnection(OpsSaveConnectionInput{
+	ref := "ops:conn_fallback"
+	connFallback, err := env.repo.UpsertConnection(ctx, store.Connection{
+		ID:             "conn_fallback",
 		Platform:       "etsy",
-		ShopExternalID: "shop-no-key",
-		AccessToken:    "token-4",
+		AuthMethod:     "oauth2",
+		ShopExternalID: "shop-fallback",
+		ShopName:       "Fallback Shop",
+		Marketplace:    "etsy",
+		Currency:       "USD",
+		Status:         "connected",
+		TokenSecretRef: &ref,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = defaultSvc.SyncConnection(OpsIDInput{ID: conn4.ID})
-	ae = wantOpsAppErrorCode(t, err, apperr.CodeUnauthorized)
-	if !strings.Contains(strings.ToLower(ae.Message), "api key") {
-		t.Fatalf("unexpected etsy api key error: %s", ae.Message)
+	_ = connWithMap
+	_ = connFallback
+
+	listed, err := env.service.ListConnections(OpsStoreListInput{})
+	if err != nil {
+		t.Fatalf("list %v", err)
+	}
+	if len(listed.Connections) != 2 {
+		t.Fatalf("list len = %d", len(listed.Connections))
+	}
+	byID := map[string]OpsConnection{}
+	for _, conn := range listed.Connections {
+		byID[conn.ID] = conn
+	}
+	mapped := byID["conn_map"]
+	if !mapped.Capabilities.ProductsRead || mapped.Capabilities.ProductsWrite || !mapped.Capabilities.OrdersDetail ||
+		mapped.Capabilities.OrdersRead || mapped.Capabilities.AdsRead || mapped.HasCredentials {
+		t.Fatalf("unexpected mapped capabilities: %+v", mapped)
+	}
+	if mapped.LastError == nil || *mapped.LastError != lastErr || mapped.LastVerifiedAt == nil || *mapped.LastVerifiedAt != verifiedAt {
+		t.Fatalf("unexpected pointer fields: %+v", mapped)
+	}
+	fallback := byID["conn_fallback"]
+	if !fallback.HasCredentials || !fallback.Capabilities.ProductsRead || !fallback.Capabilities.FulfillmentWrite || fallback.Capabilities.AdsRead {
+		t.Fatalf("unexpected fallback connection DTO: %+v", fallback)
+	}
+	opsStoreTestAssertNoSecrets(t, listed, "ops:conn_fallback", "tokenSecretRef")
+
+	// Update preserves a missing secret ref as well.
+	updated, err := env.service.UpdateConnection(OpsUpdateConnectionInput{ID: "conn_map", ShopName: "Mapped Rename"})
+	if err != nil {
+		t.Fatalf("update %v", err)
+	}
+	if updated.ShopName != "Mapped Rename" || updated.HasCredentials || updated.Status != "error" || updated.LastError == nil || *updated.LastError != lastErr {
+		t.Fatalf("unexpected updated mapped DTO: %+v", updated)
+	}
+	storedMap, err := env.repo.GetConnection(ctx, "conn_map")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if storedMap.TokenSecretRef != nil {
+		t.Fatalf("update added secret ref: %+v", storedMap.TokenSecretRef)
 	}
 
-	// Invalid input errors.
-	_, err = svc.SyncConnection(OpsIDInput{})
-	wantOpsAppErrorCode(t, err, apperr.CodeInvalidInput)
-	_, err = svc.SyncConnection(OpsIDInput{ID: "missing"})
-	wantOpsAppErrorCode(t, err, apperr.CodeNotFound)
-	_, err = svc.SaveConnection(OpsSaveConnectionInput{Platform: "", ShopExternalID: "x"})
-	wantOpsAppErrorCode(t, err, apperr.CodeInvalidInput)
-	_, err = svc.SaveConnection(OpsSaveConnectionInput{Platform: "etsy", ShopExternalID: ""})
-	wantOpsAppErrorCode(t, err, apperr.CodeInvalidInput)
+	// Deleting a connection without secret ref also works.
+	if ok, err := env.service.DeleteConnection(OpsConnectionIDInput{ID: "conn_map"}); err != nil || !ok {
+		t.Fatalf("delete no-ref ok=%v err=%v", ok, err)
+	}
+	if _, err := env.service.DeleteConnection(OpsConnectionIDInput{ID: "conn_map"}); err == nil {
+		t.Fatalf("expected delete missing error")
+	} else {
+		opsStoreTestWantCode(t, err, apperr.CodeNotFound)
+	}
 }

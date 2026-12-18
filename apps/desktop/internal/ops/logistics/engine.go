@@ -229,8 +229,8 @@ func failedQuote(provider, requestID, warning, createdAt string) Quote {
 	}
 }
 
-// ValidateQuote enforces quote invariants shared by the engine and repository.
-// Failed quotes may omit valid_until but still require a non-negative total.
+// ValidateQuote enforces quote invariants for in-memory quotes. Failed quotes
+// may omit valid_until but still require a non-negative total.
 func ValidateQuote(quote Quote) error {
 	if quote.TotalMinor < 0 {
 		return apperr.New(apperr.CodeInvalidInput, "quote totalMinor must be >= 0", apperr.WithContext(map[string]any{"totalMinor": quote.TotalMinor}))

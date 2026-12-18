@@ -2,7 +2,6 @@ package supplier
 
 import (
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"path/filepath"
 	"strings"
@@ -30,10 +29,23 @@ func strPtr(v string) *string { return &v }
 func intPtr(v int) *int       { return &v }
 func int64Ptr(v int64) *int64 { return &v }
 
+func countAudits(t *testing.T, db *sql.DB, aggregateID, action string) int {
+	t.Helper()
+	var count int
+	if err := db.QueryRow("SELECT count(*) FROM audit_events WHERE aggregate_id = ? AND action = ?", aggregateID, action).Scan(&count); err != nil {
+		t.Fatalf("count audits: %v", err)
+	}
+	return count
+}
+
 func TestSupplierCRUDAndDefaults(t *testing.T) {
 	db := openTestDB(t)
 	repo := New(db)
 	ctx := t.Context()
+
+	if _, err := repo.UpsertSupplier(ctx, SupplierRecord{}); err == nil {
+		t.Fatal("expected missing supplier id error")
+	}
 
 	created, err := repo.UpsertSupplier(ctx, SupplierRecord{
 		ID:                   "s1",
@@ -58,6 +70,9 @@ func TestSupplierCRUDAndDefaults(t *testing.T) {
 	if created.MinimumOrderQuantity == nil || *created.MinimumOrderQuantity != 100 || created.LeadTimeDays == nil || *created.LeadTimeDays != 7 {
 		t.Fatalf("created ints = %+v", created)
 	}
+	if got := countAudits(t, db, "s1", "supplier.upserted"); got != 1 {
+		t.Fatalf("supplier upsert audits = %d, want 1", got)
+	}
 
 	// Update by id: fields update, created_at remains stable, defaults apply.
 	updated, err := repo.UpsertSupplier(ctx, SupplierRecord{
@@ -81,6 +96,9 @@ func TestSupplierCRUDAndDefaults(t *testing.T) {
 	if updated.CreatedAt != "2026-01-01T00:00:00.000Z" {
 		t.Fatalf("created_at should be preserved, got %q", updated.CreatedAt)
 	}
+	if got := countAudits(t, db, "s1", "supplier.upserted"); got != 2 {
+		t.Fatalf("supplier update audits = %d, want 2", got)
+	}
 
 	got, err := repo.GetSupplier(ctx, "s1")
 	if err != nil {
@@ -93,7 +111,6 @@ func TestSupplierCRUDAndDefaults(t *testing.T) {
 		t.Fatalf("expected sql.ErrNoRows, got %v", err)
 	}
 
-	// Minimal create gets timestamps/defaults even when omitted.
 	minimal, err := repo.UpsertSupplier(ctx, SupplierRecord{ID: "s2", Name: "Minimal"})
 	if err != nil {
 		t.Fatalf("minimal: %v", err)
@@ -147,16 +164,22 @@ func TestListSuppliersQueryPaginationOrdering(t *testing.T) {
 	}
 }
 
-func TestOrderLinkUpsertAndGet(t *testing.T) {
+func TestOrderLinkUsesConnectionAndExternalOrderReference(t *testing.T) {
 	db := openTestDB(t)
 	repo := New(db)
 	ctx := t.Context()
 
-	if _, err := repo.GetOrderLink(ctx, "missing"); !errors.Is(err, sql.ErrNoRows) {
-		t.Fatalf("expected sql.ErrNoRows, got %v", err)
+	missing, err := repo.GetOrderLink(ctx, "c1", "ext-missing")
+	if err != nil {
+		t.Fatalf("missing link should not error: %v", err)
 	}
+	if missing != nil {
+		t.Fatalf("missing link = %+v, want nil", missing)
+	}
+
 	first, err := repo.SetOrderLink(ctx, OrderSupplierLink{
-		OrderID:           "o1",
+		ConnectionID:      "c1",
+		ExternalOrderID:   "ext-1",
 		SupplierID:        "s1",
 		PurchaseStatus:    "pending",
 		PurchaseCostMinor: int64Ptr(1250),
@@ -167,80 +190,83 @@ func TestOrderLinkUpsertAndGet(t *testing.T) {
 	if err != nil {
 		t.Fatalf("set link: %v", err)
 	}
-	if first.OrderID != "o1" || first.SupplierID != "s1" || first.PurchaseCostMinor == nil || *first.PurchaseCostMinor != 1250 {
+	if first.ConnectionID != "c1" || first.ExternalOrderID != "ext-1" || first.SupplierID != "s1" || first.PurchaseCostMinor == nil || *first.PurchaseCostMinor != 1250 {
 		t.Fatalf("first link = %+v", first)
 	}
-	// Upsert same order replaces supplier link fields and keeps one row.
+	if got := countAudits(t, db, "c1:ext-1", "order_supplier_link.updated"); got != 1 {
+		t.Fatalf("link audits = %d, want 1", got)
+	}
+
+	// Upsert same connection+external order replaces fields and keeps one row.
 	second, err := repo.SetOrderLink(ctx, OrderSupplierLink{
-		OrderID:        "o1",
-		SupplierID:     "s2",
-		PurchaseStatus: "purchased",
-		Note:           "second note",
-		UpdatedAt:      "2026-12-02T10:00:00.000Z",
+		ConnectionID:    "c1",
+		ExternalOrderID: "ext-1",
+		SupplierID:      "s2",
+		PurchaseStatus:  "purchased",
+		Note:            "second note",
+		UpdatedAt:       "2026-12-02T10:00:00.000Z",
 	})
 	if err != nil {
 		t.Fatalf("update link: %v", err)
 	}
-	if second.SupplierID != "s2" || second.PurchaseStatus != "purchased" || second.PurchaseCostMinor != nil || second.Note != "second note" {
+	if second.SupplierID != "s2" || second.PurchaseStatus != "purchased" || second.PurchaseCostMinor != nil || second.Currency != "USD" || second.Note != "second note" {
 		t.Fatalf("second link = %+v", second)
 	}
-	if second.Currency != "USD" {
-		t.Fatalf("currency default = %q", second.Currency)
+	if got := countAudits(t, db, "c1:ext-1", "order_supplier_link.updated"); got != 2 {
+		t.Fatalf("link update audits = %d, want 2", got)
 	}
+
+	// Same external order id under another connection is independent.
+	otherConnection, err := repo.SetOrderLink(ctx, OrderSupplierLink{
+		ConnectionID:    "c2",
+		ExternalOrderID: "ext-1",
+		SupplierID:      "s3",
+		UpdatedAt:       "2026-12-03T10:00:00.000Z",
+	})
+	if err != nil {
+		t.Fatalf("second connection link: %v", err)
+	}
+	if otherConnection.ConnectionID != "c2" || otherConnection.SupplierID != "s3" || otherConnection.PurchaseStatus != "pending" {
+		t.Fatalf("second connection link = %+v", otherConnection)
+	}
+
+	// Another external order under the first connection is independent.
+	if _, err := repo.SetOrderLink(ctx, OrderSupplierLink{
+		ConnectionID:    "c1",
+		ExternalOrderID: "ext-2",
+		SupplierID:      "s1",
+		UpdatedAt:       "2026-12-04T10:00:00.000Z",
+	}); err != nil {
+		t.Fatalf("second external order link: %v", err)
+	}
+
 	var count int
-	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM order_supplier_links WHERE order_id = 'o1'").Scan(&count); err != nil {
-		t.Fatalf("count links: %v", err)
+	if err := db.QueryRow("SELECT count(*) FROM ops_order_supplier_links").Scan(&count); err != nil {
+		t.Fatal(err)
 	}
-	if count != 1 {
-		t.Fatalf("expected 1 link row, got %d", count)
+	if count != 3 {
+		t.Fatalf("link count = %d, want 3", count)
 	}
-	got, err := repo.GetOrderLink(ctx, "o1")
-	if err != nil {
-		t.Fatalf("get link: %v", err)
+	loaded, err := repo.GetOrderLink(ctx, "c1", "ext-2")
+	if err != nil || loaded == nil || loaded.SupplierID != "s1" || loaded.ConnectionID != "c1" || loaded.ExternalOrderID != "ext-2" {
+		t.Fatalf("get second link = %+v err=%v", loaded, err)
 	}
-	if got.SupplierID != "s2" || got.PurchaseStatus != "purchased" || got.PurchaseCostMinor != nil {
-		t.Fatalf("got link = %+v", got)
+	if _, err := repo.SetOrderLink(ctx, OrderSupplierLink{ExternalOrderID: "x", SupplierID: "s1"}); err == nil {
+		t.Fatal("expected missing connectionId error")
+	}
+	if _, err := repo.SetOrderLink(ctx, OrderSupplierLink{ConnectionID: "c1", SupplierID: "s1"}); err == nil {
+		t.Fatal("expected missing externalOrderId error")
 	}
 
-	// Minimal defaults.
-	minimal, err := repo.SetOrderLink(ctx, OrderSupplierLink{OrderID: "o2", SupplierID: "s1"})
-	if err != nil {
-		t.Fatalf("minimal link: %v", err)
+	// Link table must not contain legacy order_id column or order_supplier_links table.
+	var legacyTables int
+	if err := db.QueryRow("SELECT count(*) FROM sqlite_master WHERE type='table' AND name='order_supplier_links'").Scan(&legacyTables); err != nil {
+		t.Fatal(err)
 	}
-	if minimal.PurchaseStatus != "pending" || minimal.Currency != "USD" || minimal.UpdatedAt == "" {
-		t.Fatalf("minimal link defaults = %+v", minimal)
+	if legacyTables != 0 {
+		t.Fatal("legacy order_supplier_links table should be removed")
 	}
-}
-
-func TestSupplierJSONCamelCase(t *testing.T) {
-	payload := struct {
-		Supplier SupplierRecord    `json:"supplier"`
-		Link     OrderSupplierLink `json:"link"`
-	}{
-		Supplier: SupplierRecord{ID: "s1", Name: "Acme", Platform: strPtr("1688"), MinimumOrderQuantity: intPtr(10), VerificationStatus: "unverified", MetadataJSON: "{}"},
-		Link:     OrderSupplierLink{OrderID: "o1", SupplierID: "s1", PurchaseStatus: "pending", PurchaseCostMinor: int64Ptr(100), Currency: "USD"},
-	}
-	data, err := json.Marshal(payload)
-	if err != nil {
-		t.Fatalf("marshal: %v", err)
-	}
-	if strings.Contains(string(data), "_") {
-		t.Fatalf("expected camelCase keys without underscores: %s", data)
-	}
-	var root map[string]any
-	if err := json.Unmarshal(data, &root); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
-	supplierMap := root["supplier"].(map[string]any)
-	for _, key := range []string{"id", "name", "platform", "url", "country", "contact", "minimumOrderQuantity", "leadTimeDays", "verificationStatus", "verifiedAt", "metadataJson", "createdAt"} {
-		if _, ok := supplierMap[key]; !ok {
-			t.Fatalf("missing supplier key %q in %s", key, data)
-		}
-	}
-	linkMap := root["link"].(map[string]any)
-	for _, key := range []string{"orderId", "supplierId", "purchaseStatus", "purchaseCostMinor", "currency", "note", "updatedAt"} {
-		if _, ok := linkMap[key]; !ok {
-			t.Fatalf("missing link key %q in %s", key, data)
-		}
+	if _, err := db.Exec("SELECT order_id FROM ops_order_supplier_links LIMIT 1"); err == nil || !strings.Contains(strings.ToLower(err.Error()), "no such column") {
+		t.Fatalf("legacy order_id column should not exist, got %v", err)
 	}
 }

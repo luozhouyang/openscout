@@ -3,12 +3,10 @@ package services
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"strings"
-	"time"
 
 	"github.com/luozhouyang/openscout/apps/desktop/internal/apperr"
-	"github.com/luozhouyang/openscout/apps/desktop/internal/ops/order"
-	"github.com/luozhouyang/openscout/apps/desktop/internal/ops/store"
 	"github.com/luozhouyang/openscout/apps/desktop/internal/ops/supplier"
 )
 
@@ -33,7 +31,14 @@ type OpsSupplierListResult struct {
 	Suppliers []OpsSupplier `json:"suppliers"`
 }
 
-// OpsSaveSupplierInput creates or updates a supplier.
+// OpsSupplierListInput filters and paginates the supplier directory.
+type OpsSupplierListInput struct {
+	Query  string `json:"query,omitempty"`
+	Limit  int    `json:"limit,omitempty"`
+	Offset int    `json:"offset,omitempty"`
+}
+
+// OpsSaveSupplierInput creates or updates a supplier directory record.
 type OpsSaveSupplierInput struct {
 	ID                   string `json:"id,omitempty"`
 	Name                 string `json:"name"`
@@ -48,9 +53,11 @@ type OpsSaveSupplierInput struct {
 	MetadataJSON         string `json:"metadataJson,omitempty"`
 }
 
-// OpsOrderSupplierLink mirrors the single supplier link for an order.
+// OpsOrderSupplierLink is the minimal local supplier overlay for a platform
+// order identified by connectionId + externalOrderId.
 type OpsOrderSupplierLink struct {
-	OrderID           string `json:"orderId"`
+	ConnectionID      string `json:"connectionId"`
+	ExternalOrderID   string `json:"externalOrderId"`
 	SupplierID        string `json:"supplierId"`
 	PurchaseStatus    string `json:"purchaseStatus"`
 	PurchaseCostMinor *int64 `json:"purchaseCostMinor"`
@@ -59,9 +66,16 @@ type OpsOrderSupplierLink struct {
 	UpdatedAt         string `json:"updatedAt"`
 }
 
-// OpsLinkSupplierInput creates or replaces the supplier link for an order.
+// OpsOrderSupplierLinkInput identifies an external platform order.
+type OpsOrderSupplierLinkInput struct {
+	ConnectionID    string `json:"connectionId"`
+	ExternalOrderID string `json:"externalOrderId"`
+}
+
+// OpsLinkSupplierInput creates or replaces the supplier overlay for an order.
 type OpsLinkSupplierInput struct {
-	OrderID           string `json:"orderId"`
+	ConnectionID      string `json:"connectionId"`
+	ExternalOrderID   string `json:"externalOrderId"`
 	SupplierID        string `json:"supplierId"`
 	PurchaseStatus    string `json:"purchaseStatus,omitempty"`
 	PurchaseCostMinor *int64 `json:"purchaseCostMinor,omitempty"`
@@ -69,69 +83,192 @@ type OpsLinkSupplierInput struct {
 	Note              string `json:"note,omitempty"`
 }
 
-// OpsSuppliersService exposes supplier records and order links to Wails.
-type OpsSuppliersService struct {
-	repo      *supplier.Repository
-	orderRepo *order.Repository
-	storeRepo *store.Repository
-	db        *sql.DB
-	now       func() time.Time
-}
-
-// OpsSuppliersServiceOptions configures OpsSuppliersService.
+// OpsSuppliersServiceOptions configures the supplier overlay service.
 type OpsSuppliersServiceOptions struct {
-	DB  *sql.DB
-	Now func() time.Time
+	DB *sql.DB
 }
 
-// NewOpsSuppliersService creates a suppliers service with default options.
+// OpsSuppliersService exposes the local supplier directory and order overlay.
+type OpsSuppliersService struct {
+	repo *supplier.Repository
+}
+
+// NewOpsSuppliersService creates a supplier overlay service.
 func NewOpsSuppliersService(db *sql.DB) *OpsSuppliersService {
 	return NewOpsSuppliersServiceWithOptions(OpsSuppliersServiceOptions{DB: db})
 }
 
-// NewOpsSuppliersServiceWithOptions creates a suppliers service.
+// NewOpsSuppliersServiceWithOptions creates a supplier overlay service.
 func NewOpsSuppliersServiceWithOptions(opts OpsSuppliersServiceOptions) *OpsSuppliersService {
-	now := opts.Now
-	if now == nil {
-		now = time.Now
-	}
-	return &OpsSuppliersService{
-		repo:      supplier.New(opts.DB),
-		orderRepo: order.New(opts.DB),
-		storeRepo: store.New(opts.DB),
-		db:        opts.DB,
-		now:       now,
-	}
+	return &OpsSuppliersService{repo: supplier.New(opts.DB)}
 }
 
-func opsStringPtr(value string) *string {
-	trimmed := strings.TrimSpace(value)
-	if trimmed == "" {
-		return nil
+// ListSuppliers lists supplier directory records matching a query.
+func (s *OpsSuppliersService) ListSuppliers(input OpsSupplierListInput) (OpsSupplierListResult, error) {
+	if s == nil || s.repo == nil {
+		return OpsSupplierListResult{}, apperr.New(apperr.CodeInternal, "ops suppliers service is not configured", apperr.WithRetryable(false))
 	}
-	return &trimmed
+	if input.Limit < 0 {
+		return OpsSupplierListResult{}, opsRTInvalidInput("limit must be >= 0")
+	}
+	if input.Offset < 0 {
+		return OpsSupplierListResult{}, opsRTInvalidInput("offset must be >= 0")
+	}
+	records, err := s.repo.ListSuppliers(context.Background(), input.Query, input.Limit, input.Offset)
+	if err != nil {
+		return OpsSupplierListResult{}, opsRTWrapError(err)
+	}
+	result := OpsSupplierListResult{Suppliers: make([]OpsSupplier, 0, len(records))}
+	for _, record := range records {
+		result.Suppliers = append(result.Suppliers, opsRTToSupplier(record))
+	}
+	return result, nil
 }
 
-func opsToSupplier(s supplier.SupplierRecord) OpsSupplier {
+// SaveSupplier creates or updates a supplier directory record.
+func (s *OpsSuppliersService) SaveSupplier(input OpsSaveSupplierInput) (OpsSupplier, error) {
+	if s == nil || s.repo == nil {
+		return OpsSupplier{}, apperr.New(apperr.CodeInternal, "ops suppliers service is not configured", apperr.WithRetryable(false))
+	}
+	name := strings.TrimSpace(input.Name)
+	if name == "" {
+		return OpsSupplier{}, opsRTInvalidInput("name is required")
+	}
+	id := strings.TrimSpace(input.ID)
+	if id == "" {
+		id = opsRTNewID("sup")
+	}
+	if input.MinimumOrderQuantity != nil && *input.MinimumOrderQuantity < 0 {
+		return OpsSupplier{}, opsRTInvalidInput("minimumOrderQuantity must be >= 0")
+	}
+	if input.LeadTimeDays != nil && *input.LeadTimeDays < 0 {
+		return OpsSupplier{}, opsRTInvalidInput("leadTimeDays must be >= 0")
+	}
+	metadata := strings.TrimSpace(input.MetadataJSON)
+	if metadata == "" {
+		metadata = "{}"
+	}
+	saved, err := s.repo.UpsertSupplier(context.Background(), supplier.SupplierRecord{
+		ID:                   id,
+		Name:                 name,
+		Platform:             opsRTStringPtr(input.Platform),
+		URL:                  opsRTStringPtr(input.URL),
+		Country:              opsRTStringPtr(input.Country),
+		Contact:              opsRTStringPtr(input.Contact),
+		MinimumOrderQuantity: input.MinimumOrderQuantity,
+		LeadTimeDays:         input.LeadTimeDays,
+		VerificationStatus:   strings.TrimSpace(input.VerificationStatus),
+		VerifiedAt:           opsRTStringPtr(input.VerifiedAt),
+		MetadataJSON:         metadata,
+	})
+	if err != nil {
+		return OpsSupplier{}, opsRTWrapError(err)
+	}
+	return opsRTToSupplier(*saved), nil
+}
+
+// GetOrderSupplierLink returns the optional local supplier annotation for an
+// external platform order, or (nil, nil) when no link exists.
+func (s *OpsSuppliersService) GetOrderSupplierLink(input OpsOrderSupplierLinkInput) (*OpsOrderSupplierLink, error) {
+	if s == nil || s.repo == nil {
+		return nil, apperr.New(apperr.CodeInternal, "ops suppliers service is not configured", apperr.WithRetryable(false))
+	}
+	connectionID := strings.TrimSpace(input.ConnectionID)
+	if connectionID == "" {
+		return nil, opsRTInvalidInput("connectionId is required")
+	}
+	externalOrderID := strings.TrimSpace(input.ExternalOrderID)
+	if externalOrderID == "" {
+		return nil, opsRTInvalidInput("externalOrderId is required")
+	}
+	link, err := s.repo.GetOrderLink(context.Background(), connectionID, externalOrderID)
+	if err != nil {
+		return nil, opsRTWrapError(err)
+	}
+	if link == nil {
+		return nil, nil
+	}
+	mapped := opsRTToOrderSupplierLink(*link)
+	return &mapped, nil
+}
+
+// LinkOrderSupplier creates or replaces the supplier overlay for a platform
+// order. It validates the local supplier and never copies platform order data.
+func (s *OpsSuppliersService) LinkOrderSupplier(input OpsLinkSupplierInput) (OpsOrderSupplierLink, error) {
+	if s == nil || s.repo == nil {
+		return OpsOrderSupplierLink{}, apperr.New(apperr.CodeInternal, "ops suppliers service is not configured", apperr.WithRetryable(false))
+	}
+	ctx := context.Background()
+	connectionID := strings.TrimSpace(input.ConnectionID)
+	if connectionID == "" {
+		return OpsOrderSupplierLink{}, opsRTInvalidInput("connectionId is required")
+	}
+	externalOrderID := strings.TrimSpace(input.ExternalOrderID)
+	if externalOrderID == "" {
+		return OpsOrderSupplierLink{}, opsRTInvalidInput("externalOrderId is required")
+	}
+	supplierID := strings.TrimSpace(input.SupplierID)
+	if supplierID == "" {
+		return OpsOrderSupplierLink{}, opsRTInvalidInput("supplierId is required")
+	}
+	if input.PurchaseCostMinor != nil && *input.PurchaseCostMinor < 0 {
+		return OpsOrderSupplierLink{}, opsRTInvalidInput("purchaseCostMinor must be >= 0")
+	}
+	if _, err := s.repo.GetSupplier(ctx, supplierID); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return OpsOrderSupplierLink{}, apperr.New(
+				apperr.CodeNotFound,
+				"supplier not found",
+				apperr.WithRetryable(false),
+				apperr.WithContext(map[string]any{"supplierId": supplierID}),
+			)
+		}
+		return OpsOrderSupplierLink{}, opsRTWrapError(err)
+	}
+	status := strings.TrimSpace(input.PurchaseStatus)
+	if status == "" {
+		status = "pending"
+	}
+	currency := strings.TrimSpace(input.Currency)
+	if currency == "" {
+		currency = "USD"
+	}
+	saved, err := s.repo.SetOrderLink(ctx, supplier.OrderSupplierLink{
+		ConnectionID:      connectionID,
+		ExternalOrderID:   externalOrderID,
+		SupplierID:        supplierID,
+		PurchaseStatus:    status,
+		PurchaseCostMinor: input.PurchaseCostMinor,
+		Currency:          currency,
+		Note:              strings.TrimSpace(input.Note),
+	})
+	if err != nil {
+		return OpsOrderSupplierLink{}, opsRTWrapError(err)
+	}
+	return opsRTToOrderSupplierLink(*saved), nil
+}
+
+func opsRTToSupplier(record supplier.SupplierRecord) OpsSupplier {
 	return OpsSupplier{
-		ID:                   s.ID,
-		Name:                 s.Name,
-		Platform:             s.Platform,
-		URL:                  s.URL,
-		Country:              s.Country,
-		Contact:              s.Contact,
-		MinimumOrderQuantity: s.MinimumOrderQuantity,
-		LeadTimeDays:         s.LeadTimeDays,
-		VerificationStatus:   s.VerificationStatus,
-		VerifiedAt:           s.VerifiedAt,
-		MetadataJSON:         s.MetadataJSON,
-		CreatedAt:            s.CreatedAt,
+		ID:                   record.ID,
+		Name:                 record.Name,
+		Platform:             record.Platform,
+		URL:                  record.URL,
+		Country:              record.Country,
+		Contact:              record.Contact,
+		MinimumOrderQuantity: record.MinimumOrderQuantity,
+		LeadTimeDays:         record.LeadTimeDays,
+		VerificationStatus:   record.VerificationStatus,
+		VerifiedAt:           record.VerifiedAt,
+		MetadataJSON:         record.MetadataJSON,
+		CreatedAt:            record.CreatedAt,
 	}
 }
 
-func opsToOrderSupplierLink(link supplier.OrderSupplierLink) OpsOrderSupplierLink {
+func opsRTToOrderSupplierLink(link supplier.OrderSupplierLink) OpsOrderSupplierLink {
 	return OpsOrderSupplierLink{
-		OrderID:           link.OrderID,
+		ConnectionID:      link.ConnectionID,
+		ExternalOrderID:   link.ExternalOrderID,
 		SupplierID:        link.SupplierID,
 		PurchaseStatus:    link.PurchaseStatus,
 		PurchaseCostMinor: link.PurchaseCostMinor,
@@ -139,143 +276,4 @@ func opsToOrderSupplierLink(link supplier.OrderSupplierLink) OpsOrderSupplierLin
 		Note:              link.Note,
 		UpdatedAt:         link.UpdatedAt,
 	}
-}
-
-// ListSuppliers lists suppliers matching the query.
-func (s *OpsSuppliersService) ListSuppliers(input OpsListInput) (OpsSupplierListResult, error) {
-	if s == nil || s.repo == nil {
-		return OpsSupplierListResult{}, apperr.New(apperr.CodeInternal, "ops suppliers service is not configured")
-	}
-	if input.Limit < 0 {
-		return OpsSupplierListResult{}, invalidInput("limit must be >= 0")
-	}
-	if input.Offset < 0 {
-		return OpsSupplierListResult{}, invalidInput("offset must be >= 0")
-	}
-	suppliers, err := s.repo.ListSuppliers(context.Background(), input.Query, input.Limit, input.Offset)
-	if err != nil {
-		return OpsSupplierListResult{}, opsWrapError(err)
-	}
-	result := OpsSupplierListResult{Suppliers: make([]OpsSupplier, 0, len(suppliers))}
-	for _, item := range suppliers {
-		result.Suppliers = append(result.Suppliers, opsToSupplier(item))
-	}
-	return result, nil
-}
-
-// SaveSupplier creates or updates a lightweight supplier record.
-func (s *OpsSuppliersService) SaveSupplier(input OpsSaveSupplierInput) (OpsSupplier, error) {
-	if s == nil || s.repo == nil {
-		return OpsSupplier{}, apperr.New(apperr.CodeInternal, "ops suppliers service is not configured")
-	}
-	ctx := context.Background()
-	name := strings.TrimSpace(input.Name)
-	if name == "" {
-		return OpsSupplier{}, invalidInput("name is required")
-	}
-	id := strings.TrimSpace(input.ID)
-	if id == "" {
-		id = opsNewID("sup")
-	}
-	if input.MinimumOrderQuantity != nil && *input.MinimumOrderQuantity < 0 {
-		return OpsSupplier{}, invalidInput("minimumOrderQuantity must be >= 0")
-	}
-	if input.LeadTimeDays != nil && *input.LeadTimeDays < 0 {
-		return OpsSupplier{}, invalidInput("leadTimeDays must be >= 0")
-	}
-	metadata := strings.TrimSpace(input.MetadataJSON)
-	if metadata == "" {
-		metadata = "{}"
-	}
-	saved, err := s.repo.UpsertSupplier(ctx, supplier.SupplierRecord{
-		ID:                   id,
-		Name:                 name,
-		Platform:             opsStringPtr(input.Platform),
-		URL:                  opsStringPtr(input.URL),
-		Country:              opsStringPtr(input.Country),
-		Contact:              opsStringPtr(input.Contact),
-		MinimumOrderQuantity: input.MinimumOrderQuantity,
-		LeadTimeDays:         input.LeadTimeDays,
-		VerificationStatus:   strings.TrimSpace(input.VerificationStatus),
-		VerifiedAt:           opsStringPtr(input.VerifiedAt),
-		MetadataJSON:         metadata,
-	})
-	if err != nil {
-		return OpsSupplier{}, opsWrapError(err)
-	}
-	if s.storeRepo != nil {
-		if err := s.storeRepo.RecordAudit(ctx, store.AuditEvent{
-			ID:            opsNewID("audit"),
-			Workspace:     "ops",
-			AggregateType: "supplier",
-			AggregateID:   saved.ID,
-			Action:        "supplier.saved",
-			PayloadJSON:   opsAuditPayload(map[string]any{"name": saved.Name}),
-			CreatedAt:     s.now().UTC().Format(time.RFC3339),
-		}); err != nil {
-			return OpsSupplier{}, opsWrapError(err)
-		}
-	}
-	return opsToSupplier(*saved), nil
-}
-
-// LinkOrderSupplier links an order to a local supplier with lightweight status
-// and notes. The order may have at most one supplier link.
-func (s *OpsSuppliersService) LinkOrderSupplier(input OpsLinkSupplierInput) (OpsOrderSupplierLink, error) {
-	if s == nil || s.repo == nil {
-		return OpsOrderSupplierLink{}, apperr.New(apperr.CodeInternal, "ops suppliers service is not configured")
-	}
-	ctx := context.Background()
-	orderID := strings.TrimSpace(input.OrderID)
-	supplierID := strings.TrimSpace(input.SupplierID)
-	if orderID == "" {
-		return OpsOrderSupplierLink{}, invalidInput("orderId is required")
-	}
-	if supplierID == "" {
-		return OpsOrderSupplierLink{}, invalidInput("supplierId is required")
-	}
-	if input.PurchaseCostMinor != nil && *input.PurchaseCostMinor < 0 {
-		return OpsOrderSupplierLink{}, invalidInput("purchaseCostMinor must be >= 0")
-	}
-	if _, err := s.orderRepo.GetOrder(ctx, orderID); err != nil {
-		if isOpsNotFound(err) {
-			return OpsOrderSupplierLink{}, apperr.New(apperr.CodeNotFound, "order not found", apperr.WithContext(map[string]any{"orderId": orderID}))
-		}
-		return OpsOrderSupplierLink{}, opsWrapError(err)
-	}
-	if _, err := s.repo.GetSupplier(ctx, supplierID); err != nil {
-		if isOpsNotFound(err) {
-			return OpsOrderSupplierLink{}, apperr.New(apperr.CodeNotFound, "supplier not found", apperr.WithContext(map[string]any{"supplierId": supplierID}))
-		}
-		return OpsOrderSupplierLink{}, opsWrapError(err)
-	}
-	saved, err := s.repo.SetOrderLink(ctx, supplier.OrderSupplierLink{
-		OrderID:           orderID,
-		SupplierID:        supplierID,
-		PurchaseStatus:    strings.TrimSpace(input.PurchaseStatus),
-		PurchaseCostMinor: input.PurchaseCostMinor,
-		Currency:          strings.TrimSpace(input.Currency),
-		Note:              strings.TrimSpace(input.Note),
-	})
-	if err != nil {
-		return OpsOrderSupplierLink{}, opsWrapError(err)
-	}
-	if s.storeRepo != nil {
-		if err := s.storeRepo.RecordAudit(ctx, store.AuditEvent{
-			ID:            opsNewID("audit"),
-			Workspace:     "ops",
-			AggregateType: "order",
-			AggregateID:   orderID,
-			Action:        "order_supplier_link.saved",
-			PayloadJSON: opsAuditPayload(map[string]any{
-				"supplierId":     saved.SupplierID,
-				"purchaseStatus": saved.PurchaseStatus,
-				"currency":       saved.Currency,
-			}),
-			CreatedAt: s.now().UTC().Format(time.RFC3339),
-		}); err != nil {
-			return OpsOrderSupplierLink{}, opsWrapError(err)
-		}
-	}
-	return opsToOrderSupplierLink(*saved), nil
 }

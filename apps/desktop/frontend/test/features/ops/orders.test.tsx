@@ -1,9 +1,12 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-
-import { OrdersPage, readOrderIdFromHash } from '../../../src/features/ops/orders/page';
+import {
+  OrdersPage,
+  readOrdersHashQuery,
+  toSinceRfc3339,
+} from '../../../src/features/ops/orders/page';
 import { I18nProvider } from '../../../src/i18n';
 import { chooseOption } from '../../../src/test-support/select';
 
@@ -16,21 +19,66 @@ vi.mock('../../../src/lib/bindings', async () => {
   return createBindingsMock((path: string, ...args: unknown[]) => bindingInvokeMock(path, ...args));
 });
 
+const CONNECTION_1 = {
+  id: 'conn-1',
+  platform: 'etsy',
+  authMethod: 'oauth',
+  shopExternalId: 'shop-1',
+  shopName: 'Shop One',
+  marketplace: 'US',
+  currency: 'USD',
+  status: 'connected',
+  scopes: ['orders_r'],
+  capabilities: {
+    productsRead: true,
+    productsWrite: false,
+    ordersRead: true,
+    ordersDetail: true,
+    fulfillmentWrite: true,
+    adsRead: false,
+  },
+  hasCredentials: true,
+  lastVerifiedAt: null,
+  lastError: null,
+  createdAt: '2026-12-01T00:00:00.000Z',
+  updatedAt: '2026-12-01T00:00:00.000Z',
+};
+
+const CONNECTION_2 = {
+  ...CONNECTION_1,
+  id: 'conn-2',
+  shopExternalId: 'shop-2',
+  shopName: 'Shop Two',
+};
+
+const CONNECTION_NO_ORDERS = {
+  ...CONNECTION_1,
+  id: 'conn-3',
+  shopExternalId: 'shop-3',
+  shopName: 'Orders Disabled',
+  capabilities: {
+    ...CONNECTION_1.capabilities,
+    ordersRead: false,
+  },
+};
+
 const SUPPLIER = {
   id: 'supplier-1',
   name: 'Shenzhen Example Co.',
   platform: 'Alibaba',
-  contact: 'sales@example.com',
-  country: 'CN',
   url: 'https://example.com/supplier-1',
+  country: 'CN',
+  contact: 'sales@example.com',
   minimumOrderQuantity: 100,
   leadTimeDays: 21,
+  verificationStatus: 'verified',
+  verifiedAt: null,
   metadataJson: '{}',
+  createdAt: '2026-12-01T00:00:00.000Z',
 };
 
 const ORDER_SUMMARY = {
-  id: 'order-1',
-  connectionId: 'connection-1',
+  id: 'legacy-local-id-1',
   externalOrderId: 'EXT-1001',
   status: 'paid',
   currency: 'USD',
@@ -39,38 +87,128 @@ const ORDER_SUMMARY = {
   taxMinor: 100,
   totalMinor: 1234,
   buyerName: 'Ada Lovelace',
-  shippingAddressJson: '',
+  shippingAddress: {
+    name: 'Ada Lovelace',
+    line1: '123 Secret Street',
+    line2: 'Apt 4',
+    city: 'London',
+    state: 'Greater London',
+    postalCode: 'SW1A 1AA',
+    country: 'GB',
+  },
   placedAt: '2026-12-01T10:00:00.000Z',
-  syncedAt: '2026-12-01T10:05:00.000Z',
-  createdAt: '2026-12-01T10:05:00.000Z',
-  updatedAt: '2026-12-01T10:05:00.000Z',
   items: [],
+};
+
+const ORDER_SUMMARY_2 = {
+  ...ORDER_SUMMARY,
+  id: 'legacy-local-id-2',
+  externalOrderId: 'EXT-1002',
+  buyerName: 'Grace Hopper',
+};
+
+const ORDER_ITEM = {
+  externalLineId: 'line-1',
+  externalListingId: 'listing-1',
+  externalItemId: 'item-1',
+  title: 'Ceramic mug',
+  sellerSku: 'MUG-01',
+  identifiers: [
+    { type: 'listing_id', value: 'listing-123' },
+    { type: 'sku', value: 'MUG-01' },
+  ],
+  quantity: 2,
+  unitPriceMinor: 450,
+  currency: 'USD',
+  attributes: {},
 };
 
 const ORDER_DETAIL = {
   ...ORDER_SUMMARY,
-  shippingAddressJson: JSON.stringify({
-    name: 'Ada Lovelace',
-    line1: '123 Secret Street',
-    city: 'London',
-    state: 'Greater London',
-    country: 'GB',
-    phone: '+44 1234 567890',
-  }),
-  items: [
-    {
-      id: 'item-1',
-      orderId: 'order-1',
-      externalLineId: 'line-1',
-      opsProductId: null,
-      title: 'Ceramic mug',
-      sku: 'MUG-01',
-      quantity: 2,
-      unitPriceMinor: 450,
-      costMinor: null,
-    },
-  ],
+  items: [ORDER_ITEM],
 };
+
+function detailFor(externalOrderId: string, title: string, buyerName: string) {
+  return {
+    ...ORDER_DETAIL,
+    externalOrderId,
+    buyerName,
+    items: [
+      {
+        ...ORDER_ITEM,
+        externalLineId: 'line-' + externalOrderId,
+        externalListingId: 'listing-' + externalOrderId,
+        externalItemId: 'item-' + externalOrderId,
+        title,
+        identifiers: [{ type: 'sku', value: 'SKU-' + externalOrderId }],
+      },
+    ],
+  };
+}
+
+type Resolver = (input: Record<string, unknown>) => unknown;
+
+interface MockOptions {
+  connections?: unknown[] | Resolver;
+  listOrders?: Resolver;
+  orders?: unknown[];
+  nextCursor?: string;
+  detail?: Record<string, unknown> | Resolver;
+  supplierLink?: Record<string, unknown> | null | Resolver;
+  suppliers?: unknown[] | Resolver;
+  linkOrder?: Resolver;
+}
+
+function mockBindings(options: MockOptions = {}) {
+  bindingInvokeMock.mockImplementation(async (path: string, ...args: unknown[]) => {
+    const input = (args[0] ?? {}) as Record<string, unknown>;
+    if (path === 'OpsStoresService.ListConnections') {
+      const value = options.connections ?? [CONNECTION_1];
+      const connections = typeof value === 'function' ? await value(input) : value;
+      return { connections };
+    }
+    if (path === 'OpsOrdersService.ListOrders') {
+      if (options.listOrders) {
+        return await options.listOrders(input);
+      }
+      return {
+        connectionId: input.connectionId,
+        platform: 'etsy',
+        orders: options.orders ?? [ORDER_SUMMARY],
+        nextCursor: options.nextCursor ?? '',
+      };
+    }
+    if (path === 'OpsOrdersService.GetOrder') {
+      const value = options.detail ?? ORDER_DETAIL;
+      return typeof value === 'function' ? await value(input) : value;
+    }
+    if (path === 'OpsSuppliersService.GetOrderSupplierLink') {
+      const value = options.supplierLink === undefined ? null : options.supplierLink;
+      return typeof value === 'function' ? await value(input) : value;
+    }
+    if (path === 'OpsSuppliersService.ListSuppliers') {
+      const value = options.suppliers ?? [SUPPLIER];
+      return { suppliers: typeof value === 'function' ? await value(input) : value };
+    }
+    if (path === 'OpsSuppliersService.LinkOrderSupplier') {
+      const saved = {
+        connectionId: input.connectionId,
+        externalOrderId: input.externalOrderId,
+        supplierId: input.supplierId,
+        purchaseStatus: input.purchaseStatus,
+        purchaseCostMinor: input.purchaseCostMinor === undefined ? null : input.purchaseCostMinor,
+        currency: input.currency,
+        note: input.note,
+        updatedAt: '2026-12-18T00:00:00.000Z',
+      };
+      if (options.linkOrder) {
+        return await options.linkOrder(input);
+      }
+      return saved;
+    }
+    throw new Error('Unexpected binding call: ' + path);
+  });
+}
 
 function createClient(): QueryClient {
   return new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -86,23 +224,8 @@ function renderPage(client: QueryClient, locale: 'zh-CN' | 'en' = 'en') {
   );
 }
 
-function mockBindings(options: { orders: unknown[]; detail?: unknown; link?: unknown }) {
-  bindingInvokeMock.mockImplementation((path: string, ...args: unknown[]) => {
-    if (path === 'OpsOrdersService.ListOrders') {
-      return Promise.resolve({ orders: options.orders });
-    }
-    if (path === 'OpsOrdersService.GetOrder') {
-      return Promise.resolve(options.detail ?? ORDER_DETAIL);
-    }
-    if (path === 'OpsSuppliersService.ListSuppliers') {
-      return Promise.resolve({ suppliers: [SUPPLIER] });
-    }
-    if (path === 'OpsSuppliersService.LinkOrderSupplier') {
-      const input = args[0] as Record<string, unknown>;
-      return Promise.resolve(options.link ?? { ...input, updatedAt: '2026-12-18T00:00:00.000Z' });
-    }
-    return Promise.reject(new Error(`Unexpected binding call: ${path}`));
-  });
+function callsFor(path: string): unknown[][] {
+  return bindingInvokeMock.mock.calls.filter(([called]) => called === path);
 }
 
 beforeAll(() => {
@@ -121,383 +244,549 @@ beforeEach(() => {
   window.history.replaceState(null, '', '#/ops/orders');
 });
 
-describe('readOrderIdFromHash', () => {
-  it('parses an order id from the /ops/orders/:id deep link path', () => {
-    expect(readOrderIdFromHash('#/ops/orders/order-1')).toBe('order-1');
-    expect(readOrderIdFromHash('#/ops/orders/order%201')).toBe('order 1');
-    expect(readOrderIdFromHash('#/ops/orders')).toBeUndefined();
-    expect(readOrderIdFromHash('#/ops/orders/')).toBeUndefined();
-    expect(readOrderIdFromHash('#/ops/logistics?orderId=order-1')).toBeUndefined();
+describe('readOrdersHashQuery', () => {
+  it('parses connectionId and externalOrderId from hash query parameters', () => {
+    expect(
+      readOrdersHashQuery('#/ops/orders?connectionId=conn-2&externalOrderId=EXT-2002'),
+    ).toEqual({ connectionId: 'conn-2', externalOrderId: 'EXT-2002' });
+    expect(readOrdersHashQuery('#/ops/orders?externalOrderId=EXT%201')).toEqual({
+      externalOrderId: 'EXT 1',
+    });
+    expect(readOrdersHashQuery('#/ops/orders')).toEqual({});
+    expect(readOrdersHashQuery('#/ops/orders/legacy-local-id')).toBeUndefined();
+    expect(readOrdersHashQuery('#/ops/logistics?connectionId=conn-1')).toBeUndefined();
   });
 });
 
 describe('OrdersPage', () => {
-  it('shows an honest empty state and never fabricates orders', async () => {
-    mockBindings({ orders: [] });
+  it('shows a no-connections empty state linking to stores without calling orders APIs', async () => {
+    mockBindings({ connections: [] });
     renderPage(createClient());
-
-    expect(await screen.findByText('No orders yet')).toBeInTheDocument();
-    expect(bindingInvokeMock).toHaveBeenCalledWith('OpsOrdersService.ListOrders', {
+    expect(await screen.findByText('No store connections yet')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Go to stores' })).toHaveAttribute(
+      'href',
+      '#/ops/stores',
+    );
+    expect(bindingInvokeMock).toHaveBeenCalledWith('OpsStoresService.ListConnections', {
       limit: 100,
       offset: 0,
     });
-    expect(screen.queryByRole('table', { name: 'Orders' })).not.toBeInTheDocument();
+    expect(callsFor('OpsOrdersService.ListOrders')).toHaveLength(0);
+    expect(callsFor('OpsOrdersService.GetOrder')).toHaveLength(0);
   });
 
-  it('lists orders and loads item amounts and a redacted shipping summary in detail', async () => {
-    const user = userEvent.setup();
-    mockBindings({ orders: [ORDER_SUMMARY] });
+  it('retries connection loading after an error', async () => {
+    let attempts = 0;
+    mockBindings({
+      connections: () => {
+        attempts += 1;
+        if (attempts === 1) {
+          throw new Error('connections offline');
+        }
+        return [CONNECTION_1];
+      },
+    });
     renderPage(createClient());
-
+    expect(await screen.findByText('Could not load store connections')).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByText('EXT-1001')).toBeInTheDocument();
+    expect(attempts).toBeGreaterThanOrEqual(2);
+  });
+
+  it('loads live orders with connectionId and limit, supports filters, refresh, and next cursor', async () => {
+    const user = userEvent.setup();
+    mockBindings({
+      listOrders: (input) => {
+        if (input.cursor === 'cursor-1') {
+          return {
+            connectionId: 'conn-1',
+            platform: 'etsy',
+            orders: [ORDER_SUMMARY_2],
+            nextCursor: '',
+          };
+        }
+        return {
+          connectionId: 'conn-1',
+          platform: 'etsy',
+          orders: [ORDER_SUMMARY],
+          nextCursor: 'cursor-1',
+        };
+      },
+    });
+    renderPage(createClient());
+    expect(await screen.findByText('EXT-1001')).toBeInTheDocument();
+    expect(bindingInvokeMock).toHaveBeenCalledWith('OpsStoresService.ListConnections', {
+      limit: 100,
+      offset: 0,
+    });
+    expect(bindingInvokeMock).toHaveBeenCalledWith('OpsOrdersService.ListOrders', {
+      connectionId: 'conn-1',
+      limit: 50,
+    });
     expect(screen.getByText('USD 12.34')).toBeInTheDocument();
     expect(screen.getByText('Ada Lovelace')).toBeInTheDocument();
+    expect(screen.getByText('Paid')).toBeInTheDocument();
+    expect(screen.getByText('2026-12-01T10:00:00.000Z')).toBeInTheDocument();
 
+    await user.click(await screen.findByRole('button', { name: 'Load more' }));
+    expect(await screen.findByText('EXT-1002')).toBeInTheDocument();
+    expect(bindingInvokeMock).toHaveBeenCalledWith('OpsOrdersService.ListOrders', {
+      connectionId: 'conn-1',
+      limit: 50,
+      cursor: 'cursor-1',
+    });
+    expect(screen.getByText('EXT-1001')).toBeInTheDocument();
+
+    await chooseOption(user, screen.getByLabelText('Status'), 'Paid');
+    await waitFor(() =>
+      expect(bindingInvokeMock).toHaveBeenCalledWith('OpsOrdersService.ListOrders', {
+        connectionId: 'conn-1',
+        status: 'paid',
+        limit: 50,
+      }),
+    );
+    await user.type(screen.getByLabelText('Search orders'), 'Ada');
+    expect(await screen.findByText('EXT-1001')).toBeInTheDocument();
+    expect(
+      callsFor('OpsOrdersService.ListOrders').every(
+        ([, input]) => (input as Record<string, unknown>).query === undefined,
+      ),
+    ).toBe(true);
+    expect(screen.getByText(/Filters only orders already loaded on this page/)).toBeInTheDocument();
+    const callsBeforeRefresh = callsFor('OpsOrdersService.ListOrders').length;
+    await user.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() =>
+      expect(callsFor('OpsOrdersService.ListOrders').length).toBeGreaterThan(callsBeforeRefresh),
+    );
+  });
+
+  it('shows list loading errors with a retry that reloads orders', async () => {
+    const user = userEvent.setup();
+    let attempts = 0;
+    mockBindings({
+      listOrders: (input) => {
+        attempts += 1;
+        if (attempts === 1) {
+          throw new Error('orders backend down');
+        }
+        return {
+          connectionId: input.connectionId,
+          platform: 'etsy',
+          orders: [ORDER_SUMMARY],
+          nextCursor: '',
+        };
+      },
+    });
+    renderPage(createClient());
+    expect(await screen.findByText('Could not load orders')).toBeInTheDocument();
+    expect(screen.getByText('orders backend down')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('EXT-1001')).toBeInTheDocument();
+    expect(attempts).toBeGreaterThanOrEqual(2);
+  });
+
+  it('disables order calls when ordersRead capability is not true', async () => {
+    window.history.replaceState(
+      null,
+      '',
+      '#/ops/orders?connectionId=conn-3&externalOrderId=EXT-1001',
+    );
+    mockBindings({ connections: [CONNECTION_NO_ORDERS] });
+    renderPage(createClient());
+    expect(await screen.findByText('This connection cannot read orders')).toBeInTheDocument();
+    expect(screen.getByText(/does not have order read capability/)).toBeInTheDocument();
+    expect(screen.queryByLabelText('Status')).not.toBeInTheDocument();
+    expect(callsFor('OpsOrdersService.ListOrders')).toHaveLength(0);
+    expect(callsFor('OpsOrdersService.GetOrder')).toHaveLength(0);
+    expect(callsFor('OpsSuppliersService.GetOrderSupplierLink')).toHaveLength(0);
+  });
+
+  it('loads order detail with items, identifiers, address fields, and the logistics link', async () => {
+    const user = userEvent.setup();
+    mockBindings();
+    renderPage(createClient());
+    await screen.findByText('EXT-1001');
     await user.click(screen.getByRole('button', { name: 'View details for order EXT-1001' }));
-
     await waitFor(() =>
       expect(bindingInvokeMock).toHaveBeenCalledWith('OpsOrdersService.GetOrder', {
-        id: 'order-1',
+        connectionId: 'conn-1',
+        externalOrderId: 'EXT-1001',
       }),
     );
     const itemsTable = await screen.findByRole('table', { name: 'Order items' });
     expect(within(itemsTable).getByText('Ceramic mug')).toBeInTheDocument();
-    expect(within(itemsTable).getByText('MUG-01')).toBeInTheDocument();
+    expect(within(itemsTable).getByText(/SKU: MUG-01/)).toBeInTheDocument();
+    expect(within(itemsTable).getByText('Listing ID: listing-1')).toBeInTheDocument();
+    expect(within(itemsTable).getByText(/item-1/)).toBeInTheDocument();
+    expect(within(itemsTable).getByText('line-1')).toBeInTheDocument();
     expect(within(itemsTable).getByText('USD 4.50')).toBeInTheDocument();
     expect(within(itemsTable).getByText('USD 9.00')).toBeInTheDocument();
-    expect(screen.getByText('London, Greater London, GB')).toBeInTheDocument();
-    expect(screen.queryByText(/Secret Street/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/\+44/)).not.toBeInTheDocument();
+    expect(within(itemsTable).getByText('listing_id: listing-123')).toBeInTheDocument();
+    expect(within(itemsTable).getByText('sku: MUG-01')).toBeInTheDocument();
+    expect(screen.getByText('123 Secret Street')).toBeInTheDocument();
+    expect(screen.getByText('Apt 4')).toBeInTheDocument();
+    expect(screen.getByText('London')).toBeInTheDocument();
+    expect(screen.getByText('Greater London')).toBeInTheDocument();
+    expect(screen.getByText('SW1A 1AA')).toBeInTheDocument();
+    expect(screen.getByText('GB')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'View logistics' })).toHaveAttribute(
       'href',
-      '#/ops/logistics?orderId=order-1',
+      '#/ops/logistics?connectionId=conn-1&externalOrderId=EXT-1001',
     );
+    expect(screen.getByText(/stored only as a local overlay/)).toBeInTheDocument();
+    expect(bindingInvokeMock).toHaveBeenCalledWith('OpsSuppliersService.GetOrderSupplierLink', {
+      connectionId: 'conn-1',
+      externalOrderId: 'EXT-1001',
+    });
+    expect(bindingInvokeMock).toHaveBeenCalledWith('OpsSuppliersService.ListSuppliers', {
+      limit: 100,
+    });
+    expect(await screen.findByText('No supplier linked yet.')).toBeInTheDocument();
   });
 
-  it('safely reports invalid shipping JSON instead of rendering the raw value', async () => {
+  it('retries order detail loading after an error', async () => {
     const user = userEvent.setup();
+    let attempts = 0;
     mockBindings({
-      orders: [ORDER_SUMMARY],
-      detail: { ...ORDER_DETAIL, shippingAddressJson: '{not valid json' },
+      detail: () => {
+        attempts += 1;
+        if (attempts === 1) {
+          throw new Error('detail unavailable');
+        }
+        return ORDER_DETAIL;
+      },
     });
     renderPage(createClient());
-
     await screen.findByText('EXT-1001');
     await user.click(screen.getByRole('button', { name: 'View details for order EXT-1001' }));
-
-    expect(
-      await screen.findByText('Shipping details could not be parsed and are hidden.'),
-    ).toBeInTheDocument();
-    expect(screen.queryByText(/not valid json/)).not.toBeInTheDocument();
-    expect(screen.queryByText('None')).not.toBeInTheDocument();
+    expect(await screen.findByText('Could not load order details')).toBeInTheDocument();
+    expect(screen.getByText('detail unavailable')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('table', { name: 'Order items' })).toBeInTheDocument();
+    expect(attempts).toBeGreaterThanOrEqual(2);
   });
 
-  it('passes status and search filters to ListOrders', async () => {
+  it('loads deep-linked orders from hash query parameters and reacts to hashchange', async () => {
     const user = userEvent.setup();
-    mockBindings({ orders: [ORDER_SUMMARY] });
+    window.history.replaceState(
+      null,
+      '',
+      '#/ops/orders?connectionId=conn-2&externalOrderId=EXT-2002',
+    );
+    mockBindings({
+      connections: [CONNECTION_1, CONNECTION_2],
+      listOrders: (input) => ({
+        connectionId: input.connectionId,
+        platform: 'etsy',
+        orders: input.connectionId === 'conn-2' ? [ORDER_SUMMARY_2] : [ORDER_SUMMARY],
+        nextCursor: '',
+      }),
+      detail: (input) =>
+        input.externalOrderId === 'EXT-2002'
+          ? detailFor('EXT-2002', 'Deep link item', 'Grace Hopper')
+          : ORDER_DETAIL,
+    });
     renderPage(createClient());
-
-    await screen.findByText('EXT-1001');
-    await chooseOption(user, screen.getByLabelText('Status'), 'Paid');
     await waitFor(() =>
       expect(bindingInvokeMock).toHaveBeenCalledWith('OpsOrdersService.ListOrders', {
-        status: 'paid',
-        limit: 100,
-        offset: 0,
+        connectionId: 'conn-2',
+        limit: 50,
       }),
     );
+    expect(await screen.findByRole('table', { name: 'Order items' })).toBeInTheDocument();
+    expect(await screen.findByText('Deep link item')).toBeInTheDocument();
+    expect(bindingInvokeMock).toHaveBeenCalledWith('OpsOrdersService.GetOrder', {
+      connectionId: 'conn-2',
+      externalOrderId: 'EXT-2002',
+    });
 
-    await user.type(screen.getByLabelText('Search orders'), 'MUG');
+    act(() => {
+      window.history.replaceState(
+        null,
+        '',
+        '#/ops/orders?connectionId=conn-1&externalOrderId=EXT-1001',
+      );
+      window.dispatchEvent(new Event('hashchange'));
+    });
     await waitFor(() =>
       expect(bindingInvokeMock).toHaveBeenCalledWith('OpsOrdersService.ListOrders', {
-        status: 'paid',
-        query: 'MUG',
-        limit: 100,
-        offset: 0,
+        connectionId: 'conn-1',
+        limit: 50,
       }),
     );
+    expect(await screen.findByText('Ceramic mug')).toBeInTheDocument();
+    expect(bindingInvokeMock).toHaveBeenCalledWith('OpsOrdersService.GetOrder', {
+      connectionId: 'conn-1',
+      externalOrderId: 'EXT-1001',
+    });
+    await waitFor(() => expect(screen.queryByText('Deep link item')).not.toBeInTheDocument());
+
+    await user.click(screen.getByRole('button', { name: 'Close details' }));
+    await waitFor(() => expect(screen.queryByText('Ceramic mug')).not.toBeInTheDocument());
   });
 
-  it('links a supplier with exact minor-unit cost and shows the saved link', async () => {
+  it('clears the previous detail when switching connections', async () => {
     const user = userEvent.setup();
-    mockBindings({ orders: [ORDER_SUMMARY] });
+    mockBindings({
+      connections: [CONNECTION_1, CONNECTION_2],
+      listOrders: (input) => ({
+        connectionId: input.connectionId,
+        platform: 'etsy',
+        orders: input.connectionId === 'conn-2' ? [ORDER_SUMMARY_2] : [ORDER_SUMMARY],
+        nextCursor: '',
+      }),
+    });
     renderPage(createClient());
-
     await screen.findByText('EXT-1001');
     await user.click(screen.getByRole('button', { name: 'View details for order EXT-1001' }));
-    await screen.findByText('Ceramic mug');
+    expect(await screen.findByText('Ceramic mug')).toBeInTheDocument();
+    await chooseOption(user, screen.getByLabelText('Store connection'), 'Shop Two');
     await waitFor(() =>
-      expect(bindingInvokeMock).toHaveBeenCalledWith('OpsSuppliersService.ListSuppliers', {
-        limit: 100,
+      expect(bindingInvokeMock).toHaveBeenCalledWith('OpsOrdersService.ListOrders', {
+        connectionId: 'conn-2',
+        limit: 50,
       }),
     );
+    await waitFor(() => expect(screen.queryByText('Ceramic mug')).not.toBeInTheDocument());
+    expect(await screen.findByText('EXT-1002')).toBeInTheDocument();
+  });
 
+  it('links a supplier with exact minor cost when no link exists yet', async () => {
+    const user = userEvent.setup();
+    mockBindings({ supplierLink: null });
+    renderPage(createClient());
+    await screen.findByText('EXT-1001');
+    await user.click(screen.getByRole('button', { name: 'View details for order EXT-1001' }));
+    expect(await screen.findByText('No supplier linked yet.')).toBeInTheDocument();
     await chooseOption(user, screen.getByLabelText('Supplier'), 'Shenzhen Example Co.');
     const statusInput = screen.getByLabelText('Purchase status');
     await user.clear(statusInput);
     await user.type(statusInput, 'ordered');
-    await user.type(screen.getByLabelText('Purchase cost'), '4.5');
-    await user.type(screen.getByLabelText('Note'), 'first batch');
+    await user.type(screen.getByLabelText('Purchase cost'), '4.50');
+    await user.type(screen.getByLabelText('Note'), 'fragile');
     await user.click(screen.getByRole('button', { name: 'Save link' }));
-
     await waitFor(() =>
       expect(bindingInvokeMock).toHaveBeenCalledWith('OpsSuppliersService.LinkOrderSupplier', {
-        orderId: 'order-1',
+        connectionId: 'conn-1',
+        externalOrderId: 'EXT-1001',
         supplierId: 'supplier-1',
         purchaseStatus: 'ordered',
         purchaseCostMinor: 450,
         currency: 'USD',
-        note: 'first batch',
+        note: 'fragile',
       }),
     );
     expect(await screen.findByText('Supplier linked')).toBeInTheDocument();
     expect(
-      screen.getByText(/Order EXT-1001 is linked to Shenzhen Example Co\./),
+      await screen.findByText(/Order EXT-1001 is linked to Shenzhen Example Co/),
     ).toBeInTheDocument();
-    expect(screen.getAllByText('USD 4.50').length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText('Linked supplier')).toBeInTheDocument();
+    expect(screen.getAllByText('USD 4.50').length).toBeGreaterThan(0);
   });
 
-  it('loads order detail from a deep-linked /ops/orders/:id hash', async () => {
-    window.history.replaceState(null, '', '#/ops/orders/order-1');
-    mockBindings({ orders: [ORDER_SUMMARY] });
-    renderPage(createClient());
-
-    expect(await screen.findByText('Ceramic mug')).toBeInTheDocument();
-    expect(bindingInvokeMock).toHaveBeenCalledWith('OpsOrdersService.GetOrder', {
-      id: 'order-1',
-    });
-    const listTable = await screen.findByRole('table', { name: 'Orders' });
-    const row = within(listTable).getByText('EXT-1001').closest('tr');
-    expect(row).toHaveAttribute('data-state', 'selected');
-  });
-
-  it('prefills linked purchase cost exactly and keeps it when only the note changes', async () => {
+  it('prefills an existing supplier link and preserves original purchase cost from exact minor input', async () => {
     const user = userEvent.setup();
-    window.history.replaceState(null, '', '#/ops/orders/order-1');
     mockBindings({
-      orders: [ORDER_SUMMARY],
-      detail: {
-        ...ORDER_DETAIL,
-        supplierLink: {
-          orderId: 'order-1',
-          supplierId: 'supplier-1',
-          purchaseStatus: 'ordered',
-          purchaseCostMinor: 450,
-          currency: 'USD',
-          note: 'old note',
-          updatedAt: '2026-12-18T00:00:00.000Z',
-        },
+      supplierLink: {
+        connectionId: 'conn-1',
+        externalOrderId: 'EXT-1001',
+        supplierId: 'supplier-1',
+        purchaseStatus: 'ordered',
+        purchaseCostMinor: 1234,
+        currency: 'EUR',
+        note: 'old note',
+        updatedAt: '2026-12-17T00:00:00.000Z',
       },
     });
     renderPage(createClient());
+    await screen.findByText('EXT-1001');
+    await user.click(screen.getByRole('button', { name: 'View details for order EXT-1001' }));
+    expect(await screen.findByDisplayValue('12.34')).toBeInTheDocument();
+    expect(screen.getByLabelText('Purchase status')).toHaveValue('ordered');
+    expect(screen.getByLabelText('Currency')).toHaveValue('EUR');
+    expect(screen.getByLabelText('Note')).toHaveValue('old note');
+    expect(screen.getByText('EUR 12.34')).toBeInTheDocument();
+    expect(screen.getByText('2026-12-17T00:00:00.000Z')).toBeInTheDocument();
 
-    await screen.findByText('Ceramic mug');
-    expect(screen.getByLabelText('Purchase cost')).toHaveValue('4.50');
-
-    const note = screen.getByLabelText('Note');
-    await user.clear(note);
-    await user.type(note, 'updated note');
+    await user.clear(screen.getByLabelText('Purchase cost'));
+    await user.clear(screen.getByLabelText('Note'));
+    await user.type(screen.getByLabelText('Note'), 'updated note');
     await user.click(screen.getByRole('button', { name: 'Save link' }));
-
     await waitFor(() =>
       expect(bindingInvokeMock).toHaveBeenCalledWith('OpsSuppliersService.LinkOrderSupplier', {
-        orderId: 'order-1',
+        connectionId: 'conn-1',
+        externalOrderId: 'EXT-1001',
         supplierId: 'supplier-1',
         purchaseStatus: 'ordered',
-        purchaseCostMinor: 450,
-        currency: 'USD',
+        purchaseCostMinor: 1234,
+        currency: 'EUR',
         note: 'updated note',
       }),
     );
+    expect(await screen.findByText('Supplier linked')).toBeInTheDocument();
   });
 
-  it('preserves existing cost when the cost input is emptied without explicit clear', async () => {
+  it('explicitly clears purchase cost by sending null', async () => {
     const user = userEvent.setup();
-    window.history.replaceState(null, '', '#/ops/orders/order-1');
     mockBindings({
-      orders: [ORDER_SUMMARY],
-      detail: {
-        ...ORDER_DETAIL,
-        supplierLink: {
-          orderId: 'order-1',
-          supplierId: 'supplier-1',
-          purchaseStatus: 'ordered',
-          purchaseCostMinor: 1999,
-          currency: 'USD',
-          note: 'old note',
-          updatedAt: '2026-12-18T00:00:00.000Z',
-        },
+      supplierLink: {
+        connectionId: 'conn-1',
+        externalOrderId: 'EXT-1001',
+        supplierId: 'supplier-1',
+        purchaseStatus: 'ordered',
+        purchaseCostMinor: 1234,
+        currency: 'EUR',
+        note: 'old note',
+        updatedAt: '2026-12-17T00:00:00.000Z',
       },
     });
     renderPage(createClient());
-
-    await screen.findByText('Ceramic mug');
-    expect(screen.getByLabelText('Purchase cost')).toHaveValue('19.99');
-    await user.clear(screen.getByLabelText('Purchase cost'));
+    await screen.findByText('EXT-1001');
+    await user.click(screen.getByRole('button', { name: 'View details for order EXT-1001' }));
+    expect(await screen.findByDisplayValue('12.34')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Clear cost' }));
+    expect(screen.getByLabelText('Purchase cost')).toHaveValue('');
+    expect(screen.getByText('Saving will clear the linked purchase cost.')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Save link' }));
-
     await waitFor(() =>
       expect(bindingInvokeMock).toHaveBeenCalledWith('OpsSuppliersService.LinkOrderSupplier', {
-        orderId: 'order-1',
+        connectionId: 'conn-1',
+        externalOrderId: 'EXT-1001',
         supplierId: 'supplier-1',
         purchaseStatus: 'ordered',
-        purchaseCostMinor: 1999,
-        currency: 'USD',
+        purchaseCostMinor: null,
+        currency: 'EUR',
         note: 'old note',
+      }),
+    );
+    expect(await screen.findByText('Supplier linked')).toBeInTheDocument();
+  });
+
+  it('keeps supplier form values when saving the link fails', async () => {
+    const user = userEvent.setup();
+    mockBindings({
+      supplierLink: null,
+      linkOrder: () => {
+        throw new Error('Bearer super-secret-token was rejected');
+      },
+    });
+    renderPage(createClient());
+    await screen.findByText('EXT-1001');
+    await user.click(screen.getByRole('button', { name: 'View details for order EXT-1001' }));
+    expect(await screen.findByText('No supplier linked yet.')).toBeInTheDocument();
+    await chooseOption(user, screen.getByLabelText('Supplier'), 'Shenzhen Example Co.');
+    await user.type(screen.getByLabelText('Note'), 'keep me');
+    await user.click(screen.getByRole('button', { name: 'Save link' }));
+    expect(await screen.findByText('Bearer [REDACTED] was rejected')).toBeInTheDocument();
+    expect(screen.queryByText(/super-secret-token/)).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Note')).toHaveValue('keep me');
+    expect(screen.getByLabelText('Supplier')).toHaveTextContent('Shenzhen Example Co.');
+    expect(screen.getByRole('button', { name: 'Save link' })).toBeInTheDocument();
+  });
+
+  it('shows supplier list errors with a retry inside order detail', async () => {
+    const user = userEvent.setup();
+    let attempts = 0;
+    mockBindings({
+      supplierLink: null,
+      suppliers: () => {
+        attempts += 1;
+        if (attempts === 1) {
+          throw new Error('suppliers down');
+        }
+        return [SUPPLIER];
+      },
+    });
+    renderPage(createClient());
+    await screen.findByText('EXT-1001');
+    await user.click(screen.getByRole('button', { name: 'View details for order EXT-1001' }));
+    expect(await screen.findByText('Could not load the supplier list.')).toBeInTheDocument();
+    expect(screen.getByText('suppliers down')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(attempts).toBeGreaterThanOrEqual(2));
+    expect(await screen.findByLabelText('Supplier')).toBeInTheDocument();
+  });
+
+  it('does not fall back to the first connection when the hash connectionId is missing', async () => {
+    const user = userEvent.setup();
+    window.history.replaceState(
+      null,
+      '',
+      '#/ops/orders?connectionId=missing-conn&externalOrderId=EXT-1001',
+    );
+    mockBindings({ connections: [CONNECTION_1] });
+    renderPage(createClient());
+
+    expect(
+      await screen.findByText('The linked store connection does not exist or is unavailable'),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/missing-conn/)).toBeInTheDocument();
+    expect(callsFor('OpsOrdersService.ListOrders')).toHaveLength(0);
+    expect(callsFor('OpsOrdersService.GetOrder')).toHaveLength(0);
+    expect(callsFor('OpsSuppliersService.GetOrderSupplierLink')).toHaveLength(0);
+    expect(screen.queryByText('EXT-1001')).not.toBeInTheDocument();
+
+    await chooseOption(user, screen.getByLabelText('Store connection'), 'Shop One');
+    await waitFor(() =>
+      expect(bindingInvokeMock).toHaveBeenCalledWith('OpsOrdersService.ListOrders', {
+        connectionId: 'conn-1',
+        limit: 50,
+      }),
+    );
+    expect(callsFor('OpsOrdersService.GetOrder')).toHaveLength(0);
+  });
+
+  it('passes since as RFC3339 and omits it when the date input is cleared', async () => {
+    mockBindings();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+    renderPage(client);
+    await screen.findByText('EXT-1001');
+
+    expect(toSinceRfc3339('')).toBeUndefined();
+    expect(toSinceRfc3339('   ')).toBeUndefined();
+    expect(toSinceRfc3339('2026-12-01')).toBe('2026-12-01T00:00:00Z');
+
+    fireEvent.change(screen.getByLabelText('Since date'), { target: { value: '2026-12-01' } });
+    await waitFor(() =>
+      expect(bindingInvokeMock).toHaveBeenCalledWith('OpsOrdersService.ListOrders', {
+        connectionId: 'conn-1',
+        limit: 50,
+        since: '2026-12-01T00:00:00Z',
+      }),
+    );
+
+    fireEvent.change(screen.getByLabelText('Since date'), { target: { value: '' } });
+    await waitFor(() =>
+      expect(callsFor('OpsOrdersService.ListOrders').at(-1)?.[1]).toEqual({
+        connectionId: 'conn-1',
+        limit: 50,
       }),
     );
   });
 
-  it('clears an existing supplier cost only through the explicit clear control', async () => {
-    const user = userEvent.setup();
-    window.history.replaceState(null, '', '#/ops/orders/order-1');
-    mockBindings({
-      orders: [ORDER_SUMMARY],
-      detail: {
-        ...ORDER_DETAIL,
-        supplierLink: {
-          orderId: 'order-1',
-          supplierId: 'supplier-1',
-          purchaseStatus: 'ordered',
-          purchaseCostMinor: 450,
-          currency: 'USD',
-          note: 'old note',
-          updatedAt: '2026-12-18T00:00:00.000Z',
-        },
-      },
-    });
-    renderPage(createClient());
-
-    await screen.findByText('Ceramic mug');
-    await user.click(screen.getByRole('button', { name: 'Clear cost' }));
-    expect(screen.getByLabelText('Purchase cost')).toHaveValue('');
-    await user.click(screen.getByRole('button', { name: 'Save link' }));
-
-    await waitFor(() => {
-      const call = bindingInvokeMock.mock.calls.find(
-        ([path]) => path === 'OpsSuppliersService.LinkOrderSupplier',
-      );
-      expect(call).toBeDefined();
-      const input = call?.[1] as Record<string, unknown>;
-      expect(input).not.toHaveProperty('purchaseCostMinor');
-    });
-  });
-
-  it('restores a persisted supplierLink per order across order switches and detail refreshes', async () => {
-    const user = userEvent.setup();
-    window.history.replaceState(null, '', '#/ops/orders/order-1');
-    const ORDER_2 = {
-      ...ORDER_SUMMARY,
-      id: 'order-2',
-      externalOrderId: 'EXT-2002',
+  it('disables order detail entry and deep links without calling GetOrder when ordersDetail is false', async () => {
+    const noDetail = {
+      ...CONNECTION_1,
+      id: 'conn-4',
+      shopExternalId: 'shop-4',
+      shopName: 'No Detail Shop',
+      capabilities: { ...CONNECTION_1.capabilities, ordersDetail: false },
     };
-    let order1DetailCalls = 0;
-    bindingInvokeMock.mockImplementation((path: string, ...args: unknown[]) => {
-      if (path === 'OpsOrdersService.ListOrders') {
-        return Promise.resolve({ orders: [ORDER_SUMMARY, ORDER_2] });
-      }
-      if (path === 'OpsOrdersService.GetOrder') {
-        const id = (args[0] as { id: string }).id;
-        if (id === 'order-1') {
-          order1DetailCalls += 1;
-          if (order1DetailCalls === 1) {
-            return Promise.resolve({
-              ...ORDER_DETAIL,
-              supplierLink: {
-                orderId: 'order-1',
-                supplierId: 'supplier-1',
-                purchaseStatus: 'ordered',
-                purchaseCostMinor: 450,
-                currency: 'USD',
-                note: 'persisted note',
-                updatedAt: '2026-12-18T00:00:00.000Z',
-              },
-            });
-          }
-          return Promise.resolve({ ...ORDER_DETAIL, supplierLink: null });
-        }
-        return Promise.resolve({
-          ...ORDER_DETAIL,
-          id: 'order-2',
-          externalOrderId: 'EXT-2002',
-          items: [],
-          supplierLink: null,
-        });
-      }
-      if (path === 'OpsSuppliersService.ListSuppliers') {
-        return Promise.resolve({ suppliers: [SUPPLIER] });
-      }
-      if (path === 'OpsSuppliersService.LinkOrderSupplier') {
-        return Promise.resolve(args[0]);
-      }
-      return Promise.reject(new Error(`Unexpected binding call: ${path}`));
-    });
-    renderPage(createClient());
-
-    await screen.findByText('Ceramic mug');
-    expect(screen.getByLabelText('Purchase status')).toHaveValue('ordered');
-    expect(screen.getByLabelText('Purchase cost')).toHaveValue('4.50');
-    expect(screen.getByLabelText('Note')).toHaveValue('persisted note');
-
-    await user.click(screen.getByRole('button', { name: 'View details for order EXT-2002' }));
-    const secondStatus = await screen.findByLabelText('Purchase status');
-    expect(secondStatus).toHaveValue('pending');
-    expect(screen.getByLabelText('Purchase cost')).toHaveValue('');
-
-    await user.click(screen.getByRole('button', { name: 'View details for order EXT-1001' }));
-    await screen.findByText('Ceramic mug');
-    await waitFor(() => expect(screen.getByLabelText('Purchase cost')).toHaveValue('4.50'));
-    expect(screen.getByLabelText('Purchase status')).toHaveValue('ordered');
-    expect(screen.getByLabelText('Note')).toHaveValue('persisted note');
-  });
-
-  it('shows a supplier list error and retries loading suppliers', async () => {
-    const user = userEvent.setup();
-    let supplierAttempts = 0;
-    bindingInvokeMock.mockImplementation((path: string, ...args: unknown[]) => {
-      if (path === 'OpsOrdersService.ListOrders') {
-        return Promise.resolve({ orders: [ORDER_SUMMARY] });
-      }
-      if (path === 'OpsOrdersService.GetOrder') {
-        return Promise.resolve(ORDER_DETAIL);
-      }
-      if (path === 'OpsSuppliersService.ListSuppliers') {
-        supplierAttempts += 1;
-        if (supplierAttempts === 1) {
-          return Promise.reject(new Error('supplier backend down'));
-        }
-        return Promise.resolve({ suppliers: [SUPPLIER] });
-      }
-      if (path === 'OpsSuppliersService.LinkOrderSupplier') {
-        return Promise.resolve(args[0]);
-      }
-      return Promise.reject(new Error(`Unexpected binding call: ${path}`));
-    });
-    renderPage(createClient());
-
-    await screen.findByText('EXT-1001');
-    await user.click(screen.getByRole('button', { name: 'View details for order EXT-1001' }));
-    expect(await screen.findByText('supplier backend down')).toBeInTheDocument();
-    expect(screen.getByText('Could not load the supplier list.')).toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: 'Retry' }));
-    await waitFor(() => expect(supplierAttempts).toBeGreaterThanOrEqual(2));
-    await waitFor(() =>
-      expect(screen.queryByText('supplier backend down')).not.toBeInTheDocument(),
+    window.history.replaceState(
+      null,
+      '',
+      '#/ops/orders?connectionId=conn-4&externalOrderId=EXT-1001',
     );
-  });
-
-  it('redacts failed order list requests', async () => {
-    bindingInvokeMock.mockImplementation((path: string) => {
-      if (path === 'OpsOrdersService.ListOrders') {
-        return Promise.reject(new Error('Bearer super-secret-token was rejected'));
-      }
-      return Promise.resolve({ suppliers: [] });
-    });
+    mockBindings({ connections: [noDetail] });
     renderPage(createClient());
 
-    expect(await screen.findByText('Bearer [REDACTED] was rejected')).toBeInTheDocument();
-    expect(screen.queryByText(/super-secret-token/)).not.toBeInTheDocument();
-    expect(screen.queryByText('No orders yet')).not.toBeInTheDocument();
+    expect(
+      await screen.findByText('This connection cannot load order details'),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/does not have order detail capability/)).toBeInTheDocument();
+    expect(await screen.findByText('EXT-1001')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'View details for order EXT-1001' })).toBeDisabled();
+    expect(callsFor('OpsOrdersService.GetOrder')).toHaveLength(0);
+    expect(callsFor('OpsSuppliersService.GetOrderSupplierLink')).toHaveLength(0);
   });
 });

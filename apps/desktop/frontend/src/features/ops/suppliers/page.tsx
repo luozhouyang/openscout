@@ -1,3 +1,7 @@
+import type {
+  OpsSaveSupplierInput,
+  OpsSupplier,
+} from '../../../../bindings/github.com/luozhouyang/openscout/apps/desktop/services/models';
 import { Alert, AlertDescription, AlertTitle } from '@openscout/ui/components/alert';
 import { Button } from '@openscout/ui/components/button';
 import {
@@ -21,7 +25,6 @@ import {
 import { Textarea } from '@openscout/ui/components/textarea';
 import { CircleAlert, CircleCheck } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
-
 import { EmptyState } from '../../../components/empty-state';
 import { LoadingState } from '../../../components/loading-state';
 import { PageHeader } from '../../../components/page-header';
@@ -31,36 +34,18 @@ import { useBindingQuery } from '../../../hooks/use-binding-query';
 import { useT } from '../../../i18n';
 import { OpsSuppliersService } from '../../../lib/bindings';
 
-interface Supplier {
-  id: string;
-  name: string;
-  platform?: string | null;
-  url?: string | null;
-  country?: string | null;
-  contact?: string | null;
-  minimumOrderQuantity?: number | null;
-  leadTimeDays?: number | null;
-  metadataJson?: string;
-}
+type SupplierFormMode = { kind: 'create' } | { kind: 'edit'; supplier: OpsSupplier };
 
-interface SaveSupplierInput {
-  id?: string;
-  name: string;
-  platform?: string;
-  url?: string;
-  country?: string;
-  contact?: string;
-  minimumOrderQuantity?: number;
-  leadTimeDays?: number;
-  metadataJson?: string;
-}
-
-type SupplierFormMode = { kind: 'create' } | { kind: 'edit'; supplier: Supplier };
-
-function redactErrorMessage(caught: unknown, fallback: string): string {
+function toErrorMessage(caught: unknown, fallback: string): string {
   const raw =
-    caught instanceof Error ? caught.message : typeof caught === 'string' ? caught : undefined;
-  return redactFailureReason(raw) ?? fallback;
+    caught instanceof Error
+      ? caught.message
+      : typeof caught === 'string'
+        ? caught
+        : typeof caught === 'object' && caught !== null && 'message' in caught
+          ? (caught as { message?: unknown }).message
+          : undefined;
+  return (typeof raw === 'string' ? redactFailureReason(raw) : undefined) ?? fallback;
 }
 
 function parseOptionalNonNegativeInteger(value: string): number | undefined | null {
@@ -92,13 +77,12 @@ function isValidJsonObject(value: string): boolean {
 }
 
 interface SupplierFormProps {
-  supplier?: Supplier;
-  submitting: boolean;
-  onSave: (input: SaveSupplierInput) => Promise<void>;
+  supplier?: OpsSupplier;
+  onSave: (input: OpsSaveSupplierInput) => Promise<void>;
   onCancel: () => void;
 }
 
-function SupplierForm({ supplier, submitting, onSave, onCancel }: SupplierFormProps) {
+function SupplierForm({ supplier, onSave, onCancel }: SupplierFormProps) {
   const t = useT();
   const [name, setName] = useState(supplier?.name ?? '');
   const [platform, setPlatform] = useState(supplier?.platform ?? '');
@@ -115,13 +99,15 @@ function SupplierForm({ supplier, submitting, onSave, onCancel }: SupplierFormPr
       ? ''
       : String(supplier.minimumOrderQuantity),
   );
+  const [verificationStatus, setVerificationStatus] = useState(supplier?.verificationStatus ?? '');
+  const [verifiedAt, setVerifiedAt] = useState(supplier?.verifiedAt ?? '');
   const [metadataJson, setMetadataJson] = useState(supplier?.metadataJson ?? '');
+  const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | undefined>(undefined);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault();
     setFormError(undefined);
-
     const trimmedName = name.trim();
     if (trimmedName === '') {
       setFormError(t('opsSuppliers.form.nameRequired'));
@@ -147,11 +133,12 @@ function SupplierForm({ supplier, submitting, onSave, onCancel }: SupplierFormPr
       setFormError(t('opsSuppliers.form.metadataJsonInvalid'));
       return;
     }
-
     const trimmedPlatform = platform.trim();
     const trimmedContact = contact.trim();
     const trimmedCountry = country.trim();
-    const input: SaveSupplierInput = {
+    const trimmedVerificationStatus = verificationStatus.trim();
+    const trimmedVerifiedAt = verifiedAt.trim();
+    const input: OpsSaveSupplierInput = {
       ...(supplier === undefined ? {} : { id: supplier.id }),
       name: trimmedName,
       ...(trimmedPlatform === '' ? {} : { platform: trimmedPlatform }),
@@ -160,13 +147,19 @@ function SupplierForm({ supplier, submitting, onSave, onCancel }: SupplierFormPr
       ...(trimmedUrl === '' ? {} : { url: trimmedUrl }),
       ...(leadTime === undefined ? {} : { leadTimeDays: leadTime }),
       ...(moq === undefined ? {} : { minimumOrderQuantity: moq }),
+      ...(trimmedVerificationStatus === ''
+        ? {}
+        : { verificationStatus: trimmedVerificationStatus }),
+      ...(trimmedVerifiedAt === '' ? {} : { verifiedAt: trimmedVerifiedAt }),
       ...(trimmedMetadata === '' ? {} : { metadataJson: trimmedMetadata }),
     };
-
+    setSubmitting(true);
     try {
       await onSave(input);
     } catch (caught) {
-      setFormError(redactErrorMessage(caught, t('opsSuppliers.form.saveErrorFallback')));
+      setFormError(toErrorMessage(caught, t('opsSuppliers.form.saveErrorFallback')));
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -258,6 +251,30 @@ function SupplierForm({ supplier, submitting, onSave, onCancel }: SupplierFormPr
                 onChange={(event) => setMinimumOrderQuantity(event.target.value)}
               />
             </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="ops-supplier-verification-status">
+                {t('opsSuppliers.form.verificationStatus')}
+              </Label>
+              <Input
+                id="ops-supplier-verification-status"
+                value={verificationStatus}
+                placeholder={t('opsSuppliers.form.verificationStatusPlaceholder')}
+                autoComplete="off"
+                spellCheck={false}
+                onChange={(event) => setVerificationStatus(event.target.value)}
+              />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="ops-supplier-verified-at">{t('opsSuppliers.form.verifiedAt')}</Label>
+              <Input
+                id="ops-supplier-verified-at"
+                value={verifiedAt}
+                placeholder={t('opsSuppliers.form.verifiedAtPlaceholder')}
+                autoComplete="off"
+                spellCheck={false}
+                onChange={(event) => setVerifiedAt(event.target.value)}
+              />
+            </div>
           </div>
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="ops-supplier-metadata">{t('opsSuppliers.form.metadataJson')}</Label>
@@ -299,34 +316,26 @@ export function SuppliersPage() {
   const t = useT();
   const [query, setQuery] = useState('');
   const [formMode, setFormMode] = useState<SupplierFormMode | undefined>(undefined);
-  const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<{ name: string } | undefined>(undefined);
-
-  const input = { query: query.trim(), limit: 100 };
-  const suppliersQuery = useBindingQuery(['ops', 'suppliers', 'list', input], () =>
-    OpsSuppliersService.ListSuppliers(input),
+  const listInput = { query: query.trim(), limit: 100, offset: 0 };
+  const suppliersQuery = useBindingQuery(
+    ['ops', 'suppliers', 'list', listInput],
+    () => OpsSuppliersService.ListSuppliers(listInput),
+    { staleTime: 30_000 },
   );
-  const suppliers = (suppliersQuery.data?.suppliers ?? []) as unknown as Supplier[];
+  const suppliers = suppliersQuery.data?.suppliers ?? [];
+  const errorMessage = suppliersQuery.error
+    ? toErrorMessage(suppliersQuery.error, t('opsSuppliers.loadErrorFallback'))
+    : undefined;
 
-  const errorMessage =
-    suppliersQuery.error === null || suppliersQuery.error === undefined
-      ? undefined
-      : (redactFailureReason(suppliersQuery.error.message) ?? t('opsSuppliers.loadErrorFallback'));
-
-  const handleSave = async (saveInput: SaveSupplierInput): Promise<void> => {
-    setSaving(true);
-    setNotice(undefined);
+  const handleSave = async (input: OpsSaveSupplierInput): Promise<void> => {
+    const saved = await OpsSuppliersService.SaveSupplier(input);
+    setFormMode(undefined);
+    setNotice({ name: saved?.name || input.name });
     try {
-      const saved = (await OpsSuppliersService.SaveSupplier(saveInput)) as Supplier;
-      setFormMode(undefined);
-      setNotice({ name: saved?.name ?? saveInput.name });
-      try {
-        await suppliersQuery.refetch();
-      } catch {
-        // The save already succeeded; the list query reports its own errors.
-      }
-    } finally {
-      setSaving(false);
+      await suppliersQuery.refetch();
+    } catch {
+      // The save already succeeded; the list query reports its own errors.
     }
   };
 
@@ -347,7 +356,6 @@ export function SuppliersPage() {
           </Button>
         }
       />
-
       {notice === undefined ? null : (
         <Alert>
           <CircleCheck />
@@ -357,7 +365,6 @@ export function SuppliersPage() {
           </AlertDescription>
         </Alert>
       )}
-
       <div className="flex flex-col gap-1.5 sm:max-w-sm">
         <Label htmlFor="ops-suppliers-search">{t('opsSuppliers.searchLabel')}</Label>
         <Input
@@ -370,17 +377,14 @@ export function SuppliersPage() {
           onChange={(event) => setQuery(event.target.value)}
         />
       </div>
-
       {formMode === undefined ? null : (
         <SupplierForm
           key={formMode.kind === 'edit' ? formMode.supplier.id : 'new-supplier'}
           {...(formMode.kind === 'edit' ? { supplier: formMode.supplier } : {})}
-          submitting={saving}
           onSave={handleSave}
           onCancel={() => setFormMode(undefined)}
         />
       )}
-
       {suppliersQuery.isLoading && suppliersQuery.data === undefined ? (
         <LoadingState label={t('opsSuppliers.loading')} rows={4} />
       ) : (
@@ -404,9 +408,8 @@ export function SuppliersPage() {
               </AlertDescription>
             </Alert>
           )}
-
           {suppliers.length === 0 ? (
-            errorMessage === undefined ? (
+            errorMessage === undefined && !suppliersQuery.isLoading ? (
               <EmptyState
                 title={t('opsSuppliers.empty')}
                 description={t('opsSuppliers.emptyDescription')}
@@ -425,6 +428,7 @@ export function SuppliersPage() {
                       <TableHead>{t('opsSuppliers.table.url')}</TableHead>
                       <TableHead>{t('opsSuppliers.table.leadTime')}</TableHead>
                       <TableHead>{t('opsSuppliers.table.moq')}</TableHead>
+                      <TableHead>{t('opsSuppliers.table.verificationStatus')}</TableHead>
                       <TableHead>{t('opsSuppliers.table.metadata')}</TableHead>
                       <TableHead>{t('opsSuppliers.table.actions')}</TableHead>
                     </TableRow>
@@ -449,6 +453,9 @@ export function SuppliersPage() {
                             : supplier.minimumOrderQuantity}
                         </TableCell>
                         <TableCell>
+                          {supplier.verificationStatus || t('opsSuppliers.notProvided')}
+                        </TableCell>
+                        <TableCell>
                           {supplier.metadataJson || t('opsSuppliers.notProvided')}
                         </TableCell>
                         <TableCell>
@@ -456,7 +463,9 @@ export function SuppliersPage() {
                             type="button"
                             variant="outline"
                             size="sm"
-                            aria-label={t('opsSuppliers.table.editAria', { name: supplier.name })}
+                            aria-label={t('opsSuppliers.table.editAria', {
+                              name: supplier.name,
+                            })}
                             onClick={() => {
                               setNotice(undefined);
                               setFormMode({ kind: 'edit', supplier });

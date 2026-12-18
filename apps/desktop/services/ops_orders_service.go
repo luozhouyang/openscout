@@ -2,204 +2,219 @@ package services
 
 import (
 	"context"
-	"database/sql"
 	"strings"
+	"time"
 
 	"github.com/luozhouyang/openscout/apps/desktop/internal/apperr"
-	"github.com/luozhouyang/openscout/apps/desktop/internal/ops/order"
-	"github.com/luozhouyang/openscout/apps/desktop/internal/ops/supplier"
+	"github.com/luozhouyang/openscout/apps/desktop/internal/ops/integration"
+	"github.com/luozhouyang/openscout/apps/desktop/internal/ops/store"
 )
 
-// OpsOrderItem mirrors a single order line.
+// OpsOrderItem mirrors an order line snapshot from the platform response.
 type OpsOrderItem struct {
-	ID             string  `json:"id"`
-	OrderID        string  `json:"orderId"`
-	ExternalLineID string  `json:"externalLineId"`
-	OpsProductID   *string `json:"opsProductId"`
-	Title          string  `json:"title"`
-	SKU            *string `json:"sku"`
-	Quantity       int     `json:"quantity"`
-	UnitPriceMinor int64   `json:"unitPriceMinor"`
-	CostMinor      *int64  `json:"costMinor"`
+	ExternalLineID    string          `json:"externalLineId"`
+	ExternalListingID string          `json:"externalListingId"`
+	ExternalItemID    string          `json:"externalItemId"`
+	Title             string          `json:"title"`
+	SellerSKU         string          `json:"sellerSku"`
+	Identifiers       []OpsIdentifier `json:"identifiers"`
+	Quantity          int             `json:"quantity"`
+	UnitPriceMinor    int64           `json:"unitPriceMinor"`
+	Currency          string          `json:"currency"`
+	Attributes        map[string]any  `json:"attributes"`
 }
 
-// OpsOrder mirrors a normalized platform order with its items.
+// OpsShippingAddress is the shipping destination returned in memory only.
+type OpsShippingAddress struct {
+	Name       string `json:"name"`
+	Line1      string `json:"line1"`
+	Line2      string `json:"line2"`
+	City       string `json:"city"`
+	State      string `json:"state"`
+	PostalCode string `json:"postalCode"`
+	Country    string `json:"country"`
+}
+
+// OpsOrder mirrors a platform order view; it is never persisted locally.
 type OpsOrder struct {
-	ID                  string                `json:"id"`
-	ConnectionID        string                `json:"connectionId"`
-	ExternalOrderID     string                `json:"externalOrderId"`
-	Status              string                `json:"status"`
-	Currency            string                `json:"currency"`
-	SubtotalMinor       int64                 `json:"subtotalMinor"`
-	ShippingMinor       int64                 `json:"shippingMinor"`
-	TaxMinor            int64                 `json:"taxMinor"`
-	TotalMinor          int64                 `json:"totalMinor"`
-	BuyerName           string                `json:"buyerName"`
-	ShippingAddressJSON string                `json:"shippingAddressJson"`
-	PlacedAt            string                `json:"placedAt"`
-	SyncedAt            string                `json:"syncedAt"`
-	CreatedAt           string                `json:"createdAt"`
-	UpdatedAt           string                `json:"updatedAt"`
-	Items               []OpsOrderItem        `json:"items"`
-	SupplierLink        *OpsOrderSupplierLink `json:"supplierLink,omitempty"`
+	ID              string             `json:"id"`
+	ExternalOrderID string             `json:"externalOrderId"`
+	Status          string             `json:"status"`
+	Currency        string             `json:"currency"`
+	SubtotalMinor   int64              `json:"subtotalMinor"`
+	ShippingMinor   int64              `json:"shippingMinor"`
+	TaxMinor        int64              `json:"taxMinor"`
+	TotalMinor      int64              `json:"totalMinor"`
+	BuyerName       string             `json:"buyerName"`
+	ShippingAddress OpsShippingAddress `json:"shippingAddress"`
+	PlacedAt        string             `json:"placedAt"`
+	Items           []OpsOrderItem     `json:"items"`
 }
 
-// OpsOrderListInput filters and paginates orders.
-type OpsOrderListInput struct {
-	ConnectionID string `json:"connectionId,omitempty"`
+// OpsOrderPage is one page of live orders for a connection.
+type OpsOrderPage struct {
+	ConnectionID string     `json:"connectionId"`
+	Platform     string     `json:"platform"`
+	Orders       []OpsOrder `json:"orders"`
+	NextCursor   string     `json:"nextCursor"`
+}
+
+// OpsOrderQueryInput carries live order list filters and pagination.
+type OpsOrderQueryInput struct {
+	ConnectionID string `json:"connectionId"`
 	Status       string `json:"status,omitempty"`
 	Query        string `json:"query,omitempty"`
+	Cursor       string `json:"cursor,omitempty"`
 	Limit        int    `json:"limit,omitempty"`
-	Offset       int    `json:"offset,omitempty"`
+	Since        string `json:"since,omitempty"`
 }
 
-// OpsOrderListResult is the list response for orders.
-type OpsOrderListResult struct {
-	Orders []OpsOrder `json:"orders"`
+// OpsGetOrderInput identifies an order on a connection.
+type OpsGetOrderInput struct {
+	ConnectionID    string `json:"connectionId"`
+	ExternalOrderID string `json:"externalOrderId"`
 }
 
-// OpsOrdersService exposes normalized orders to Wails.
-type OpsOrdersService struct {
-	repo *order.Repository
-	db   *sql.DB
-	pii  OpsPIIStore
-}
-
-// OpsOrdersServiceOptions configures OpsOrdersService.
+// OpsOrdersServiceOptions configures the live orders service.
 type OpsOrdersServiceOptions struct {
-	DB       *sql.DB
-	PIIStore OpsPIIStore
+	OpsChannelOptions
 }
 
-// NewOpsOrdersService creates an orders service with default options.
-func NewOpsOrdersService(db *sql.DB) *OpsOrdersService {
-	return NewOpsOrdersServiceWithOptions(OpsOrdersServiceOptions{DB: db})
+// OpsOrdersService reads orders live from platform APIs.
+type OpsOrdersService struct {
+	rt *opsRuntime
 }
 
-// NewOpsOrdersServiceWithOptions creates an orders service.
+// NewOpsOrdersServiceWithOptions creates a live orders service.
 func NewOpsOrdersServiceWithOptions(opts OpsOrdersServiceOptions) *OpsOrdersService {
-	return &OpsOrdersService{repo: order.New(opts.DB), db: opts.DB, pii: opts.PIIStore}
+	return &OpsOrdersService{rt: newOpsRuntime(opts.OpsChannelOptions)}
 }
 
-func opsToOrderItem(item order.OrderItem) OpsOrderItem {
-	return OpsOrderItem{
-		ID:             item.ID,
-		OrderID:        item.OrderID,
-		ExternalLineID: item.ExternalLineID,
-		OpsProductID:   item.OpsProductID,
-		Title:          item.Title,
-		SKU:            item.SKU,
-		Quantity:       item.Quantity,
-		UnitPriceMinor: item.UnitPriceMinor,
-		CostMinor:      item.CostMinor,
+// ListOrders lists live orders for a connection.
+func (s *OpsOrdersService) ListOrders(input OpsOrderQueryInput) (OpsOrderPage, error) {
+	if query := strings.TrimSpace(input.Query); query != "" {
+		return OpsOrderPage{}, apperr.New(
+			apperr.CodeInvalidInput,
+			"platform does not support order search by query",
+			apperr.WithRetryable(false),
+			apperr.WithContext(map[string]any{"query": query}),
+		)
 	}
-}
-
-func opsToOrder(o order.Order) OpsOrder {
-	items := make([]OpsOrderItem, 0, len(o.Items))
-	for _, item := range o.Items {
-		items = append(items, opsToOrderItem(item))
-	}
-	return OpsOrder{
-		ID:                  o.ID,
-		ConnectionID:        o.ConnectionID,
-		ExternalOrderID:     o.ExternalOrderID,
-		Status:              o.Status,
-		Currency:            o.Currency,
-		SubtotalMinor:       o.SubtotalMinor,
-		ShippingMinor:       o.ShippingMinor,
-		TaxMinor:            o.TaxMinor,
-		TotalMinor:          o.TotalMinor,
-		BuyerName:           o.BuyerName,
-		ShippingAddressJSON: o.ShippingAddressJSON,
-		PlacedAt:            o.PlacedAt,
-		SyncedAt:            o.SyncedAt,
-		CreatedAt:           o.CreatedAt,
-		UpdatedAt:           o.UpdatedAt,
-		Items:               items,
-	}
-}
-
-// ListOrders lists orders matching the supplied filters.
-func (s *OpsOrdersService) ListOrders(input OpsOrderListInput) (OpsOrderListResult, error) {
-	if s == nil || s.repo == nil {
-		return OpsOrderListResult{}, apperr.New(apperr.CodeInternal, "ops orders service is not configured")
-	}
-	if input.Limit < 0 {
-		return OpsOrderListResult{}, invalidInput("limit must be >= 0")
-	}
-	if input.Offset < 0 {
-		return OpsOrderListResult{}, invalidInput("offset must be >= 0")
-	}
-	orders, err := s.repo.ListOrders(context.Background(), order.OrderFilter{
-		ConnectionID: input.ConnectionID,
-		Status:       input.Status,
-		Query:        input.Query,
-		Limit:        input.Limit,
-		Offset:       input.Offset,
-	})
-	if err != nil {
-		return OpsOrderListResult{}, opsWrapError(err)
-	}
-	result := OpsOrderListResult{Orders: make([]OpsOrder, 0, len(orders))}
-	for _, o := range orders {
-		o.Items = nil
-		out := opsToOrder(o)
-		// List responses never expose full buyer PII or shipping addresses.
-		out.BuyerName = opsMaskBuyerName(o.BuyerName)
-		out.ShippingAddressJSON = "{}"
-		link, err := s.orderSupplierLink(context.Background(), o.ID)
+	var since time.Time
+	if raw := strings.TrimSpace(input.Since); raw != "" {
+		parsed, err := time.Parse(time.RFC3339, raw)
 		if err != nil {
-			return OpsOrderListResult{}, err
+			return OpsOrderPage{}, apperr.New(
+				apperr.CodeInvalidInput,
+				"since must be an RFC3339 timestamp",
+				apperr.WithRetryable(false),
+				apperr.WithContext(map[string]any{"since": raw}),
+			)
 		}
-		out.SupplierLink = link
-		result.Orders = append(result.Orders, out)
-	}
-	return result, nil
-}
-
-func (s *OpsOrdersService) orderSupplierLink(ctx context.Context, orderID string) (*OpsOrderSupplierLink, error) {
-	if s.db == nil {
-		return nil, nil
-	}
-	link, err := supplier.New(s.db).GetOrderLink(ctx, orderID)
-	if err != nil {
-		if isOpsNotFound(err) {
-			return nil, nil
-		}
-		return nil, opsWrapError(err)
-	}
-	converted := opsToOrderSupplierLink(*link)
-	return &converted, nil
-}
-
-// GetOrder returns an order with its line items.
-func (s *OpsOrdersService) GetOrder(input OpsIDInput) (OpsOrder, error) {
-	if s == nil || s.repo == nil {
-		return OpsOrder{}, apperr.New(apperr.CodeInternal, "ops orders service is not configured")
-	}
-	id := strings.TrimSpace(input.ID)
-	if id == "" {
-		return OpsOrder{}, invalidInput("id is required")
+		since = parsed
 	}
 	ctx := context.Background()
-	o, err := s.repo.GetOrder(ctx, id)
-	if err != nil {
-		if isOpsNotFound(err) {
-			return OpsOrder{}, apperr.New(apperr.CodeNotFound, "order not found", apperr.WithContext(map[string]any{"id": id}))
+	return opsRTRead(ctx, s.runtime(), input.ConnectionID, "orders", func(callCtx context.Context, conn *store.Connection, adapter integration.ChannelAdapter, cred integration.ConnectionCredential) (OpsOrderPage, error) {
+		if !opsRTConnectionCapability(conn, "ordersRead") {
+			return OpsOrderPage{}, integration.CapabilityUnavailableError("ordersRead")
 		}
-		return OpsOrder{}, opsWrapError(err)
+		page, err := adapter.ListOrders(callCtx, cred, integration.OrderQuery{
+			Status: input.Status,
+			Cursor: input.Cursor,
+			Limit:  input.Limit,
+			Since:  since,
+		})
+		if err != nil {
+			return OpsOrderPage{}, err
+		}
+		orders := make([]OpsOrder, 0, len(page.Orders))
+		for _, order := range page.Orders {
+			orders = append(orders, opsRTToOrder(order))
+		}
+		platform := conn.Platform
+		if strings.TrimSpace(platform) == "" {
+			platform = adapter.Platform()
+		}
+		return OpsOrderPage{
+			ConnectionID: conn.ID,
+			Platform:     platform,
+			Orders:       orders,
+			NextCursor:   page.NextCursor,
+		}, nil
+	})
+}
+
+// GetOrder fetches one live order with its in-memory line items and address.
+func (s *OpsOrdersService) GetOrder(input OpsGetOrderInput) (OpsOrder, error) {
+	externalID := strings.TrimSpace(input.ExternalOrderID)
+	if externalID == "" {
+		return OpsOrder{}, apperr.New(apperr.CodeInvalidInput, "externalOrderId is required", apperr.WithRetryable(false))
 	}
-	address, err := opsDecryptShippingAddress(ctx, s.pii, o.ID, o.ShippingAddressJSON)
-	if err != nil {
-		return OpsOrder{}, err
+	ctx := context.Background()
+	return opsRTRead(ctx, s.runtime(), input.ConnectionID, "orders", func(callCtx context.Context, conn *store.Connection, adapter integration.ChannelAdapter, cred integration.ConnectionCredential) (OpsOrder, error) {
+		if !opsRTConnectionCapability(conn, "ordersDetail") {
+			return OpsOrder{}, integration.CapabilityUnavailableError("ordersDetail")
+		}
+		order, err := adapter.GetOrder(callCtx, cred, externalID)
+		if err != nil {
+			return OpsOrder{}, err
+		}
+		return opsRTToOrder(order), nil
+	})
+}
+
+func (s *OpsOrdersService) runtime() *opsRuntime {
+	if s == nil {
+		return nil
 	}
-	o.ShippingAddressJSON = address
-	out := opsToOrder(*o)
-	link, err := s.orderSupplierLink(ctx, o.ID)
-	if err != nil {
-		return OpsOrder{}, err
+	return s.rt
+}
+
+func opsRTToOrder(order integration.Order) OpsOrder {
+	items := make([]OpsOrderItem, 0, len(order.Items))
+	for _, item := range order.Items {
+		identifiers := make([]OpsIdentifier, 0, len(item.Identifiers))
+		for _, id := range item.Identifiers {
+			identifiers = append(identifiers, OpsIdentifier{Type: id.Type, Value: id.Value})
+		}
+		attrs := item.Attributes
+		if attrs == nil {
+			attrs = map[string]any{}
+		}
+		items = append(items, OpsOrderItem{
+			ExternalLineID:    item.ExternalLineID,
+			ExternalListingID: item.ExternalListingID,
+			ExternalItemID:    item.ExternalItemID,
+			Title:             item.Title,
+			SellerSKU:         item.SellerSKU,
+			Identifiers:       identifiers,
+			Quantity:          item.Quantity,
+			UnitPriceMinor:    item.UnitPriceMinor,
+			Currency:          item.Currency,
+			Attributes:        attrs,
+		})
 	}
-	out.SupplierLink = link
-	return out, nil
+	addr := order.ShippingAddress
+	return OpsOrder{
+		ID:              order.ID,
+		ExternalOrderID: order.ExternalOrderID,
+		Status:          order.Status,
+		Currency:        order.Currency,
+		SubtotalMinor:   order.SubtotalMinor,
+		ShippingMinor:   order.ShippingMinor,
+		TaxMinor:        order.TaxMinor,
+		TotalMinor:      order.TotalMinor,
+		BuyerName:       order.BuyerName,
+		ShippingAddress: OpsShippingAddress{
+			Name:       addr.Name,
+			Line1:      addr.Line1,
+			Line2:      addr.Line2,
+			City:       addr.City,
+			State:      addr.State,
+			PostalCode: addr.PostalCode,
+			Country:    addr.Country,
+		},
+		PlacedAt: order.PlacedAt,
+		Items:    items,
+	}
 }

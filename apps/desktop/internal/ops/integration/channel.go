@@ -2,6 +2,7 @@ package integration
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/luozhouyang/openscout/apps/desktop/internal/apperr"
@@ -18,6 +19,7 @@ type Capabilities struct {
 	ProductsRead     bool `json:"productsRead"`
 	ProductsWrite    bool `json:"productsWrite"`
 	OrdersRead       bool `json:"ordersRead"`
+	OrdersDetail     bool `json:"ordersDetail"`
 	FulfillmentWrite bool `json:"fulfillmentWrite"`
 	AdsRead          bool `json:"adsRead"`
 }
@@ -33,110 +35,280 @@ func CapabilityUnavailableError(capability string) error {
 	)
 }
 
-// ConnectionCredential holds the per-connection secrets needed by a channel
-// adapter. Secrets must never be logged or returned to the UI.
-type ConnectionCredential struct {
-	ShopID      string
-	APIKey      string
-	AccessToken string
+// AuthOption is one selectable value for a credential form field.
+type AuthOption struct {
+	Value string `json:"value"`
+	Label string `json:"label"`
 }
 
-// Listing is a normalized platform listing.
+// AuthField describes one credential input rendered by the connection wizard.
+type AuthField struct {
+	Key         string       `json:"key"`
+	Label       string       `json:"label"`
+	Type        string       `json:"type"`
+	Required    bool         `json:"required"`
+	Secret      bool         `json:"secret"`
+	Placeholder string       `json:"placeholder,omitempty"`
+	Options     []AuthOption `json:"options,omitempty"`
+}
+
+// AuthMethodDescriptor describes one way a platform connection can be
+// authorized (OAuth browser flow or direct credential form).
+type AuthMethodDescriptor struct {
+	ID       string      `json:"id"`
+	Label    string      `json:"label"`
+	Kind     string      `json:"kind"` // oauth | credentials
+	Fields   []AuthField `json:"fields,omitempty"`
+	Scopes   []string    `json:"scopes,omitempty"`
+	HelpText string      `json:"helpText,omitempty"`
+}
+
+// AuthConfig holds server-side application configuration needed to decide
+// whether a platform adapter is ready to start a connection flow.
+type AuthConfig struct {
+	APIKey string `json:"-"`
+}
+
+// Identifier is a platform-native identifier attached to an item or order
+// line (listing_id, product_id, sku, variation, asin, fnsku, ...).
+type Identifier struct {
+	Type  string `json:"type"`
+	Value string `json:"value"`
+}
+
+// Listing is the platform-native listing view. It is an in-memory DTO and is
+// never persisted locally.
 type Listing struct {
-	ExternalID string
-	Title      string
-	Status     string
-	PriceMinor int64
-	Currency   string
-	ShopID     string
-	URL        string
-	Quantity   int
+	ExternalListingID string         `json:"externalListingId"`
+	Title             string         `json:"title"`
+	Status            string         `json:"status"`
+	PriceMinor        int64          `json:"priceMinor"`
+	Currency          string         `json:"currency"`
+	URL               string         `json:"url"`
+	Attributes        map[string]any `json:"attributes,omitempty"`
+}
+
+// ListingItem is one sellable inventory item/variation beneath a listing.
+type ListingItem struct {
+	ExternalItemID string         `json:"externalItemId"`
+	ParentItemID   string         `json:"parentItemId,omitempty"`
+	ItemType       string         `json:"itemType"`
+	Title          string         `json:"title"`
+	SellerSKU      string         `json:"sellerSku"`
+	Identifiers    []Identifier   `json:"identifiers,omitempty"`
+	PriceMinor     int64          `json:"priceMinor"`
+	Currency       string         `json:"currency"`
+	Status         string         `json:"status"`
+	Attributes     map[string]any `json:"attributes,omitempty"`
+}
+
+// ListingDetail is a listing together with its native item hierarchy.
+type ListingDetail struct {
+	Listing
+	Items []ListingItem `json:"items"`
 }
 
 // ListingPage is one page of normalized listings.
 type ListingPage struct {
-	Listings   []Listing
-	NextCursor string
+	Items      []Listing `json:"items"`
+	NextCursor string    `json:"nextCursor,omitempty"`
 }
 
-// ListingUpdate describes a partial listing update. Empty string fields and
-// non-positive price/quantity are omitted from the upstream request.
+// ListingQuery carries list filters and cursor pagination for listings.
+type ListingQuery struct {
+	Query  string `json:"query,omitempty"`
+	Status string `json:"status,omitempty"`
+	Cursor string `json:"cursor,omitempty"`
+	Limit  int    `json:"limit,omitempty"`
+}
+
+// ListingUpdate describes a partial listing update supported by channel APIs.
+// Empty Title and nil PriceMinor are omitted from the upstream request.
 type ListingUpdate struct {
-	ExternalID  string
-	Title       string
-	Description string
-	Status      string
-	PriceMinor  int64
-	Currency    string
-	Quantity    int
+	Title      string `json:"title,omitempty"`
+	PriceMinor *int64 `json:"priceMinor,omitempty"`
 }
 
-// OrderItem is a normalized order line.
+// OrderItem is a normalized order line snapshot from the platform response.
 type OrderItem struct {
-	ExternalLineID string
-	Title          string
-	SKU            string
-	Quantity       int
-	UnitPriceMinor int64
+	ExternalLineID    string         `json:"externalLineId"`
+	ExternalListingID string         `json:"externalListingId"`
+	ExternalItemID    string         `json:"externalItemId"`
+	Title             string         `json:"title"`
+	SellerSKU         string         `json:"sellerSku"`
+	Identifiers       []Identifier   `json:"identifiers,omitempty"`
+	Quantity          int            `json:"quantity"`
+	UnitPriceMinor    int64          `json:"unitPriceMinor"`
+	Currency          string         `json:"currency"`
+	Attributes        map[string]any `json:"attributes,omitempty"`
 }
 
-// ShippingAddress is the minimal shipping destination kept for an order.
+// ShippingAddress is the shipping destination returned in memory only.
 type ShippingAddress struct {
-	Name       string
-	Line1      string
-	Line2      string
-	City       string
-	State      string
-	PostalCode string
-	Country    string
+	Name       string `json:"name"`
+	Line1      string `json:"line1"`
+	Line2      string `json:"line2,omitempty"`
+	City       string `json:"city"`
+	State      string `json:"state,omitempty"`
+	PostalCode string `json:"postalCode"`
+	Country    string `json:"country"`
 }
 
-// Order is a normalized platform order.
+// Order is a normalized platform order view. It is never persisted locally.
 type Order struct {
-	ExternalID      string
-	Status          string
-	Currency        string
-	SubtotalMinor   int64
-	ShippingMinor   int64
-	TaxMinor        int64
-	TotalMinor      int64
-	BuyerName       string
-	ShippingAddress ShippingAddress
-	PlacedAt        string
-	Items           []OrderItem
+	ID              string          `json:"id"`
+	ExternalOrderID string          `json:"externalOrderId"`
+	Status          string          `json:"status"`
+	Currency        string          `json:"currency"`
+	SubtotalMinor   int64           `json:"subtotalMinor"`
+	ShippingMinor   int64           `json:"shippingMinor"`
+	TaxMinor        int64           `json:"taxMinor"`
+	TotalMinor      int64           `json:"totalMinor"`
+	BuyerName       string          `json:"buyerName"`
+	ShippingAddress ShippingAddress `json:"shippingAddress"`
+	PlacedAt        string          `json:"placedAt"`
+	Items           []OrderItem     `json:"items"`
 }
+
+// OrderDetail is the order detail response shape. Adapters currently return
+// the same native fields for list and detail views.
+type OrderDetail = Order
 
 // OrderPage is one page of normalized orders.
 type OrderPage struct {
-	Orders     []Order
-	NextCursor string
+	Orders     []Order `json:"orders"`
+	NextCursor string  `json:"nextCursor,omitempty"`
 }
 
-// ExternalOrderRef identifies an order in the platform's namespace.
-type ExternalOrderRef struct {
-	ExternalOrderID string
+// OrderQuery carries order list filters, time window, and cursor pagination.
+type OrderQuery struct {
+	Status string    `json:"status,omitempty"`
+	Cursor string    `json:"cursor,omitempty"`
+	Limit  int       `json:"limit,omitempty"`
+	Since  time.Time `json:"since,omitempty"`
 }
 
-// Shipment carries fulfillment details pushed back to a channel.
-type Shipment struct {
-	ID                 string
-	OrderID            string
-	QuoteID            string
-	Carrier            string
-	TrackingNumber     string
-	Status             string
-	ShippedAt          string
-	ExternalSyncStatus string
-	IdempotencyKey     string
-	LastError          string
+// FulfillmentInput carries the shipment details pushed back to a channel.
+type FulfillmentInput struct {
+	Carrier        string `json:"carrier"`
+	TrackingNumber string `json:"trackingNumber"`
+	IdempotencyKey string `json:"idempotencyKey,omitempty"`
 }
 
-// ChannelAdapter is the official-API contract implemented by platform adapters.
+// AdMetric is one platform-reported advertising metric row.
+type AdMetric struct {
+	CampaignID   string `json:"campaignId"`
+	CampaignName string `json:"campaignName"`
+	Date         string `json:"date"`
+	Impressions  int64  `json:"impressions"`
+	Clicks       int64  `json:"clicks"`
+	SpendMinor   int64  `json:"spendMinor"`
+	RevenueMinor int64  `json:"revenueMinor"`
+	Currency     string `json:"currency"`
+}
+
+// AdMetricsQuery describes the date window and aggregation level for ads.
+type AdMetricsQuery struct {
+	From  string `json:"from"`
+	To    string `json:"to"`
+	Level string `json:"level,omitempty"`
+	Limit int    `json:"limit,omitempty"`
+}
+
+// AdMetricsResult is the in-memory result of an ads metrics query.
+type AdMetricsResult struct {
+	Metrics []AdMetric `json:"metrics"`
+}
+
+// ShopIdentity is the platform-side shop discovered for a connection.
+type ShopIdentity struct {
+	ShopExternalID string `json:"shopExternalId"`
+	ShopName       string `json:"shopName"`
+	Marketplace    string `json:"marketplace,omitempty"`
+	Region         string `json:"region,omitempty"`
+	Currency       string `json:"currency,omitempty"`
+}
+
+// OAuthToken is the token payload exchanged with a platform OAuth server.
+type OAuthToken struct {
+	AccessToken  string `json:"access_token"`
+	RefreshToken string `json:"refresh_token,omitempty"`
+	TokenType    string `json:"token_type,omitempty"`
+	ExpiresIn    int64  `json:"expires_in,omitempty"`
+	Scope        string `json:"scope,omitempty"`
+}
+
+// ConnectionCredential holds the per-connection configuration and secrets
+// needed by a channel adapter. Secrets must never be logged or returned to the
+// UI.
+type ConnectionCredential struct {
+	Platform     string `json:"platform"`
+	ShopID       string `json:"shopId"`
+	ShopName     string `json:"shopName,omitempty"`
+	Marketplace  string `json:"marketplace,omitempty"`
+	Region       string `json:"region,omitempty"`
+	BaseURL      string `json:"baseUrl,omitempty"`
+	AccessToken  string `json:"-"`
+	RefreshToken string `json:"-"`
+	APIKey       string `json:"-"`
+	ExpiresAt    int64  `json:"expiresAt,omitempty"`
+}
+
+// ChannelAdapter is the official-API contract implemented by platform
+// adapters. Implementations must not persist business data.
 type ChannelAdapter interface {
 	Platform() string
+	DisplayName() string
 	Capabilities() Capabilities
-	ListListings(ctx context.Context, cred ConnectionCredential, cursor string) (ListingPage, error)
-	UpdateListing(ctx context.Context, cred ConnectionCredential, update ListingUpdate) error
-	ListOrders(ctx context.Context, cred ConnectionCredential, since time.Time, cursor string) (OrderPage, error)
-	PushFulfillment(ctx context.Context, cred ConnectionCredential, order ExternalOrderRef, shipment Shipment) error
+	AuthMethods() []AuthMethodDescriptor
+	Readiness(cfg AuthConfig) (bool, string)
+	ListListings(ctx context.Context, cred ConnectionCredential, q ListingQuery) (ListingPage, error)
+	GetListing(ctx context.Context, cred ConnectionCredential, externalListingID string) (ListingDetail, error)
+	UpdateListing(ctx context.Context, cred ConnectionCredential, externalListingID string, update ListingUpdate) error
+	ListOrders(ctx context.Context, cred ConnectionCredential, q OrderQuery) (OrderPage, error)
+	GetOrder(ctx context.Context, cred ConnectionCredential, externalOrderID string) (OrderDetail, error)
+	PushFulfillment(ctx context.Context, cred ConnectionCredential, externalOrderID string, input FulfillmentInput) error
+	GetAdMetrics(ctx context.Context, cred ConnectionCredential, q AdMetricsQuery) (AdMetricsResult, error)
+}
+
+// OAuthFlowAdapter is implemented by platforms that use a browser OAuth2
+// authorization-code flow with PKCE and shop discovery.
+type OAuthFlowAdapter interface {
+	BuildAuthorizeURL(clientID, redirectURI string, scopes []string, state, codeVerifier string) string
+	ExchangeOAuthCode(ctx context.Context, clientID, redirectURI, code, codeVerifier string) (OAuthToken, error)
+	RefreshOAuthToken(ctx context.Context, clientID, refreshToken string) (OAuthToken, error)
+	DiscoverShops(ctx context.Context, cred ConnectionCredential) ([]ShopIdentity, error)
+}
+
+// CredentialVerifier is implemented by API-key/direct-credential platforms.
+type CredentialVerifier interface {
+	VerifyCredentials(ctx context.Context, methodID string, values map[string]string) (ConnectionCredential, ShopIdentity, error)
+}
+
+// ScopeCapabilityResolver is optionally implemented by OAuth adapters that
+// narrow effective capabilities based on the granted credential scopes.
+type ScopeCapabilityResolver interface {
+	EffectiveCapabilities(scope string) Capabilities
+}
+
+// ResolveEffectiveCapabilities returns capabilities narrowed by granted scopes
+// when the adapter implements ScopeCapabilityResolver. An empty scope falls
+// back to fallbackScopes; when both are empty the adapter's static capabilities
+// are used.
+func ResolveEffectiveCapabilities(adapter ChannelAdapter, scope string, fallbackScopes []string) Capabilities {
+	if adapter == nil {
+		return Capabilities{}
+	}
+	resolver, ok := adapter.(ScopeCapabilityResolver)
+	if !ok {
+		return adapter.Capabilities()
+	}
+	raw := strings.TrimSpace(scope)
+	if raw == "" {
+		raw = strings.TrimSpace(strings.Join(fallbackScopes, " "))
+	}
+	if raw == "" {
+		return adapter.Capabilities()
+	}
+	return resolver.EffectiveCapabilities(raw)
 }

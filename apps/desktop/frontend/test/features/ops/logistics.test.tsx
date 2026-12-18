@@ -1,12 +1,15 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { I18nProvider } from '../../../src/i18n';
+import { BindingError } from '../../../src/lib/errors';
 import {
   LogisticsPage,
   isQuoteExpired,
-  readOrderIdFromHash,
+  readLogisticsContextFromHash,
+  sortQuotes,
 } from '../../../src/features/ops/logistics/page';
 
 const { bindingInvokeMock } = vi.hoisted(() => ({
@@ -20,6 +23,34 @@ vi.mock('../../../src/lib/bindings', async () => {
 
 const FUTURE = '2999-01-01T00:00:00.000Z';
 const PAST = '2020-01-01T00:00:00.000Z';
+
+function makeConnection(overrides: Record<string, unknown> = {}) {
+  return {
+    id: 'conn-1',
+    platform: 'etsy',
+    authMethod: 'token',
+    shopExternalId: 'shop-1',
+    shopName: 'Shop One',
+    marketplace: 'etsy',
+    currency: 'USD',
+    status: 'connected',
+    scopes: ['orders_r'],
+    capabilities: {
+      productsRead: true,
+      productsWrite: true,
+      ordersRead: true,
+      ordersDetail: true,
+      fulfillmentWrite: true,
+      adsRead: false,
+    },
+    hasCredentials: true,
+    lastVerifiedAt: null,
+    lastError: null,
+    createdAt: '2026-12-18T00:00:00.000Z',
+    updatedAt: '2026-12-18T00:00:00.000Z',
+    ...overrides,
+  };
+}
 
 function makeQuote(overrides: Record<string, unknown> = {}) {
   return {
@@ -36,7 +67,7 @@ function makeQuote(overrides: Record<string, unknown> = {}) {
     validUntil: FUTURE,
     rawJson: '{}',
     status: 'available',
-    createdAt: '2026-12-18T00:00:00.000Z',
+    warning: '',
     ...overrides,
   };
 }
@@ -44,34 +75,62 @@ function makeQuote(overrides: Record<string, unknown> = {}) {
 function makeRequest(overrides: Record<string, unknown> = {}) {
   return {
     id: 'req-1',
-    orderId: 'order-1',
-    originJson: '{"country":"US"}',
-    destinationJson: '{}',
+    requestedAt: '2026-12-18T10:00:00.000Z',
     weightGrams: 500,
+    originJson: '',
+    destinationJson: '',
     dimensionsJson: '',
     requirementsJson: '',
-    status: 'completed',
-    requestedAt: '2026-12-18T00:00:00.000Z',
     ...overrides,
   };
 }
 
-function makeShipment(overrides: Record<string, unknown> = {}) {
+function makeOrderSummary(externalOrderId: string, buyerName: string, itemTitle: string) {
   return {
-    id: 'ship-1',
-    orderId: 'order-1',
-    quoteId: 'quote-1',
-    carrier: 'USPS',
-    trackingNumber: 'TRACK-1',
-    status: 'selected',
-    shippedAt: '',
-    externalSyncStatus: 'pending',
-    idempotencyKey: 'idem-1',
-    lastError: '',
-    createdAt: '2026-12-18T00:00:00.000Z',
-    updatedAt: '2026-12-18T00:00:00.000Z',
-    ...overrides,
+    id: 'order-' + externalOrderId,
+    externalOrderId,
+    status: 'paid',
+    currency: 'USD',
+    subtotalMinor: 1000,
+    shippingMinor: 0,
+    taxMinor: 0,
+    totalMinor: 1000,
+    buyerName,
+    shippingAddress: {
+      name: 'Recipient One',
+      line1: '123 Secret Street',
+      line2: 'Apt 4',
+      city: 'London',
+      state: 'Greater London',
+      postalCode: 'SW1A 1AA',
+      country: 'GB',
+    },
+    placedAt: '2026-12-01T10:00:00.000Z',
+    items: [
+      {
+        externalLineId: 'line-1',
+        externalListingId: 'listing-1',
+        externalItemId: 'item-1',
+        title: itemTitle,
+        sellerSku: 'SKU-1',
+        identifiers: [],
+        quantity: 2,
+        unitPriceMinor: 500,
+        currency: 'USD',
+        attributes: {},
+      },
+    ],
   };
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
 }
 
 function setHash(hash: string) {
@@ -79,52 +138,54 @@ function setHash(hash: string) {
 }
 
 function renderPage(locale: 'zh-CN' | 'en' = 'en') {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
-    <I18nProvider initialLocale={locale}>
-      <LogisticsPage />
-    </I18nProvider>,
+    <QueryClientProvider client={client}>
+      <I18nProvider initialLocale={locale}>
+        <LogisticsPage />
+      </I18nProvider>
+    </QueryClientProvider>,
   );
 }
 
-const EMPTY_STATE = { request: null, quotes: [], shipment: null };
-
-function mockLogistics(
-  handlers: Record<string, (...args: unknown[]) => unknown> = {},
-  state: unknown = EMPTY_STATE,
-) {
+function mockHandlers(handlers: Record<string, (...args: unknown[]) => unknown> = {}) {
   bindingInvokeMock.mockImplementation((path: string, ...args: unknown[]) => {
-    if (path === 'OpsLogisticsService.GetLogisticsState') {
-      return Promise.resolve(state);
-    }
     const handler = handlers[path];
     if (handler !== undefined) {
       return Promise.resolve().then(() => handler(...args));
+    }
+    if (path === 'OpsStoresService.ListConnections') {
+      return Promise.resolve({ connections: [makeConnection()] });
+    }
+    if (path === 'OpsOrdersService.GetOrder') {
+      const input = (args[0] ?? {}) as { externalOrderId?: string };
+      return Promise.resolve(
+        makeOrderSummary(input.externalOrderId ?? 'EXT-1', 'Ada Lovelace', 'Ceramic mug'),
+      );
     }
     return Promise.resolve(undefined);
   });
 }
 
-async function createQuotes(
+async function requestQuote(
   user: ReturnType<typeof userEvent.setup>,
-  quotes: unknown[],
-  request = makeRequest(),
+  weight = '500',
+  options: { originJson?: string } = {},
 ) {
-  mockLogistics({
-    'OpsLogisticsService.CreateQuoteRequest': () => ({ request, quotes }),
-  });
-  await user.type(screen.getByLabelText('Weight (grams)'), '500');
+  const weightInput = screen.getByLabelText('Weight (grams)');
+  await user.clear(weightInput);
+  await user.type(weightInput, weight);
+  if (options.originJson !== undefined) {
+    fireEvent.change(screen.getByLabelText('Origin JSON (optional)'), {
+      target: { value: options.originJson },
+    });
+  }
   await user.click(screen.getByRole('button', { name: 'Get quotes' }));
-  await waitFor(() =>
-    expect(bindingInvokeMock).toHaveBeenCalledWith(
-      'OpsLogisticsService.CreateQuoteRequest',
-      expect.any(Object),
-    ),
-  );
 }
 
 beforeEach(() => {
   bindingInvokeMock.mockReset();
-  mockLogistics();
+  mockHandlers();
   setHash('#/ops/logistics');
 });
 
@@ -132,616 +193,862 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('readOrderIdFromHash', () => {
-  it('parses orderId from a hash query string', () => {
-    expect(readOrderIdFromHash('#/ops/logistics?orderId=order-1')).toBe('order-1');
-    expect(readOrderIdFromHash('#/ops/logistics?foo=1&orderId=order%202')).toBe('order 2');
-    expect(readOrderIdFromHash('#/ops/logistics')).toBeUndefined();
-    expect(readOrderIdFromHash('#/ops/logistics?orderId=')).toBeUndefined();
+describe('readLogisticsContextFromHash', () => {
+  it('parses connectionId and externalOrderId from the hash query string', () => {
+    expect(
+      readLogisticsContextFromHash(
+        '#/ops/logistics?connectionId=conn%202&externalOrderId=EXT-9&foo=bar',
+      ),
+    ).toEqual({ connectionId: 'conn 2', externalOrderId: 'EXT-9' });
+    expect(readLogisticsContextFromHash('#/ops/logistics')).toEqual({
+      connectionId: '',
+      externalOrderId: '',
+    });
+    expect(readLogisticsContextFromHash('#/ops/logistics?connectionId=')).toEqual({
+      connectionId: '',
+      externalOrderId: '',
+    });
   });
 });
 
-describe('isQuoteExpired', () => {
+describe('isQuoteExpired and sortQuotes', () => {
   const now = Date.parse('2026-12-18T00:00:00.000Z');
 
-  it('treats empty, invalid, expired status and past dates as expired', () => {
-    expect(isQuoteExpired(makeQuote({ validUntil: '' }) as never, now)).toBe(true);
-    expect(isQuoteExpired(makeQuote({ validUntil: '   ' }) as never, now)).toBe(true);
-    expect(isQuoteExpired(makeQuote({ validUntil: 'not-a-date' }) as never, now)).toBe(true);
-    expect(isQuoteExpired(makeQuote({ status: 'expired' }) as never, now)).toBe(true);
-    expect(isQuoteExpired(makeQuote({ validUntil: PAST }) as never, now)).toBe(true);
+  it('treats blank, invalid, expired-status, and past quotes as expired', () => {
+    expect(isQuoteExpired(makeQuote({ validUntil: '' }), now)).toBe(true);
+    expect(isQuoteExpired(makeQuote({ validUntil: '   ' }), now)).toBe(true);
+    expect(isQuoteExpired(makeQuote({ validUntil: 'not-a-date' }), now)).toBe(true);
+    expect(isQuoteExpired(makeQuote({ status: 'expired' }), now)).toBe(true);
+    expect(isQuoteExpired(makeQuote({ validUntil: PAST }), now)).toBe(true);
+    expect(isQuoteExpired(makeQuote({ validUntil: '2026-12-18T00:00:00.000Z' }), now)).toBe(true);
+    expect(isQuoteExpired(makeQuote({ validUntil: FUTURE }), now)).toBe(false);
   });
 
-  it('allows future valid dates that have not expired', () => {
-    expect(isQuoteExpired(makeQuote({ validUntil: FUTURE }) as never, now)).toBe(false);
+  it('sorts successful quotes ascending by totalMinor and failed quotes last', () => {
+    const sorted = sortQuotes([
+      makeQuote({ id: 'failed', status: 'failed', totalMinor: 0 }),
+      makeQuote({ id: 'expensive', totalMinor: 2500 }),
+      makeQuote({ id: 'cheap', totalMinor: 1200 }),
+    ]);
+    expect(sorted.map((quote) => quote.id)).toEqual(['cheap', 'expensive', 'failed']);
   });
 });
 
 describe('LogisticsPage', () => {
-  it('shows a hint without calling the backend when orderId is missing', () => {
-    renderPage();
-
-    expect(screen.getByText('Missing order ID')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Get quotes' })).not.toBeInTheDocument();
-    expect(bindingInvokeMock).not.toHaveBeenCalled();
-  });
-
-  it('reads orderId from the hash and reacts to hash changes', () => {
-    setHash('#/ops/logistics?orderId=order-1');
-    renderPage();
-
-    expect(screen.getByText('Order ID: order-1')).toBeInTheDocument();
-
-    act(() => {
-      setHash('#/ops/logistics?orderId=order-2');
-      window.dispatchEvent(new HashChangeEvent('hashchange'));
+  it('parses hash params, activates the matching connection, and sends quote params', async () => {
+    const user = userEvent.setup();
+    setHash('#/ops/logistics?connectionId=conn-2&externalOrderId=EXT-42');
+    mockHandlers({
+      'OpsStoresService.ListConnections': () => ({
+        connections: [makeConnection(), makeConnection({ id: 'conn-2', shopName: 'Shop Two' })],
+      }),
+      'OpsLogisticsService.CreateQuoteRequest': (...args: unknown[]) => {
+        const input = args[0] as Record<string, unknown>;
+        return {
+          request: makeRequest({ weightGrams: input.weightGrams }),
+          quotes: [],
+        };
+      },
     });
 
-    expect(screen.getByText('Order ID: order-2')).toBeInTheDocument();
+    renderPage();
+
+    expect(await screen.findByText('Current order: EXT-42')).toBeInTheDocument();
+    const trigger = await screen.findByRole('combobox', { name: 'Connection' });
+    expect(trigger).toHaveTextContent('Shop Two');
+    expect(bindingInvokeMock).toHaveBeenCalledWith('OpsStoresService.ListConnections', {
+      limit: 100,
+      offset: 0,
+    });
+
+    fireEvent.change(screen.getByLabelText('Origin JSON (optional)'), {
+      target: { value: '{"country":"US"}' },
+    });
+    fireEvent.change(screen.getByLabelText('Destination JSON (optional)'), {
+      target: { value: '{"country":"CN"}' },
+    });
+    fireEvent.change(screen.getByLabelText('Dimensions JSON (optional)'), {
+      target: { value: '{"length":10}' },
+    });
+    fireEvent.change(screen.getByLabelText('Requirements JSON (optional)'), {
+      target: { value: '{"speed":"fast"}' },
+    });
+    await requestQuote(user, '500');
+
+    await waitFor(() =>
+      expect(bindingInvokeMock).toHaveBeenCalledWith('OpsLogisticsService.CreateQuoteRequest', {
+        connectionId: 'conn-2',
+        externalOrderId: 'EXT-42',
+        weightGrams: 500,
+        originJson: '{"country":"US"}',
+        destinationJson: '{"country":"CN"}',
+        dimensionsJson: '{"length":10}',
+        requirementsJson: '{"speed":"fast"}',
+      }),
+    );
+    for (const removed of [
+      'GetLogisticsState',
+      'ListQuotes',
+      'SelectQuote',
+      'SaveShipment',
+      'PushShipment',
+    ]) {
+      expect(bindingInvokeMock).not.toHaveBeenCalledWith(
+        `OpsLogisticsService.${removed}`,
+        expect.anything(),
+      );
+    }
   });
 
-  it('validates weight as a positive whole number before calling IPC', async () => {
+  it('lets users select a connection manually when entering without hash params', async () => {
     const user = userEvent.setup();
-    setHash('#/ops/logistics?orderId=order-1');
+    mockHandlers({
+      'OpsStoresService.ListConnections': () => ({
+        connections: [makeConnection(), makeConnection({ id: 'conn-2', shopName: 'Shop Two' })],
+      }),
+      'OpsLogisticsService.CreateQuoteRequest': () => ({
+        request: makeRequest({ weightGrams: 300 }),
+        quotes: [],
+      }),
+    });
+
+    renderPage();
+
+    const trigger = await screen.findByRole('combobox', { name: 'Connection' });
+    await user.click(trigger);
+    await user.click(await screen.findByRole('option', { name: 'Shop Two' }));
+    expect(trigger).toHaveTextContent('Shop Two');
+
+    await requestQuote(user, '300');
+    await waitFor(() =>
+      expect(bindingInvokeMock).toHaveBeenCalledWith('OpsLogisticsService.CreateQuoteRequest', {
+        connectionId: 'conn-2',
+        weightGrams: 300,
+      }),
+    );
+  });
+
+  it('validates weight as a positive integer and JSON fields before calling IPC', async () => {
+    const user = userEvent.setup();
+    setHash('#/ops/logistics?connectionId=conn-1&externalOrderId=EXT-1');
     renderPage();
 
     await user.click(screen.getByRole('button', { name: 'Get quotes' }));
-    expect(screen.getByText('Weight must be a whole number greater than 0.')).toBeInTheDocument();
+    expect(
+      screen.getByText('Weight must be a positive whole number greater than 0.'),
+    ).toBeInTheDocument();
 
     await user.type(screen.getByLabelText('Weight (grams)'), '0');
     await user.click(screen.getByRole('button', { name: 'Get quotes' }));
-    expect(screen.getByText('Weight must be a whole number greater than 0.')).toBeInTheDocument();
+    expect(
+      screen.getByText('Weight must be a positive whole number greater than 0.'),
+    ).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Weight (grams)'), { target: { value: '1.5' } });
+    await user.click(screen.getByRole('button', { name: 'Get quotes' }));
+    expect(
+      screen.getByText('Weight must be a positive whole number greater than 0.'),
+    ).toBeInTheDocument();
+
+    await requestQuote(user, '500', { originJson: '{invalid-json' });
+    expect(screen.getByText('Enter valid JSON.')).toBeInTheDocument();
     expect(bindingInvokeMock).not.toHaveBeenCalledWith(
       'OpsLogisticsService.CreateQuoteRequest',
       expect.anything(),
     );
   });
 
-  it('creates a quote request with optional fields and displays sorted quotes', async () => {
+  it('shows provider capability errors clearly without fabricating quotes', async () => {
     const user = userEvent.setup();
-    setHash('#/ops/logistics?orderId=order-1');
-    mockLogistics({
+    setHash('#/ops/logistics?connectionId=conn-1&externalOrderId=EXT-1');
+    mockHandlers({
+      'OpsLogisticsService.CreateQuoteRequest': () => {
+        throw Object.assign(new Error('no shipping rate providers configured'), {
+          code: 'CAPABILITY_UNAVAILABLE',
+          retryable: false,
+        });
+      },
+    });
+    renderPage();
+
+    await requestQuote(user);
+
+    expect(await screen.findByText('CAPABILITY_UNAVAILABLE')).toBeInTheDocument();
+    expect(screen.getByText('no shipping rate providers configured')).toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: 'Live shipping quotes' })).not.toBeInTheDocument();
+    expect(screen.queryByText('USD 0.00')).not.toBeInTheDocument();
+  });
+
+  it('sorts quotes, hides failed 0.00 totals, and disables expired or failed selection', async () => {
+    const user = userEvent.setup();
+    setHash('#/ops/logistics?connectionId=conn-1&externalOrderId=EXT-1');
+    mockHandlers({
       'OpsLogisticsService.CreateQuoteRequest': () => ({
-        request: makeRequest({ id: 'req-9', requestedAt: '2026-12-18T10:00:00.000Z' }),
+        request: makeRequest({ requestedAt: '2026-12-18T10:00:00.000Z', weightGrams: 500 }),
         quotes: [
           makeQuote({
-            id: 'quote-expensive',
-            provider: 'provider-b',
+            id: 'expensive',
             carrierName: 'UPS',
+            provider: 'provider-b',
             serviceCode: 'express',
             totalMinor: 2500,
-            etaMinDays: 1,
-            etaMaxDays: 2,
-            breakdownJson: JSON.stringify({ base: 2200, fuel: 300 }),
           }),
           makeQuote({
-            id: 'quote-cheap',
-            provider: 'provider-a',
+            id: 'failed',
+            carrierName: 'Broken Carrier',
+            status: 'failed',
+            totalMinor: 0,
+            warning: 'provider timeout',
+          }),
+          makeQuote({
+            id: 'expired-date',
+            carrierName: 'Old Date',
+            totalMinor: 900,
+            validUntil: PAST,
+          }),
+          makeQuote({
+            id: 'expired-status',
+            carrierName: 'Old Status',
+            totalMinor: 950,
+            status: 'expired',
+          }),
+          makeQuote({
+            id: 'empty-date',
+            carrierName: 'Empty Date',
+            totalMinor: 800,
+            validUntil: '   ',
+          }),
+          makeQuote({
+            id: 'invalid-date',
+            carrierName: 'Invalid Date',
+            totalMinor: 700,
+            validUntil: 'not-a-date',
+          }),
+          makeQuote({
+            id: 'cheap',
             carrierName: 'USPS',
+            provider: 'provider-a',
             serviceCode: 'ground',
             totalMinor: 1200,
             etaMinDays: 2,
             etaMaxDays: 5,
             breakdownJson: JSON.stringify({ base: 1000, fuel: 200 }),
+            validUntil: FUTURE,
           }),
         ],
       }),
     });
     renderPage();
 
-    await user.type(screen.getByLabelText('Weight (grams)'), '500');
-    fireEvent.change(screen.getByLabelText('Origin JSON (optional)'), {
-      target: { value: '{"country":"US"}' },
-    });
-    fireEvent.change(screen.getByLabelText('Destination JSON (optional)'), {
-      target: { value: '{"country":"CA"}' },
-    });
-    fireEvent.change(screen.getByLabelText('Dimensions JSON (optional)'), {
-      target: { value: '{"length":10}' },
-    });
-    fireEvent.change(screen.getByLabelText('Requirements JSON (optional)'), {
-      target: { value: '{"signature":true}' },
-    });
-    await user.click(screen.getByRole('button', { name: 'Get quotes' }));
+    await requestQuote(user);
 
-    await waitFor(() =>
-      expect(bindingInvokeMock).toHaveBeenCalledWith('OpsLogisticsService.CreateQuoteRequest', {
-        orderId: 'order-1',
-        weightGrams: 500,
-        originJson: '{"country":"US"}',
-        destinationJson: '{"country":"CA"}',
-        dimensionsJson: '{"length":10}',
-        requirementsJson: '{"signature":true}',
-      }),
-    );
+    await screen.findByText('2026-12-18T10:00:00.000Z');
+    const list = screen.getByRole('list', { name: 'Live shipping quotes' });
+    const rows = within(list).getAllByRole('listitem');
+    expect(rows.map((row) => row.getAttribute('data-testid'))).toEqual([
+      'quote-row-invalid-date',
+      'quote-row-empty-date',
+      'quote-row-expired-date',
+      'quote-row-expired-status',
+      'quote-row-cheap',
+      'quote-row-expensive',
+      'quote-row-failed',
+    ]);
 
-    expect(await screen.findByText('req-9')).toBeInTheDocument();
-    expect(screen.getByText('2026-12-18T10:00:00.000Z')).toBeInTheDocument();
+    const failedRow = screen.getByTestId('quote-row-failed');
+    expect(within(failedRow).getByText('provider timeout')).toBeInTheDocument();
+    expect(within(failedRow).getByText('Failed')).toBeInTheDocument();
+    expect(within(failedRow).queryByText('Expired')).not.toBeInTheDocument();
+    expect(within(failedRow).queryByText(/has expired/)).not.toBeInTheDocument();
+    expect(within(failedRow).queryByText('USD 0.00')).not.toBeInTheDocument();
+    expect(within(failedRow).getByRole('button', { name: 'Select' })).toBeDisabled();
 
-    const table = screen.getByRole('table', { name: 'Shipping quotes' });
-    const rows = within(table).getAllByRole('row');
-    expect(rows).toHaveLength(3);
-    const cheapRow = rows[1]!;
-    const expensiveRow = rows[2]!;
-    expect(within(cheapRow).getByText('USPS')).toBeInTheDocument();
-    expect(within(cheapRow).getByText('provider-a')).toBeInTheDocument();
-    expect(within(cheapRow).getByText('ground')).toBeInTheDocument();
+    for (const id of ['expired-date', 'expired-status', 'empty-date', 'invalid-date']) {
+      const row = screen.getByTestId(`quote-row-${id}`);
+      expect(within(row).getByText('Expired')).toBeInTheDocument();
+      expect(within(row).getByRole('button', { name: 'Select' })).toBeDisabled();
+    }
+
+    const cheapRow = screen.getByTestId('quote-row-cheap');
     expect(within(cheapRow).getByText('USD 12.00')).toBeInTheDocument();
     expect(within(cheapRow).getByText('2-5 days')).toBeInTheDocument();
-    expect(cheapRow).toHaveTextContent('"base": 1000');
-    expect(within(cheapRow).getByText(FUTURE)).toBeInTheDocument();
-    expect(within(cheapRow).getByText('available')).toBeInTheDocument();
-
-    expect(within(expensiveRow).getByText('UPS')).toBeInTheDocument();
-    expect(within(expensiveRow).getByText('USD 25.00')).toBeInTheDocument();
-    expect(within(expensiveRow).getByText('1-2 days')).toBeInTheDocument();
+    expect(within(cheapRow).getByText(/provider-a/)).toBeInTheDocument();
+    expect(within(cheapRow).getByText(/ground/)).toBeInTheDocument();
+    expect(within(cheapRow).getByText(/"base": 1000/)).toBeInTheDocument();
+    expect(within(cheapRow).getByRole('button', { name: 'Select' })).toBeEnabled();
   });
 
-  it('shows no quotes state and backend errors verbatim without fabricating quotes', async () => {
+  it('selects a quote to prefill carrier and pushes fulfillment with the live result', async () => {
     const user = userEvent.setup();
-    setHash('#/ops/logistics?orderId=order-1');
-    let createCalls = 0;
-    mockLogistics({
-      'OpsLogisticsService.CreateQuoteRequest': () => {
-        createCalls += 1;
-        if (createCalls === 1) {
-          return { request: makeRequest(), quotes: [] };
-        }
-        return Promise.reject(new Error('no shipping providers configured'));
+    setHash('#/ops/logistics?connectionId=conn-1&externalOrderId=EXT-1');
+    mockHandlers({
+      'OpsLogisticsService.CreateQuoteRequest': () => ({
+        request: makeRequest({ weightGrams: 500 }),
+        quotes: [makeQuote({ id: 'cheap', carrierName: 'USPS' })],
+      }),
+      'OpsLogisticsService.PushFulfillment': (...args: unknown[]) => {
+        const input = args[0] as Record<string, unknown>;
+        return {
+          connectionId: input.connectionId,
+          externalOrderId: input.externalOrderId,
+          platform: 'etsy',
+          carrier: input.carrier,
+          trackingNumber: input.trackingNumber,
+          synced: true,
+        };
       },
     });
     renderPage();
 
-    await user.type(screen.getByLabelText('Weight (grams)'), '500');
-    await user.click(screen.getByRole('button', { name: 'Get quotes' }));
-    expect(await screen.findByText('No quotes')).toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: 'Get quotes' }));
-    expect(await screen.findByText('no shipping providers configured')).toBeInTheDocument();
-    expect(screen.queryByRole('table', { name: 'Shipping quotes' })).not.toBeInTheDocument();
-  });
-
-  it('marks expired quotes and disables selecting them', async () => {
-    const user = userEvent.setup();
-    setHash('#/ops/logistics?orderId=order-1');
-    renderPage();
-
-    await createQuotes(user, [
-      makeQuote({ id: 'quote-past', carrierName: 'OldDate', validUntil: PAST, totalMinor: 100 }),
-      makeQuote({
-        id: 'quote-status',
-        carrierName: 'OldStatus',
-        status: 'expired',
-        validUntil: FUTURE,
-        totalMinor: 200,
-      }),
-      makeQuote({ id: 'quote-valid', carrierName: 'Fresh', validUntil: FUTURE, totalMinor: 300 }),
-    ]);
-
-    const table = screen.getByRole('table', { name: 'Shipping quotes' });
-    const pastRow = table.querySelector('[data-quote-id="quote-past"]') as HTMLElement;
-    const statusRow = table.querySelector('[data-quote-id="quote-status"]') as HTMLElement;
-    const validRow = table.querySelector('[data-quote-id="quote-valid"]') as HTMLElement;
-
-    expect(within(pastRow).getByText('Expired')).toBeInTheDocument();
-    expect(within(statusRow).getByText('Expired')).toBeInTheDocument();
-    expect(within(pastRow).getByRole('button', { name: 'Select OldDate ground' })).toBeDisabled();
-    expect(
-      within(statusRow).getByRole('button', { name: 'Select OldStatus ground' }),
-    ).toBeDisabled();
-    expect(within(pastRow).getByText(/Request fresh quotes/)).toBeInTheDocument();
-    expect(within(validRow).getByRole('button', { name: 'Select Fresh ground' })).toBeEnabled();
-  });
-
-  it('shows failed quote warning instead of a fake zero total and sorts failures last', async () => {
-    const user = userEvent.setup();
-    setHash('#/ops/logistics?orderId=order-1');
-    renderPage();
-
-    await createQuotes(user, [
-      makeQuote({
-        id: 'quote-failed',
-        carrierName: 'FailedCarrier',
-        serviceCode: 'bad',
-        status: 'failed',
-        totalMinor: 0,
-        warning: 'Carrier rejected shipment',
-      }),
-      makeQuote({
-        id: 'quote-expensive',
-        carrierName: 'UPS',
-        serviceCode: 'express',
-        totalMinor: 2500,
-      }),
-      makeQuote({
-        id: 'quote-cheap',
-        carrierName: 'USPS',
-        serviceCode: 'ground',
-        totalMinor: 1200,
-      }),
-    ]);
-
-    const table = await screen.findByRole('table', { name: 'Shipping quotes' });
-    const rows = within(table).getAllByRole('row');
-    expect(rows).toHaveLength(4);
-    expect(within(rows[1]!).getByText('USPS')).toBeInTheDocument();
-    expect(within(rows[2]!).getByText('UPS')).toBeInTheDocument();
-    expect(within(rows[3]!).getByText('FailedCarrier')).toBeInTheDocument();
-
-    const failedRow = table.querySelector('[data-quote-id="quote-failed"]') as HTMLElement;
-    expect(within(failedRow).getByText('Carrier rejected shipment')).toBeInTheDocument();
-    expect(within(failedRow).queryByText('USD 0.00')).not.toBeInTheDocument();
-    expect(
-      within(failedRow).getByRole('button', { name: 'Select FailedCarrier bad' }),
-    ).toBeDisabled();
-  });
-
-  it('re-checks expiration at click time so a stale quote cannot be selected', async () => {
-    const user = userEvent.setup();
-    const now = 1_700_000_000_000;
-    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(now);
-    setHash('#/ops/logistics?orderId=order-1');
-    renderPage();
-
-    await createQuotes(user, [makeQuote({ validUntil: new Date(now + 60_000).toISOString() })]);
-    const selectButton = await screen.findByRole('button', { name: 'Select USPS ground' });
-    expect(selectButton).toBeEnabled();
-
-    nowSpy.mockReturnValue(now + 120_000);
-    await user.click(selectButton);
-
-    expect(bindingInvokeMock).not.toHaveBeenCalledWith(
-      'OpsLogisticsService.SelectQuote',
-      expect.anything(),
-    );
-  });
-
-  it('selects a quote with orderId and quoteId and shows the returned shipment', async () => {
-    const user = userEvent.setup();
-    setHash('#/ops/logistics?orderId=order-1');
-    renderPage();
-    await createQuotes(user, [makeQuote({ id: 'quote-1' })]);
-
-    mockLogistics({
-      'OpsLogisticsService.SelectQuote': () =>
-        makeShipment({ id: 'ship-selected', carrier: 'USPS' }),
-    });
-
-    await user.click(screen.getByRole('button', { name: 'Select USPS ground' }));
-
-    await waitFor(() =>
-      expect(bindingInvokeMock).toHaveBeenCalledWith('OpsLogisticsService.SelectQuote', {
-        orderId: 'order-1',
-        quoteId: 'quote-1',
-      }),
-    );
-    expect(await screen.findByText('Quote selected')).toBeInTheDocument();
-    expect(screen.getByText('ship-selected')).toBeInTheDocument();
+    await requestQuote(user);
+    const row = await screen.findByTestId('quote-row-cheap');
+    await user.click(within(row).getByRole('button', { name: 'Select' }));
     expect(screen.getByLabelText('Carrier')).toHaveValue('USPS');
-  });
+    expect(screen.getByText(/Selected quote: USPS/)).toBeInTheDocument();
 
-  it('refreshes quotes with the quote request id', async () => {
-    const user = userEvent.setup();
-    setHash('#/ops/logistics?orderId=order-1');
-    renderPage();
-    await createQuotes(user, [makeQuote({ id: 'quote-1', carrierName: 'USPS' })]);
-
-    mockLogistics({
-      'OpsLogisticsService.ListQuotes': () => ({
-        request: makeRequest({ id: 'req-1' }),
-        quotes: [makeQuote({ id: 'quote-2', carrierName: 'DHL', totalMinor: 900 })],
-      }),
-    });
-
-    await user.click(screen.getByRole('button', { name: 'Refresh quotes' }));
+    await user.type(screen.getByLabelText('Tracking number'), 'TRACK-9');
+    await user.click(screen.getByRole('button', { name: 'Push to platform' }));
 
     await waitFor(() =>
-      expect(bindingInvokeMock).toHaveBeenCalledWith('OpsLogisticsService.ListQuotes', {
-        id: 'req-1',
+      expect(bindingInvokeMock).toHaveBeenCalledWith('OpsLogisticsService.PushFulfillment', {
+        connectionId: 'conn-1',
+        externalOrderId: 'EXT-1',
+        carrier: 'USPS',
+        trackingNumber: 'TRACK-9',
       }),
     );
-    expect(await screen.findByText('DHL')).toBeInTheDocument();
-    expect(screen.getByText('USD 9.00')).toBeInTheDocument();
+    expect(await screen.findByText('Pushed to platform')).toBeInTheDocument();
+    expect(screen.getAllByText('EXT-1').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText('TRACK-9')).toBeInTheDocument();
+    expect(screen.getByText('true')).toBeInTheDocument();
+    expect(screen.getByText(/no local shipment history is saved/i)).toBeInTheDocument();
   });
 
-  it('saves a shipment with carrier and tracking number', async () => {
+  it('keeps the form and selected quote when PushFulfillment fails and retries', async () => {
     const user = userEvent.setup();
-    setHash('#/ops/logistics?orderId=order-1');
-    renderPage();
-
-    mockLogistics({
-      'OpsLogisticsService.SaveShipment': () =>
-        makeShipment({
-          id: 'ship-saved',
-          quoteId: '',
-          carrier: 'DHL',
-          trackingNumber: 'TRK-123',
-          status: 'pending',
-          externalSyncStatus: 'not_synced',
-        }),
-    });
-
-    await user.type(screen.getByLabelText('Carrier'), 'DHL');
-    await user.type(screen.getByLabelText('Tracking number'), 'TRK-123');
-    await user.click(screen.getByRole('button', { name: 'Save shipment' }));
-
-    await waitFor(() =>
-      expect(bindingInvokeMock).toHaveBeenCalledWith('OpsLogisticsService.SaveShipment', {
-        orderId: 'order-1',
-        carrier: 'DHL',
-        trackingNumber: 'TRK-123',
-      }),
-    );
-    expect(await screen.findByText('Shipment saved')).toBeInTheDocument();
-    expect(screen.getByText('ship-saved')).toBeInTheDocument();
-  });
-
-  it('pushes a saved shipment and displays the returned sync status', async () => {
-    const user = userEvent.setup();
-    setHash('#/ops/logistics?orderId=order-1');
-    renderPage();
-
+    setHash('#/ops/logistics?connectionId=conn-1&externalOrderId=EXT-1');
     let pushCalls = 0;
-    mockLogistics({
-      'OpsLogisticsService.SaveShipment': () => makeShipment({ id: 'ship-push' }),
-      'OpsLogisticsService.PushShipment': () => {
+    mockHandlers({
+      'OpsLogisticsService.CreateQuoteRequest': () => ({
+        request: makeRequest({ weightGrams: 500 }),
+        quotes: [makeQuote({ id: 'cheap', carrierName: 'USPS' })],
+      }),
+      'OpsLogisticsService.PushFulfillment': (...args: unknown[]) => {
+        const input = args[0] as Record<string, unknown>;
         pushCalls += 1;
-        return makeShipment({
-          id: 'ship-push',
-          status: 'shipped',
-          externalSyncStatus: 'synced',
-          shippedAt: '2026-12-18T12:00:00.000Z',
-        });
+        if (pushCalls === 1) {
+          throw new BindingError({
+            code: 'INTERNAL_ERROR',
+            message: 'platform rejected shipment',
+            retryable: true,
+          });
+        }
+        return {
+          connectionId: input.connectionId,
+          externalOrderId: input.externalOrderId,
+          platform: 'etsy',
+          carrier: input.carrier,
+          trackingNumber: input.trackingNumber,
+          synced: true,
+        };
       },
     });
-
-    await user.type(screen.getByLabelText('Carrier'), 'USPS');
-    await user.type(screen.getByLabelText('Tracking number'), 'TRACK-1');
-    await user.click(screen.getByRole('button', { name: 'Save shipment' }));
-    await screen.findByText('ship-push');
-
-    await user.click(screen.getByRole('button', { name: 'Push to platform' }));
-
-    await waitFor(() =>
-      expect(bindingInvokeMock).toHaveBeenCalledWith('OpsLogisticsService.PushShipment', {
-        id: 'ship-push',
-      }),
-    );
-    expect(await screen.findByText('Platform sync status: synced')).toBeInTheDocument();
-    expect(screen.getByText('synced')).toBeInTheDocument();
-    expect(pushCalls).toBe(1);
-  });
-
-  it('keeps the shipment record and surfaces a redacted error when pushing fails', async () => {
-    const user = userEvent.setup();
-    setHash('#/ops/logistics?orderId=order-1');
     renderPage();
 
-    mockLogistics({
-      'OpsLogisticsService.SaveShipment': () =>
-        makeShipment({ id: 'ship-keep', trackingNumber: 'TRK-KEEP' }),
-      'OpsLogisticsService.PushShipment': () =>
-        Promise.reject(
-          Object.assign(new Error('Bearer super-secret-token was rejected'), {
-            code: 'CAPABILITY_UNAVAILABLE',
-          }),
-        ),
-    });
-
-    await user.type(screen.getByLabelText('Carrier'), 'USPS');
-    await user.type(screen.getByLabelText('Tracking number'), 'TRK-KEEP');
-    await user.click(screen.getByRole('button', { name: 'Save shipment' }));
-    await screen.findByText('ship-keep');
-
+    await requestQuote(user);
+    const row = await screen.findByTestId('quote-row-cheap');
+    await user.click(within(row).getByRole('button', { name: 'Select' }));
+    await user.type(screen.getByLabelText('Tracking number'), 'TRACK-7');
     await user.click(screen.getByRole('button', { name: 'Push to platform' }));
 
-    expect(await screen.findByText('CAPABILITY_UNAVAILABLE')).toBeInTheDocument();
-    expect(screen.getByText('Bearer [REDACTED] was rejected')).toBeInTheDocument();
-    expect(screen.queryByText(/super-secret-token/)).not.toBeInTheDocument();
-    expect(screen.getByText('ship-keep')).toBeInTheDocument();
-    expect(screen.getByLabelText('Tracking number')).toHaveValue('TRK-KEEP');
-  });
-
-  it('restores existing request, quotes and a failed shipment on initial load and retries push', async () => {
-    const user = userEvent.setup();
-    setHash('#/ops/logistics?orderId=order-1');
-    mockLogistics(
-      {
-        'OpsLogisticsService.PushShipment': () =>
-          makeShipment({
-            id: 'ship-failed',
-            carrier: 'UPS',
-            trackingNumber: 'TRK-FAIL',
-            status: 'shipped',
-            externalSyncStatus: 'synced',
-            lastError: '',
-          }),
-      },
-      {
-        request: makeRequest({ id: 'req-existing' }),
-        quotes: [makeQuote({ id: 'quote-existing', carrierName: 'DHL', totalMinor: 1500 })],
-        shipment: makeShipment({
-          id: 'ship-failed',
-          carrier: 'UPS',
-          trackingNumber: 'TRK-FAIL',
-          status: 'selected',
-          externalSyncStatus: 'failed',
-          lastError: 'platform rejected tracking',
-        }),
-      },
-    );
-    renderPage();
-
-    await waitFor(() =>
-      expect(bindingInvokeMock).toHaveBeenCalledWith('OpsLogisticsService.GetLogisticsState', {
-        id: 'order-1',
-      }),
-    );
-    expect(await screen.findByText('req-existing')).toBeInTheDocument();
-    expect(screen.getByText('DHL')).toBeInTheDocument();
-    expect(screen.getByText('USD 15.00')).toBeInTheDocument();
-    expect(screen.getByText('ship-failed')).toBeInTheDocument();
-    expect(screen.getByLabelText('Carrier')).toHaveValue('UPS');
-    expect(screen.getByLabelText('Tracking number')).toHaveValue('TRK-FAIL');
-    expect(screen.getByText('failed')).toBeInTheDocument();
-    expect(screen.getByText('platform rejected tracking')).toBeInTheDocument();
+    expect(await screen.findByText('platform rejected shipment')).toBeInTheDocument();
+    expect(screen.getByLabelText('Carrier')).toHaveValue('USPS');
+    expect(screen.getByLabelText('Tracking number')).toHaveValue('TRACK-7');
+    expect(
+      within(screen.getByTestId('quote-row-cheap')).getByRole('button', { name: 'Selected' }),
+    ).toBeInTheDocument();
 
     const pushButton = screen.getByRole('button', { name: 'Push to platform' });
     expect(pushButton).toBeEnabled();
     await user.click(pushButton);
 
+    await waitFor(() => expect(pushCalls).toBe(2));
+    expect(await screen.findByText('Pushed to platform')).toBeInTheDocument();
+    const pushCallsArgs = bindingInvokeMock.mock.calls.filter(
+      ([path]) => path === 'OpsLogisticsService.PushFulfillment',
+    );
+    expect(pushCallsArgs).toHaveLength(2);
+    expect(pushCallsArgs[0]?.[1]).toEqual(pushCallsArgs[1]?.[1]);
+  });
+
+  it('rechecks selected quote expiry with Date.now when pushing', async () => {
+    const user = userEvent.setup();
+    const baseNow = Date.parse('2026-12-18T00:00:00.000Z');
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(baseNow);
+    setHash('#/ops/logistics?connectionId=conn-1&externalOrderId=EXT-1');
+    mockHandlers({
+      'OpsLogisticsService.CreateQuoteRequest': () => ({
+        request: makeRequest({ weightGrams: 500 }),
+        quotes: [
+          makeQuote({
+            id: 'short-lived',
+            carrierName: 'USPS',
+            validUntil: new Date(baseNow + 5_000).toISOString(),
+          }),
+        ],
+      }),
+    });
+    renderPage();
+
+    await requestQuote(user);
+    const row = await screen.findByTestId('quote-row-short-lived');
+    await user.click(within(row).getByRole('button', { name: 'Select' }));
+    await user.type(screen.getByLabelText('Tracking number'), 'TRACK-1');
+
+    nowSpy.mockReturnValue(baseNow + 10_000);
+    await user.click(screen.getByRole('button', { name: 'Push to platform' }));
+
+    expect(
+      await screen.findByText(
+        'The selected quote has expired. Request fresh quotes and select a valid one.',
+      ),
+    ).toBeInTheDocument();
+    expect(bindingInvokeMock).not.toHaveBeenCalledWith(
+      'OpsLogisticsService.PushFulfillment',
+      expect.anything(),
+    );
+  });
+
+  it('disables push without context while still allowing an independent quote request', async () => {
+    const user = userEvent.setup();
+    setHash('#/ops/logistics');
+    mockHandlers({
+      'OpsLogisticsService.CreateQuoteRequest': () => ({
+        request: makeRequest({ weightGrams: 500 }),
+        quotes: [],
+      }),
+    });
+    renderPage();
+
+    expect(await screen.findByText(/No external order is selected/)).toBeInTheDocument();
+    const pushButton = screen.getByRole('button', { name: 'Push to platform' });
+    expect(pushButton).toBeDisabled();
+    expect(screen.getByText(/connectionId and externalOrderId are required/)).toBeInTheDocument();
+
+    await requestQuote(user);
     await waitFor(() =>
-      expect(bindingInvokeMock).toHaveBeenCalledWith('OpsLogisticsService.PushShipment', {
-        id: 'ship-failed',
+      expect(bindingInvokeMock).toHaveBeenCalledWith('OpsLogisticsService.CreateQuoteRequest', {
+        weightGrams: 500,
       }),
     );
-    expect(await screen.findByText('Platform sync status: synced')).toBeInTheDocument();
-    expect(screen.queryByText('platform rejected tracking')).not.toBeInTheDocument();
+    expect(await screen.findByText('No quotes')).toBeInTheDocument();
   });
 
-  it('shows a restore error with retry and loads the logistics state after retrying', async () => {
-    const user = userEvent.setup();
-    setHash('#/ops/logistics?orderId=order-1');
-    let attempts = 0;
-    bindingInvokeMock.mockImplementation((path: string) => {
-      if (path === 'OpsLogisticsService.GetLogisticsState') {
-        attempts += 1;
-        if (attempts === 1) {
-          return Promise.reject(new Error('logistics backend down'));
-        }
-        return Promise.resolve({
-          request: makeRequest({ id: 'req-retry' }),
-          quotes: [makeQuote({ id: 'quote-retry' })],
-          shipment: makeShipment({ id: 'ship-retry' }),
-        });
-      }
-      return Promise.resolve(undefined);
+  it('reacts to hash changes, switches order context, and shows the no-order prompt', async () => {
+    setHash('#/ops/logistics?connectionId=conn-1&externalOrderId=EXT-1');
+    mockHandlers({
+      'OpsStoresService.ListConnections': () => ({
+        connections: [makeConnection(), makeConnection({ id: 'conn-2', shopName: 'Shop Two' })],
+      }),
     });
     renderPage();
 
-    expect(await screen.findByText('logistics backend down')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Retry' }));
-
-    expect(await screen.findByText('req-retry')).toBeInTheDocument();
-    expect(screen.getByText('ship-retry')).toBeInTheDocument();
-    expect(attempts).toBe(2);
-  });
-
-  it('shows loading and existing empty states when no logistics records exist yet', async () => {
-    setHash('#/ops/logistics?orderId=order-1');
-    let resolveRestore: (value: unknown) => void = () => {};
-    const restorePromise = new Promise((resolve) => {
-      resolveRestore = resolve;
-    });
-    bindingInvokeMock.mockImplementation((path: string) => {
-      if (path === 'OpsLogisticsService.GetLogisticsState') {
-        return restorePromise;
-      }
-      return Promise.resolve(undefined);
-    });
-    renderPage();
-
-    expect(screen.getByRole('status', { name: 'Loading…' })).toBeInTheDocument();
-    await act(async () => {
-      resolveRestore(EMPTY_STATE);
-      await restorePromise;
-    });
-    expect(screen.getByText('No quote request has been created yet.')).toBeInTheDocument();
-    expect(screen.getByText('No quote request yet')).toBeInTheDocument();
-    expect(screen.getByText('No shipment record yet.')).toBeInTheDocument();
-  });
-
-  it('does not overwrite a newly created quote result when an earlier restore resolves late', async () => {
-    const user = userEvent.setup();
-    setHash('#/ops/logistics?orderId=order-1');
-    let resolveRestore: (value: unknown) => void = () => {};
-    const restorePromise = new Promise((resolve) => {
-      resolveRestore = resolve;
-    });
-    bindingInvokeMock.mockImplementation((path: string) => {
-      if (path === 'OpsLogisticsService.GetLogisticsState') {
-        return restorePromise;
-      }
-      if (path === 'OpsLogisticsService.CreateQuoteRequest') {
-        return Promise.resolve({
-          request: makeRequest({ id: 'req-created' }),
-          quotes: [makeQuote({ id: 'quote-created', carrierName: 'Fresh' })],
-        });
-      }
-      return Promise.resolve(undefined);
-    });
-    renderPage();
-
-    await user.type(screen.getByLabelText('Weight (grams)'), '500');
-    await user.click(screen.getByRole('button', { name: 'Get quotes' }));
-    expect(await screen.findByText('req-created')).toBeInTheDocument();
-    expect(screen.getByText('Fresh')).toBeInTheDocument();
-
-    await act(async () => {
-      resolveRestore({
-        request: makeRequest({ id: 'req-stale' }),
-        quotes: [makeQuote({ id: 'quote-stale', carrierName: 'Stale' })],
-        shipment: makeShipment({ id: 'ship-stale', carrier: 'OLD' }),
-      });
-      await restorePromise;
-    });
-
-    expect(screen.getByText('req-created')).toBeInTheDocument();
-    expect(screen.getByText('Fresh')).toBeInTheDocument();
-    expect(screen.queryByText('req-stale')).not.toBeInTheDocument();
-    expect(screen.queryByText('Stale')).not.toBeInTheDocument();
-    expect(screen.queryByText('ship-stale')).not.toBeInTheDocument();
-    expect(screen.getByLabelText('Carrier')).toHaveValue('');
-  });
-
-  it('ignores a stale order response after orderId changes in the hash', async () => {
-    const resolvers: Record<string, (value: unknown) => void> = {};
-    bindingInvokeMock.mockImplementation((path: string, ...args: unknown[]) => {
-      if (path === 'OpsLogisticsService.GetLogisticsState') {
-        const id = (args[0] as { id: string }).id;
-        return new Promise((resolve) => {
-          resolvers[id] = resolve;
-        });
-      }
-      return Promise.resolve(undefined);
-    });
-    setHash('#/ops/logistics?orderId=order-1');
-    renderPage();
-    await waitFor(() => expect(resolvers['order-1']).toBeDefined());
+    expect(await screen.findByText('Current order: EXT-1')).toBeInTheDocument();
+    expect(await screen.findByRole('combobox', { name: 'Connection' })).toHaveTextContent(
+      'Shop One',
+    );
 
     act(() => {
-      setHash('#/ops/logistics?orderId=order-2');
+      setHash('#/ops/logistics?connectionId=conn-2&externalOrderId=EXT-2');
       window.dispatchEvent(new HashChangeEvent('hashchange'));
     });
-    await waitFor(() => expect(resolvers['order-2']).toBeDefined());
+    expect(await screen.findByText('Current order: EXT-2')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByRole('combobox', { name: 'Connection' })).toHaveTextContent('Shop Two'),
+    );
 
-    await act(async () => {
-      resolvers['order-1']!({
-        request: makeRequest({ id: 'req-order-1', orderId: 'order-1' }),
-        quotes: [makeQuote()],
-        shipment: makeShipment({ orderId: 'order-1' }),
-      });
-      await Promise.resolve();
+    act(() => {
+      setHash('#/ops/logistics');
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
     });
-    expect(screen.queryByText('req-order-1')).not.toBeInTheDocument();
-
-    await act(async () => {
-      resolvers['order-2']!({
-        request: makeRequest({ id: 'req-order-2', orderId: 'order-2' }),
-        quotes: [makeQuote()],
-        shipment: null,
-      });
-      await Promise.resolve();
-    });
-    expect(await screen.findByText('req-order-2')).toBeInTheDocument();
+    expect(await screen.findByText(/No external order is selected/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Push to platform' })).toBeDisabled();
+    expect(screen.getByRole('combobox', { name: 'Connection' })).toHaveTextContent(
+      'Select a connection',
+    );
   });
 
-  it('renders Chinese labels through the i18n provider', () => {
-    setHash('#/ops/logistics?orderId=order-1');
+  it('shows connection load errors with retry and an empty state linking to stores', async () => {
+    setHash('#/ops/logistics');
+    let listCalls = 0;
+    mockHandlers({
+      'OpsStoresService.ListConnections': () => {
+        listCalls += 1;
+        if (listCalls === 1) {
+          throw new Error('connection list down');
+        }
+        return { connections: [makeConnection()] };
+      },
+    });
+    const first = renderPage();
+    expect(await screen.findByText('connection list down')).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('combobox', { name: 'Connection' })).toBeInTheDocument();
+    first.unmount();
+
+    mockHandlers({
+      'OpsStoresService.ListConnections': () => ({ connections: [] }),
+    });
+    renderPage();
+    expect(await screen.findByText('No store connections')).toBeInTheDocument();
+    const link = screen.getByRole('link', { name: 'Go to Stores' });
+    expect(link).toHaveAttribute('href', '#/ops/stores');
+  });
+
+  it('renders Chinese copy for key logistics actions', async () => {
+    setHash('#/ops/logistics');
+    renderPage('zh-CN');
+    expect(await screen.findByRole('button', { name: '获取报价' })).toBeInTheDocument();
+    expect(screen.getByText(/当前未指定外部订单/)).toBeInTheDocument();
+  });
+
+  it('shows a failed quote status in Chinese without an expired hint', async () => {
+    const user = userEvent.setup();
+    setHash('#/ops/logistics?connectionId=conn-1&externalOrderId=EXT-1');
+    mockHandlers({
+      'OpsLogisticsService.CreateQuoteRequest': () => ({
+        request: makeRequest({ weightGrams: 500 }),
+        quotes: [
+          makeQuote({
+            id: 'failed',
+            status: 'failed',
+            carrierName: 'Broken Carrier',
+            totalMinor: 0,
+            warning: 'provider timeout',
+            validUntil: PAST,
+          }),
+        ],
+      }),
+    });
     renderPage('zh-CN');
 
-    expect(screen.getByRole('heading', { name: '物流' })).toBeInTheDocument();
-    expect(screen.getByLabelText('重量（克）')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '获取报价' })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('重量（克）'), { target: { value: '500' } });
+    await user.click(screen.getByRole('button', { name: '获取报价' }));
+
+    const row = await screen.findByTestId('quote-row-failed');
+    expect(within(row).getByText('失败')).toBeInTheDocument();
+    expect(within(row).queryByText('已过期')).not.toBeInTheDocument();
+    expect(within(row).queryByText(/报价已过期/)).not.toBeInTheDocument();
+    expect(within(row).getByText('provider timeout')).toBeInTheDocument();
+  });
+
+  const BASE_CAPABILITIES = {
+    productsRead: true,
+    productsWrite: true,
+    ordersRead: true,
+    ordersDetail: true,
+    fulfillmentWrite: true,
+    adsRead: false,
+  };
+
+  it.each([
+    ['false', { ...BASE_CAPABILITIES, fulfillmentWrite: false }],
+    [
+      'missing',
+      {
+        productsRead: true,
+        productsWrite: true,
+        ordersRead: true,
+        ordersDetail: true,
+        adsRead: false,
+      },
+    ],
+  ])(
+    'blocks push when fulfillmentWrite is %s while keeping quote requests available',
+    async (_name, capabilities) => {
+      const user = userEvent.setup();
+      setHash('#/ops/logistics?connectionId=conn-1&externalOrderId=EXT-1');
+      mockHandlers({
+        'OpsStoresService.ListConnections': () => ({
+          connections: [makeConnection({ capabilities })],
+        }),
+        'OpsLogisticsService.CreateQuoteRequest': () => ({
+          request: makeRequest({ weightGrams: 500 }),
+          quotes: [makeQuote()],
+        }),
+      });
+      renderPage();
+
+      expect(
+        await screen.findByText('Fulfillment push is unavailable for this connection'),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText(/requires the current connection to explicitly support fulfillmentWrite/),
+      ).toBeInTheDocument();
+      const pushButton = screen.getByRole('button', { name: 'Push to platform' });
+      expect(pushButton).toBeDisabled();
+      expect(screen.getByLabelText('Carrier')).toBeDisabled();
+      expect(screen.getByLabelText('Tracking number')).toBeDisabled();
+
+      await requestQuote(user);
+      await waitFor(() =>
+        expect(bindingInvokeMock).toHaveBeenCalledWith('OpsLogisticsService.CreateQuoteRequest', {
+          connectionId: 'conn-1',
+          externalOrderId: 'EXT-1',
+          weightGrams: 500,
+        }),
+      );
+      expect(await screen.findByTestId('quote-row-quote-1')).toBeInTheDocument();
+      await user.click(pushButton);
+      expect(bindingInvokeMock).not.toHaveBeenCalledWith(
+        'OpsLogisticsService.PushFulfillment',
+        expect.anything(),
+      );
+    },
+  );
+
+  it('resets quote and fulfillment state on context switch and ignores stale quote responses', async () => {
+    const user = userEvent.setup();
+    const pendingQuote = deferred<{
+      request: ReturnType<typeof makeRequest>;
+      quotes: ReturnType<typeof makeQuote>[];
+    }>();
+    setHash('#/ops/logistics?connectionId=conn-1&externalOrderId=EXT-1');
+    mockHandlers({
+      'OpsStoresService.ListConnections': () => ({
+        connections: [makeConnection(), makeConnection({ id: 'conn-2', shopName: 'Shop Two' })],
+      }),
+      'OpsLogisticsService.CreateQuoteRequest': () => pendingQuote.promise,
+    });
+    renderPage();
+
+    expect(await screen.findByText('Current order: EXT-1')).toBeInTheDocument();
+    await screen.findByRole('combobox', { name: 'Connection' });
+    fireEvent.change(screen.getByLabelText('Weight (grams)'), { target: { value: '500' } });
+    fireEvent.change(screen.getByLabelText('Origin JSON (optional)'), {
+      target: { value: '{"country":"US"}' },
+    });
+    await user.click(screen.getByRole('button', { name: 'Get quotes' }));
+
+    act(() => {
+      setHash('#/ops/logistics?connectionId=conn-2&externalOrderId=EXT-2');
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    expect(await screen.findByText('Current order: EXT-2')).toBeInTheDocument();
+    expect(screen.getByLabelText('Weight (grams)')).toHaveValue(null);
+    expect(screen.getByLabelText('Origin JSON (optional)')).toHaveValue('');
+
+    await act(async () => {
+      pendingQuote.resolve({
+        request: makeRequest({ weightGrams: 500 }),
+        quotes: [makeQuote({ id: 'stale' })],
+      });
+      await pendingQuote.promise;
+    });
+    await waitFor(() => expect(screen.queryByTestId('quote-row-stale')).not.toBeInTheDocument());
+    expect(screen.queryByRole('list', { name: 'Live shipping quotes' })).not.toBeInTheDocument();
+  });
+
+  it('clears externalOrderId and resets state when switching connection manually', async () => {
+    const user = userEvent.setup();
+    setHash('#/ops/logistics?connectionId=conn-1&externalOrderId=EXT-1');
+    mockHandlers({
+      'OpsStoresService.ListConnections': () => ({
+        connections: [makeConnection(), makeConnection({ id: 'conn-2', shopName: 'Shop Two' })],
+      }),
+      'OpsLogisticsService.CreateQuoteRequest': () => ({
+        request: makeRequest({ weightGrams: 500 }),
+        quotes: [makeQuote({ id: 'cheap', carrierName: 'USPS' })],
+      }),
+    });
+    renderPage();
+
+    expect(await screen.findByText('Current order: EXT-1')).toBeInTheDocument();
+    const trigger = await screen.findByRole('combobox', { name: 'Connection' });
+    await requestQuote(user);
+    const row = await screen.findByTestId('quote-row-cheap');
+    await user.click(within(row).getByRole('button', { name: 'Select' }));
+    expect(screen.getByLabelText('Carrier')).toHaveValue('USPS');
+
+    await user.click(trigger);
+    await user.click(await screen.findByRole('option', { name: 'Shop Two' }));
+
+    expect(await screen.findByText(/No external order is selected/)).toBeInTheDocument();
+    expect(window.location.hash).toContain('connectionId=conn-2');
+    expect(window.location.hash).not.toContain('externalOrderId');
+    expect(screen.getByRole('button', { name: 'Push to platform' })).toBeDisabled();
+    expect(screen.queryByTestId('quote-row-cheap')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Carrier')).toHaveValue('');
+    expect(screen.getByLabelText('Weight (grams)')).toHaveValue(null);
+  });
+
+  it('ignores stale PushFulfillment responses after switching order context', async () => {
+    const user = userEvent.setup();
+    const pendingPush = deferred<Record<string, unknown>>();
+    setHash('#/ops/logistics?connectionId=conn-1&externalOrderId=EXT-1');
+    mockHandlers({
+      'OpsStoresService.ListConnections': () => ({
+        connections: [makeConnection(), makeConnection({ id: 'conn-2', shopName: 'Shop Two' })],
+      }),
+      'OpsLogisticsService.CreateQuoteRequest': () => ({
+        request: makeRequest({ weightGrams: 500 }),
+        quotes: [makeQuote({ id: 'cheap', carrierName: 'USPS' })],
+      }),
+      'OpsLogisticsService.PushFulfillment': () => pendingPush.promise,
+    });
+    renderPage();
+
+    expect(await screen.findByText('Current order: EXT-1')).toBeInTheDocument();
+    await requestQuote(user);
+    const row = await screen.findByTestId('quote-row-cheap');
+    await user.click(within(row).getByRole('button', { name: 'Select' }));
+    await user.type(screen.getByLabelText('Tracking number'), 'TRACK-OLD');
+    await user.click(screen.getByRole('button', { name: 'Push to platform' }));
+    await waitFor(() =>
+      expect(bindingInvokeMock).toHaveBeenCalledWith('OpsLogisticsService.PushFulfillment', {
+        connectionId: 'conn-1',
+        externalOrderId: 'EXT-1',
+        carrier: 'USPS',
+        trackingNumber: 'TRACK-OLD',
+      }),
+    );
+
+    act(() => {
+      setHash('#/ops/logistics?connectionId=conn-2&externalOrderId=EXT-2');
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    expect(await screen.findByText('Current order: EXT-2')).toBeInTheDocument();
+    await act(async () => {
+      pendingPush.resolve({
+        connectionId: 'conn-1',
+        externalOrderId: 'EXT-1',
+        platform: 'etsy',
+        carrier: 'USPS',
+        trackingNumber: 'TRACK-OLD',
+        synced: true,
+      });
+      await pendingPush.promise;
+    });
+
+    await waitFor(() => expect(screen.queryByText('Pushed to platform')).not.toBeInTheDocument());
+    expect(screen.queryByText('TRACK-OLD')).not.toBeInTheDocument();
+    expect(
+      bindingInvokeMock.mock.calls.filter(
+        ([path]) => path === 'OpsLogisticsService.PushFulfillment',
+      ),
+    ).toHaveLength(1);
+  });
+
+  it('loads and displays a live order summary for quote reference', async () => {
+    const pendingOrder = deferred<Record<string, unknown>>();
+    setHash('#/ops/logistics?connectionId=conn-1&externalOrderId=EXT-1');
+    mockHandlers({
+      'OpsStoresService.ListConnections': () => ({ connections: [makeConnection()] }),
+      'OpsOrdersService.GetOrder': () => pendingOrder.promise,
+    });
+    renderPage();
+
+    expect(await screen.findByText('Loading order summary…')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(bindingInvokeMock).toHaveBeenCalledWith('OpsOrdersService.GetOrder', {
+        connectionId: 'conn-1',
+        externalOrderId: 'EXT-1',
+      }),
+    );
+    await act(async () => {
+      pendingOrder.resolve(makeOrderSummary('EXT-1', 'Ada Lovelace', 'Ceramic mug'));
+      await pendingOrder.promise;
+    });
+
+    expect(await screen.findByText('Ada Lovelace')).toBeInTheDocument();
+    expect(screen.getByText('Ceramic mug')).toBeInTheDocument();
+    expect(screen.getByText('Quantity: 2')).toBeInTheDocument();
+    expect(screen.getByText('Recipient One')).toBeInTheDocument();
+    expect(screen.getByText('123 Secret Street')).toBeInTheDocument();
+    expect(screen.getByText('SW1A 1AA')).toBeInTheDocument();
+  });
+
+  it('shows an order summary error with retry that recovers', async () => {
+    const user = userEvent.setup();
+    let attempts = 0;
+    setHash('#/ops/logistics?connectionId=conn-1&externalOrderId=EXT-1');
+    mockHandlers({
+      'OpsOrdersService.GetOrder': () => {
+        attempts += 1;
+        if (attempts === 1) {
+          throw new Error('summary offline');
+        }
+        return makeOrderSummary('EXT-1', 'Ada Lovelace', 'Ceramic mug');
+      },
+    });
+    renderPage();
+
+    expect(await screen.findByText('Could not load order summary')).toBeInTheDocument();
+    expect(screen.getByText('summary offline')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('Ada Lovelace')).toBeInTheDocument();
+    expect(attempts).toBeGreaterThanOrEqual(2);
+  });
+
+  it.each([
+    ['ordersRead false', { ...BASE_CAPABILITIES, ordersRead: false }],
+    ['ordersDetail false', { ...BASE_CAPABILITIES, ordersDetail: false }],
+  ])(
+    'shows order summary unavailable without calling GetOrder when %s',
+    async (_name, capabilities) => {
+      setHash('#/ops/logistics?connectionId=conn-1&externalOrderId=EXT-1');
+      mockHandlers({
+        'OpsStoresService.ListConnections': () => ({
+          connections: [makeConnection({ capabilities })],
+        }),
+      });
+      renderPage();
+
+      expect(await screen.findByText('Order summary unavailable')).toBeInTheDocument();
+      expect(
+        screen.getByText(/does not support order read\/detail capabilities/),
+      ).toBeInTheDocument();
+      expect(bindingInvokeMock).not.toHaveBeenCalledWith(
+        'OpsOrdersService.GetOrder',
+        expect.anything(),
+      );
+    },
+  );
+
+  it('ignores stale order summary responses after switching order context', async () => {
+    const first = deferred<Record<string, unknown>>();
+    const second = deferred<Record<string, unknown>>();
+    let calls = 0;
+    setHash('#/ops/logistics?connectionId=conn-1&externalOrderId=EXT-1');
+    mockHandlers({
+      'OpsStoresService.ListConnections': () => ({
+        connections: [makeConnection(), makeConnection({ id: 'conn-2', shopName: 'Shop Two' })],
+      }),
+      'OpsOrdersService.GetOrder': () => {
+        calls += 1;
+        return calls === 1 ? first.promise : second.promise;
+      },
+    });
+    renderPage();
+    await waitFor(() => expect(calls).toBe(1));
+
+    act(() => {
+      setHash('#/ops/logistics?connectionId=conn-2&externalOrderId=EXT-2');
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    expect(await screen.findByText('Current order: EXT-2')).toBeInTheDocument();
+    await waitFor(() => expect(calls).toBe(2));
+
+    await act(async () => {
+      first.resolve(makeOrderSummary('EXT-1', 'Old Buyer', 'Old Item'));
+      await first.promise;
+    });
+    await waitFor(() => expect(screen.queryByText('Old Buyer')).not.toBeInTheDocument());
+    await act(async () => {
+      second.resolve(makeOrderSummary('EXT-2', 'New Buyer', 'New Item'));
+      await second.promise;
+    });
+    expect(await screen.findByText('New Buyer')).toBeInTheDocument();
+    expect(screen.queryByText('Old Item')).not.toBeInTheDocument();
   });
 });

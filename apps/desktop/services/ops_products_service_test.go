@@ -2,246 +2,186 @@ package services
 
 import (
 	"context"
-	"database/sql"
 	"strings"
 	"testing"
 
 	"github.com/luozhouyang/openscout/apps/desktop/internal/apperr"
-	"github.com/luozhouyang/openscout/apps/desktop/internal/ops/catalog"
+	"github.com/luozhouyang/openscout/apps/desktop/internal/ops/gateway"
 	"github.com/luozhouyang/openscout/apps/desktop/internal/ops/integration"
-	"github.com/luozhouyang/openscout/apps/desktop/internal/ops/store"
 )
 
-func newOpsProductsTestService(db *sql.DB, adapter *fakeOpsAdapter, tokens *fakeOpsTokenStore) *OpsProductsService {
-	return NewOpsProductsServiceWithOptions(OpsProductsServiceOptions{
-		DB: db,
-		OpsChannelOptions: OpsChannelOptions{
-			TokenStore: tokens,
-			Registry:   integration.NewRegistry(adapter),
-			EtsyAPIKey: "test-api-key",
-			Now:        fixedOpsNow,
-		},
-	})
-}
-
-func seedOpsProductTest(t *testing.T, db *sql.DB, connectionID string) catalog.Product {
-	t.Helper()
-	product, err := catalog.New(db).UpsertProduct(context.Background(), catalog.Product{
-		ID:                "prod_seed",
-		ConnectionID:      connectionID,
-		ExternalListingID: "lst-seed",
-		Title:             "Original Title",
-		Status:            "active",
-		PriceMinor:        1000,
-		Currency:          "USD",
-		RawSnapshotJSON:   "{}",
-		SyncedAt:          "2026-12-17T00:00:00Z",
-		CreatedAt:         "2026-12-17T00:00:00Z",
-		UpdatedAt:         "2026-12-17T00:00:00Z",
-	})
-	if err != nil {
-		t.Fatal(err)
+func TestOpsProductsLiveListGetUpdate(t *testing.T) {
+	db := opsRTTestOpenDB(t)
+	opsRTTestInsertConnection(t, db, "conn-p", "etsy")
+	manager := newOpsRTTestManager()
+	adapter := &opsRTTestAdapter{
+		caps: integration.Capabilities{ProductsRead: true, ProductsWrite: true},
 	}
-	return *product
-}
+	manager.adapters["etsy"] = adapter
+	svc := NewOpsProductsServiceWithOptions(OpsProductsServiceOptions{OpsChannelOptions: OpsChannelOptions{
+		DB:       db,
+		Manager:  manager,
+		Executor: gateway.NewExecutor(gateway.ExecutorOptions{MaxAttempts: 1}),
+	}})
 
-func TestOpsProductsServiceListAndUpdateJSONShape(t *testing.T) {
-	db := openOpsServiceTestDB(t)
-	tokens := newFakeOpsTokenStore()
-	adapter := newFakeOpsEtsyAdapter()
-	storesSvc := newOpsStoresTestService(db, adapter, tokens)
-	conn, err := storesSvc.SaveConnection(OpsSaveConnectionInput{
-		Platform:       "etsy",
-		ShopExternalID: "shop-prod",
-		AccessToken:    "product-token",
+	var gotQuery integration.ListingQuery
+	var gotCred integration.ConnectionCredential
+	adapter.listListings = func(_ context.Context, cred integration.ConnectionCredential, q integration.ListingQuery) (integration.ListingPage, error) {
+		gotQuery = q
+		gotCred = cred
+		return integration.ListingPage{
+			Items: []integration.Listing{
+				{
+					ExternalListingID: "L1",
+					Title:             "Mug",
+					Status:            "active",
+					PriceMinor:        1999,
+					Currency:          "USD",
+					URL:               "https://etsy.example/L1",
+				},
+			},
+			NextCursor: "cursor-2",
+		}, nil
+	}
+
+	page, err := svc.ListListings(OpsListingQueryInput{
+		ConnectionID: "conn-p",
+		Query:        "mug",
+		Status:       "active",
+		Cursor:       "cursor-1",
+		Limit:        25,
 	})
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("ListListings: %v", err)
 	}
-	seedOpsProductTest(t, db, conn.ID)
-	svc := newOpsProductsTestService(db, adapter, tokens)
-
-	listed, err := svc.ListProducts(OpsProductListInput{ConnectionID: conn.ID, Query: "Original"})
-	if err != nil {
-		t.Fatal(err)
+	if gotQuery.Query != "mug" || gotQuery.Status != "active" || gotQuery.Cursor != "cursor-1" || gotQuery.Limit != 25 {
+		t.Fatalf("query = %+v", gotQuery)
 	}
-	if len(listed.Products) != 1 {
-		t.Fatalf("expected 1 product, got %+v", listed)
+	if gotCred.AccessToken != "test-token" || gotCred.ShopID != "shop-conn-p" {
+		t.Fatalf("credential = %+v", gotCred)
 	}
-	m := opsJSONMap(t, listed)
-	assertOpsKeysPresent(t, m, "products")
-	assertOpsNoSnakeCaseKeys(t, listed)
-
-	updated, err := svc.UpdateProduct(OpsUpdateProductInput{
-		ID:         "prod_seed",
-		Title:      "Updated Title",
-		PriceMinor: 2550,
-	})
-	if err != nil {
-		t.Fatal(err)
+	if page.ConnectionID != "conn-p" || page.Platform != "etsy" || len(page.Items) != 1 || page.NextCursor != "cursor-2" {
+		t.Fatalf("page = %+v", page)
 	}
-	if updated.Title != "Updated Title" || updated.PriceMinor != 2550 {
-		t.Fatalf("unexpected product: %+v", updated)
+	if page.Items[0].ExternalListingID != "L1" || page.Items[0].Attributes == nil {
+		t.Fatalf("item = %+v", page.Items[0])
 	}
-	assertOpsNoSnakeCaseKeys(t, updated)
-	productMap := opsJSONMap(t, updated)
-	assertOpsKeysPresent(t, productMap, "id", "connectionId", "externalListingId", "title", "status", "priceMinor", "currency", "selectionProductId", "rawSnapshotJson", "syncedAt", "createdAt", "updatedAt")
-	if strings.Contains(opsAuditPayload(productMap), "product-token") {
-		t.Fatal("product JSON leaked token")
-	}
-	if len(adapter.updateCalls) != 1 {
-		t.Fatalf("expected 1 update call, got %d", len(adapter.updateCalls))
-	}
-	call := adapter.updateCalls[0]
-	if call.ExternalID != "lst-seed" || call.Title != "Updated Title" || call.PriceMinor != 2550 || call.Currency != "USD" {
-		t.Fatalf("unexpected adapter update: %+v", call)
-	}
-	if adapter.lastCred.AccessToken != "product-token" || adapter.lastCred.ShopID != "shop-prod" {
-		t.Fatalf("unexpected credential: %+v", adapter.lastCred)
-	}
-	audits, err := store.New(db).ListAudit(context.Background(), "prod_seed", 10)
-	if err != nil {
-		t.Fatal(err)
-	}
-	found := false
-	for _, event := range audits {
-		if event.Action == "product.updated" {
-			found = true
+	pageJSON := opsRTTestMarshal(t, page)
+	for _, want := range []string{"\"connectionId\":\"conn-p\"", "\"externalListingId\":\"L1\"", "\"nextCursor\":\"cursor-2\"", "\"attributes\":{}"} {
+		if !strings.Contains(pageJSON, want) {
+			t.Fatalf("page JSON missing %s: %s", want, pageJSON)
 		}
 	}
-	if !found {
-		t.Fatalf("expected product.updated audit, got %+v", audits)
+	if strings.Contains(pageJSON, "external_listing_id") {
+		t.Fatalf("page JSON should be camelCase: %s", pageJSON)
 	}
+
+	var gotListingID string
+	adapter.getListing = func(_ context.Context, _ integration.ConnectionCredential, id string) (integration.ListingDetail, error) {
+		gotListingID = id
+		return integration.ListingDetail{
+			Listing: integration.Listing{
+				ExternalListingID: id,
+				Title:             "Mug",
+				Status:            "active",
+				PriceMinor:        1999,
+				Currency:          "USD",
+			},
+			Items: []integration.ListingItem{
+				{
+					ExternalItemID: "I1",
+					ItemType:       "variation",
+					Title:          "Blue",
+					SellerSKU:      "SKU-1",
+					PriceMinor:     1999,
+					Currency:       "USD",
+					Status:         "active",
+				},
+			},
+		}, nil
+	}
+	detail, err := svc.GetListing(OpsGetListingInput{ConnectionID: "conn-p", ExternalListingID: "L1"})
+	if err != nil {
+		t.Fatalf("GetListing: %v", err)
+	}
+	if gotListingID != "L1" {
+		t.Fatalf("listing id = %q", gotListingID)
+	}
+	if len(detail.Items) != 1 || detail.Items[0].ExternalItemID != "I1" || detail.Items[0].Identifiers == nil || detail.Items[0].Attributes == nil {
+		t.Fatalf("detail = %+v", detail)
+	}
+	detailJSON := opsRTTestMarshal(t, detail)
+	for _, want := range []string{"\"listing\":", "\"items\":[", "\"externalItemId\":\"I1\"", "\"sellerSku\":\"SKU-1\"", "\"identifiers\":[]", "\"attributes\":{}"} {
+		if !strings.Contains(detailJSON, want) {
+			t.Fatalf("detail JSON missing %s: %s", want, detailJSON)
+		}
+	}
+
+	var gotUpdateID string
+	var gotUpdate integration.ListingUpdate
+	updateCalls := 0
+	adapter.updateListing = func(_ context.Context, _ integration.ConnectionCredential, id string, update integration.ListingUpdate) error {
+		updateCalls++
+		gotUpdateID = id
+		gotUpdate = update
+		return nil
+	}
+	price := int64(2499)
+	updated, err := svc.UpdateListing(OpsUpdateListingInput{
+		ConnectionID:      "conn-p",
+		ExternalListingID: "L1",
+		Title:             "New Mug",
+		PriceMinor:        &price,
+	})
+	if err != nil {
+		t.Fatalf("UpdateListing: %v", err)
+	}
+	if updateCalls != 1 || gotUpdateID != "L1" || gotUpdate.Title != "New Mug" || gotUpdate.PriceMinor == nil || *gotUpdate.PriceMinor != 2499 {
+		t.Fatalf("update call = %d id=%q update=%+v", updateCalls, gotUpdateID, gotUpdate)
+	}
+	if !updated.Synced || updated.ConnectionID != "conn-p" || updated.ExternalListingID != "L1" {
+		t.Fatalf("update result = %+v", updated)
+	}
+	if _, err := svc.UpdateListing(OpsUpdateListingInput{ConnectionID: "conn-p", ExternalListingID: "L1"}); err == nil {
+		t.Fatal("expected invalid input for empty update")
+	} else {
+		opsRTTestErrorCode(t, err, apperr.CodeInvalidInput)
+	}
+	neg := int64(-1)
+	if _, err := svc.UpdateListing(OpsUpdateListingInput{ConnectionID: "conn-p", ExternalListingID: "L1", PriceMinor: &neg}); err == nil {
+		t.Fatal("expected invalid input for negative price")
+	} else {
+		opsRTTestErrorCode(t, err, apperr.CodeInvalidInput)
+	}
+	if _, err := svc.GetListing(OpsGetListingInput{ConnectionID: "conn-p"}); err == nil {
+		t.Fatal("expected invalid input for empty externalListingId")
+	} else {
+		opsRTTestErrorCode(t, err, apperr.CodeInvalidInput)
+	}
+	opsRTTestAssertNoMirrorTables(t, db)
 }
 
-func TestOpsProductsServiceErrorsKeepLocalState(t *testing.T) {
-	db := openOpsServiceTestDB(t)
-	tokens := newFakeOpsTokenStore()
-	adapter := newFakeOpsEtsyAdapter()
-	storesSvc := newOpsStoresTestService(db, adapter, tokens)
-	conn, err := storesSvc.SaveConnection(OpsSaveConnectionInput{
-		Platform:       "etsy",
-		ShopExternalID: "shop-prod-err",
-		AccessToken:    "token",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	seedOpsProductTest(t, db, conn.ID)
-	svc := newOpsProductsTestService(db, adapter, tokens)
+func TestOpsProductsCapabilityUnavailable(t *testing.T) {
+	db := opsRTTestOpenDB(t)
+	opsRTTestInsertConnection(t, db, "conn-p2", "etsy")
+	manager := newOpsRTTestManager()
+	adapter := &opsRTTestAdapter{}
+	manager.adapters["etsy"] = adapter
+	svc := NewOpsProductsServiceWithOptions(OpsProductsServiceOptions{OpsChannelOptions: OpsChannelOptions{
+		DB:       db,
+		Manager:  manager,
+		Executor: gateway.NewExecutor(gateway.ExecutorOptions{MaxAttempts: 1}),
+	}})
 
-	// Capability unavailable.
-	adapter.caps.ProductsWrite = false
-	_, err = svc.UpdateProduct(OpsUpdateProductInput{ID: "prod_seed", Title: "Nope", PriceMinor: 1})
-	wantOpsAppErrorCode(t, err, integration.CodeCapabilityUnavailable)
-	product, err := catalog.New(db).GetProduct(context.Background(), "prod_seed")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if product.Title != "Original Title" || product.PriceMinor != 1000 {
-		t.Fatalf("local product changed on failed update: %+v", product)
-	}
+	opsRTTestSetConnectionCapabilities(t, db, "conn-p2", map[string]bool{"productsRead": false, "productsWrite": false})
+	_, err := svc.ListListings(OpsListingQueryInput{ConnectionID: "conn-p2"})
+	opsRTTestErrorCode(t, err, integration.CodeCapabilityUnavailable)
 
-	// Upstream failure preserves local state and records failure audit.
-	adapter.caps.ProductsWrite = true
-	adapter.updateErr = apperr.New(apperr.CodeRateLimited, "rate limited")
-	_, err = svc.UpdateProduct(OpsUpdateProductInput{ID: "prod_seed", Title: "Rate Limited", PriceMinor: 1})
-	wantOpsAppErrorCode(t, err, apperr.CodeRateLimited)
-	product, err = catalog.New(db).GetProduct(context.Background(), "prod_seed")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if product.Title != "Original Title" || product.PriceMinor != 1000 {
-		t.Fatalf("local product changed on upstream error: %+v", product)
-	}
+	_, err = svc.GetListing(OpsGetListingInput{ConnectionID: "conn-p2", ExternalListingID: "L1"})
+	opsRTTestErrorCode(t, err, integration.CodeCapabilityUnavailable)
 
-	// Validation and not-found errors.
-	_, err = svc.UpdateProduct(OpsUpdateProductInput{ID: "", Title: "x", PriceMinor: 1})
-	wantOpsAppErrorCode(t, err, apperr.CodeInvalidInput)
-	_, err = svc.UpdateProduct(OpsUpdateProductInput{ID: "prod_seed", Title: "", PriceMinor: 1})
-	wantOpsAppErrorCode(t, err, apperr.CodeInvalidInput)
-	_, err = svc.UpdateProduct(OpsUpdateProductInput{ID: "prod_seed", Title: "x", PriceMinor: -1})
-	wantOpsAppErrorCode(t, err, apperr.CodeInvalidInput)
-	_, err = svc.UpdateProduct(OpsUpdateProductInput{ID: "missing", Title: "x", PriceMinor: 1})
-	wantOpsAppErrorCode(t, err, apperr.CodeNotFound)
-	_, err = svc.ListProducts(OpsProductListInput{Limit: -1})
-	wantOpsAppErrorCode(t, err, apperr.CodeInvalidInput)
-	empty, err := svc.ListProducts(OpsProductListInput{Query: "does-not-exist"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	raw := opsJSONMap(t, empty)
-	products, ok := raw["products"].([]any)
-	if !ok || len(products) != 0 {
-		t.Fatalf("expected empty products array, got %v", raw["products"])
-	}
-}
-
-func TestOpsProductsServiceUpdateTitleOnlyPreservesPrice(t *testing.T) {
-	db := openOpsServiceTestDB(t)
-	tokens := newFakeOpsTokenStore()
-	adapter := newFakeOpsEtsyAdapter()
-	storesSvc := newOpsStoresTestService(db, adapter, tokens)
-	conn, err := storesSvc.SaveConnection(OpsSaveConnectionInput{
-		Platform:       "etsy",
-		ShopExternalID: "shop-title-only",
-		AccessToken:    "title-token",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	seedOpsProductTest(t, db, conn.ID)
-	svc := newOpsProductsTestService(db, adapter, tokens)
-
-	updated, err := svc.UpdateProduct(OpsUpdateProductInput{
-		ID:         "prod_seed",
-		Title:      "Title Only Edit",
-		PriceMinor: 0,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if updated.Title != "Title Only Edit" || updated.PriceMinor != 1000 {
-		t.Fatalf("price should be preserved when omitted: %+v", updated)
-	}
-	if len(adapter.updateCalls) != 1 {
-		t.Fatalf("update calls = %d", len(adapter.updateCalls))
-	}
-	if adapter.updateCalls[0].Title != "Title Only Edit" || adapter.updateCalls[0].PriceMinor != 1000 {
-		t.Fatalf("unexpected upstream update: %+v", adapter.updateCalls[0])
-	}
-	stored, err := catalog.New(db).GetProduct(context.Background(), "prod_seed")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if stored.PriceMinor != 1000 || stored.Title != "Title Only Edit" {
-		t.Fatalf("stored product mismatch: %+v", stored)
-	}
-}
-
-func TestOpsProductsServiceAuditFailureNotSwallowed(t *testing.T) {
-	db := openOpsServiceTestDB(t)
-	tokens := newFakeOpsTokenStore()
-	adapter := newFakeOpsEtsyAdapter()
-	storesSvc := newOpsStoresTestService(db, adapter, tokens)
-	conn, err := storesSvc.SaveConnection(OpsSaveConnectionInput{
-		Platform:       "etsy",
-		ShopExternalID: "shop-prod-audit",
-		AccessToken:    "token",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	seedOpsProductTest(t, db, conn.ID)
-	svc := newOpsProductsTestService(db, adapter, tokens)
-	if _, err := db.Exec(`CREATE TRIGGER fail_product_updated_audit BEFORE INSERT ON audit_events WHEN NEW.action = 'product.updated' BEGIN SELECT RAISE(ABORT, 'audit boom'); END;`); err != nil {
-		t.Fatal(err)
-	}
-	_, err = svc.UpdateProduct(OpsUpdateProductInput{ID: "prod_seed", Title: "Audit Fail", PriceMinor: 1234})
-	if err == nil {
-		t.Fatal("expected product updated audit error")
-	}
-	if !strings.Contains(err.Error(), "audit boom") {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	adapter.caps = integration.Capabilities{ProductsRead: true}
+	opsRTTestSetConnectionCapabilities(t, db, "conn-p2", map[string]bool{"productsRead": true, "productsWrite": false})
+	_, err = svc.UpdateListing(OpsUpdateListingInput{ConnectionID: "conn-p2", ExternalListingID: "L1", Title: "X"})
+	opsRTTestErrorCode(t, err, integration.CodeCapabilityUnavailable)
 }

@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"path/filepath"
 	"strings"
@@ -40,6 +41,8 @@ func assertAppErrorCode(t *testing.T, err error, code string) {
 	}
 }
 
+func ptr(v string) *string { return &v }
+
 func TestConnectionLifecycleAndIdempotentUpsert(t *testing.T) {
 	db := openTestDB(t)
 	repo := New(db)
@@ -49,37 +52,57 @@ func TestConnectionLifecycleAndIdempotentUpsert(t *testing.T) {
 	assertAppErrorCode(t, err, apperr.CodeInvalidInput)
 
 	first, err := repo.UpsertConnection(ctx, Connection{
-		ID:               "conn-1",
-		Platform:         "etsy",
-		ShopExternalID:   "shop-1",
-		ShopName:         "First Shop",
-		Status:           "connected",
-		ScopesJSON:       `["listings_r","orders_r"]`,
-		CapabilitiesJSON: `{"orders":true}`,
-		TokenSecretRef:   ptr("ops:conn-1"),
-		CreatedAt:        "2026-01-01T08:00:00+08:00",
-		UpdatedAt:        "2026-01-01T08:00:00+08:00",
+		ID:             "conn-1",
+		Platform:       "etsy",
+		AuthMethod:     "oauth2",
+		ShopExternalID: "shop-1",
+		ShopName:       "First Shop",
+		Marketplace:    "US",
+		Currency:       "USD",
+		Status:         "connected",
+		Scopes:         []string{"listings_r", "orders_r"},
+		Capabilities:   map[string]bool{"orders": true},
+		TokenSecretRef: ptr("ops:conn-1"),
+		LastVerifiedAt: ptr("2026-01-01T08:00:00+08:00"),
+		CreatedAt:      "2026-01-01T08:00:00+08:00",
+		UpdatedAt:      "2026-01-01T08:00:00+08:00",
 	})
 	if err != nil {
 		t.Fatalf("upsert connection: %v", err)
 	}
-	if first.ID != "conn-1" || first.CreatedAt != "2026-01-01T00:00:00Z" || first.UpdatedAt != "2026-01-01T00:00:00Z" {
-		t.Fatalf("unexpected timestamps/id: %+v", first)
+	if first.ID != "conn-1" || first.Platform != "etsy" || first.AuthMethod != "oauth2" || first.Marketplace != "US" || first.Currency != "USD" {
+		t.Fatalf("unexpected connection fields: %+v", first)
 	}
-	if first.ScopesJSON != `["listings_r","orders_r"]` || first.CapabilitiesJSON != `{"orders":true}` {
-		t.Fatalf("json fields not persisted: %+v", first)
+	if first.CreatedAt != "2026-01-01T00:00:00Z" || first.UpdatedAt != "2026-01-01T00:00:00Z" {
+		t.Fatalf("unexpected timestamps: %+v", first)
+	}
+	if first.LastVerifiedAt == nil || *first.LastVerifiedAt != "2026-01-01T00:00:00Z" {
+		t.Fatalf("lastVerifiedAt not normalized: %+v", first)
+	}
+	if len(first.Scopes) != 2 || first.Scopes[0] != "listings_r" || first.Scopes[1] != "orders_r" {
+		t.Fatalf("scopes not persisted: %+v", first.Scopes)
+	}
+	if !first.Capabilities["orders"] || first.Capabilities["ads"] {
+		t.Fatalf("capabilities not persisted: %+v", first.Capabilities)
+	}
+	if first.TokenSecretRef == nil || *first.TokenSecretRef != "ops:conn-1" {
+		t.Fatalf("token secret ref not persisted: %+v", first.TokenSecretRef)
 	}
 
 	updated, err := repo.UpsertConnection(ctx, Connection{
-		ID:               "conn-1",
-		Platform:         "etsy",
-		ShopExternalID:   "shop-1",
-		ShopName:         "Renamed Shop",
-		Status:           "error",
-		ScopesJSON:       `["listings_r"]`,
-		CapabilitiesJSON: `{"orders":true,"ads":false}`,
-		LastError:        ptr("token expired"),
-		UpdatedAt:        "2026-01-02T00:00:00Z",
+		ID:             "conn-1",
+		Platform:       "etsy",
+		AuthMethod:     "api_key",
+		ShopExternalID: "shop-1",
+		ShopName:       "Renamed Shop",
+		Marketplace:    "US",
+		Currency:       "EUR",
+		Status:         "error",
+		Scopes:         []string{"listings_r"},
+		Capabilities:   map[string]bool{"orders": true, "ads": false},
+		TokenSecretRef: ptr("ops:conn-1"),
+		LastError:      ptr("token expired"),
+		UpdatedAt:      "2026-01-02T00:00:00Z",
 	})
 	if err != nil {
 		t.Fatalf("re-upsert connection: %v", err)
@@ -87,9 +110,13 @@ func TestConnectionLifecycleAndIdempotentUpsert(t *testing.T) {
 	if updated.ShopName != "Renamed Shop" || updated.Status != "error" || updated.CreatedAt != "2026-01-01T00:00:00Z" {
 		t.Fatalf("upsert did not update/preserve fields: %+v", updated)
 	}
-	if updated.ScopesJSON != `["listings_r"]` || updated.CapabilitiesJSON != `{"orders":true,"ads":false}` {
+	if updated.AuthMethod != "api_key" || updated.Currency != "EUR" || updated.LastError == nil || *updated.LastError != "token expired" {
+		t.Fatalf("upsert did not update new connection columns: %+v", updated)
+	}
+	if len(updated.Scopes) != 1 || updated.Scopes[0] != "listings_r" || updated.Capabilities["ads"] {
 		t.Fatalf("json fields not updated: %+v", updated)
 	}
+
 	var count int
 	if err := db.QueryRow("SELECT count(*) FROM ops_channel_connections").Scan(&count); err != nil {
 		t.Fatal(err)
@@ -98,74 +125,170 @@ func TestConnectionLifecycleAndIdempotentUpsert(t *testing.T) {
 		t.Fatalf("connection count = %d, want 1", count)
 	}
 
-	// Same unique platform+shop with another id updates the existing row.
+	// Same unique platform+shop+marketplace with another id updates existing row and preserves id/created_at.
 	conflict, err := repo.UpsertConnection(ctx, Connection{
 		ID:             "conn-other",
 		Platform:       "etsy",
 		ShopExternalID: "shop-1",
 		ShopName:       "Conflict",
+		Marketplace:    "US",
 		Status:         "connected",
 	})
 	if err != nil {
 		t.Fatalf("conflict upsert: %v", err)
 	}
 	if conflict.ID != "conn-1" || conflict.CreatedAt != "2026-01-01T00:00:00Z" || conflict.ShopName != "Conflict" {
-		t.Fatalf("unique platform/shop upsert did not preserve existing row: %+v", conflict)
+		t.Fatalf("unique platform/shop/marketplace upsert did not preserve existing row: %+v", conflict)
+	}
+
+	// Same platform+shop under another marketplace is a distinct connection.
+	otherMarket, err := repo.UpsertConnection(ctx, Connection{
+		ID:             "conn-2",
+		Platform:       "etsy",
+		ShopExternalID: "shop-1",
+		ShopName:       "UK Shop",
+		Marketplace:    "UK",
+		Status:         "connected",
+	})
+	if err != nil {
+		t.Fatalf("other marketplace upsert: %v", err)
+	}
+	if otherMarket.ID != "conn-2" || otherMarket.Marketplace != "UK" {
+		t.Fatalf("other marketplace connection mismatch: %+v", otherMarket)
+	}
+	if err := db.QueryRow("SELECT count(*) FROM ops_channel_connections").Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 2 {
+		t.Fatalf("connection count = %d, want 2", count)
 	}
 
 	got, err := repo.GetConnection(ctx, "conn-1")
 	if err != nil {
 		t.Fatalf("get connection: %v", err)
 	}
-	if got.ShopName != "Conflict" {
-		t.Fatalf("shop name = %q", got.ShopName)
+	if got.ShopName != "Conflict" || got.AuthMethod != "oauth2" || got.Currency != "USD" || len(got.Scopes) != 0 || len(got.Capabilities) != 0 {
+		t.Fatalf("get connection mismatch: %+v", got)
 	}
 	_, err = repo.GetConnection(ctx, "missing")
 	assertAppErrorCode(t, err, apperr.CodeNotFound)
 	_, err = repo.GetConnection(ctx, "")
 	assertAppErrorCode(t, err, apperr.CodeInvalidInput)
 
-	if err := repo.UpdateConnectionSync(ctx, "conn-1", "synced", "", "2026-01-03T08:00:00+08:00"); err != nil {
-		t.Fatalf("update sync: %v", err)
+	audits, err := repo.ListAudit(ctx, "conn-1", 20)
+	if err != nil {
+		t.Fatalf("list connection audits: %v", err)
 	}
-	synced, err := repo.GetConnection(ctx, "conn-1")
+	if len(audits) < 2 {
+		t.Fatalf("expected connection write audits, got %d", len(audits))
+	}
+	for _, event := range audits {
+		if strings.Contains(event.PayloadJSON, "secret-token") {
+			t.Fatalf("audit leaked token: %s", event.PayloadJSON)
+		}
+	}
+}
+
+func TestConnectionDefaultsAndUpsertValidation(t *testing.T) {
+	db := openTestDB(t)
+	repo := New(db)
+	ctx := t.Context()
+
+	if _, err := repo.UpsertConnection(ctx, Connection{ID: "c1", Platform: "etsy"}); err == nil {
+		t.Fatal("expected missing shopExternalId error")
+	}
+	if _, err := repo.UpsertConnection(ctx, Connection{ID: "c1", ShopExternalID: "shop-1"}); err == nil {
+		t.Fatal("expected missing platform error")
+	}
+
+	created, err := repo.UpsertConnection(ctx, Connection{ID: "c1", Platform: "etsy", ShopExternalID: "shop-1"})
+	if err != nil {
+		t.Fatalf("minimal upsert: %v", err)
+	}
+	if created.AuthMethod != "oauth2" || created.Marketplace != "" || created.Currency != "USD" || created.Status != "disconnected" {
+		t.Fatalf("defaults mismatch: %+v", created)
+	}
+	if created.Scopes == nil || len(created.Scopes) != 0 || created.Capabilities == nil || len(created.Capabilities) != 0 {
+		t.Fatalf("empty json containers expected: %+v", created)
+	}
+	if created.CreatedAt == "" || created.UpdatedAt == "" {
+		t.Fatalf("timestamps missing: %+v", created)
+	}
+}
+
+func TestConnectionUpdateStatusDeleteAndAudit(t *testing.T) {
+	db := openTestDB(t)
+	repo := New(db)
+	ctx := t.Context()
+
+	if _, err := repo.UpsertConnection(ctx, Connection{
+		ID: "c1", Platform: "etsy", ShopExternalID: "shop-1", ShopName: "Shop", Status: "connected",
+		CreatedAt: "2026-01-01T00:00:00Z", UpdatedAt: "2026-01-01T00:00:00Z",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	assertAppErrorCode(t, repo.UpdateConnectionStatus(ctx, "", "connected", "", nil, "2026-01-02T00:00:00Z"), apperr.CodeInvalidInput)
+	assertAppErrorCode(t, repo.UpdateConnectionStatus(ctx, "c1", "", "", nil, "2026-01-02T00:00:00Z"), apperr.CodeInvalidInput)
+	assertAppErrorCode(t, repo.UpdateConnectionStatus(ctx, "missing", "connected", "", nil, "2026-01-02T00:00:00Z"), apperr.CodeNotFound)
+
+	if err := repo.UpdateConnectionStatus(ctx, "c1", "connected", "", ptr("2026-01-03T08:00:00+08:00"), "2026-01-03T08:00:00+08:00"); err != nil {
+		t.Fatalf("update status: %v", err)
+	}
+	got, err := repo.GetConnection(ctx, "c1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if synced.Status != "synced" || synced.LastSyncedAt == nil || *synced.LastSyncedAt != "2026-01-03T00:00:00Z" {
-		t.Fatalf("sync update mismatch: %+v", synced)
+	if got.Status != "connected" || got.LastError != nil || got.LastVerifiedAt == nil || *got.LastVerifiedAt != "2026-01-03T00:00:00Z" {
+		t.Fatalf("verified status mismatch: %+v", got)
 	}
-	if synced.LastError != nil {
-		t.Fatalf("expected last error cleared, got %v", *synced.LastError)
+	if got.UpdatedAt != "2026-01-03T00:00:00Z" {
+		t.Fatalf("updatedAt = %q", got.UpdatedAt)
 	}
-	if err := repo.UpdateConnectionSyncFailure(ctx, "conn-1", "error", "rate limited", "2026-01-04T00:00:00Z"); err != nil {
-		t.Fatal(err)
-	}
-	synced, _ = repo.GetConnection(ctx, "conn-1")
-	if synced.LastError == nil || *synced.LastError != "rate limited" {
-		t.Fatalf("last error not saved: %+v", synced)
-	}
-	if synced.LastSyncedAt == nil || *synced.LastSyncedAt != "2026-01-03T00:00:00Z" {
-		t.Fatalf("failure overwrote last_synced_at: %+v", synced)
-	}
-	if synced.UpdatedAt != "2026-01-04T00:00:00Z" {
-		t.Fatalf("failure updated_at = %q, want 2026-01-04T00:00:00Z", synced.UpdatedAt)
-	}
-	if err := repo.UpdateConnectionSync(ctx, "conn-1", "error", "rate limited again", "2026-01-05T00:00:00Z"); err != nil {
-		t.Fatal(err)
-	}
-	synced, _ = repo.GetConnection(ctx, "conn-1")
-	if synced.LastSyncedAt == nil || *synced.LastSyncedAt != "2026-01-03T00:00:00Z" {
-		t.Fatalf("compat failure overwrote last_synced_at: %+v", synced)
-	}
-	assertAppErrorCode(t, repo.UpdateConnectionSync(ctx, "", "synced", "", "2026-01-04T00:00:00Z"), apperr.CodeInvalidInput)
-	assertAppErrorCode(t, repo.UpdateConnectionSync(ctx, "missing", "synced", "", ""), apperr.CodeNotFound)
 
-	if err := repo.DeleteConnection(ctx, "conn-1"); err != nil {
+	if err := repo.UpdateConnectionStatus(ctx, "c1", "error", "rate limited", nil, "2026-01-04T00:00:00Z"); err != nil {
+		t.Fatal(err)
+	}
+	got, _ = repo.GetConnection(ctx, "c1")
+	if got.Status != "error" || got.LastError == nil || *got.LastError != "rate limited" || got.UpdatedAt != "2026-01-04T00:00:00Z" {
+		t.Fatalf("error status mismatch: %+v", got)
+	}
+	if got.LastVerifiedAt == nil || *got.LastVerifiedAt != "2026-01-03T00:00:00Z" {
+		t.Fatalf("nil lastVerifiedAt should preserve previous value: %+v", got)
+	}
+
+	if err := repo.UpdateConnectionStatus(ctx, "c1", "needs_reauth", "", nil, "2026-01-05T00:00:00Z"); err != nil {
+		t.Fatal(err)
+	}
+	got, _ = repo.GetConnection(ctx, "c1")
+	if got.LastError != nil {
+		t.Fatalf("empty lastError should clear column: %+v", got)
+	}
+
+	if err := repo.DeleteConnection(ctx, "c1"); err != nil {
 		t.Fatalf("delete connection: %v", err)
 	}
-	_, err = repo.GetConnection(ctx, "conn-1")
+	_, err = repo.GetConnection(ctx, "c1")
 	assertAppErrorCode(t, err, apperr.CodeNotFound)
+	assertAppErrorCode(t, repo.DeleteConnection(ctx, ""), apperr.CodeInvalidInput)
+
+	audits, err := repo.ListAudit(ctx, "c1", 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	actions := map[string]int{}
+	for _, event := range audits {
+		actions[event.Action]++
+	}
+	if actions["connection.upserted"] == 0 || actions["connection.status_updated"] == 0 || actions["connection.deleted"] == 0 {
+		t.Fatalf("expected connection lifecycle audits, got %+v", actions)
+	}
+	// Audit payload must be valid JSON.
+	for _, event := range audits {
+		if !json.Valid([]byte(event.PayloadJSON)) {
+			t.Fatalf("invalid audit payload: %s", event.PayloadJSON)
+		}
+	}
 }
 
 func TestListConnectionsFiltersPaginationAndValidation(t *testing.T) {
@@ -174,10 +297,9 @@ func TestListConnectionsFiltersPaginationAndValidation(t *testing.T) {
 	ctx := t.Context()
 
 	for _, c := range []Connection{
-		{ID: "c1", Platform: "etsy", ShopExternalID: "s1", ShopName: "Alpha Art", Status: "connected", CreatedAt: "2026-01-01T00:00:00Z", UpdatedAt: "2026-01-01T00:00:00Z"},
-		{ID: "c2", Platform: "etsy", ShopExternalID: "s2", ShopName: "Beta Prints", Status: "connected", CreatedAt: "2026-01-02T00:00:00Z", UpdatedAt: "2026-01-02T00:00:00Z"},
-		{ID: "c3", Platform: "etsy", ShopExternalID: "s3", ShopName: "Gamma Art", Status: "error", CreatedAt: "2026-01-03T00:00:00Z", UpdatedAt: "2026-01-03T00:00:00Z"},
-		{ID: "c4", Platform: "shopify", ShopExternalID: "s4", ShopName: "Alpha Goods", Status: "connected", CreatedAt: "2026-01-04T00:00:00Z", UpdatedAt: "2026-01-04T00:00:00Z"},
+		{ID: "c1", Platform: "etsy", ShopExternalID: "s1", ShopName: "Alpha Art", Marketplace: "US", Status: "connected", CreatedAt: "2026-01-01T00:00:00Z", UpdatedAt: "2026-01-01T00:00:00Z"},
+		{ID: "c2", Platform: "etsy", ShopExternalID: "s2", ShopName: "Beta Prints", Marketplace: "UK", Status: "connected", CreatedAt: "2026-01-02T00:00:00Z", UpdatedAt: "2026-01-02T00:00:00Z"},
+		{ID: "c3", Platform: "amazon", ShopExternalID: "s3", ShopName: "Gamma Goods", Marketplace: "US", Status: "needs_reauth", CreatedAt: "2026-01-03T00:00:00Z", UpdatedAt: "2026-01-03T00:00:00Z"},
 	} {
 		if _, err := repo.UpsertConnection(ctx, c); err != nil {
 			t.Fatalf("seed %s: %v", c.ID, err)
@@ -186,125 +308,56 @@ func TestListConnectionsFiltersPaginationAndValidation(t *testing.T) {
 
 	all, err := repo.ListConnections(ctx, ConnectionFilter{})
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("list all: %v", err)
 	}
-	if len(all) != 4 {
-		t.Fatalf("all connections = %d, want 4", len(all))
+	if len(all) != 3 || all[0].ID != "c3" || all[1].ID != "c2" || all[2].ID != "c1" {
+		t.Fatalf("unexpected ordering: %+v", all)
 	}
-
-	etsy, err := repo.ListConnections(ctx, ConnectionFilter{Platform: "etsy"})
-	if err != nil {
-		t.Fatal(err)
+	byPlatform, err := repo.ListConnections(ctx, ConnectionFilter{Platform: "etsy"})
+	if err != nil || len(byPlatform) != 2 {
+		t.Fatalf("byPlatform = %+v err=%v", byPlatform, err)
 	}
-	if len(etsy) != 3 {
-		t.Fatalf("etsy connections = %d, want 3", len(etsy))
+	byStatus, err := repo.ListConnections(ctx, ConnectionFilter{Status: "needs_reauth"})
+	if err != nil || len(byStatus) != 1 || byStatus[0].ID != "c3" {
+		t.Fatalf("byStatus = %+v err=%v", byStatus, err)
 	}
-	for _, c := range etsy {
-		if c.Platform != "etsy" {
-			t.Fatalf("unexpected platform %q", c.Platform)
-		}
+	byQuery, err := repo.ListConnections(ctx, ConnectionFilter{Query: "alpha"})
+	if err != nil || len(byQuery) != 1 || byQuery[0].ID != "c1" {
+		t.Fatalf("byQuery = %+v err=%v", byQuery, err)
 	}
-
-	connected, err := repo.ListConnections(ctx, ConnectionFilter{Platform: "etsy", Status: "connected"})
-	if err != nil {
-		t.Fatal(err)
+	byShopID, err := repo.ListConnections(ctx, ConnectionFilter{Query: "S2"})
+	if err != nil || len(byShopID) != 1 || byShopID[0].ID != "c2" {
+		t.Fatalf("byShopID = %+v err=%v", byShopID, err)
 	}
-	if len(connected) != 2 {
-		t.Fatalf("filtered connections = %d, want 2", len(connected))
+	combined, err := repo.ListConnections(ctx, ConnectionFilter{Platform: "etsy", Status: "connected", Query: "beta"})
+	if err != nil || len(combined) != 1 || combined[0].ID != "c2" {
+		t.Fatalf("combined = %+v err=%v", combined, err)
 	}
-
-	searched, err := repo.ListConnections(ctx, ConnectionFilter{Query: "alpha"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(searched) != 2 {
-		t.Fatalf("query connections = %d, want 2", len(searched))
+	page, err := repo.ListConnections(ctx, ConnectionFilter{Limit: 1, Offset: 1})
+	if err != nil || len(page) != 1 || page[0].ID != "c2" {
+		t.Fatalf("page = %+v err=%v", page, err)
 	}
 
-	page1, err := repo.ListConnections(ctx, ConnectionFilter{Platform: "etsy", Limit: 2, Offset: 0})
-	if err != nil {
-		t.Fatal(err)
-	}
-	page2, err := repo.ListConnections(ctx, ConnectionFilter{Platform: "etsy", Limit: 2, Offset: 2})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(page1) != 2 || len(page2) != 1 {
-		t.Fatalf("pagination sizes = %d/%d, want 2/1", len(page1), len(page2))
-	}
-	if page1[0].ID == page1[1].ID || page1[0].ID == page2[0].ID || page1[1].ID == page2[0].ID {
-		t.Fatalf("pagination returned overlapping rows: %v %v %v", page1[0].ID, page1[1].ID, page2[0].ID)
-	}
-
-	_, err = repo.UpsertConnection(ctx, Connection{ID: "bad", Platform: "etsy", ShopExternalID: "bad", ScopesJSON: "not-json"})
-	assertAppErrorCode(t, err, apperr.CodeInvalidInput)
 	_, err = repo.ListConnections(ctx, ConnectionFilter{Limit: -1})
 	assertAppErrorCode(t, err, apperr.CodeInvalidInput)
 	_, err = repo.ListConnections(ctx, ConnectionFilter{Offset: -1})
 	assertAppErrorCode(t, err, apperr.CodeInvalidInput)
 }
 
-func TestCursorUpsertAndAuditEvents(t *testing.T) {
+func TestRecordAndListAuditEvents(t *testing.T) {
 	db := openTestDB(t)
 	repo := New(db)
 	ctx := context.Background()
 
-	_, err := repo.UpsertCursor(ctx, Cursor{ConnectionID: "c1"})
-	assertAppErrorCode(t, err, apperr.CodeInvalidInput)
+	assertAppErrorCode(t, repo.RecordAudit(ctx, AuditEvent{AggregateType: "connection", AggregateID: "x", Action: "update"}), apperr.CodeInvalidInput)
+	assertAppErrorCode(t, repo.RecordAudit(ctx, AuditEvent{ID: "a-bad", AggregateType: "connection", AggregateID: "x", Action: "update", PayloadJSON: "not-json"}), apperr.CodeInvalidInput)
 
-	c, err := repo.UpsertCursor(ctx, Cursor{
-		ConnectionID:  "c1",
-		Resource:      "orders",
-		Cursor:        ptr("page-1"),
-		Watermark:     ptr("2026-01-01T00:00:00Z"),
-		LastSuccessAt: ptr("2026-01-01T08:00:00+08:00"),
-		UpdatedAt:     "2026-01-01T01:00:00Z",
-	})
-	if err != nil {
-		t.Fatalf("upsert cursor: %v", err)
-	}
-	if c.LastSuccessAt == nil || *c.LastSuccessAt != "2026-01-01T00:00:00Z" {
-		t.Fatalf("cursor timestamp not normalized: %+v", c)
-	}
-	if _, err := repo.UpsertCursor(ctx, Cursor{
-		ConnectionID: "c1",
-		Resource:     "orders",
-		Cursor:       ptr("page-2"),
-		LastError:    ptr("timeout"),
-		UpdatedAt:    "2026-01-02T00:00:00Z",
-	}); err != nil {
-		t.Fatalf("update cursor: %v", err)
-	}
-	got, err := repo.GetCursor(ctx, "c1", "orders")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.Cursor == nil || *got.Cursor != "page-2" || got.LastError == nil || *got.LastError != "timeout" {
-		t.Fatalf("cursor update mismatch: %+v", got)
-	}
-	var cursorCount int
-	if err := db.QueryRow("SELECT count(*) FROM ops_sync_cursors").Scan(&cursorCount); err != nil {
-		t.Fatal(err)
-	}
-	if cursorCount != 1 {
-		t.Fatalf("cursor count = %d, want 1", cursorCount)
-	}
-	_, err = repo.GetCursor(ctx, "c1", "missing")
-	assertAppErrorCode(t, err, apperr.CodeNotFound)
-	_, err = repo.GetCursor(ctx, "", "orders")
-	assertAppErrorCode(t, err, apperr.CodeInvalidInput)
-
-	assertAppErrorCode(t, repo.RecordAudit(ctx, AuditEvent{AggregateType: "product", AggregateID: "p1", Action: "update"}), apperr.CodeInvalidInput)
-	assertAppErrorCode(t, repo.RecordAudit(ctx, AuditEvent{
-		ID: "a-bad", AggregateType: "product", AggregateID: "p1", Action: "update", PayloadJSON: "not-json",
-	}), apperr.CodeInvalidInput)
-
-	err = repo.RecordAudit(ctx, AuditEvent{
+	err := repo.RecordAudit(ctx, AuditEvent{
 		ID:            "audit-1",
-		AggregateType: "product",
-		AggregateID:   "p1",
-		Action:        "update",
-		PayloadJSON:   `{"title":"New","priceMinor":1200}`,
+		AggregateType: "connection",
+		AggregateID:   "target-1",
+		Action:        "connection.saved",
+		PayloadJSON:   `{"platform":"etsy"}`,
 		CreatedAt:     "2026-01-01T08:00:00+08:00",
 	})
 	if err != nil {
@@ -312,14 +365,14 @@ func TestCursorUpsertAndAuditEvents(t *testing.T) {
 	}
 	if err := repo.RecordAudit(ctx, AuditEvent{
 		ID:            "audit-2",
-		AggregateType: "product",
-		AggregateID:   "p1",
-		Action:        "sync",
+		AggregateType: "connection",
+		AggregateID:   "target-1",
+		Action:        "connection.verified",
 		CreatedAt:     "2026-01-02T00:00:00Z",
 	}); err != nil {
-		t.Fatalf("record second audit: %v", err)
+		t.Fatal(err)
 	}
-	events, err := repo.ListAudit(ctx, "p1", 10)
+	events, err := repo.ListAudit(ctx, "target-1", 10)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -327,25 +380,17 @@ func TestCursorUpsertAndAuditEvents(t *testing.T) {
 		t.Fatalf("audit events = %d, want 2", len(events))
 	}
 	if events[0].ID != "audit-2" || events[1].ID != "audit-1" {
-		t.Fatalf("audit order mismatch: %+v", events)
+		t.Fatalf("audit ordering = %+v", events)
 	}
-	if events[0].Workspace != "ops" || events[0].PayloadJSON != "{}" {
-		t.Fatalf("audit defaults mismatch: %+v", events[0])
+	if events[0].Workspace != "ops" || events[1].CreatedAt != "2026-01-01T00:00:00Z" || events[1].PayloadJSON != `{"platform":"etsy"}` {
+		t.Fatalf("audit normalization mismatch: %+v", events)
 	}
-	if !strings.Contains(events[1].CreatedAt, "2026-01-01T00:00:00Z") {
-		t.Fatalf("audit created_at = %q", events[1].CreatedAt)
-	}
-	limited, err := repo.ListAudit(ctx, "p1", 1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(limited) != 1 || limited[0].ID != "audit-2" {
-		t.Fatalf("audit limit mismatch: %+v", limited)
+	limited, err := repo.ListAudit(ctx, "target-1", 1)
+	if err != nil || len(limited) != 1 || limited[0].ID != "audit-2" {
+		t.Fatalf("limited audit = %+v err=%v", limited, err)
 	}
 	_, err = repo.ListAudit(ctx, "", 10)
 	assertAppErrorCode(t, err, apperr.CodeInvalidInput)
-	_, err = repo.ListAudit(ctx, "p1", -1)
+	_, err = repo.ListAudit(ctx, "target-1", -1)
 	assertAppErrorCode(t, err, apperr.CodeInvalidInput)
 }
-
-func ptr(v string) *string { return &v }
