@@ -12,6 +12,22 @@ export const zh: Record<string, string> = {
 
   extensionSettings: '浏览器扩展设置',
 
+  'selection.toolbar': '批量操作',
+  'selection.selectAll': '全选采集结果',
+  'selection.selectRow': '选择 {name}',
+  'selection.count': '已选 {count} 条',
+  'selection.deleteSelected': '删除所选',
+  'selection.deleting': '正在删除…',
+  'selection.clear': '取消选择',
+
+  'delete.title': '删除采集结果？',
+  'delete.descriptionOne': '将删除采集结果「{name}」及其关联数据，无法恢复。',
+  'delete.descriptionMany': '将删除所选的 {count} 条采集结果及其关联数据，无法恢复。',
+  'delete.cancel': '取消',
+  'delete.confirm': '删除',
+  'delete.errorTitle': '无法删除采集结果',
+  'delete.errorFallback': '无法删除所选采集结果。',
+
   count: '共 {count} 条',
   countLimited: '共 {count} 条，显示前 {shown} 条',
 
@@ -49,6 +65,23 @@ export const en: Record<string, string> = {
   'filters.refresh': 'Refresh',
 
   extensionSettings: 'Browser extension settings',
+
+  'selection.toolbar': 'Bulk actions',
+  'selection.selectAll': 'Select all listings',
+  'selection.selectRow': 'Select {name}',
+  'selection.count': '{count} selected',
+  'selection.deleteSelected': 'Delete selected',
+  'selection.deleting': 'Deleting…',
+  'selection.clear': 'Clear selection',
+
+  'delete.title': 'Delete collected listings?',
+  'delete.descriptionOne': 'This permanently deletes “{name}” and its related data.',
+  'delete.descriptionMany':
+    'This permanently deletes {count} selected listings and their related data.',
+  'delete.cancel': 'Cancel',
+  'delete.confirm': 'Delete',
+  'delete.errorTitle': 'Could not delete collected listings',
+  'delete.errorFallback': 'Could not delete the selected listings.',
 
   count: '{count} listings',
   countLimited: '{count} listings, showing the first {shown}',

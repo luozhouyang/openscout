@@ -4,24 +4,32 @@ import userEvent from '@testing-library/user-event';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { I18nProvider } from '../../src/i18n';
-import { ListingsPage } from '../../src/routes/listings';
+import { ListingsPanel } from '../../src/routes/listings';
 
-const { useIpcQueryMock } = vi.hoisted(() => ({ useIpcQueryMock: vi.fn() }));
+const { useIpcQueryMock, invokeBindingMock } = vi.hoisted(() => ({
+  useIpcQueryMock: vi.fn(),
+  invokeBindingMock: vi.fn(),
+}));
 
 vi.mock('../../src/hooks/use-binding-query', () => ({
   useBindingQuery: (...args: unknown[]) => useIpcQueryMock(...args),
 }));
+
+vi.mock('../../src/lib/bindings', async () => {
+  const { createBindingsMock } = await import('../../src/test-support/bindings-mock');
+  return createBindingsMock((path: string, ...args: unknown[]) => invokeBindingMock(path, ...args));
+});
+
+const PLATFORM_OPTIONS = [
+  { id: 'etsy', displayName: 'Etsy', count: 2 },
+  { id: 'temu', displayName: 'Temu', count: 0 },
+];
 
 function mockByChannel(impl: (channel: string) => unknown): void {
   useIpcQueryMock.mockImplementation((queryKey: unknown[]) =>
     impl([queryKey[0], queryKey[1]].join('.')),
   );
 }
-
-const PLATFORMS = [
-  { id: 'etsy', name: 'etsy', displayName: 'Etsy', enabled: true },
-  { id: 'temu', name: 'temu', displayName: 'Temu', enabled: true },
-];
 
 function listing(overrides: Partial<PlatformListing> = {}): PlatformListing {
   return {
@@ -33,7 +41,7 @@ function listing(overrides: Partial<PlatformListing> = {}): PlatformListing {
     price: 24.5,
     currency: 'USD',
     sellerId: 'seller-1',
-    imageUrls: [],
+    imageUrls: ['https://img.example/mug.jpg'],
     attributes: {},
     firstSeenAt: '2026-12-01T00:00:00.000Z',
     lastSeenAt: '2026-12-09T00:00:00.000Z',
@@ -45,18 +53,18 @@ function queryResult<T>(data: T, error: Error | null = null) {
   return { data, isLoading: false, error, refetch: vi.fn() };
 }
 
-function renderPage() {
+function renderPage(locale: 'en' | 'zh-CN' = 'en') {
   return render(
-    <I18nProvider initialLocale="en">
-      <ListingsPage />
+    <I18nProvider initialLocale={locale}>
+      <ListingsPanel />
     </I18nProvider>,
   );
 }
 
 function mockListings(overrides: Partial<PlatformListing> = {}): void {
   mockByChannel((channel) =>
-    channel === 'platforms.list'
-      ? queryResult(PLATFORMS)
+    channel === 'listings.platforms'
+      ? queryResult(PLATFORM_OPTIONS)
       : queryResult<ListingsListResult>({ items: [listing(overrides)], total: 1 }),
   );
 }
@@ -80,10 +88,11 @@ beforeAll(() => {
 
 beforeEach(() => {
   useIpcQueryMock.mockReset();
+  invokeBindingMock.mockReset();
   mockByChannel((channel) => {
     switch (channel) {
-      case 'platforms.list':
-        return queryResult(PLATFORMS);
+      case 'listings.platforms':
+        return queryResult(PLATFORM_OPTIONS);
       case 'listings.list':
         return queryResult<ListingsListResult>({ items: [listing()], total: 1 });
       default:
@@ -92,9 +101,9 @@ beforeEach(() => {
   });
 });
 
-describe('ListingsPage', () => {
-  it('renders collected rows with the platform display name', () => {
-    renderPage();
+describe('ListingsPanel', () => {
+  it('renders collected rows with a thumbnail and the platform display name', () => {
+    const { container } = renderPage();
 
     expect(screen.getByRole('link', { name: 'Linen wall art print' })).toHaveAttribute(
       'href',
@@ -103,19 +112,77 @@ describe('ListingsPage', () => {
     expect(screen.getByText('Etsy')).toBeInTheDocument();
     expect(screen.getByText('USD 24.50')).toBeInTheDocument();
     expect(screen.getByText('1 listings')).toBeInTheDocument();
+    expect(container.querySelector('img')).toHaveAttribute('src', 'https://img.example/mug.jpg');
+  });
+
+  it('truncates long product titles with an ellipsis while keeping the full title in the tooltip', () => {
+    const longTitle = 'Handmade ceramic mug '.repeat(10).trim();
+    mockListings({ title: longTitle });
+    renderPage();
+
+    const link = screen.getByTitle(longTitle);
+    expect(link.textContent).toHaveLength(80);
+    expect(link.textContent?.endsWith('…')).toBe(true);
+  });
+
+  it('loads real platform filter options from persisted listings', () => {
+    mockListings();
+    renderPage();
+
+    expect(useIpcQueryMock).toHaveBeenCalledWith(['listings', 'platforms'], expect.any(Function));
+  });
+
+  it('shows localized platform labels on the trigger and after selecting an option', async () => {
+    const user = userEvent.setup();
+    mockListings();
+    renderPage('zh-CN');
+
+    const trigger = screen.getByRole('combobox', { name: '平台' });
+    expect(trigger).toHaveTextContent('全部平台');
+    await user.click(trigger);
+    expect(await screen.findByRole('option', { name: '全部平台' })).toBeInTheDocument();
+    await user.click(screen.getByRole('option', { name: 'Etsy (2)' }));
+    expect(trigger).toHaveTextContent('Etsy (2)');
+  });
+
+  it('selects one or all rows and deletes the selection after confirmation', async () => {
+    const user = userEvent.setup();
+    invokeBindingMock.mockResolvedValue({ deleted: 2 });
+    const first = listing();
+    const second = listing({
+      id: 'listing-2',
+      externalId: '8123456002',
+      title: 'Second mug',
+      url: 'https://www.etsy.com/listing/8123456002',
+    });
+    mockByChannel((channel) =>
+      channel === 'listings.platforms'
+        ? queryResult(PLATFORM_OPTIONS)
+        : queryResult<ListingsListResult>({ items: [first, second], total: 2 }),
+    );
+    renderPage();
+
+    await user.click(screen.getByRole('checkbox', { name: 'Select Linen wall art print' }));
+    expect(screen.getByRole('toolbar', { name: 'Bulk actions' })).toBeInTheDocument();
+    expect(screen.getByText('1 selected')).toBeInTheDocument();
+    await user.click(screen.getByRole('checkbox', { name: 'Select all listings' }));
+    expect(screen.getByText('2 selected')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Delete selected' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(/2 selected listings/)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
+
+    await waitFor(() => {
+      expect(invokeBindingMock).toHaveBeenCalledWith('ListingsService.Delete', {
+        ids: ['listing-1', 'listing-2'],
+      });
+    });
   });
 
   it('opens the seller drawer from the joined seller name', async () => {
     const user = userEvent.setup();
-    mockListings({
-      seller: {
-        id: 'seller-1',
-        name: 'Linen Studio',
-        shopUrl: 'https://www.etsy.com/shop/LinenStudio',
-      },
-    });
     mockByChannel((channel) => {
-      if (channel === 'platforms.list') return queryResult(PLATFORMS);
+      if (channel === 'listings.platforms') return queryResult(PLATFORM_OPTIONS);
       if (channel === 'listings.list') {
         return queryResult<ListingsListResult>({
           items: [
@@ -162,7 +229,7 @@ describe('ListingsPage', () => {
   it('prefers the platform-declared review count over a zero local stat', async () => {
     const user = userEvent.setup();
     mockByChannel((channel) => {
-      if (channel === 'platforms.list') return queryResult(PLATFORMS);
+      if (channel === 'listings.platforms') return queryResult(PLATFORM_OPTIONS);
       if (channel === 'listings.list') {
         return queryResult<ListingsListResult>({
           items: [listing({ seller: { id: 'seller-1', name: 'Linen Studio' } })],
@@ -193,7 +260,7 @@ describe('ListingsPage', () => {
   it('shows a dash when there is no review count at all', async () => {
     const user = userEvent.setup();
     mockByChannel((channel) => {
-      if (channel === 'platforms.list') return queryResult(PLATFORMS);
+      if (channel === 'listings.platforms') return queryResult(PLATFORM_OPTIONS);
       if (channel === 'listings.list') {
         return queryResult<ListingsListResult>({
           items: [listing({ seller: { id: 'seller-1', name: 'Linen Studio' } })],
@@ -222,8 +289,8 @@ describe('ListingsPage', () => {
 
   it('shows the honest empty state when nothing is persisted', () => {
     mockByChannel((channel) =>
-      channel === 'platforms.list'
-        ? queryResult(PLATFORMS)
+      channel === 'listings.platforms'
+        ? queryResult(PLATFORM_OPTIONS)
         : queryResult<ListingsListResult>({ items: [], total: 0 }),
     );
 
@@ -235,8 +302,8 @@ describe('ListingsPage', () => {
 
   it('surfaces a load error with a retry action', () => {
     mockByChannel((channel) =>
-      channel === 'platforms.list'
-        ? queryResult(PLATFORMS)
+      channel === 'listings.platforms'
+        ? queryResult(PLATFORM_OPTIONS)
         : queryResult<ListingsListResult>(undefined as never, new Error('database unavailable')),
     );
 
