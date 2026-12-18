@@ -7,6 +7,9 @@ const (
 	KindTrackingRefresh = "tracking_refresh"
 	KindReviewAnalysis  = "review_analysis"
 	KindDemo            = "demo"
+
+	// ReviewAnalysisQueue is the dedicated River queue for LLM review aspect work.
+	ReviewAnalysisQueue = "review_analysis"
 )
 
 // CollectionJobArgs starts a collection run for a task.
@@ -33,9 +36,10 @@ type TrackingRefreshJobArgs struct {
 
 func (TrackingRefreshJobArgs) Kind() string { return KindTrackingRefresh }
 
-// ReviewAnalysisJobArgs runs review analysis for a task.
+// ReviewAnalysisJobArgs runs review analysis for a listing/listing task.
 type ReviewAnalysisJobArgs struct {
-	TaskID string `json:"taskId"`
+	TaskID    string `json:"taskId"`
+	ListingID string `json:"listingId,omitempty"`
 }
 
 func (ReviewAnalysisJobArgs) Kind() string { return KindReviewAnalysis }

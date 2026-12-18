@@ -109,13 +109,12 @@ describe('navigation/route parity', () => {
     expect(resolveRoute(readHashPath('#/does-not-exist'))).toBe(NotFoundPage);
   });
 
-  it('does not register removed Agent or AI settings paths', () => {
+  it('does not register removed Agent settings paths', () => {
     for (const path of [
       '/research',
       '/research/new',
       '/research/running',
       '/research/history',
-      '/settings/ai-providers',
       '/settings/agent',
       '/settings/mcp-servers',
       '/settings/skills',

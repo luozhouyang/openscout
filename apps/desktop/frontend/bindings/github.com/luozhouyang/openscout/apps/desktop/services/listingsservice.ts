@@ -15,6 +15,13 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 import * as $models from "./models.js";
 
 /**
+ * AnalyzeReviews triggers manual analysis for one persisted listing.
+ */
+export function AnalyzeReviews(input: $models.ListingReviewAnalysisInput): $CancellablePromise<$models.ReviewAnalysisState> {
+    return $Call.ByID(3253275764, input);
+}
+
+/**
  * Delete removes one or more persisted listings and their dependent rows.
  */
 export function Delete(input: $models.ListingsDeleteInput): $CancellablePromise<$models.ListingsDeleteResult> {

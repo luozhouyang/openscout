@@ -24,6 +24,7 @@ import (
 	"github.com/luozhouyang/openscout/apps/desktop/internal/paths"
 	"github.com/luozhouyang/openscout/apps/desktop/internal/secrets"
 	"github.com/luozhouyang/openscout/apps/desktop/internal/system"
+	"github.com/luozhouyang/openscout/apps/desktop/internal/taskengine"
 	"github.com/luozhouyang/openscout/apps/desktop/services"
 )
 
@@ -91,7 +92,24 @@ func run() error {
 
 	extensionService := services.NewExtensionService(desktopApp.Channel())
 	databaseService := services.NewDatabaseService(desktopApp.DB(), appPaths)
-	productsService := services.NewProductsService(desktopApp.DB())
+	secureStore := secrets.NewStore(
+		filepath.Join(appPaths.UserData, "secrets.json"),
+		secrets.NewKeyringProvider(secrets.SystemKeyring{}),
+	)
+	aiProviderService := services.NewAIProviderServiceWithOptions(services.AIProviderServiceOptions{
+		MetadataPath: filepath.Join(appPaths.UserData, "ai-providers.json"),
+		Secrets:      secureStore,
+		Now:          time.Now,
+	})
+	reviewAnalysisCoordinator := services.NewReviewAnalysisCoordinator(desktopApp.DB(), services.ReviewAnalysisCoordinatorOptions{
+		Enqueuer: desktopApp.TaskEngine(),
+		AI:       aiProviderService,
+		Sink:     desktopApp,
+		Now:      time.Now,
+	})
+	productsService := services.NewProductsServiceWithOptions(desktopApp.DB(), services.ProductsServiceOptions{
+		Analysis: reviewAnalysisCoordinator,
+	})
 	platformsService := services.NewPlatformsService(desktopApp.DB())
 	profitService := services.NewProfitService(desktopApp.DB())
 	reportsService := services.NewReportsService(desktopApp.DB(), appPaths.Reports)
@@ -109,7 +127,9 @@ func run() error {
 	socialService := services.NewSocialService(desktopApp.DB())
 	trendsService := services.NewTrendsService(desktopApp.DB())
 	discoveryService := services.NewDiscoveryService(desktopApp.DB())
-	listingsService := services.NewListingsService(desktopApp.DB())
+	listingsService := services.NewListingsServiceWithOptions(desktopApp.DB(), services.ListingsServiceOptions{
+		Analysis: reviewAnalysisCoordinator,
+	})
 	sellersService := services.NewSellersService(desktopApp.DB())
 	evidenceService := services.NewEvidenceService(desktopApp.DB())
 	trackingService := services.NewTrackingServiceWithOptions(services.TrackingServiceOptions{
@@ -119,10 +139,7 @@ func run() error {
 			return desktopApp.Channel() == nil || desktopApp.Channel().Status().Connected
 		},
 	})
-	opsTokenStore := secrets.NewStore(
-		filepath.Join(appPaths.UserData, "secrets.json"),
-		secrets.NewKeyringProvider(secrets.SystemKeyring{}),
-	)
+	opsTokenStore := secureStore
 	opsChannelOptions := services.OpsChannelOptions{
 		TokenStore: opsTokenStore,
 		PIIStore:   opsTokenStore,
@@ -150,6 +167,13 @@ func run() error {
 		OpsChannelOptions: opsChannelOptions,
 	})
 	opsAdsService := services.NewOpsAdsService(desktopApp.DB())
+	if engine := desktopApp.TaskEngine(); engine != nil {
+		engine.SetHandlers(taskengine.HandlerFuncs{
+			ReviewAnalysis: func(ctx context.Context, args taskengine.ReviewAnalysisJobArgs) error {
+				return reviewAnalysisCoordinator.RunListingReviewAnalysis(ctx, args.ListingID)
+			},
+		})
+	}
 
 	wailsApp := application.New(application.Options{
 		Name:        "OpenScout",
@@ -166,6 +190,7 @@ func run() error {
 			application.NewService(trackingService),
 			application.NewService(researchService),
 			application.NewService(settingsService),
+			application.NewService(aiProviderService),
 			application.NewService(dataSourcesService),
 			application.NewService(dashboardService),
 			application.NewService(marketService),

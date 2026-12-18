@@ -59,14 +59,26 @@ type ListingsService struct {
 	db       *sql.DB
 	listings *repositories.Listings
 	products *repositories.Products
+	analysis *ReviewAnalysisCoordinator
+}
+
+// ListingsServiceOptions injects optional cross-domain collaborators.
+type ListingsServiceOptions struct {
+	Analysis *ReviewAnalysisCoordinator
 }
 
 // NewListingsService creates a ListingsService backed by db.
 func NewListingsService(db *sql.DB) *ListingsService {
+	return NewListingsServiceWithOptions(db, ListingsServiceOptions{})
+}
+
+// NewListingsServiceWithOptions creates a ListingsService with injected collaborators.
+func NewListingsServiceWithOptions(db *sql.DB, opts ListingsServiceOptions) *ListingsService {
 	return &ListingsService{
 		db:       db,
 		listings: repositories.NewListings(db),
 		products: repositories.NewProducts(db),
+		analysis: opts.Analysis,
 	}
 }
 

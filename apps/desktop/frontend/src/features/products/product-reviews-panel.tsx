@@ -16,6 +16,7 @@ import { ProductsService } from '../../lib/bindings';
 import { useT } from '../../i18n';
 import { ANALYSIS_WARNING_KEYS } from './analysis/analysis-ui';
 import { MISSING_VALUE } from './format';
+import { ReviewAnalysisAction } from './review-analysis-action';
 import { ReviewAspectsSection } from './review-aspects-section';
 import { ReviewCollectCard } from './review-collect-card';
 import { ReviewEntryList } from './review-entry-list';
@@ -152,6 +153,14 @@ export function ProductReviewsPanel({ productId, listings }: ProductReviewsPanel
                   })}
             </p>
           </section>
+
+          <ReviewAnalysisAction
+            analysis={summary.analysis}
+            onAnalyze={async (retryFailed) => {
+              await ProductsService.AnalyzeReviews({ productId, retryFailed });
+              await summaryQuery.refetch();
+            }}
+          />
 
           <ReviewAspectsSection aspects={summary.aspects} analysis={summary.analysis} />
 

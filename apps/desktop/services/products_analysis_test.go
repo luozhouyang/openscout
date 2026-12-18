@@ -149,6 +149,22 @@ func seedProductAnalysisFixture(t *testing.T, db *sql.DB) {
 	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		"m2", "r2", "l1", "shipping", "negative", -0.8, 0.7, "Slow shipping", "rule", "rule-v1",
 		"2026-10-15T00:00:00.000Z")
+	lang := "en"
+	for _, seed := range []struct {
+		reviewID string
+		rating   float64
+		content  string
+	}{
+		{"r1", 5.0, "Soft linen tote bag"},
+		{"r2", 4.0, "Soft linen fabric"},
+	} {
+		hash := reviewAspectContentHash(seed.content, seed.rating, &lang)
+		mustExecProductsTest(t, db, `INSERT INTO review_aspect_extractions (
+			review_id, listing_id, content_hash, extractor_version, method, model_id,
+			status, confidence, needs_llm, llm_enhanced, llm_attempts, llm_error, analyzed_at
+		) VALUES (?, 'l1', ?, 'rule-v1', 'rule', NULL, 'done', 0.7, 0, 0, 0, NULL, ?)`,
+			seed.reviewID, hash, "2026-10-15T00:00:00.000Z")
+	}
 	mustExecProductsTest(t, db, `INSERT INTO review_analysis_jobs (
 		listing_id, status, total_reviews, analyzed_reviews, pending_llm_reviews,
 		llm_status, attempts, dirty, updated_at

@@ -19,6 +19,7 @@ import { ProductDetailPage } from '../routes/product-detail';
 import { ProductsPage } from '../routes/products';
 import { ReportsPage } from '../routes/reports';
 import { AboutSettingsPage } from '../routes/settings/about';
+import { AiProvidersSettingsPage } from '../routes/settings/ai-providers';
 import { DatabaseSettingsPage } from '../routes/settings/database';
 import { DataSourcesSettingsPage } from '../routes/settings/data-sources';
 import { ExtensionSettingsPage } from '../routes/settings/extension';
@@ -66,6 +67,7 @@ const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/settings/general': GeneralSettingsPage,
   '/settings/platforms': PlatformsSettingsPage,
   '/settings/data-sources': DataSourcesSettingsPage,
+  '/settings/ai-providers': AiProvidersSettingsPage,
   '/settings/extension': ExtensionSettingsPage,
   '/settings/database': DatabaseSettingsPage,
   '/settings/about': AboutSettingsPage,

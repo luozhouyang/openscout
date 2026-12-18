@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 
 	"github.com/luozhouyang/openscout/apps/desktop/internal/channel"
+	"github.com/luozhouyang/openscout/apps/desktop/internal/events"
 	"github.com/luozhouyang/openscout/apps/desktop/internal/system"
 	"github.com/luozhouyang/openscout/apps/desktop/internal/taskengine"
 )
@@ -179,6 +180,23 @@ func normalizeWailsEventPayload(name string, payload any) any {
 		case *taskengine.TaskRecord:
 			if v != nil {
 				return researchTaskUpdatedFromEngine(*v)
+			}
+		}
+	case EventProductReviewAnalysisUpdated:
+		switch v := payload.(type) {
+		case events.ProductReviewAnalysisUpdated:
+			return ProductReviewAnalysisUpdated{
+				ListingIDs: v.ListingIDs,
+				Status:     v.Status,
+				UpdatedAt:  v.UpdatedAt,
+			}
+		case *events.ProductReviewAnalysisUpdated:
+			if v != nil {
+				return ProductReviewAnalysisUpdated{
+					ListingIDs: v.ListingIDs,
+					Status:     v.Status,
+					UpdatedAt:  v.UpdatedAt,
+				}
 			}
 		}
 	case EventResearchTaskProgress:

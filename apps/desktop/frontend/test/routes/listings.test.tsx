@@ -289,6 +289,36 @@ describe('ListingsPanel', () => {
     expect(await within(dialog).findByText('Source: collected sample')).toBeInTheDocument();
     expect(within(dialog).queryByText('Source: platform page')).not.toBeInTheDocument();
 
+    invokeBindingMock.mockResolvedValue({
+      status: 'queued',
+      analyzedReviews: 0,
+      totalReviews: 2,
+      pendingLlmReviews: 0,
+      method: 'rule',
+      llmStatus: 'pending',
+      warnings: [],
+    });
+    await user.click(within(dialog).getByRole('button', { name: 'Analyze reviews' }));
+    await waitFor(() => {
+      expect(invokeBindingMock).toHaveBeenCalledWith('ListingsService.AnalyzeReviews', {
+        listingId: 'listing-1',
+        retryFailed: false,
+      });
+    });
+    invokeBindingMock.mockResolvedValue({
+      id: 'review-task-1',
+      name: 'Reviews: Linen wall art print',
+      status: 'running',
+      input: {
+        goal: 'Reviews: Linen wall art print',
+        platforms: ['etsy'],
+        mode: 'reviews',
+        url: 'https://www.etsy.com/listing/8123456001',
+      },
+      platforms: ['etsy'],
+      progress: 0,
+      createdAt: '2026-12-01T00:00:00.000Z',
+    });
     await user.click(within(dialog).getByRole('button', { name: 'Collect reviews' }));
     await waitFor(() => {
       expect(invokeBindingMock).toHaveBeenCalledWith('ResearchService.CollectListingReviews', {

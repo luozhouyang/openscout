@@ -1,7 +1,8 @@
 import '@testing-library/jest-dom/vitest';
 
 import type { ProductReviewSummary } from '@openscout/contracts';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { I18nProvider } from '../../../src/i18n';
@@ -113,5 +114,57 @@ describe('ProductReviewsPanel rating distribution', () => {
     );
 
     expect(screen.getByText('No rating distribution available yet.')).toBeInTheDocument();
+  });
+});
+
+describe('ProductReviewsPanel manual analysis', () => {
+  it('triggers product review analysis and shows provider guidance', async () => {
+    const user = userEvent.setup();
+    const refetchSummary = vi.fn().mockResolvedValue(undefined);
+    useIpcQueryMock.mockImplementation((queryKey: readonly unknown[]) => {
+      const channel = [queryKey[0], queryKey[1]].join('.');
+      if (channel === 'products.getReviewSummary') {
+        return {
+          data: {
+            ...BASE_SUMMARY,
+            analysis: { ...BASE_SUMMARY.analysis!, totalReviews: 2 },
+          },
+          isLoading: false,
+          error: null,
+          refetch: refetchSummary,
+        };
+      }
+      if (channel === 'products.getReviews') {
+        return { data: { items: [], total: 0 }, isLoading: false, error: null, refetch: vi.fn() };
+      }
+      if (channel === 'aiProviders.list') {
+        return { data: [], isLoading: false, error: null, refetch: vi.fn() };
+      }
+      return { data: undefined, isLoading: false, error: null, refetch: vi.fn() };
+    });
+    invokeIpcMock.mockResolvedValue({
+      ...BASE_SUMMARY.analysis,
+      status: 'queued',
+    });
+
+    render(
+      <I18nProvider initialLocale="en">
+        <ProductReviewsPanel productId="p1" listings={[]} />
+      </I18nProvider>,
+    );
+
+    expect(screen.getByText(/No enabled AI provider is configured/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Configure AI provider' })).toHaveAttribute(
+      'href',
+      '#/settings/ai-providers',
+    );
+    await user.click(screen.getByRole('button', { name: 'Analyze reviews' }));
+    await waitFor(() => {
+      expect(invokeIpcMock).toHaveBeenCalledWith('ProductsService.AnalyzeReviews', {
+        productId: 'p1',
+        retryFailed: false,
+      });
+    });
+    expect(refetchSummary).toHaveBeenCalled();
   });
 });

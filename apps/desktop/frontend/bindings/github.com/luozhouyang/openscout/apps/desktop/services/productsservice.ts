@@ -15,6 +15,13 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 import * as $models from "./models.js";
 
 /**
+ * AnalyzeReviews triggers manual analysis for a product (or one of its listings).
+ */
+export function AnalyzeReviews(input: $models.ProductReviewAnalysisInput): $CancellablePromise<$models.ReviewAnalysisState> {
+    return $Call.ByID(1956940821, input);
+}
+
+/**
  * ArchiveProduct archives an empty product; replaying on an archived product is idempotent.
  */
 export function ArchiveProduct(input: $models.ProductIDInput): $CancellablePromise<$models.ProductRecord> {

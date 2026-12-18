@@ -1,4 +1,5 @@
 const serviceNames = [
+  'AIProviderService',
   'DashboardService',
   'DataSourcesService',
   'DatabaseService',

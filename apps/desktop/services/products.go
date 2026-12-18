@@ -379,14 +379,26 @@ type ProductsService struct {
 	db       *sql.DB
 	products *repositories.Products
 	now      func() string
+	analysis *ReviewAnalysisCoordinator
+}
+
+// ProductsServiceOptions injects optional cross-domain collaborators.
+type ProductsServiceOptions struct {
+	Analysis *ReviewAnalysisCoordinator
 }
 
 // NewProductsService creates a ProductsService backed by db.
 func NewProductsService(db *sql.DB) *ProductsService {
+	return NewProductsServiceWithOptions(db, ProductsServiceOptions{})
+}
+
+// NewProductsServiceWithOptions creates a ProductsService with injected collaborators.
+func NewProductsServiceWithOptions(db *sql.DB, opts ProductsServiceOptions) *ProductsService {
 	return &ProductsService{
 		db:       db,
 		products: repositories.NewProducts(db),
 		now:      nowISO,
+		analysis: opts.Analysis,
 	}
 }
 

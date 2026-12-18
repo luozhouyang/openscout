@@ -526,6 +526,21 @@ export const ProductReviewListResultSchema = z.object({
 });
 export type ProductReviewListResult = z.infer<typeof ProductReviewListResultSchema>;
 
+/** Manual trigger for product-scoped review aspect analysis. */
+export const ProductReviewAnalysisInputSchema = z.object({
+  productId: IdSchema,
+  listingId: IdSchema.optional(),
+  retryFailed: z.boolean().optional(),
+});
+export type ProductReviewAnalysisInput = z.infer<typeof ProductReviewAnalysisInputSchema>;
+
+/** Manual trigger for listing-scoped review aspect analysis. */
+export const ListingReviewAnalysisInputSchema = z.object({
+  listingId: IdSchema,
+  retryFailed: z.boolean().optional(),
+});
+export type ListingReviewAnalysisInput = z.infer<typeof ListingReviewAnalysisInputSchema>;
+
 export const ProductEntryStrategySchema = z.object({
   productId: IdSchema,
   marketId: IdSchema,

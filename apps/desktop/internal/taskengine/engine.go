@@ -120,7 +120,8 @@ func NewWithOptions(ctx context.Context, db *sql.DB, sink events.Sink, opts Opti
 	queues := opts.Queues
 	if len(queues) == 0 {
 		queues = map[string]river.QueueConfig{
-			river.QueueDefault: {MaxWorkers: 4},
+			river.QueueDefault:  {MaxWorkers: 4},
+			ReviewAnalysisQueue: {MaxWorkers: 1},
 		}
 	}
 

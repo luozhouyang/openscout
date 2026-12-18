@@ -2285,11 +2285,18 @@ func reviewAnalysisStateForListings(ctx context.Context, products *repositories.
 		LlmStatus:         "not_needed",
 		Warnings:          make([]string, 0),
 	}
+	progressByListing, progressErr := currentReviewAnalysisProgress(ctx, products, listingIDs)
+	if progressErr != nil {
+		return defaultState, progressErr
+	}
 	jobs, err := products.ListReviewAnalysisJobsByListingIDs(ctx, listingIDs)
 	if err != nil {
 		return defaultState, err
 	}
 	if len(jobs) == 0 {
+		for _, progress := range progressByListing {
+			defaultState.TotalReviews += progress.Total
+		}
 		return defaultState, nil
 	}
 	totalReviews := 0
@@ -2298,15 +2305,10 @@ func reviewAnalysisStateForListings(ctx context.Context, products *repositories.
 	hasRunning, hasQueued, hasFailed, hasPartial := false, false, false, false
 	llmFailed, llmUnavailable, llmPending, llmDone := false, false, false, false
 	method := "rule"
+	hasLLMEnhanced := false
+	currentFailedLLM := false
 	var updatedAt *string
 	for _, job := range jobs {
-		totalReviews += job.TotalReviews
-		analyzed := job.AnalyzedReviews
-		if analyzed > job.TotalReviews {
-			analyzed = job.TotalReviews
-		}
-		analyzedReviews += analyzed
-		pendingLlm += job.PendingLlmReviews
 		switch job.Status {
 		case "running":
 			hasRunning = true
@@ -2325,13 +2327,31 @@ func reviewAnalysisStateForListings(ctx context.Context, products *repositories.
 		case "pending":
 			llmPending = true
 		case "done":
-			llmDone = true
-			method = "rule+llm"
 		}
 		value := job.UpdatedAt
 		if updatedAt == nil || value > *updatedAt {
 			updatedAt = &value
 		}
+	}
+	for _, progress := range progressByListing {
+		totalReviews += progress.Total
+		analyzedReviews += progress.Analyzed
+		pendingLlm += progress.PendingLLM
+		if progress.LLMEnhanced > 0 {
+			hasLLMEnhanced = true
+		}
+		if progress.FailedLLM > 0 {
+			currentFailedLLM = true
+		}
+	}
+	if hasLLMEnhanced {
+		method = "rule+llm"
+		llmDone = true
+	} else {
+		llmDone = false
+	}
+	if currentFailedLLM {
+		llmFailed = true
 	}
 	status := "done"
 	if hasRunning {
@@ -2352,6 +2372,11 @@ func reviewAnalysisStateForListings(ctx context.Context, products *repositories.
 		llmStatus = "pending"
 	} else if llmDone {
 		llmStatus = "done"
+	}
+	if status == "done" && (analyzedReviews < totalReviews || currentFailedLLM) {
+		status = "partial"
+	} else if status == "done" && pendingLlm > 0 && !llmUnavailable && llmStatus == "pending" {
+		status = "partial"
 	}
 	stateWarnings := make([]string, 0)
 	if status == "failed" {

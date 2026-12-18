@@ -27,6 +27,55 @@ export interface ActionItem {
 }
 
 /**
+ * AiProvider mirrors AiProviderSchema. API keys are never returned.
+ */
+export interface AiProvider {
+    "id": string;
+    "name": string;
+    "kind": string;
+    "baseUrl"?: string | null;
+    "model": string;
+    "enabled": boolean;
+    "hasApiKey": boolean;
+}
+
+/**
+ * AiProviderIdInput identifies one provider for delete/test actions.
+ */
+export interface AiProviderIdInput {
+    "providerId": string;
+}
+
+/**
+ * AiProviderUpsert mirrors AiProviderUpsertSchema.
+ */
+export interface AiProviderUpsert {
+    "id"?: string;
+    "name": string;
+    "kind": string;
+    "baseUrl"?: string | null;
+    "model": string;
+    "apiKey"?: string | null;
+    "enabled"?: boolean | null;
+}
+
+/**
+ * AiTestProviderInput mirrors AiTestProviderInputSchema.
+ */
+export interface AiTestProviderInput {
+    "providerId": string;
+}
+
+/**
+ * AiTestProviderResult mirrors AiTestProviderResultSchema.
+ */
+export interface AiTestProviderResult {
+    "ok": boolean;
+    "latencyMs"?: number;
+    "error"?: string;
+}
+
+/**
  * AnalysisScope mirrors AnalysisScopeSchema for market-scoped analysis payloads.
  */
 export interface AnalysisScope {
@@ -643,6 +692,14 @@ export interface ListingPlatformOption {
     "id": string;
     "displayName": string;
     "count": number;
+}
+
+/**
+ * ListingReviewAnalysisInput triggers manual review aspect analysis for one listing.
+ */
+export interface ListingReviewAnalysisInput {
+    "listingId": string;
+    "retryFailed"?: boolean;
 }
 
 /**
@@ -1742,6 +1799,15 @@ export interface ProductRecord {
     "decision": string;
     "mergedIntoId"?: string | null;
     "notes"?: string | null;
+}
+
+/**
+ * ProductReviewAnalysisInput triggers manual review aspect analysis for a product.
+ */
+export interface ProductReviewAnalysisInput {
+    "productId": string;
+    "listingId"?: string;
+    "retryFailed"?: boolean;
 }
 
 export interface ProductReviewItem {

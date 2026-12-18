@@ -11,6 +11,7 @@ import { useWailsEvent } from '../../hooks/use-wails-event';
 import { useT } from '../../i18n';
 import { ListingsService, ResearchService } from '../../lib/bindings';
 import { MISSING_VALUE } from '../products/format';
+import { ReviewAnalysisAction } from '../products/review-analysis-action';
 import { ReviewAspectsSection } from '../products/review-aspects-section';
 import { ReviewEntryList } from '../products/review-entry-list';
 import { ReviewRatingDistribution } from '../products/review-rating-distribution';
@@ -191,6 +192,14 @@ export function ListingReviewsSection({ listingId }: ListingReviewsSectionProps)
               sample={summary.ratingDistribution}
             />
           </section>
+
+          <ReviewAnalysisAction
+            analysis={summary.analysis}
+            onAnalyze={async (retryFailed) => {
+              await ListingsService.AnalyzeReviews({ listingId, retryFailed });
+              refresh();
+            }}
+          />
 
           <ReviewAspectsSection aspects={summary.aspects} analysis={summary.analysis} />
         </>
