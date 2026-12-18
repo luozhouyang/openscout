@@ -22,6 +22,23 @@ type ListingsListResult struct {
 	Total int               `json:"total"`
 }
 
+// ListingPlatformOption is a real platform filter option derived from persisted listings.
+type ListingPlatformOption struct {
+	ID          string `json:"id"`
+	DisplayName string `json:"displayName"`
+	Count       int    `json:"count"`
+}
+
+// ListingsDeleteInput carries the persisted listing ids to remove.
+type ListingsDeleteInput struct {
+	IDs []string `json:"ids"`
+}
+
+// ListingsDeleteResult reports how many listings were removed.
+type ListingsDeleteResult struct {
+	Deleted int `json:"deleted"`
+}
+
 // ListingsService exposes collected listing bindings to the frontend.
 type ListingsService struct {
 	db       *sql.DB
@@ -102,4 +119,55 @@ func (s *ListingsService) List(input ListingsListInput) (ListingsListResult, err
 		})
 	}
 	return ListingsListResult{Items: items, Total: page.Total}, nil
+}
+
+// ListPlatforms returns platform filter options derived from persisted listings.
+func (s *ListingsService) ListPlatforms() ([]ListingPlatformOption, error) {
+	if s == nil || s.db == nil || s.listings == nil {
+		return nil, internalError(sql.ErrConnDone)
+	}
+	options, err := s.listings.PlatformOptions(context.Background())
+	if err != nil {
+		return nil, internalError(err)
+	}
+	out := make([]ListingPlatformOption, 0, len(options))
+	for _, option := range options {
+		out = append(out, ListingPlatformOption{
+			ID:          option.ID,
+			DisplayName: option.DisplayName,
+			Count:       option.Count,
+		})
+	}
+	return out, nil
+}
+
+// Delete removes one or more persisted listings and their dependent rows.
+func (s *ListingsService) Delete(input ListingsDeleteInput) (ListingsDeleteResult, error) {
+	if s == nil || s.db == nil || s.listings == nil {
+		return ListingsDeleteResult{}, internalError(sql.ErrConnDone)
+	}
+	if len(input.IDs) == 0 {
+		return ListingsDeleteResult{}, invalidInput("at least one listing id is required")
+	}
+	if len(input.IDs) > 500 {
+		return ListingsDeleteResult{}, invalidInput("at most 500 listings can be deleted at once")
+	}
+	ids := make([]string, 0, len(input.IDs))
+	seen := make(map[string]struct{}, len(input.IDs))
+	for _, raw := range input.IDs {
+		id := strings.TrimSpace(raw)
+		if id == "" {
+			return ListingsDeleteResult{}, invalidInput("listing ids must not be empty")
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		ids = append(ids, id)
+	}
+	deleted, err := s.listings.DeleteByIDs(context.Background(), ids)
+	if err != nil {
+		return ListingsDeleteResult{}, internalError(err)
+	}
+	return ListingsDeleteResult{Deleted: deleted}, nil
 }

@@ -148,6 +148,27 @@ export const ListingsListResultSchema = z.object({
 
 export type ListingsListResult = z.infer<typeof ListingsListResultSchema>;
 
+/** One platform present in persisted collected listings. */
+export const ListingPlatformOptionSchema = z.object({
+  id: z.string().min(1),
+  displayName: z.string().min(1),
+  count: NonNegativeIntSchema,
+});
+
+export type ListingPlatformOption = z.infer<typeof ListingPlatformOptionSchema>;
+
+export const ListingsDeleteInputSchema = z.object({
+  ids: z.array(IdSchema).min(1).max(500),
+});
+
+export type ListingsDeleteInput = z.infer<typeof ListingsDeleteInputSchema>;
+
+export const ListingsDeleteResultSchema = z.object({
+  deleted: NonNegativeIntSchema,
+});
+
+export type ListingsDeleteResult = z.infer<typeof ListingsDeleteResultSchema>;
+
 /** Recent social posts, rendered in the social page's feed. */
 export const SocialPostSummarySchema = z.object({
   id: IdSchema,

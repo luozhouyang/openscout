@@ -53,6 +53,18 @@ type ListingsPageResult struct {
 	Total int
 }
 
+type ListingPlatformOption struct {
+	ID          string
+	DisplayName string
+	Count       int
+}
+
+var defaultListingPlatformDisplayNames = map[string]string{
+	"etsy":   "Etsy",
+	"temu":   "Temu",
+	"amazon": "Amazon",
+}
+
 // Listings provides read access to persisted platform listings.
 type Listings struct {
 	db *sql.DB
@@ -242,4 +254,97 @@ func (r *Listings) ListAll(ctx context.Context) ([]ListingRecord, error) {
 		return nil, fmt.Errorf("list all listings: %w", err)
 	}
 	return records, nil
+}
+
+// PlatformOptions returns the distinct platforms that have persisted listings,
+// using the configured display name when available and a default otherwise.
+func (r *Listings) PlatformOptions(ctx context.Context) ([]ListingPlatformOption, error) {
+	if err := r.requireDB(); err != nil {
+		return nil, err
+	}
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT l.platform_id, COALESCE(p.display_name, ''), COUNT(*)
+		FROM platform_listings l
+		LEFT JOIN platforms p ON p.id = l.platform_id
+		GROUP BY l.platform_id, p.display_name
+		ORDER BY l.platform_id ASC`)
+	if err != nil {
+		return nil, fmt.Errorf("list listing platforms: %w", err)
+	}
+	defer rows.Close()
+	options := make([]ListingPlatformOption, 0)
+	for rows.Next() {
+		var option ListingPlatformOption
+		var displayName string
+		if err := rows.Scan(&option.ID, &displayName, &option.Count); err != nil {
+			return nil, fmt.Errorf("scan listing platform: %w", err)
+		}
+		option.DisplayName = strings.TrimSpace(displayName)
+		if option.DisplayName == "" {
+			option.DisplayName = defaultListingPlatformDisplayNames[strings.ToLower(option.ID)]
+		}
+		if option.DisplayName == "" {
+			option.DisplayName = option.ID
+		}
+		options = append(options, option)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list listing platforms: %w", err)
+	}
+	return options, nil
+}
+
+// DeleteByIDs removes persisted listings and their dependent rows. Returns the
+// number of platform_listings rows actually deleted.
+func (r *Listings) DeleteByIDs(ctx context.Context, ids []string) (int, error) {
+	if err := r.requireDB(); err != nil {
+		return 0, err
+	}
+	if len(ids) == 0 {
+		return 0, nil
+	}
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, fmt.Errorf("delete listings begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	statements := []string{
+		"DELETE FROM listing_observations WHERE listing_id = ?",
+		"DELETE FROM reviews WHERE listing_id = ?",
+		"DELETE FROM review_aspect_extractions WHERE listing_id = ?",
+		"DELETE FROM review_aspect_mentions WHERE listing_id = ?",
+		"DELETE FROM review_analysis_jobs WHERE listing_id = ?",
+		"DELETE FROM social_post_listings WHERE listing_id = ?",
+		"DELETE FROM niche_listings WHERE listing_id = ?",
+		"DELETE FROM product_competitors WHERE listing_id = ?",
+		"UPDATE keyword_serp_results SET listing_id = NULL WHERE listing_id = ?",
+		"UPDATE product_tracking_settings SET primary_listing_id = NULL WHERE primary_listing_id = ?",
+	}
+	deleted := 0
+	for _, id := range ids {
+		for _, statement := range statements {
+			if _, err := tx.ExecContext(ctx, statement, id); err != nil {
+				return 0, fmt.Errorf("delete listing dependents: %w", err)
+			}
+		}
+		if _, err := tx.ExecContext(ctx,
+			"DELETE FROM product_matches WHERE source_listing_id = ? OR target_listing_id = ?",
+			id, id); err != nil {
+			return 0, fmt.Errorf("delete product matches: %w", err)
+		}
+		res, err := tx.ExecContext(ctx, "DELETE FROM platform_listings WHERE id = ?", id)
+		if err != nil {
+			return 0, fmt.Errorf("delete listing %s: %w", id, err)
+		}
+		affected, err := res.RowsAffected()
+		if err != nil {
+			return 0, fmt.Errorf("delete listing rows: %w", err)
+		}
+		deleted += int(affected)
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, fmt.Errorf("delete listings commit: %w", err)
+	}
+	return deleted, nil
 }
