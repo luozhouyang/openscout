@@ -15,6 +15,13 @@ import * as extensionMessages from './messages/extension';
 import * as keywordsMessages from './messages/keywords';
 import * as listingsMessages from './messages/listings';
 import * as marketMessages from './messages/market';
+import * as opsMessages from './messages/ops';
+import * as opsAdsMessages from './messages/opsAds';
+import * as opsLogisticsMessages from './messages/opsLogistics';
+import * as opsOrdersMessages from './messages/opsOrders';
+import * as opsProductsMessages from './messages/opsProducts';
+import * as opsStoresMessages from './messages/opsStores';
+import * as opsSuppliersMessages from './messages/opsSuppliers';
 import * as productsMessages from './messages/products';
 import * as profitMessages from './messages/profit';
 import * as reportsMessages from './messages/reports';
@@ -54,6 +61,13 @@ const NAMESPACES: Record<string, NamespaceMessages> = {
   extension: extensionMessages,
   keywords: keywordsMessages,
   market: marketMessages,
+  ops: opsMessages,
+  opsStores: opsStoresMessages,
+  opsProducts: opsProductsMessages,
+  opsOrders: opsOrdersMessages,
+  opsSuppliers: opsSuppliersMessages,
+  opsLogistics: opsLogisticsMessages,
+  opsAds: opsAdsMessages,
   products: productsMessages,
   profit: profitMessages,
   sourcing: sourcingMessages,

@@ -11,6 +11,12 @@ import * as KeywordsService from "./keywordsservice.js";
 import * as ListingsService from "./listingsservice.js";
 import * as MarketService from "./marketservice.js";
 import * as OpportunitiesService from "./opportunitiesservice.js";
+import * as OpsAdsService from "./opsadsservice.js";
+import * as OpsLogisticsService from "./opslogisticsservice.js";
+import * as OpsOrdersService from "./opsordersservice.js";
+import * as OpsProductsService from "./opsproductsservice.js";
+import * as OpsStoresService from "./opsstoresservice.js";
+import * as OpsSuppliersService from "./opssuppliersservice.js";
 import * as PlatformsService from "./platformsservice.js";
 import * as ProductsService from "./productsservice.js";
 import * as ProfitService from "./profitservice.js";
@@ -34,6 +40,12 @@ export {
     ListingsService,
     MarketService,
     OpportunitiesService,
+    OpsAdsService,
+    OpsLogisticsService,
+    OpsOrdersService,
+    OpsProductsService,
+    OpsStoresService,
+    OpsSuppliersService,
     PlatformsService,
     ProductsService,
     ProfitService,
@@ -135,6 +147,37 @@ export type {
     OpportunityEvidence,
     OpportunityIDInput,
     OpportunityScore,
+    OpsAdMetric,
+    OpsAdsMetricsInput,
+    OpsAdsMetricsResult,
+    OpsCapabilities,
+    OpsConnection,
+    OpsConnectionListResult,
+    OpsCreateQuoteRequestInput,
+    OpsIDInput,
+    OpsLinkSupplierInput,
+    OpsListInput,
+    OpsLogisticsState,
+    OpsOrder,
+    OpsOrderItem,
+    OpsOrderListInput,
+    OpsOrderListResult,
+    OpsOrderSupplierLink,
+    OpsProduct,
+    OpsProductListInput,
+    OpsProductListResult,
+    OpsQuote,
+    OpsQuoteRequest,
+    OpsQuoteResult,
+    OpsSaveConnectionInput,
+    OpsSaveShipmentInput,
+    OpsSaveSupplierInput,
+    OpsSelectQuoteInput,
+    OpsShipment,
+    OpsSupplier,
+    OpsSupplierListResult,
+    OpsSyncResult,
+    OpsUpdateProductInput,
     Platform,
     PlatformFeeSummary,
     PlatformIDInput,

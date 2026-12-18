@@ -1,0 +1,246 @@
+package supplier
+
+import (
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/luozhouyang/openscout/apps/desktop/internal/database"
+)
+
+func openTestDB(t *testing.T) *sql.DB {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "test.db")
+	db, err := database.Open(path)
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	if err := database.Migrate(db); err != nil {
+		_ = db.Close()
+		t.Fatalf("migrate db: %v", err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	return db
+}
+
+func strPtr(v string) *string { return &v }
+func intPtr(v int) *int       { return &v }
+func int64Ptr(v int64) *int64 { return &v }
+
+func TestSupplierCRUDAndDefaults(t *testing.T) {
+	db := openTestDB(t)
+	repo := New(db)
+	ctx := t.Context()
+
+	created, err := repo.UpsertSupplier(ctx, SupplierRecord{
+		ID:                   "s1",
+		Name:                 "Acme Factory",
+		Platform:             strPtr("1688"),
+		URL:                  strPtr("https://acme.example.com"),
+		Country:              strPtr("CN"),
+		Contact:              strPtr("sales@acme.example.com"),
+		MinimumOrderQuantity: intPtr(100),
+		LeadTimeDays:         intPtr(7),
+		VerificationStatus:   "verified",
+		VerifiedAt:           strPtr("2026-01-01T00:00:00.000Z"),
+		MetadataJSON:         `{"note":"trusted"}`,
+		CreatedAt:            "2026-01-01T00:00:00.000Z",
+	})
+	if err != nil {
+		t.Fatalf("upsert s1: %v", err)
+	}
+	if created.ID != "s1" || created.Name != "Acme Factory" || created.Platform == nil || *created.Platform != "1688" {
+		t.Fatalf("created = %+v", created)
+	}
+	if created.MinimumOrderQuantity == nil || *created.MinimumOrderQuantity != 100 || created.LeadTimeDays == nil || *created.LeadTimeDays != 7 {
+		t.Fatalf("created ints = %+v", created)
+	}
+
+	// Update by id: fields update, created_at remains stable, defaults apply.
+	updated, err := repo.UpsertSupplier(ctx, SupplierRecord{
+		ID:        "s1",
+		Name:      "Acme Factory Ltd",
+		Country:   strPtr("VN"),
+		CreatedAt: "2030-01-01T00:00:00.000Z",
+	})
+	if err != nil {
+		t.Fatalf("update s1: %v", err)
+	}
+	if updated.Name != "Acme Factory Ltd" || updated.Country == nil || *updated.Country != "VN" {
+		t.Fatalf("updated = %+v", updated)
+	}
+	if updated.Platform != nil || updated.URL != nil || updated.MinimumOrderQuantity != nil || updated.LeadTimeDays != nil {
+		t.Fatalf("cleared nullable fields = %+v", updated)
+	}
+	if updated.VerificationStatus != "unverified" || updated.MetadataJSON != "{}" {
+		t.Fatalf("defaults = %+v", updated)
+	}
+	if updated.CreatedAt != "2026-01-01T00:00:00.000Z" {
+		t.Fatalf("created_at should be preserved, got %q", updated.CreatedAt)
+	}
+
+	got, err := repo.GetSupplier(ctx, "s1")
+	if err != nil {
+		t.Fatalf("get s1: %v", err)
+	}
+	if got.Name != "Acme Factory Ltd" {
+		t.Fatalf("got = %+v", got)
+	}
+	if _, err := repo.GetSupplier(ctx, "missing"); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("expected sql.ErrNoRows, got %v", err)
+	}
+
+	// Minimal create gets timestamps/defaults even when omitted.
+	minimal, err := repo.UpsertSupplier(ctx, SupplierRecord{ID: "s2", Name: "Minimal"})
+	if err != nil {
+		t.Fatalf("minimal: %v", err)
+	}
+	if minimal.CreatedAt == "" || minimal.VerificationStatus != "unverified" || minimal.MetadataJSON != "{}" {
+		t.Fatalf("minimal defaults = %+v", minimal)
+	}
+}
+
+func TestListSuppliersQueryPaginationOrdering(t *testing.T) {
+	db := openTestDB(t)
+	repo := New(db)
+	ctx := t.Context()
+
+	for _, s := range []SupplierRecord{
+		{ID: "s1", Name: "Acme Factory", Platform: strPtr("1688"), Country: strPtr("CN"), Contact: strPtr("sales@acme.example.com"), CreatedAt: "2026-01-01T00:00:00.000Z"},
+		{ID: "s2", Name: "Beta Supplies", Platform: strPtr(" Alibaba "), VerificationStatus: "verified", CreatedAt: "2026-01-03T00:00:00.000Z"},
+		{ID: "s3", Name: "Acme Trading", Platform: strPtr("1688"), Contact: strPtr("hello@trading.example.com"), CreatedAt: "2026-01-02T00:00:00.000Z"},
+	} {
+		if _, err := repo.UpsertSupplier(ctx, s); err != nil {
+			t.Fatalf("seed %s: %v", s.ID, err)
+		}
+	}
+
+	all, err := repo.ListSuppliers(ctx, "", 10, 0)
+	if err != nil {
+		t.Fatalf("list all: %v", err)
+	}
+	if len(all) != 3 || all[0].ID != "s2" || all[1].ID != "s3" || all[2].ID != "s1" {
+		t.Fatalf("ordering = %+v", all)
+	}
+	byName, err := repo.ListSuppliers(ctx, "ACME", 10, 0)
+	if err != nil || len(byName) != 2 || byName[0].ID != "s3" || byName[1].ID != "s1" {
+		t.Fatalf("byName = %+v err=%v", byName, err)
+	}
+	byPlatform, err := repo.ListSuppliers(ctx, "alibaba", 10, 0)
+	if err != nil || len(byPlatform) != 1 || byPlatform[0].ID != "s2" {
+		t.Fatalf("byPlatform = %+v err=%v", byPlatform, err)
+	}
+	byContact, err := repo.ListSuppliers(ctx, "hello@trading", 10, 0)
+	if err != nil || len(byContact) != 1 || byContact[0].ID != "s3" {
+		t.Fatalf("byContact = %+v err=%v", byContact, err)
+	}
+	page, err := repo.ListSuppliers(ctx, "", 2, 1)
+	if err != nil || len(page) != 2 || page[0].ID != "s3" || page[1].ID != "s1" {
+		t.Fatalf("page = %+v err=%v", page, err)
+	}
+	pageNoLimit, err := repo.ListSuppliers(ctx, "", 0, 1)
+	if err != nil || len(pageNoLimit) != 2 || pageNoLimit[0].ID != "s3" || pageNoLimit[1].ID != "s1" {
+		t.Fatalf("offset only = %+v err=%v", pageNoLimit, err)
+	}
+}
+
+func TestOrderLinkUpsertAndGet(t *testing.T) {
+	db := openTestDB(t)
+	repo := New(db)
+	ctx := t.Context()
+
+	if _, err := repo.GetOrderLink(ctx, "missing"); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("expected sql.ErrNoRows, got %v", err)
+	}
+	first, err := repo.SetOrderLink(ctx, OrderSupplierLink{
+		OrderID:           "o1",
+		SupplierID:        "s1",
+		PurchaseStatus:    "pending",
+		PurchaseCostMinor: int64Ptr(1250),
+		Currency:          "USD",
+		Note:              "first note",
+		UpdatedAt:         "2026-12-01T10:00:00.000Z",
+	})
+	if err != nil {
+		t.Fatalf("set link: %v", err)
+	}
+	if first.OrderID != "o1" || first.SupplierID != "s1" || first.PurchaseCostMinor == nil || *first.PurchaseCostMinor != 1250 {
+		t.Fatalf("first link = %+v", first)
+	}
+	// Upsert same order replaces supplier link fields and keeps one row.
+	second, err := repo.SetOrderLink(ctx, OrderSupplierLink{
+		OrderID:        "o1",
+		SupplierID:     "s2",
+		PurchaseStatus: "purchased",
+		Note:           "second note",
+		UpdatedAt:      "2026-12-02T10:00:00.000Z",
+	})
+	if err != nil {
+		t.Fatalf("update link: %v", err)
+	}
+	if second.SupplierID != "s2" || second.PurchaseStatus != "purchased" || second.PurchaseCostMinor != nil || second.Note != "second note" {
+		t.Fatalf("second link = %+v", second)
+	}
+	if second.Currency != "USD" {
+		t.Fatalf("currency default = %q", second.Currency)
+	}
+	var count int
+	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM order_supplier_links WHERE order_id = 'o1'").Scan(&count); err != nil {
+		t.Fatalf("count links: %v", err)
+	}
+	if count != 1 {
+		t.Fatalf("expected 1 link row, got %d", count)
+	}
+	got, err := repo.GetOrderLink(ctx, "o1")
+	if err != nil {
+		t.Fatalf("get link: %v", err)
+	}
+	if got.SupplierID != "s2" || got.PurchaseStatus != "purchased" || got.PurchaseCostMinor != nil {
+		t.Fatalf("got link = %+v", got)
+	}
+
+	// Minimal defaults.
+	minimal, err := repo.SetOrderLink(ctx, OrderSupplierLink{OrderID: "o2", SupplierID: "s1"})
+	if err != nil {
+		t.Fatalf("minimal link: %v", err)
+	}
+	if minimal.PurchaseStatus != "pending" || minimal.Currency != "USD" || minimal.UpdatedAt == "" {
+		t.Fatalf("minimal link defaults = %+v", minimal)
+	}
+}
+
+func TestSupplierJSONCamelCase(t *testing.T) {
+	payload := struct {
+		Supplier SupplierRecord    `json:"supplier"`
+		Link     OrderSupplierLink `json:"link"`
+	}{
+		Supplier: SupplierRecord{ID: "s1", Name: "Acme", Platform: strPtr("1688"), MinimumOrderQuantity: intPtr(10), VerificationStatus: "unverified", MetadataJSON: "{}"},
+		Link:     OrderSupplierLink{OrderID: "o1", SupplierID: "s1", PurchaseStatus: "pending", PurchaseCostMinor: int64Ptr(100), Currency: "USD"},
+	}
+	data, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	if strings.Contains(string(data), "_") {
+		t.Fatalf("expected camelCase keys without underscores: %s", data)
+	}
+	var root map[string]any
+	if err := json.Unmarshal(data, &root); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	supplierMap := root["supplier"].(map[string]any)
+	for _, key := range []string{"id", "name", "platform", "url", "country", "contact", "minimumOrderQuantity", "leadTimeDays", "verificationStatus", "verifiedAt", "metadataJson", "createdAt"} {
+		if _, ok := supplierMap[key]; !ok {
+			t.Fatalf("missing supplier key %q in %s", key, data)
+		}
+	}
+	linkMap := root["link"].(map[string]any)
+	for _, key := range []string{"orderId", "supplierId", "purchaseStatus", "purchaseCostMinor", "currency", "note", "updatedAt"} {
+		if _, ok := linkMap[key]; !ok {
+			t.Fatalf("missing link key %q in %s", key, data)
+		}
+	}
+}

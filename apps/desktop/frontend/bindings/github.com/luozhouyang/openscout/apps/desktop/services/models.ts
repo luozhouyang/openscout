@@ -920,6 +920,396 @@ export interface OpportunityScore {
 }
 
 /**
+ * OpsAdMetric mirrors a daily read-only advertising metric row.
+ */
+export interface OpsAdMetric {
+    "id": string;
+    "connectionId": string;
+    "campaignId": string;
+    "campaignName": string;
+    "date": string;
+    "impressions": number;
+    "clicks": number;
+    "spendMinor": number;
+    "revenueMinor": number;
+    "currency": string;
+}
+
+/**
+ * OpsAdsMetricsInput selects metrics for a connection.
+ */
+export interface OpsAdsMetricsInput {
+    "connectionId": string;
+    "limit"?: number;
+}
+
+/**
+ * OpsAdsMetricsResult is the read-only metrics list response.
+ */
+export interface OpsAdsMetricsResult {
+    "metrics": OpsAdMetric[] | null;
+}
+
+/**
+ * OpsCapabilities mirrors the declared channel capability matrix.
+ */
+export interface OpsCapabilities {
+    "productsRead": boolean;
+    "productsWrite": boolean;
+    "ordersRead": boolean;
+    "fulfillmentWrite": boolean;
+    "adsRead": boolean;
+}
+
+/**
+ * OpsConnection is the safe connection representation returned to the UI. It
+ * never contains tokens or secret references.
+ */
+export interface OpsConnection {
+    "id": string;
+    "platform": string;
+    "shopExternalId": string;
+    "shopName": string;
+    "status": string;
+    "scopes": string[] | null;
+    "capabilities": OpsCapabilities;
+    "hasToken": boolean;
+    "lastSyncedAt": string | null;
+    "lastError": string | null;
+    "createdAt": string;
+    "updatedAt": string;
+}
+
+/**
+ * OpsConnectionListResult is the list response for connections.
+ */
+export interface OpsConnectionListResult {
+    "connections": OpsConnection[] | null;
+}
+
+/**
+ * OpsCreateQuoteRequestInput creates a quote request for an order and fans out
+ * to all configured rate providers.
+ */
+export interface OpsCreateQuoteRequestInput {
+    "orderId": string;
+    "originJson"?: string;
+    "destinationJson"?: string;
+    "weightGrams": number;
+    "dimensionsJson"?: string;
+    "requirementsJson"?: string;
+}
+
+/**
+ * OpsIDInput identifies a single ops aggregate by id.
+ */
+export interface OpsIDInput {
+    "id": string;
+}
+
+/**
+ * OpsLinkSupplierInput creates or replaces the supplier link for an order.
+ */
+export interface OpsLinkSupplierInput {
+    "orderId": string;
+    "supplierId": string;
+    "purchaseStatus"?: string;
+    "purchaseCostMinor"?: number | null;
+    "currency"?: string;
+    "note"?: string;
+}
+
+/**
+ * OpsListInput is shared by ops connection and supplier list endpoints.
+ */
+export interface OpsListInput {
+    "query"?: string;
+    "platform"?: string;
+    "status"?: string;
+    "limit"?: number;
+    "offset"?: number;
+}
+
+/**
+ * OpsLogisticsState is the complete logistics snapshot for an order.
+ */
+export interface OpsLogisticsState {
+    "request": OpsQuoteRequest | null;
+    "quotes": OpsQuote[] | null;
+    "shipment": OpsShipment | null;
+}
+
+/**
+ * OpsOrder mirrors a normalized platform order with its items.
+ */
+export interface OpsOrder {
+    "id": string;
+    "connectionId": string;
+    "externalOrderId": string;
+    "status": string;
+    "currency": string;
+    "subtotalMinor": number;
+    "shippingMinor": number;
+    "taxMinor": number;
+    "totalMinor": number;
+    "buyerName": string;
+    "shippingAddressJson": string;
+    "placedAt": string;
+    "syncedAt": string;
+    "createdAt": string;
+    "updatedAt": string;
+    "items": OpsOrderItem[] | null;
+    "supplierLink"?: OpsOrderSupplierLink | null;
+}
+
+/**
+ * OpsOrderItem mirrors a single order line.
+ */
+export interface OpsOrderItem {
+    "id": string;
+    "orderId": string;
+    "externalLineId": string;
+    "opsProductId": string | null;
+    "title": string;
+    "sku": string | null;
+    "quantity": number;
+    "unitPriceMinor": number;
+    "costMinor": number | null;
+}
+
+/**
+ * OpsOrderListInput filters and paginates orders.
+ */
+export interface OpsOrderListInput {
+    "connectionId"?: string;
+    "status"?: string;
+    "query"?: string;
+    "limit"?: number;
+    "offset"?: number;
+}
+
+/**
+ * OpsOrderListResult is the list response for orders.
+ */
+export interface OpsOrderListResult {
+    "orders": OpsOrder[] | null;
+}
+
+/**
+ * OpsOrderSupplierLink mirrors the single supplier link for an order.
+ */
+export interface OpsOrderSupplierLink {
+    "orderId": string;
+    "supplierId": string;
+    "purchaseStatus": string;
+    "purchaseCostMinor": number | null;
+    "currency": string;
+    "note": string;
+    "updatedAt": string;
+}
+
+/**
+ * OpsProduct mirrors a locally synchronized platform listing.
+ */
+export interface OpsProduct {
+    "id": string;
+    "connectionId": string;
+    "externalListingId": string;
+    "title": string;
+    "status": string;
+    "priceMinor": number;
+    "currency": string;
+    "selectionProductId": string | null;
+    "rawSnapshotJson": string;
+    "syncedAt": string;
+    "createdAt": string;
+    "updatedAt": string;
+}
+
+/**
+ * OpsProductListInput filters and paginates product listings.
+ */
+export interface OpsProductListInput {
+    "connectionId"?: string;
+    "status"?: string;
+    "query"?: string;
+    "limit"?: number;
+    "offset"?: number;
+}
+
+/**
+ * OpsProductListResult is the list response for products.
+ */
+export interface OpsProductListResult {
+    "products": OpsProduct[] | null;
+}
+
+/**
+ * OpsQuote mirrors a normalized shipping quote snapshot.
+ */
+export interface OpsQuote {
+    "id": string;
+    "requestId": string;
+    "provider": string;
+    "serviceCode": string;
+    "carrierName": string;
+    "currency": string;
+    "totalMinor": number;
+    "breakdownJson": string;
+    "etaMinDays": number | null;
+    "etaMaxDays": number | null;
+    "validUntil": string;
+    "rawJson": string;
+    "status": string;
+    "createdAt": string;
+    "warning"?: string;
+}
+
+/**
+ * OpsQuoteRequest mirrors a shipping quote request.
+ */
+export interface OpsQuoteRequest {
+    "id": string;
+    "orderId": string;
+    "originJson": string;
+    "destinationJson": string;
+    "weightGrams": number;
+    "dimensionsJson": string;
+    "requirementsJson": string;
+    "status": string;
+    "requestedAt": string;
+}
+
+/**
+ * OpsQuoteResult bundles a quote request with its sorted quotes.
+ */
+export interface OpsQuoteResult {
+    "request": OpsQuoteRequest | null;
+    "quotes": OpsQuote[] | null;
+}
+
+/**
+ * OpsSaveConnectionInput creates or updates a connection. AccessToken (or the
+ * Token alias) is stored encrypted and is never returned to the UI.
+ */
+export interface OpsSaveConnectionInput {
+    "id"?: string;
+    "platform": string;
+    "shopExternalId": string;
+    "shopName"?: string;
+    "status"?: string;
+    "scopes"?: string[] | null;
+    "capabilities"?: OpsCapabilities | null;
+    "accessToken"?: string;
+    "token"?: string;
+}
+
+/**
+ * OpsSaveShipmentInput saves local shipment details without pushing to the
+ * platform.
+ */
+export interface OpsSaveShipmentInput {
+    "orderId": string;
+    "quoteId"?: string;
+    "carrier"?: string;
+    "trackingNumber"?: string;
+    "status"?: string;
+    "shippedAt"?: string;
+    "externalSyncStatus"?: string;
+}
+
+/**
+ * OpsSaveSupplierInput creates or updates a supplier.
+ */
+export interface OpsSaveSupplierInput {
+    "id"?: string;
+    "name": string;
+    "platform"?: string;
+    "url"?: string;
+    "country"?: string;
+    "contact"?: string;
+    "minimumOrderQuantity"?: number | null;
+    "leadTimeDays"?: number | null;
+    "verificationStatus"?: string;
+    "verifiedAt"?: string;
+    "metadataJson"?: string;
+}
+
+/**
+ * OpsSelectQuoteInput selects a quote for an order and creates its shipment.
+ */
+export interface OpsSelectQuoteInput {
+    "orderId"?: string;
+    "quoteId": string;
+    "carrier"?: string;
+    "trackingNumber"?: string;
+    "shippedAt"?: string;
+}
+
+/**
+ * OpsShipment mirrors the single shipment record for an order.
+ */
+export interface OpsShipment {
+    "id": string;
+    "orderId": string;
+    "quoteId": string;
+    "carrier": string;
+    "trackingNumber": string;
+    "status": string;
+    "shippedAt": string;
+    "externalSyncStatus": string;
+    "idempotencyKey": string;
+    "lastError": string;
+    "createdAt": string;
+    "updatedAt": string;
+}
+
+/**
+ * OpsSupplier mirrors a lightweight local supplier record.
+ */
+export interface OpsSupplier {
+    "id": string;
+    "name": string;
+    "platform": string | null;
+    "url": string | null;
+    "country": string | null;
+    "contact": string | null;
+    "minimumOrderQuantity": number | null;
+    "leadTimeDays": number | null;
+    "verificationStatus": string;
+    "verifiedAt": string | null;
+    "metadataJson": string;
+    "createdAt": string;
+}
+
+/**
+ * OpsSupplierListResult is the list response for suppliers.
+ */
+export interface OpsSupplierListResult {
+    "suppliers": OpsSupplier[] | null;
+}
+
+/**
+ * OpsSyncResult summarizes one connection sync run.
+ */
+export interface OpsSyncResult {
+    "connectionId": string;
+    "status": string;
+    "productsSynced": number;
+    "ordersSynced": number;
+    "lastSyncedAt": string;
+}
+
+/**
+ * OpsUpdateProductInput updates locally editable listing fields.
+ */
+export interface OpsUpdateProductInput {
+    "id": string;
+    "title": string;
+    "priceMinor": number;
+}
+
+/**
  * Platform mirrors PlatformSchema.
  */
 export interface Platform {

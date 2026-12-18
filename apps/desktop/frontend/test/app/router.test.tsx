@@ -1,17 +1,54 @@
 import { describe, expect, it } from 'vitest';
 
-import { NAV_ITEMS, SETTINGS_NAV_ITEM } from '../../src/components/app-sidebar';
+import { NAV_ITEMS, OPS_NAV_ITEMS, SETTINGS_NAV_ITEM } from '../../src/components/app-sidebar';
 import { KeywordsPage } from '../../src/routes/keywords';
 import { NotFoundPage } from '../../src/routes/not-found';
 import { readHashPath, readProductId, resolveRoute } from '../../src/app/router';
 
-const ALL_NAV_ITEMS = [...NAV_ITEMS, SETTINGS_NAV_ITEM];
+const ALL_NAV_ITEMS = [...OPS_NAV_ITEMS, ...NAV_ITEMS, SETTINGS_NAV_ITEM];
 
 describe('navigation/route parity', () => {
   it('resolves every sidebar target to a real route', () => {
     for (const item of ALL_NAV_ITEMS) {
       expect(resolveRoute(item.to), `${item.title} (${item.to})`).not.toBe(NotFoundPage);
     }
+  });
+
+  it('resolves every ops workspace route to a non-NotFound page', () => {
+    const opsPaths = [
+      '/ops',
+      '/ops/stores',
+      '/ops/products',
+      '/ops/orders',
+      '/ops/suppliers',
+      '/ops/logistics',
+      '/ops/ads',
+    ];
+    for (const routePath of opsPaths) {
+      expect(resolveRoute(routePath), routePath).not.toBe(NotFoundPage);
+    }
+    expect(new Set(opsPaths.map((routePath) => resolveRoute(routePath))).size).toBe(
+      opsPaths.length,
+    );
+  });
+
+  it('routes ops sub-paths to their module page instead of NotFound', () => {
+    for (const [rawPath, parent] of [
+      ['/ops/stores/store-1', '/ops/stores'],
+      ['/ops/products/product-1', '/ops/products'],
+      ['/ops/orders/order-1', '/ops/orders'],
+      ['/ops/suppliers/supplier-1', '/ops/suppliers'],
+      ['/ops/logistics?orderId=order-1', '/ops/logistics'],
+      ['/ops/ads/campaign-1', '/ops/ads'],
+    ] as const) {
+      const routePath = rawPath.includes('?') ? readHashPath(`#${rawPath}`) : rawPath;
+      expect(resolveRoute(routePath), rawPath).not.toBe(NotFoundPage);
+      expect(resolveRoute(routePath), rawPath).toBe(resolveRoute(parent));
+    }
+  });
+
+  it('does not resolve unknown ops paths to a page', () => {
+    expect(resolveRoute('/ops/unknown')).toBe(NotFoundPage);
   });
 
   it('routes discovery child paths to the discovery page', () => {

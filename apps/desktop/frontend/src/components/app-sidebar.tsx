@@ -4,6 +4,7 @@ import {
   SidebarFooter,
   SidebarGroup,
   SidebarGroupContent,
+  SidebarGroupLabel,
   SidebarHeader,
   SidebarMenu,
   SidebarMenuButton,
@@ -17,10 +18,17 @@ import {
   Compass,
   Database,
   FileBarChart,
+  Gauge,
   LayoutDashboard,
+  Megaphone,
+  Package,
   PackageSearch,
   Settings2,
+  ShoppingCart,
+  Store,
   Tags,
+  Truck,
+  Users,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 
@@ -35,8 +43,28 @@ export interface NavItem {
   activePrefix?: string;
 }
 
-/** Primary entries; settings lives in the footer. */
-export const NAV_ITEMS: readonly NavItem[] = [
+export type NavGroupId = 'ops' | 'selection';
+
+export interface NavGroup {
+  id: NavGroupId;
+  /** Message key for the visible group heading. */
+  title: string;
+  items: readonly NavItem[];
+}
+
+/** Ops workspace entries; rendered above the selection workspace. */
+export const OPS_NAV_ITEMS: readonly NavItem[] = [
+  { title: 'ops.nav.overview', to: '/ops', icon: Gauge },
+  { title: 'ops.nav.stores', to: '/ops/stores', icon: Store },
+  { title: 'ops.nav.products', to: '/ops/products', icon: Package },
+  { title: 'ops.nav.orders', to: '/ops/orders', icon: ShoppingCart },
+  { title: 'ops.nav.suppliers', to: '/ops/suppliers', icon: Users },
+  { title: 'ops.nav.logistics', to: '/ops/logistics', icon: Truck },
+  { title: 'ops.nav.ads', to: '/ops/ads', icon: Megaphone },
+];
+
+/** Selection workspace entries; settings lives in the footer. */
+export const SELECTION_NAV_ITEMS: readonly NavItem[] = [
   { title: 'common.nav.dashboard', to: '/dashboard', icon: LayoutDashboard },
   {
     title: 'common.nav.discovery',
@@ -52,6 +80,14 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { title: 'common.nav.collection', to: '/collection', icon: Database },
 ];
 
+/** Backwards-compatible alias for the selection workspace entries. */
+export const NAV_ITEMS: readonly NavItem[] = SELECTION_NAV_ITEMS;
+
+export const NAV_GROUPS: readonly NavGroup[] = [
+  { id: 'ops', title: 'ops.nav.group', items: OPS_NAV_ITEMS },
+  { id: 'selection', title: 'ops.nav.selectionGroup', items: SELECTION_NAV_ITEMS },
+];
+
 export const SETTINGS_NAV_ITEM: NavItem = {
   title: 'common.nav.settings',
   to: '/settings/platforms',
@@ -59,8 +95,14 @@ export const SETTINGS_NAV_ITEM: NavItem = {
   activePrefix: '/settings',
 };
 
+const ROOT_ONLY_PATHS = new Set(['/dashboard', '/ops']);
+
 export function findNavItem(path: string): NavItem | undefined {
-  return [...NAV_ITEMS, SETTINGS_NAV_ITEM].find((item) => {
+  const items = [...NAV_GROUPS.flatMap((group) => group.items), SETTINGS_NAV_ITEM];
+  return items.find((item) => {
+    if (ROOT_ONLY_PATHS.has(item.to)) {
+      return path === item.to;
+    }
     const prefix = item.activePrefix ?? item.to;
     return path === prefix || path.startsWith(`${prefix}/`);
   });
@@ -68,8 +110,8 @@ export function findNavItem(path: string): NavItem | undefined {
 
 export function isNavItemActive(item: NavItem, path: string): boolean {
   const prefix = item.activePrefix ?? item.to;
-  if (item.to === '/dashboard') {
-    return path === '/dashboard';
+  if (ROOT_ONLY_PATHS.has(item.to)) {
+    return path === item.to;
   }
   return path === prefix || path.startsWith(`${prefix}/`);
 }
@@ -135,11 +177,15 @@ export function AppSidebar({ path }: AppSidebarProps) {
       </SidebarHeader>
       <SidebarSeparator />
       <SidebarContent role="navigation" aria-label={t('common.sidebar.primary')}>
-        <SidebarGroup>
-          <SidebarGroupContent>
-            <NavMenu items={NAV_ITEMS} path={path} />
-          </SidebarGroupContent>
-        </SidebarGroup>
+        {NAV_GROUPS.map((group, index) => (
+          <SidebarGroup key={group.id} data-nav-group={group.id}>
+            {index > 0 ? <SidebarSeparator className="mb-1" /> : null}
+            <SidebarGroupLabel>{t(group.title)}</SidebarGroupLabel>
+            <SidebarGroupContent>
+              <NavMenu items={group.items} path={path} />
+            </SidebarGroupContent>
+          </SidebarGroup>
+        ))}
       </SidebarContent>
       <SidebarSeparator />
       <SidebarFooter>

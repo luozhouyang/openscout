@@ -6,6 +6,7 @@ import (
 	"log"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
@@ -19,7 +20,9 @@ import (
 
 	"github.com/luozhouyang/openscout/apps/desktop/internal/app"
 	"github.com/luozhouyang/openscout/apps/desktop/internal/autostart"
+	"github.com/luozhouyang/openscout/apps/desktop/internal/ops/integration"
 	"github.com/luozhouyang/openscout/apps/desktop/internal/paths"
+	"github.com/luozhouyang/openscout/apps/desktop/internal/secrets"
 	"github.com/luozhouyang/openscout/apps/desktop/internal/system"
 	"github.com/luozhouyang/openscout/apps/desktop/services"
 )
@@ -116,6 +119,37 @@ func run() error {
 			return desktopApp.Channel() == nil || desktopApp.Channel().Status().Connected
 		},
 	})
+	opsTokenStore := secrets.NewStore(
+		filepath.Join(appPaths.UserData, "secrets.json"),
+		secrets.NewKeyringProvider(secrets.SystemKeyring{}),
+	)
+	opsChannelOptions := services.OpsChannelOptions{
+		TokenStore: opsTokenStore,
+		PIIStore:   opsTokenStore,
+		Registry: integration.NewRegistry(
+			integration.NewEtsyAdapter(nil, "https://openapi.etsy.com"),
+		),
+		EtsyAPIKey:  os.Getenv("ETSY_API_KEY"),
+		EtsyBaseURL: "https://openapi.etsy.com",
+	}
+	opsStoresService := services.NewOpsStoresServiceWithOptions(services.OpsStoresServiceOptions{
+		DB:                desktopApp.DB(),
+		OpsChannelOptions: opsChannelOptions,
+	})
+	opsProductsService := services.NewOpsProductsServiceWithOptions(services.OpsProductsServiceOptions{
+		DB:                desktopApp.DB(),
+		OpsChannelOptions: opsChannelOptions,
+	})
+	opsOrdersService := services.NewOpsOrdersServiceWithOptions(services.OpsOrdersServiceOptions{
+		DB:       desktopApp.DB(),
+		PIIStore: opsTokenStore,
+	})
+	opsSuppliersService := services.NewOpsSuppliersService(desktopApp.DB())
+	opsLogisticsService := services.NewOpsLogisticsServiceWithOptions(services.OpsLogisticsServiceOptions{
+		DB:                desktopApp.DB(),
+		OpsChannelOptions: opsChannelOptions,
+	})
+	opsAdsService := services.NewOpsAdsService(desktopApp.DB())
 
 	wailsApp := application.New(application.Options{
 		Name:        "OpenScout",
@@ -143,6 +177,12 @@ func run() error {
 			application.NewService(listingsService),
 			application.NewService(sellersService),
 			application.NewService(evidenceService),
+			application.NewService(opsStoresService),
+			application.NewService(opsProductsService),
+			application.NewService(opsOrdersService),
+			application.NewService(opsSuppliersService),
+			application.NewService(opsLogisticsService),
+			application.NewService(opsAdsService),
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),

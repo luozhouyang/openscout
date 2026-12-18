@@ -20,6 +20,12 @@ const serviceNames = [
   'SourcingService',
   'SystemService',
   'TrackingService',
+  'OpsAdsService',
+  'OpsLogisticsService',
+  'OpsOrdersService',
+  'OpsProductsService',
+  'OpsStoresService',
+  'OpsSuppliersService',
   'TrendsService',
 ] as const;
 

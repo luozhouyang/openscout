@@ -63,7 +63,7 @@ func TestMigrateFreshDB(t *testing.T) {
 			t.Fatalf("table %s missing", table)
 		}
 	}
-	assertGooseVersion(t, db, 25)
+	assertGooseVersion(t, db, 26)
 
 	// FTS5 triggers must stay usable on the production driver.
 	if _, err := db.Exec(`
@@ -105,7 +105,7 @@ func TestMigrateFreshDB(t *testing.T) {
 	if err := Migrate(db); err != nil {
 		t.Fatalf("migrate must be idempotent: %v", err)
 	}
-	assertGooseVersion(t, db, 25)
+	assertGooseVersion(t, db, 26)
 }
 
 func TestMigrateLegacyDB(t *testing.T) {
@@ -173,11 +173,11 @@ func TestMigrateLegacyDB(t *testing.T) {
 
 	// Baseline records the legacy schema, then pending migrations apply; goose ends at version 25.
 	// reapplying Drizzle migrations.
-	assertGooseVersion(t, db, 25)
+	assertGooseVersion(t, db, 26)
 	if err := Migrate(db); err != nil {
 		t.Fatalf("legacy migrate must be idempotent: %v", err)
 	}
-	assertGooseVersion(t, db, 25)
+	assertGooseVersion(t, db, 26)
 
 	if err := db.QueryRow(`SELECT count(*) FROM __drizzle_migrations`).Scan(&drizzleCount); err != nil {
 		t.Fatal(err)
@@ -213,5 +213,73 @@ func TestMigrateLegacySchemaMismatch(t *testing.T) {
 	}
 	if gooseTable != 0 {
 		t.Fatalf("goose_db_version should not be created for mismatched legacy db")
+	}
+}
+
+func TestMigrateOpsWorkspaceSchema(t *testing.T) {
+	db, err := Open(filepath.Join(t.TempDir(), "ops.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := Migrate(db); err != nil {
+		t.Fatalf("migrate ops db: %v", err)
+	}
+	assertGooseVersion(t, db, 26)
+
+	tables := []string{
+		"ops_channel_connections",
+		"ops_sync_cursors",
+		"ops_products",
+		"orders",
+		"order_items",
+		"order_supplier_links",
+		"shipping_quote_requests",
+		"shipping_quotes",
+		"shipments",
+		"ops_ad_metrics_daily",
+		"audit_events",
+		"suppliers",
+	}
+	for _, table := range tables {
+		var count int
+		if err := db.QueryRow("SELECT count(*) FROM sqlite_master WHERE type='table' AND name = ?", table).Scan(&count); err != nil {
+			t.Fatalf("check table %s: %v", table, err)
+		}
+		if count != 1 {
+			t.Fatalf("expected ops table %s to exist", table)
+		}
+	}
+
+	now := "2026-01-01T00:00:00Z"
+	if _, err := db.Exec("INSERT INTO ops_channel_connections (id, platform, shop_external_id, created_at, updated_at) VALUES ('c1', 'etsy', 'shop-1', ?, ?)", now, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("INSERT INTO ops_channel_connections (id, platform, shop_external_id, created_at, updated_at) VALUES ('c2', 'etsy', 'shop-1', ?, ?)", now, now); err == nil || !strings.Contains(strings.ToLower(err.Error()), "unique") {
+		t.Fatalf("expected unique constraint on (platform, shop_external_id), got %v", err)
+	}
+
+	prodSQL := "INSERT INTO ops_products (id, connection_id, external_listing_id, title, synced_at, created_at, updated_at) VALUES (?, 'c1', 'listing-1', 'Title', ?, ?, ?)"
+	if _, err := db.Exec(prodSQL, "p1", now, now, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(prodSQL, "p2", now, now, now); err == nil || !strings.Contains(strings.ToLower(err.Error()), "unique") {
+		t.Fatalf("expected unique constraint on (connection_id, external_listing_id), got %v", err)
+	}
+
+	shipSQL := "INSERT INTO shipments (id, order_id, idempotency_key, created_at, updated_at) VALUES (?, 'o1', ?, ?, ?)"
+	if _, err := db.Exec(shipSQL, "s1", "key-1", now, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(shipSQL, "s2", "key-2", now, now); err == nil || !strings.Contains(strings.ToLower(err.Error()), "unique") {
+		t.Fatalf("expected unique constraint on shipments.order_id, got %v", err)
+	}
+
+	metricSQL := "INSERT INTO ops_ad_metrics_daily (id, connection_id, campaign_id, date) VALUES (?, 'c1', 'camp-1', '2026-01-01')"
+	if _, err := db.Exec(metricSQL, "m1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(metricSQL, "m2"); err == nil || !strings.Contains(strings.ToLower(err.Error()), "unique") {
+		t.Fatalf("expected unique constraint on ad metrics, got %v", err)
 	}
 }

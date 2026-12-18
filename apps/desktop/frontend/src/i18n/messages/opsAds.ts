@@ -1,0 +1,98 @@
+/** Ops ads workspace copy. */
+export const zh: Record<string, string> = {
+  title: '广告',
+  description: '只读查看官方 API 返回的每日广告指标与汇总。',
+  loading: '加载中…',
+  empty: '暂无数据',
+  error: '加载失败',
+  retry: '重试',
+  readOnlyNote: '广告数据为只读展示，不提供预算或出价写入。',
+
+  'connections.title': '店铺连接',
+  'connections.label': '选择连接',
+  'connections.loading': '正在加载店铺连接…',
+  'connections.emptyTitle': '暂无店铺连接',
+  'connections.emptyDescription': '请先在店铺页面连接支持的平台后再查看广告指标。',
+  'connections.errorTitle': '加载店铺连接失败',
+  'connections.errorFallback': '无法加载店铺连接。',
+
+  'metrics.title': '每日广告指标',
+  'metrics.description': '仅展示平台官方 API 返回的指标，不提供预算或出价写入。',
+  'metrics.loading': '正在加载广告指标…',
+  'metrics.emptyTitle': '暂无广告指标',
+  'metrics.emptyDescription': '当前连接暂无广告指标数据。',
+  'metrics.errorTitle': '加载广告指标失败',
+  'metrics.errorFallback': '无法加载广告指标。',
+  'metrics.refresh': '刷新',
+  'metrics.retry': '重试',
+  'metrics.campaign': '广告活动',
+  'metrics.date': '日期',
+  'metrics.impressions': '展示',
+  'metrics.clicks': '点击',
+  'metrics.spend': '花费',
+  'metrics.revenue': '收入',
+  'metrics.currency': '币种',
+
+  'summary.title': '汇总',
+  'summary.label': '汇总',
+  'summary.impressions': '总展示',
+  'summary.clicks': '总点击',
+  'summary.ctr': '点击率',
+  'summary.spend': '总花费',
+  'summary.revenue': '总收入',
+  'summary.noData': '—',
+
+  'unsupported.title': '当前平台不支持广告数据',
+  'unsupported.description':
+    '该连接声明的能力不包含广告读取（adsRead），因此不会展示或伪造广告指标。',
+};
+
+export const en: Record<string, string> = {
+  title: 'Ads',
+  description: 'Read-only daily ad metrics and totals returned by official platform APIs.',
+  loading: 'Loading…',
+  empty: 'No data yet',
+  error: 'Failed to load',
+  retry: 'Retry',
+  readOnlyNote: 'Ad metrics are read-only; budgets and bids cannot be changed here.',
+
+  'connections.title': 'Store connections',
+  'connections.label': 'Connection',
+  'connections.loading': 'Loading store connections…',
+  'connections.emptyTitle': 'No store connections',
+  'connections.emptyDescription':
+    'Connect a supported platform on the Stores page before viewing ad metrics.',
+  'connections.errorTitle': 'Failed to load store connections',
+  'connections.errorFallback': 'Could not load store connections.',
+
+  'metrics.title': 'Daily ad metrics',
+  'metrics.description':
+    'Shows only metrics returned by official platform APIs; budgets and bids are read-only.',
+  'metrics.loading': 'Loading ad metrics…',
+  'metrics.emptyTitle': 'No ad metrics',
+  'metrics.emptyDescription': 'This connection has no ad metric rows yet.',
+  'metrics.errorTitle': 'Failed to load ad metrics',
+  'metrics.errorFallback': 'Could not load ad metrics.',
+  'metrics.refresh': 'Refresh',
+  'metrics.retry': 'Retry',
+  'metrics.campaign': 'Campaign',
+  'metrics.date': 'Date',
+  'metrics.impressions': 'Impressions',
+  'metrics.clicks': 'Clicks',
+  'metrics.spend': 'Spend',
+  'metrics.revenue': 'Revenue',
+  'metrics.currency': 'Currency',
+
+  'summary.title': 'Summary',
+  'summary.label': 'Total',
+  'summary.impressions': 'Impressions',
+  'summary.clicks': 'Clicks',
+  'summary.ctr': 'CTR',
+  'summary.spend': 'Spend',
+  'summary.revenue': 'Revenue',
+  'summary.noData': '—',
+
+  'unsupported.title': 'Ads are not supported for this platform',
+  'unsupported.description':
+    'This connection does not declare the adsRead capability, so no ad metrics are shown or fabricated.',
+};

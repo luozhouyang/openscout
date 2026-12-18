@@ -8,6 +8,13 @@ import { DashboardPage } from '../routes/dashboard';
 import { DiscoveryPage } from '../routes/discovery';
 import { KeywordsPage } from '../routes/keywords';
 import { NotFoundPage } from '../routes/not-found';
+import { OpsAdsRoute } from '../routes/ops/ads';
+import { OpsLogisticsRoute } from '../routes/ops/logistics';
+import { OpsOrdersRoute } from '../routes/ops/orders';
+import { OpsOverviewPage } from '../routes/ops/overview';
+import { OpsProductsRoute } from '../routes/ops/products';
+import { OpsStoresRoute } from '../routes/ops/stores';
+import { OpsSuppliersRoute } from '../routes/ops/suppliers';
 import { ProductDetailPage } from '../routes/product-detail';
 import { ProductsPage } from '../routes/products';
 import { ReportsPage } from '../routes/reports';
@@ -39,6 +46,13 @@ function ListingsRoutePage() {
 
 const ROUTES: Readonly<Record<string, ComponentType>> = {
   [DEFAULT_PATH]: DashboardPage,
+  '/ops': OpsOverviewPage,
+  '/ops/stores': OpsStoresRoute,
+  '/ops/products': OpsProductsRoute,
+  '/ops/orders': OpsOrdersRoute,
+  '/ops/suppliers': OpsSuppliersRoute,
+  '/ops/logistics': OpsLogisticsRoute,
+  '/ops/ads': OpsAdsRoute,
   '/discovery/niches': DiscoveryPage,
   '/discovery/opportunities': DiscoveryPage,
   '/discovery/market': DiscoveryPage,
@@ -108,6 +122,16 @@ export function useHashPath(): string {
   return path;
 }
 
+/** Ops sub-paths (e.g. `/ops/orders/123`) resolve to their module page. */
+const OPS_PREFIX_ROUTES: ReadonlyArray<readonly [string, ComponentType]> = [
+  ['/ops/stores', OpsStoresRoute],
+  ['/ops/products', OpsProductsRoute],
+  ['/ops/orders', OpsOrdersRoute],
+  ['/ops/suppliers', OpsSuppliersRoute],
+  ['/ops/logistics', OpsLogisticsRoute],
+  ['/ops/ads', OpsAdsRoute],
+];
+
 export function resolveRoute(path: string): ComponentType {
   if (path === '/products') {
     return ProductsPage;
@@ -115,7 +139,16 @@ export function resolveRoute(path: string): ComponentType {
   if (path.startsWith('/products/')) {
     return ProductDetailPage;
   }
-  return ROUTES[path] ?? NotFoundPage;
+  const direct = ROUTES[path];
+  if (direct !== undefined) {
+    return direct;
+  }
+  for (const [prefix, page] of OPS_PREFIX_ROUTES) {
+    if (path.startsWith(`${prefix}/`)) {
+      return page;
+    }
+  }
+  return NotFoundPage;
 }
 
 export function readProductId(hash: string): string | undefined {
