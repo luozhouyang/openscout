@@ -65,8 +65,9 @@ describe('CollectionComposer', () => {
     expect(onStarted).toHaveBeenCalledWith('social:run-1');
   });
 
-  it('selects the marketplace from a pasted listing link', async () => {
+  it('selects the marketplace from a pasted listing link and keeps the market on submit', async () => {
     const user = userEvent.setup();
+    invokeBindingMock.mockResolvedValue({ id: 'task-1' });
     renderComposer();
 
     await user.click(screen.getByRole('button', { name: 'Listing link' }));
@@ -74,6 +75,17 @@ describe('CollectionComposer', () => {
 
     expect(screen.getByRole('button', { name: 'Amazon' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByText('Detected from the link: Amazon')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Start collection' }));
+    await waitFor(() => {
+      expect(invokeBindingMock).toHaveBeenNthCalledWith(1, 'ResearchService.Create', {
+        goal: 'https://www.amazon.de/dp/B0001',
+        platforms: ['amazon'],
+        mode: 'link',
+        url: 'https://www.amazon.de/dp/B0001',
+        marketId: 'US',
+      });
+    });
   });
 
   it('selects the social platform from a pasted URL', async () => {

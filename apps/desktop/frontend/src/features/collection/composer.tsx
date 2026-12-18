@@ -95,13 +95,19 @@ export interface CollectionComposerProps {
   onStarted?: (rowKey: string) => void;
   /** Reveal the started row when the user clicks the confirmation link. */
   onViewTask?: (rowKey: string) => void;
+  /** Render without the outer card chrome when hosted inside a dialog. */
+  embedded?: boolean;
 }
 
 /**
  * One entry point for both families. The source tiles decide which fields
  * exist; required fields stay in the body, only capped extras fold away.
  */
-export function CollectionComposer({ onStarted, onViewTask }: CollectionComposerProps) {
+export function CollectionComposer({
+  onStarted,
+  onViewTask,
+  embedded = false,
+}: CollectionComposerProps) {
   const t = useT();
 
   const [source, setSource] = useState<SourceOption>(DEFAULT_SOURCE);
@@ -194,7 +200,7 @@ export function CollectionComposer({ onStarted, onViewTask }: CollectionComposer
     const input: ResearchTaskInput =
       linkUrl === undefined
         ? { goal, platforms: [source.platform], mode: 'search', marketId }
-        : { goal, platforms: [source.platform], mode: 'link', url: linkUrl };
+        : { goal, platforms: [source.platform], mode: 'link', url: linkUrl, marketId };
 
     const task = await ResearchService.Create(
       input as unknown as Parameters<typeof ResearchService.Create>[0],
@@ -316,18 +322,45 @@ export function CollectionComposer({ onStarted, onViewTask }: CollectionComposer
       })
     : t('collection.form.advancedDefault');
 
-  return (
-    <section aria-labelledby="collection-composer-heading">
-      <form noValidate onSubmit={(event) => void handleSubmit(event)}>
-        <Card>
-          <CardHeader>
-            <CardTitle id="collection-composer-heading" role="heading" aria-level={2}>
-              {t('collection.form.cardTitle')}
-            </CardTitle>
-            <CardDescription>{t('collection.form.description')}</CardDescription>
-          </CardHeader>
+  const submitButton = (
+    <Button type="submit" size="sm" disabled={starting}>
+      {starting ? t('collection.form.starting') : t('collection.form.start')}
+    </Button>
+  );
 
-          <CardContent className="flex flex-col gap-4">
+  return (
+    <section
+      aria-labelledby={embedded ? undefined : 'collection-composer-heading'}
+      className={embedded ? 'flex min-h-0 flex-1 flex-col' : undefined}
+    >
+      <form
+        noValidate
+        className={embedded ? 'flex min-h-0 flex-1 flex-col' : undefined}
+        onSubmit={(event) => void handleSubmit(event)}
+      >
+        <Card
+          className={
+            embedded
+              ? 'flex min-h-0 flex-1 flex-col gap-0 overflow-hidden rounded-none border-0 bg-transparent py-0 ring-0'
+              : undefined
+          }
+        >
+          {embedded ? null : (
+            <CardHeader>
+              <CardTitle id="collection-composer-heading" role="heading" aria-level={2}>
+                {t('collection.form.cardTitle')}
+              </CardTitle>
+              <CardDescription>{t('collection.form.description')}</CardDescription>
+            </CardHeader>
+          )}
+
+          <CardContent
+            className={
+              embedded
+                ? 'flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain p-6'
+                : 'flex flex-col gap-4'
+            }
+          >
             <fieldset className="flex flex-col gap-2">
               <legend className="text-xs font-medium text-muted-foreground">
                 {t('collection.source.group.marketplace')}
@@ -518,7 +551,10 @@ export function CollectionComposer({ onStarted, onViewTask }: CollectionComposer
                 </div>
 
                 <Collapsible open={advancedOpen} onOpenChange={setAdvancedOpen}>
-                  <CollapsibleTrigger className="flex items-center gap-1 text-sm text-muted-foreground">
+                  <CollapsibleTrigger
+                    type="button"
+                    className="flex items-center gap-1 text-sm text-muted-foreground"
+                  >
                     <ChevronDown
                       className={`size-4 transition-transform ${advancedOpen ? 'rotate-180' : ''}`}
                       aria-hidden="true"
@@ -607,10 +643,8 @@ export function CollectionComposer({ onStarted, onViewTask }: CollectionComposer
             )}
           </CardContent>
 
-          <CardFooter className="mt-4 justify-end">
-            <Button type="submit" size="sm" disabled={starting}>
-              {starting ? t('collection.form.starting') : t('collection.form.start')}
-            </Button>
+          <CardFooter className={embedded ? 'shrink-0 justify-end px-6 py-3' : 'justify-end'}>
+            {submitButton}
           </CardFooter>
         </Card>
       </form>
@@ -627,17 +661,15 @@ interface SourceTileProps {
 
 function SourceTile({ source, selected, label, onSelect }: SourceTileProps) {
   return (
-    <button
+    <Button
       type="button"
+      size="sm"
+      variant={selected ? 'secondary' : 'outline'}
       aria-pressed={selected}
-      className={`h-8 cursor-pointer rounded-lg border px-3 text-sm transition-colors focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none ${
-        selected
-          ? 'border-ring bg-accent font-medium text-accent-foreground'
-          : 'border-border hover:bg-accent/50'
-      }`}
+      {...(selected ? { className: 'border-ring font-medium' } : {})}
       onClick={() => onSelect(source)}
     >
       {label}
-    </button>
+    </Button>
   );
 }

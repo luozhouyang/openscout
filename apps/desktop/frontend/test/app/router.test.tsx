@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 
 import { NAV_ITEMS, SETTINGS_NAV_ITEM } from '../../src/components/app-sidebar';
 import { KeywordsPage } from '../../src/routes/keywords';
-import { ListingsPage } from '../../src/routes/listings';
 import { NotFoundPage } from '../../src/routes/not-found';
 import { readHashPath, readProductId, resolveRoute } from '../../src/app/router';
 
@@ -31,8 +30,9 @@ describe('navigation/route parity', () => {
     expect(resolveRoute('/products/p1')).not.toBe(resolveRoute('/products'));
   });
 
-  it('routes listings back to the collected-listings page', () => {
-    expect(resolveRoute('/listings')).toBe(ListingsPage);
+  it('routes listings to the collection results workspace', () => {
+    expect(resolveRoute('/listings')).not.toBe(NotFoundPage);
+    expect(resolveRoute('/listings')).not.toBe(resolveRoute('/collection'));
   });
 
   it('routes /keywords to the keyword workspace page', () => {

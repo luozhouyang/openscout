@@ -300,6 +300,77 @@ describe('CollectionTaskTable', () => {
     expect(screen.queryByText('已处理，重试')).not.toBeInTheDocument();
   });
 
+  it('selects mixed rows and bulk deletes them through both channels', async () => {
+    const user = userEvent.setup();
+    mockQueries({ tasks: { data: [TASK] }, runs: { data: { runs: [RUN], truncated: false } } });
+    invokeBindingMock.mockImplementation((path: string) => {
+      if (path === 'ResearchService.DeleteTasks') return Promise.resolve({ deleted: 1 });
+      if (path === 'SocialService.DeleteCaptures') return Promise.resolve({ deleted: 1 });
+      return Promise.resolve({});
+    });
+
+    renderTable();
+
+    expect(screen.queryByRole('toolbar', { name: 'Bulk actions' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('checkbox', { name: `Select ${TASK.input.goal}` }));
+    expect(screen.getByRole('toolbar', { name: 'Bulk actions' })).toBeInTheDocument();
+    expect(screen.getByText('1 selected')).toBeInTheDocument();
+    await user.click(screen.getByRole('checkbox', { name: 'Select #ceramicmug' }));
+    expect(screen.getByText('2 selected')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Delete selected' }));
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(screen.getByText(/Captured data is kept/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(invokeBindingMock).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: 'Delete selected' }));
+    await user.click(screen.getByRole('button', { name: 'Delete' }));
+
+    await waitFor(() => {
+      expect(invokeBindingMock).toHaveBeenCalledWith('ResearchService.DeleteTasks', {
+        ids: ['task-1'],
+      });
+      expect(invokeBindingMock).toHaveBeenCalledWith('SocialService.DeleteCaptures', {
+        ids: ['run-1'],
+      });
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole('toolbar', { name: 'Bulk actions' })).not.toBeInTheDocument();
+    });
+  });
+
+  it('toggles all visible rows from the header checkbox', async () => {
+    const user = userEvent.setup();
+    mockQueries({ tasks: { data: [TASK] }, runs: { data: { runs: [RUN], truncated: false } } });
+
+    renderTable();
+
+    const selectAll = screen.getByRole('checkbox', { name: 'Select all collection tasks' });
+    await user.click(selectAll);
+    expect(screen.getByText('2 selected')).toBeInTheDocument();
+    await user.click(selectAll);
+    expect(screen.queryByRole('toolbar', { name: 'Bulk actions' })).not.toBeInTheDocument();
+  });
+
+  it('shows a localized delete error and keeps the selection when bulk delete fails', async () => {
+    const user = userEvent.setup();
+    mockQueries({ tasks: { data: [TASK] } });
+    invokeBindingMock.mockRejectedValue(new Error('delete failed'));
+
+    renderTable({}, 'zh-CN');
+
+    await user.click(screen.getByRole('checkbox', { name: `选择 ${TASK.input.goal}` }));
+    await user.click(screen.getByRole('button', { name: '删除所选' }));
+    expect(screen.getByRole('heading', { name: '删除采集任务？' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '删除' }));
+
+    expect(await screen.findByText('无法删除采集任务')).toBeInTheDocument();
+    expect(screen.getByText('delete failed')).toBeInTheDocument();
+    expect(screen.getByText('已选 1 条')).toBeInTheDocument();
+  });
+
   it('opens the task detail drawer from a marketplace row', async () => {
     const user = userEvent.setup();
     mockQueries({

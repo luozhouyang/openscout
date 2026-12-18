@@ -7,7 +7,6 @@ import { CollectionPage } from '../routes/collection/page';
 import { DashboardPage } from '../routes/dashboard';
 import { DiscoveryPage } from '../routes/discovery';
 import { KeywordsPage } from '../routes/keywords';
-import { ListingsPage } from '../routes/listings';
 import { NotFoundPage } from '../routes/not-found';
 import { ProductDetailPage } from '../routes/product-detail';
 import { ProductsPage } from '../routes/products';
@@ -33,6 +32,11 @@ function RedirectTo({ to }: { to: string }) {
   return null;
 }
 
+/** Legacy listings URL renders the collection workspace on its results tab. */
+function ListingsRoutePage() {
+  return <CollectionPage initialTab="results" />;
+}
+
 const ROUTES: Readonly<Record<string, ComponentType>> = {
   [DEFAULT_PATH]: DashboardPage,
   '/discovery/niches': DiscoveryPage,
@@ -51,7 +55,7 @@ const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/settings/extension': ExtensionSettingsPage,
   '/settings/database': DatabaseSettingsPage,
   '/settings/about': AboutSettingsPage,
-  '/listings': ListingsPage,
+  '/listings': ListingsRoutePage,
   '/profit': () => <RedirectTo to="/products" />,
   '/sourcing': () => <RedirectTo to="/suppliers" />,
   '/social': () => <RedirectTo to="/discovery/social" />,

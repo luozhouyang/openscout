@@ -3,9 +3,27 @@ import type { ResearchTask, SocialCaptureRunSummary, TaskStatus } from '@opensco
 import { Alert, AlertDescription, AlertTitle } from '@openscout/ui/components/alert';
 import { Badge } from '@openscout/ui/components/badge';
 import { Button } from '@openscout/ui/components/button';
+import { Checkbox } from '@openscout/ui/components/checkbox';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@openscout/ui/components/dialog';
 import { Progress } from '@openscout/ui/components/progress';
+import { Separator } from '@openscout/ui/components/separator';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@openscout/ui/components/table';
 import { cn } from '@openscout/ui/lib/utils';
-import { CircleAlert, ListChecks } from 'lucide-react';
+import { CircleAlert, ListChecks, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 import { EmptyState } from '../../components/empty-state';
@@ -78,6 +96,10 @@ export function CollectionTaskTable({ refreshToken, highlightKey }: CollectionTa
   >(undefined);
   const [actionError, setActionError] = useState<string | undefined>(undefined);
   const [detailTaskId, setDetailTaskId] = useState<string | undefined>(undefined);
+  const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | undefined>(undefined);
 
   const tasksInput = {
     limit: COLLECTION_ROW_LIMIT,
@@ -117,6 +139,10 @@ export function CollectionTaskTable({ refreshToken, highlightKey }: CollectionTa
   const truncated = merged.truncated || (runs.data?.truncated ?? false);
   const counts = countByFilter(rows);
   const visible = rows.filter((row) => matchesFilter(row, filter));
+  const selectedRows = visible.filter((row) => selectedKeys.has(row.key));
+  const selectedCount = selectedRows.length;
+  const someSelected = selectedCount > 0;
+  const allSelected = visible.length > 0 && visible.every((row) => selectedKeys.has(row.key));
 
   const failures = [
     tasks.error === null || tasks.error === undefined
@@ -157,16 +183,95 @@ export function CollectionTaskTable({ refreshToken, highlightKey }: CollectionTa
     }
   };
 
+  const toggleRow = (key: string): void => {
+    setSelectedKeys((current) => {
+      const next = new Set(current);
+      if (next.has(key)) {
+        next.delete(key);
+      } else {
+        next.add(key);
+      }
+      return next;
+    });
+  };
+
+  const toggleAll = (checked: boolean | 'indeterminate'): void => {
+    setSelectedKeys((current) => {
+      const next = new Set(current);
+      if (checked === true) {
+        visible.forEach((row) => {
+          next.add(row.key);
+        });
+      } else {
+        visible.forEach((row) => {
+          next.delete(row.key);
+        });
+      }
+      return next;
+    });
+  };
+
+  const deleteRequested = async (): Promise<void> => {
+    if (selectedRows.length === 0) {
+      return;
+    }
+    const taskIds = selectedRows.filter((row) => row.kind === 'marketplace').map(rowId);
+    const runIds = selectedRows.filter((row) => row.kind === 'social').map(rowId);
+    setDeleting(true);
+    setDeleteError(undefined);
+    try {
+      await Promise.all([
+        taskIds.length === 0 ? Promise.resolve() : ResearchService.DeleteTasks({ ids: taskIds }),
+        runIds.length === 0 ? Promise.resolve() : SocialService.DeleteCaptures({ ids: runIds }),
+      ]);
+      if (detailTaskId !== undefined && taskIds.includes(detailTaskId)) {
+        setDetailTaskId(undefined);
+      }
+      setSelectedKeys(new Set());
+    } catch (error) {
+      setDeleteError(describeCaptureError(error, t('collection.tasks.delete.errorFallback')));
+    } finally {
+      setDeleting(false);
+      setDeleteOpen(false);
+      void refetchTasks();
+      void refetchRuns();
+    }
+  };
+
+  const deleteDescription =
+    selectedRows.length === 1 && selectedRows[0] !== undefined
+      ? t('collection.tasks.delete.descriptionOne', {
+          name: selectedRows[0].target || rowId(selectedRows[0]),
+        })
+      : t('collection.tasks.delete.descriptionMany', { count: selectedCount });
+
   return (
     <section
       id="collection-tasks"
       aria-labelledby="collection-table-heading"
       className="flex flex-col gap-3"
     >
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <h2 id="collection-table-heading" className="text-lg font-semibold">
-          {t('collection.tasks.title')}
-        </h2>
+      <h2 id="collection-table-heading" className="sr-only">
+        {t('collection.tasks.title')}
+      </h2>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap gap-1">
+          {FILTERS.map((candidate) => (
+            <Button
+              key={candidate}
+              type="button"
+              size="sm"
+              variant={filter === candidate ? 'default' : 'outline'}
+              aria-pressed={filter === candidate}
+              onClick={() => {
+                setFilter(candidate);
+                setSelectedKeys(new Set());
+              }}
+            >
+              {t(FILTER_LABEL_KEYS[candidate])} ({counts[candidate]})
+            </Button>
+          ))}
+        </div>
         <Button
           type="button"
           variant="outline"
@@ -180,21 +285,6 @@ export function CollectionTaskTable({ refreshToken, highlightKey }: CollectionTa
         </Button>
       </div>
 
-      <div className="flex flex-wrap gap-1">
-        {FILTERS.map((candidate) => (
-          <Button
-            key={candidate}
-            type="button"
-            size="sm"
-            variant={filter === candidate ? 'default' : 'outline'}
-            aria-pressed={filter === candidate}
-            onClick={() => setFilter(candidate)}
-          >
-            {t(FILTER_LABEL_KEYS[candidate])} ({counts[candidate]})
-          </Button>
-        ))}
-      </div>
-
       {actionError === undefined ? null : (
         <Alert variant="destructive">
           <CircleAlert />
@@ -202,6 +292,49 @@ export function CollectionTaskTable({ refreshToken, highlightKey }: CollectionTa
           <AlertDescription>{actionError}</AlertDescription>
         </Alert>
       )}
+
+      {deleteError === undefined ? null : (
+        <Alert variant="destructive">
+          <CircleAlert />
+          <AlertTitle>{t('collection.tasks.delete.errorTitle')}</AlertTitle>
+          <AlertDescription>{deleteError}</AlertDescription>
+        </Alert>
+      )}
+
+      {someSelected ? (
+        <div
+          role="toolbar"
+          aria-label={t('collection.tasks.selection.toolbar')}
+          className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2"
+        >
+          <span className="text-xs font-medium text-foreground">
+            {t('collection.tasks.selection.count', { count: selectedCount })}
+          </span>
+          <Separator orientation="vertical" className="mx-0.5 h-4 self-center" />
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            disabled={deleting}
+            onClick={() => setSelectedKeys(new Set())}
+          >
+            {t('collection.tasks.selection.clear')}
+          </Button>
+          <Button
+            type="button"
+            variant="destructive"
+            size="sm"
+            className="ml-auto"
+            disabled={deleting}
+            onClick={() => setDeleteOpen(true)}
+          >
+            <Trash2 data-icon="inline-start" aria-hidden="true" />
+            {deleting
+              ? t('collection.tasks.selection.deleting')
+              : t('collection.tasks.selection.deleteSelected')}
+          </Button>
+        </div>
+      ) : null}
 
       {tasksError === undefined || bothFailed ? null : (
         <Alert variant="destructive">
@@ -251,153 +384,215 @@ export function CollectionTaskTable({ refreshToken, highlightKey }: CollectionTa
         />
       ) : (
         <>
-          <div className="hidden xl:grid xl:grid-cols-[7rem_minmax(0,1fr)_10rem_8rem_9rem_14rem] xl:items-center xl:gap-3 xl:px-2 xl:text-xs xl:font-medium xl:text-muted-foreground">
-            <span>{t('collection.tasks.column.source')}</span>
-            <span>{t('collection.tasks.column.target')}</span>
-            <span>{t('collection.tasks.column.progress')}</span>
-            <span>{t('collection.tasks.column.status')}</span>
-            <span>{t('collection.tasks.column.createdAt')}</span>
-            <span className="text-right">{t('collection.tasks.column.actions')}</span>
-          </div>
-          <ul className="flex flex-col gap-2">
-            {visible.map((row) => (
-              <li
-                key={row.key}
-                className={cn(
-                  'grid grid-cols-2 items-center gap-2 rounded-lg border border-border p-3',
-                  'xl:grid-cols-[7rem_minmax(0,1fr)_10rem_8rem_9rem_14rem] xl:gap-3 xl:p-2',
-                  row.key === highlightKey && 'border-ring bg-muted/60',
-                )}
-              >
-                <div className="flex min-w-0 items-center gap-1 xl:order-1">
-                  <Badge variant="outline">
-                    {t(platformLabelKey({ family: row.kind, platform: row.platform }))}
-                  </Badge>
-                </div>
-                <div className="col-span-2 min-w-0 xl:order-2 xl:col-span-1">
-                  <div className="truncate text-sm" title={row.target}>
-                    {row.target}
-                  </div>
-                  {row.kind === 'marketplace' && row.lastFailure !== undefined ? (
-                    <div
-                      className="truncate text-xs text-destructive"
-                      title={`${row.lastFailure.code}: ${redactFailureReason(row.lastFailure.message) ?? ''}`}
+          <div className="overflow-x-auto rounded-lg border border-border">
+            <Table aria-label={t('collection.tasks.table.label')} className="min-w-[56rem]">
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="w-8">
+                    <Checkbox
+                      aria-label={t('collection.tasks.selection.selectAll')}
+                      checked={allSelected}
+                      indeterminate={!allSelected && someSelected}
+                      onCheckedChange={toggleAll}
+                    />
+                  </TableHead>
+                  <TableHead className="w-24">{t('collection.tasks.column.source')}</TableHead>
+                  <TableHead>{t('collection.tasks.column.target')}</TableHead>
+                  <TableHead className="w-40">{t('collection.tasks.column.progress')}</TableHead>
+                  <TableHead className="w-28">{t('collection.tasks.column.status')}</TableHead>
+                  <TableHead className="w-36">{t('collection.tasks.column.createdAt')}</TableHead>
+                  <TableHead className="w-60 text-right">
+                    {t('collection.tasks.column.actions')}
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {visible.map((row) => {
+                  const selected = selectedKeys.has(row.key);
+                  return (
+                    <TableRow
+                      key={row.key}
+                      data-state={selected ? 'selected' : undefined}
+                      className={cn(row.key === highlightKey && 'bg-muted/60')}
                     >
-                      <span className="font-mono">{row.lastFailure.code}</span>
-                      {redactFailureReason(row.lastFailure.message) === undefined
-                        ? null
-                        : ` · ${redactFailureReason(row.lastFailure.message)}`}
-                    </div>
-                  ) : null}
-                  {row.kind === 'marketplace' &&
-                  row.status === 'retry_scheduled' &&
-                  row.nextAttemptAt !== undefined ? (
-                    <div className="truncate text-xs text-muted-foreground">
-                      {t('collection.tasks.nextRetry', {
-                        date: formatCollectionDate(row.nextAttemptAt) ?? row.nextAttemptAt,
-                      })}
-                    </div>
-                  ) : null}
-                </div>
-                <div className="col-span-2 xl:order-3 xl:col-span-1">
-                  {row.progress === undefined ? (
-                    <span className="text-xs text-muted-foreground">
-                      {t('collection.tasks.counts', {
-                        posts: row.counts?.posts ?? 0,
-                        comments: row.counts?.comments ?? 0,
-                      })}
-                    </span>
-                  ) : (
-                    <div className="flex items-center gap-2">
-                      <Progress
-                        value={Math.round(row.progress * 100)}
-                        max={100}
-                        className="w-24"
-                        aria-label={t('collection.tasks.progress', {
-                          percent: Math.round(row.progress * 100),
-                        })}
-                      />
-                      <span className="text-xs text-muted-foreground">
-                        {Math.round(row.progress * 100)}%
-                      </span>
-                    </div>
-                  )}
-                </div>
-                <div className="flex justify-end xl:order-4 xl:justify-start">
-                  <div className="flex items-center gap-1">
-                    <Badge variant={TONE_VARIANTS[statusTone(row.status)]}>
-                      {t(`collection.status.${row.status}`)}
-                    </Badge>
-                    {row.attention === 0 ? null : (
-                      <Badge
-                        variant="outline"
-                        aria-label={t('collection.tasks.attention', { count: row.attention })}
-                      >
-                        ⚠ {row.attention}
-                      </Badge>
-                    )}
-                  </div>
-                </div>
-                <div className="text-xs text-muted-foreground xl:order-5">
-                  {formatCollectionDate(row.createdAt) ?? row.createdAt}
-                </div>
-                <div className="xl:order-6">
-                  <div className="flex flex-wrap justify-end gap-1">
-                    {row.kind === 'marketplace' ? (
-                      <>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          aria-label={`${t('collection.tasks.details')} ${rowId(row)}`}
-                          onClick={() => setDetailTaskId(rowId(row))}
-                        >
-                          {t('collection.tasks.details')}
-                        </Button>
-                        {marketplaceActions(row.status as TaskStatus).map((action) => (
-                          <Button
-                            key={action}
-                            type="button"
-                            size="sm"
-                            variant={action === 'cancel' ? 'destructive' : 'outline'}
-                            disabled={pendingAction !== undefined}
-                            aria-label={`${t(ACTION_LABEL_KEYS[action])} ${rowId(row)}`}
-                            onClick={() => {
-                              void handleMarketplaceAction(action, row);
-                            }}
+                      <TableCell>
+                        <Checkbox
+                          aria-label={t('collection.tasks.selection.selectRow', {
+                            name: row.target || rowId(row),
+                          })}
+                          checked={selected}
+                          onCheckedChange={() => toggleRow(row.key)}
+                        />
+                      </TableCell>
+                      <TableCell>
+                        <Badge variant="outline">
+                          {t(platformLabelKey({ family: row.kind, platform: row.platform }))}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="max-w-[18rem]">
+                        <div className="truncate text-sm font-medium" title={row.target}>
+                          {row.target}
+                        </div>
+                        {row.kind === 'marketplace' && row.lastFailure !== undefined ? (
+                          <div
+                            className="truncate text-xs text-destructive"
+                            title={`${row.lastFailure.code}: ${redactFailureReason(row.lastFailure.message) ?? ''}`}
                           >
-                            {pendingAction?.key === row.key && pendingAction.action === action
-                              ? t(ACTION_PENDING_KEYS[action])
-                              : t(ACTION_LABEL_KEYS[action])}
-                          </Button>
-                        ))}
-                      </>
-                    ) : row.status === 'pending' || row.status === 'running' ? (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="destructive"
-                        disabled={pendingAction !== undefined}
-                        aria-label={`${t('collection.tasks.cancel')} ${rowId(row)}`}
-                        onClick={() => {
-                          void handleCancelRun(rowId(row));
-                        }}
-                      >
-                        {pendingAction?.key === row.key
-                          ? t('collection.tasks.cancelling')
-                          : t('collection.tasks.cancel')}
-                      </Button>
-                    ) : null}
-                  </div>
-                </div>
-              </li>
-            ))}
-          </ul>
+                            <span className="font-mono">{row.lastFailure.code}</span>
+                            {redactFailureReason(row.lastFailure.message) === undefined
+                              ? null
+                              : ` · ${redactFailureReason(row.lastFailure.message)}`}
+                          </div>
+                        ) : null}
+                        {row.kind === 'marketplace' &&
+                        row.status === 'retry_scheduled' &&
+                        row.nextAttemptAt !== undefined ? (
+                          <div className="truncate text-xs text-muted-foreground">
+                            {t('collection.tasks.nextRetry', {
+                              date: formatCollectionDate(row.nextAttemptAt) ?? row.nextAttemptAt,
+                            })}
+                          </div>
+                        ) : null}
+                      </TableCell>
+                      <TableCell>
+                        {row.progress === undefined ? (
+                          <span className="text-xs text-muted-foreground">
+                            {t('collection.tasks.counts', {
+                              posts: row.counts?.posts ?? 0,
+                              comments: row.counts?.comments ?? 0,
+                            })}
+                          </span>
+                        ) : (
+                          <div className="flex items-center gap-2">
+                            <Progress
+                              value={Math.round(row.progress * 100)}
+                              max={100}
+                              className="w-20"
+                              aria-label={t('collection.tasks.progress', {
+                                percent: Math.round(row.progress * 100),
+                              })}
+                            />
+                            <span className="text-xs text-muted-foreground">
+                              {Math.round(row.progress * 100)}%
+                            </span>
+                          </div>
+                        )}
+                      </TableCell>
+                      <TableCell>
+                        <div className="flex flex-wrap items-center gap-1">
+                          <Badge variant={TONE_VARIANTS[statusTone(row.status)]}>
+                            {t(`collection.status.${row.status}`)}
+                          </Badge>
+                          {row.attention === 0 ? null : (
+                            <Badge
+                              variant="outline"
+                              aria-label={t('collection.tasks.attention', {
+                                count: row.attention,
+                              })}
+                            >
+                              ⚠ {row.attention}
+                            </Badge>
+                          )}
+                        </div>
+                      </TableCell>
+                      <TableCell className="text-xs whitespace-nowrap text-muted-foreground">
+                        {formatCollectionDate(row.createdAt) ?? row.createdAt}
+                      </TableCell>
+                      <TableCell>
+                        <div className="flex flex-wrap justify-end gap-1">
+                          {row.kind === 'marketplace' ? (
+                            <>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                aria-label={`${t('collection.tasks.details')} ${rowId(row)}`}
+                                onClick={() => setDetailTaskId(rowId(row))}
+                              >
+                                {t('collection.tasks.details')}
+                              </Button>
+                              {marketplaceActions(row.status as TaskStatus).map((action) => (
+                                <Button
+                                  key={action}
+                                  type="button"
+                                  size="sm"
+                                  variant={action === 'cancel' ? 'destructive' : 'outline'}
+                                  disabled={pendingAction !== undefined}
+                                  aria-label={`${t(ACTION_LABEL_KEYS[action])} ${rowId(row)}`}
+                                  onClick={() => {
+                                    void handleMarketplaceAction(action, row);
+                                  }}
+                                >
+                                  {pendingAction?.key === row.key && pendingAction.action === action
+                                    ? t(ACTION_PENDING_KEYS[action])
+                                    : t(ACTION_LABEL_KEYS[action])}
+                                </Button>
+                              ))}
+                            </>
+                          ) : row.status === 'pending' || row.status === 'running' ? (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="destructive"
+                              disabled={pendingAction !== undefined}
+                              aria-label={`${t('collection.tasks.cancel')} ${rowId(row)}`}
+                              onClick={() => {
+                                void handleCancelRun(rowId(row));
+                              }}
+                            >
+                              {pendingAction?.key === row.key
+                                ? t('collection.tasks.cancelling')
+                                : t('collection.tasks.cancel')}
+                            </Button>
+                          ) : null}
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          </div>
           {truncated ? (
             <p className="text-xs text-muted-foreground">{t('collection.tasks.truncated')}</p>
           ) : null}
         </>
       )}
+      <Dialog
+        open={deleteOpen}
+        onOpenChange={(open) => {
+          if (!deleting) setDeleteOpen(open);
+        }}
+      >
+        <DialogContent showCloseButton={!deleting}>
+          <DialogHeader>
+            <DialogTitle>{t('collection.tasks.delete.title')}</DialogTitle>
+            <DialogDescription>{deleteDescription}</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={deleting}
+              onClick={() => setDeleteOpen(false)}
+            >
+              {t('collection.tasks.delete.cancel')}
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={deleting || selectedCount === 0}
+              onClick={() => {
+                void deleteRequested();
+              }}
+            >
+              {deleting
+                ? t('collection.tasks.selection.deleting')
+                : t('collection.tasks.delete.confirm')}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <TaskDetailDrawer
         taskId={detailTaskId ?? null}
         onClose={() => {

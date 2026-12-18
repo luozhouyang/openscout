@@ -138,7 +138,8 @@ beforeEach(() => {
 });
 
 describe('TaskDetailDrawer', () => {
-  it('loads research.get and renders failure, steps, timeline and blocked source page', () => {
+  it('loads research.get and renders compact expandable failure, steps, timeline and blocked source page', async () => {
+    const user = userEvent.setup();
     mockQuery(DETAIL);
 
     renderDrawer(<TaskDetailDrawer taskId="task-1" onClose={vi.fn()} />);
@@ -160,14 +161,16 @@ describe('TaskDetailDrawer', () => {
     expect(screen.queryByText(/another-secret-token/)).not.toBeInTheDocument();
 
     expect(screen.getByText('Steps')).toBeInTheDocument();
-    expect(screen.getByText('Retries')).toBeInTheDocument();
-    expect(screen.getByText('Step blocked by captcha')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Show step etsy-search details' }));
+    expect(await screen.findByText('Retries')).toBeInTheDocument();
+    expect(screen.getAllByText('Step blocked by captcha').length).toBeGreaterThan(0);
 
     expect(screen.getByText('Timeline')).toBeInTheDocument();
     expect(screen.getAllByText('Created').length).toBeGreaterThan(0);
     expect(screen.getByText('Accepted by extension')).toBeInTheDocument();
     expect(screen.getByText('Ingestion failed')).toBeInTheDocument();
-    expect(screen.getByText('Chunk replay scheduled')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Show event details: Ingestion failed' }));
+    expect(await screen.findByText('Chunk replay scheduled')).toBeInTheDocument();
 
     const link = screen.getByRole('link', { name: 'Open platform page' });
     expect(link).toHaveAttribute('href', 'https://www.etsy.com/search?q=ceramic+mug');
@@ -258,6 +261,130 @@ describe('TaskDetailDrawer', () => {
     expect(screen.getByRole('button', { name: '已处理，继续采集' })).toBeInTheDocument();
     expect(screen.queryByText('已处理，重试')).not.toBeInTheDocument();
     expect(screen.getAllByText('需要处理').length).toBeGreaterThan(0);
+  });
+
+  it('localizes known step names and event summaries in Chinese without mixed English prose', async () => {
+    const user = userEvent.setup();
+    mockQuery({
+      ...DETAIL,
+      lastFailure: undefined,
+      status: 'completed',
+      progress: 1,
+      steps: [
+        {
+          id: 'step-collect',
+          taskId: 'task-1',
+          name: 'collect_marketplace:etsy',
+          status: 'completed',
+          retryCount: 0,
+          startedAt: '2026-12-13T10:01:00.000Z',
+          completedAt: '2026-12-13T10:02:00.000Z',
+        },
+        {
+          id: 'step-norm',
+          taskId: 'task-1',
+          name: 'normalize',
+          status: 'completed',
+          retryCount: 0,
+        },
+        {
+          id: 'step-persist',
+          taskId: 'task-1',
+          name: 'persist',
+          status: 'completed',
+          retryCount: 0,
+        },
+      ],
+      events: [
+        {
+          id: 'ev-created',
+          taskId: 'task-1',
+          at: '2026-12-13T10:00:00.000Z',
+          level: 'info',
+          type: 'created',
+          message: 'Task created',
+          data: { platforms: ['etsy'] },
+        },
+        {
+          id: 'ev-committed',
+          taskId: 'task-1',
+          at: '2026-12-13T10:02:00.000Z',
+          level: 'info',
+          type: 'page_committed',
+          stage: 'collect_marketplace:etsy',
+          message: 'Committed 11 records for etsy',
+          data: { platform: 'etsy', records: 11 },
+        },
+      ],
+    });
+
+    render(
+      <I18nProvider initialLocale="zh-CN">
+        <TaskDetailDrawer taskId="task-1" onClose={vi.fn()} />
+      </I18nProvider>,
+    );
+
+    expect(screen.getByText('采集 Etsy')).toBeInTheDocument();
+    expect(screen.getByText('归一化数据')).toBeInTheDocument();
+    expect(screen.getByText('写入数据库')).toBeInTheDocument();
+    expect(screen.queryByText('collect_marketplace:etsy')).not.toBeInTheDocument();
+    expect(screen.queryByText('Task created')).not.toBeInTheDocument();
+    expect(screen.getByText('已创建')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '展开事件详情：页面已入库' }));
+    expect(await screen.findByText('已提交 11 条记录（Etsy）')).toBeInTheDocument();
+    expect(screen.queryByText('Committed 11 records for etsy')).not.toBeInTheDocument();
+  });
+
+  it('opens failed legacy tasks in the drawer with the error message instead of crashing', () => {
+    mockQuery({
+      ...DETAIL,
+      status: 'cancelled',
+      lastStage: 'collect_marketplace:etsy',
+      lastFailure: {
+        error: 'collection: etsy: A non-empty search query is required.',
+        attempt: 4,
+        at: '2026-12-17T16:50:50.143Z',
+      } as never,
+      steps: [
+        {
+          id: 'step-collect',
+          taskId: 'task-1',
+          name: 'collect_marketplace:etsy',
+          status: 'failed',
+          retryCount: 4,
+          error: 'A non-empty search query is required.',
+          errorCode: 'INVALID_INPUT',
+        },
+        {
+          id: 'step-normalize',
+          taskId: 'task-1',
+          name: 'normalize',
+          status: 'cancelled',
+          retryCount: 0,
+        },
+      ],
+      events: [
+        {
+          id: 'ev-failed',
+          taskId: 'task-1',
+          at: '2026-12-17T16:50:50.143Z',
+          level: 'error',
+          type: 'failed',
+          code: 'INVALID_INPUT',
+          message: 'A non-empty search query is required.',
+          stage: 'collect_marketplace:etsy',
+        },
+      ],
+    });
+
+    renderDrawer(<TaskDetailDrawer taskId="task-1" onClose={vi.fn()} />);
+
+    expect(screen.getByRole('heading', { name: 'Task details' })).toBeInTheDocument();
+    expect(screen.getAllByText('Collect Etsy').length).toBeGreaterThan(0);
+    expect(
+      screen.getAllByText('collection: etsy: A non-empty search query is required.').length,
+    ).toBeGreaterThan(0);
+    expect(screen.getAllByText('Failed').length).toBeGreaterThan(0);
   });
 
   it('does not query while closed', () => {
