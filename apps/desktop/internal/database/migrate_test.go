@@ -63,7 +63,7 @@ func TestMigrateFreshDB(t *testing.T) {
 			t.Fatalf("table %s missing", table)
 		}
 	}
-	assertGooseVersion(t, db, 28)
+	assertGooseVersion(t, db, 30)
 
 	// FTS5 triggers must stay usable on the production driver.
 	if _, err := db.Exec(`
@@ -105,7 +105,7 @@ func TestMigrateFreshDB(t *testing.T) {
 	if err := Migrate(db); err != nil {
 		t.Fatalf("migrate must be idempotent: %v", err)
 	}
-	assertGooseVersion(t, db, 28)
+	assertGooseVersion(t, db, 30)
 }
 
 func TestMigrateLegacyDB(t *testing.T) {
@@ -171,13 +171,13 @@ func TestMigrateLegacyDB(t *testing.T) {
 		t.Fatalf("legacy review_fts matches = %d, want 1", ftsMatches)
 	}
 
-	// Baseline records the legacy schema, then pending migrations apply; goose ends at version 28.
+	// Baseline records the legacy schema, then pending migrations apply; goose ends at version 30.
 	// reapplying Drizzle migrations.
-	assertGooseVersion(t, db, 28)
+	assertGooseVersion(t, db, 30)
 	if err := Migrate(db); err != nil {
 		t.Fatalf("legacy migrate must be idempotent: %v", err)
 	}
-	assertGooseVersion(t, db, 28)
+	assertGooseVersion(t, db, 30)
 
 	if err := db.QueryRow(`SELECT count(*) FROM __drizzle_migrations`).Scan(&drizzleCount); err != nil {
 		t.Fatal(err)
@@ -225,7 +225,7 @@ func TestMigrateOpsWorkspaceSchema(t *testing.T) {
 	if err := Migrate(db); err != nil {
 		t.Fatalf("migrate ops db: %v", err)
 	}
-	assertGooseVersion(t, db, 28)
+	assertGooseVersion(t, db, 30)
 
 	// Local mirror tables removed by the API-first cleanup migration.
 	removed := []string{
@@ -351,5 +351,43 @@ func TestMigrateOpsWorkspaceSchema(t *testing.T) {
 	}
 	if _, err := db.Exec("INSERT INTO ops_order_supplier_links (connection_id, external_order_id, supplier_id, updated_at) VALUES ('c1', 'ext-2', 's1', ?)", now); err != nil {
 		t.Fatalf("different external order under same connection should insert: %v", err)
+	}
+}
+
+func TestIntegrationTablesMigrate(t *testing.T) {
+	db, err := Open(filepath.Join(t.TempDir(), "integrations.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := Migrate(db); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	now := "2026-12-18T00:00:00Z"
+	if _, err := db.Exec(`INSERT INTO integration_connections
+		(id, provider_id, label, created_at, updated_at)
+		VALUES ('int_1', 'anyapi', 'AnyAPI', ?, ?)`, now, now); err != nil {
+		t.Fatalf("insert integration connection: %v", err)
+	}
+	var enabled, cacheEnabled int
+	if err := db.QueryRow(`SELECT enabled, cache_enabled FROM integration_connections WHERE id='int_1'`).Scan(&enabled, &cacheEnabled); err != nil {
+		t.Fatal(err)
+	}
+	if enabled != 1 || cacheEnabled != 1 {
+		t.Fatalf("defaults enabled=%d cacheEnabled=%d, want 1/1", enabled, cacheEnabled)
+	}
+	if _, err := db.Exec(`INSERT INTO integration_response_cache
+		(cache_key, provider_id, connection_id, credential_scope, operation, target,
+		 response_json, ttl_class, stored_at, expires_at, cost_usd, size_bytes)
+		VALUES ('key-1', 'anyapi', 'int_1', 'scope-1', 'schema', 'tiktok.profile',
+		 '{"output":{}}', 'reference', ?, NULL, 0, 12)`, now); err != nil {
+		t.Fatalf("insert cache entry: %v", err)
+	}
+	var expires sql.NullString
+	if err := db.QueryRow(`SELECT expires_at FROM integration_response_cache WHERE cache_key='key-1'`).Scan(&expires); err != nil {
+		t.Fatal(err)
+	}
+	if expires.Valid {
+		t.Fatalf("expected nullable expires_at, got %q", expires.String)
 	}
 }

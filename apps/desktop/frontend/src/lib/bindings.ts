@@ -42,6 +42,7 @@ export const DatabaseService = wrapService(GeneratedServices.DatabaseService);
 export const DiscoveryService = wrapService(GeneratedServices.DiscoveryService);
 export const EvidenceService = wrapService(GeneratedServices.EvidenceService);
 export const ExtensionService = wrapService(GeneratedServices.ExtensionService);
+export const IntegrationsService = wrapService(GeneratedServices.IntegrationsService);
 export const KeywordsService = wrapService(GeneratedServices.KeywordsService);
 export const ListingsService = wrapService(GeneratedServices.ListingsService);
 export const MarketService = wrapService(GeneratedServices.MarketService);

@@ -6,6 +6,7 @@ const serviceNames = [
   'DiscoveryService',
   'EvidenceService',
   'ExtensionService',
+  'IntegrationsService',
   'KeywordsService',
   'ListingsService',
   'MarketService',

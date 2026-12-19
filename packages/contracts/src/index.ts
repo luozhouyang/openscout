@@ -8,6 +8,7 @@ export * from './domain/auth.ts';
 export * from './domain/customer.ts';
 export * from './domain/discovery.ts';
 export * from './domain/evidence.ts';
+export * from './domain/integration.ts';
 export * from './domain/keyword.ts';
 export * from './domain/market.ts';
 export * from './domain/mcp.ts';

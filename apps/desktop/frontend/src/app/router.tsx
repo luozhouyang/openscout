@@ -23,6 +23,7 @@ import { AiProvidersSettingsPage } from '../routes/settings/ai-providers';
 import { DatabaseSettingsPage } from '../routes/settings/database';
 import { DataSourcesSettingsPage } from '../routes/settings/data-sources';
 import { ExtensionSettingsPage } from '../routes/settings/extension';
+import { IntegrationsPage } from '../routes/integrations';
 import { GeneralSettingsPage } from '../routes/settings/general';
 import { PlatformsSettingsPage } from '../routes/settings/platforms';
 import { SourcingPage } from '../routes/sourcing';
@@ -64,6 +65,7 @@ const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/suppliers': SourcingPage,
   '/reports': ReportsPage,
   '/collection': CollectionPage,
+  '/integrations': IntegrationsPage,
   '/settings/general': GeneralSettingsPage,
   '/settings/platforms': PlatformsSettingsPage,
   '/settings/data-sources': DataSourcesSettingsPage,

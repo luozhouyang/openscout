@@ -23,6 +23,7 @@ import {
   Megaphone,
   Package,
   PackageSearch,
+  Plug,
   Settings2,
   ShoppingCart,
   Store,
@@ -88,6 +89,12 @@ export const NAV_GROUPS: readonly NavGroup[] = [
   { id: 'selection', title: 'ops.nav.selectionGroup', items: SELECTION_NAV_ITEMS },
 ];
 
+export const INTEGRATIONS_NAV_ITEM: NavItem = {
+  title: 'integrations.nav.title',
+  to: '/integrations',
+  icon: Plug,
+};
+
 export const SETTINGS_NAV_ITEM: NavItem = {
   title: 'common.nav.settings',
   to: '/settings/platforms',
@@ -98,7 +105,7 @@ export const SETTINGS_NAV_ITEM: NavItem = {
 const ROOT_ONLY_PATHS = new Set(['/dashboard', '/ops']);
 
 export function findNavItem(path: string): NavItem | undefined {
-  const items = [...NAV_GROUPS.flatMap((group) => group.items), SETTINGS_NAV_ITEM];
+  const items = [...NAV_GROUPS.flatMap((group) => group.items), INTEGRATIONS_NAV_ITEM, SETTINGS_NAV_ITEM];
   return items.find((item) => {
     if (ROOT_ONLY_PATHS.has(item.to)) {
       return path === item.to;
@@ -189,7 +196,7 @@ export function AppSidebar({ path }: AppSidebarProps) {
       </SidebarContent>
       <SidebarSeparator />
       <SidebarFooter>
-        <NavMenu items={[SETTINGS_NAV_ITEM]} path={path} />
+        <NavMenu items={[INTEGRATIONS_NAV_ITEM, SETTINGS_NAV_ITEM]} path={path} />
       </SidebarFooter>
       <SidebarRail />
     </Sidebar>

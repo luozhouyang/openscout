@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { NAV_ITEMS, OPS_NAV_ITEMS, SETTINGS_NAV_ITEM } from '../../src/components/app-sidebar';
+import { INTEGRATIONS_NAV_ITEM, NAV_ITEMS, OPS_NAV_ITEMS, SETTINGS_NAV_ITEM } from '../../src/components/app-sidebar';
 import { KeywordsPage } from '../../src/routes/keywords';
 import { NotFoundPage } from '../../src/routes/not-found';
 import { readHashPath, readProductId, resolveRoute } from '../../src/app/router';
 
-const ALL_NAV_ITEMS = [...OPS_NAV_ITEMS, ...NAV_ITEMS, SETTINGS_NAV_ITEM];
+const ALL_NAV_ITEMS = [...OPS_NAV_ITEMS, ...NAV_ITEMS, INTEGRATIONS_NAV_ITEM, SETTINGS_NAV_ITEM];
 
 describe('navigation/route parity', () => {
   it('resolves every sidebar target to a real route', () => {
@@ -74,6 +74,11 @@ describe('navigation/route parity', () => {
 
   it('routes /keywords to the keyword workspace page', () => {
     expect(resolveRoute('/keywords')).toBe(KeywordsPage);
+  });
+
+  it('routes /integrations to the integrations page', () => {
+    expect(resolveRoute('/integrations')).not.toBe(NotFoundPage);
+    expect(INTEGRATIONS_NAV_ITEM.to).toBe('/integrations');
   });
 
   it('reads a product id from a product detail hash', () => {

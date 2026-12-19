@@ -20,6 +20,14 @@ import (
 
 	"github.com/luozhouyang/openscout/apps/desktop/internal/app"
 	"github.com/luozhouyang/openscout/apps/desktop/internal/autostart"
+	"github.com/luozhouyang/openscout/apps/desktop/internal/integrations"
+	"github.com/luozhouyang/openscout/apps/desktop/internal/integrations/amazonsp"
+	"github.com/luozhouyang/openscout/apps/desktop/internal/integrations/anyapi"
+	intcache "github.com/luozhouyang/openscout/apps/desktop/internal/integrations/cache"
+	intcachesqlite "github.com/luozhouyang/openscout/apps/desktop/internal/integrations/cache/sqlite"
+	intcatalog "github.com/luozhouyang/openscout/apps/desktop/internal/integrations/catalog"
+	intconnections "github.com/luozhouyang/openscout/apps/desktop/internal/integrations/connections"
+	intcredentials "github.com/luozhouyang/openscout/apps/desktop/internal/integrations/credentials"
 	"github.com/luozhouyang/openscout/apps/desktop/internal/ops/connect"
 	"github.com/luozhouyang/openscout/apps/desktop/internal/ops/gateway"
 	"github.com/luozhouyang/openscout/apps/desktop/internal/ops/integration"
@@ -186,6 +194,62 @@ func run() error {
 	opsAdsService := services.NewOpsAdsServiceWithOptions(services.OpsAdsServiceOptions{
 		OpsChannelOptions: opsChannelOptions,
 	})
+	integrationCatalog, err := intcatalog.NewBuiltin()
+	if err != nil {
+		return err
+	}
+	credentialService := intcredentials.NewService(secureStore)
+	connectionRepo := intconnections.NewRepository(desktopApp.DB())
+	cacheStore := intcachesqlite.NewStore(desktopApp.DB())
+	cacheService := intcache.NewService(cacheStore, intcache.ServiceOptions{
+		Now:      time.Now,
+		MaxBytes: 256 << 20,
+	})
+	anyAPIProvider, _ := integrationCatalog.Provider(anyapi.ProviderID)
+	anyAPIAdapter := anyapi.NewAdapter(nil, anyAPIProvider.DefaultBaseURL)
+	amazonSPAdapter := amazonsp.NewAdapter(nil)
+	integrationRegistry := integrations.NewRegistry(anyAPIAdapter, amazonSPAdapter)
+	connectionService := integrations.NewConnectionService(integrations.ConnectionServiceOptions{
+		Repo:         connectionRepo,
+		Credentials:  credentialService,
+		Catalog:      integrationCatalog,
+		Adapters:     integrationRegistry,
+		CacheCleaner: cacheService,
+		Now:          time.Now,
+	})
+	integrationsService, err := services.NewIntegrationsServiceWithOptions(services.IntegrationsServiceOptions{
+		Catalog:     integrationCatalog,
+		Connections: connectionService,
+		Cache:       cacheService,
+	})
+	if err != nil {
+		return err
+	}
+	if _, err := cacheService.PurgeExpired(context.Background()); err != nil {
+		log.Printf("integration cache purge warning: %v", err)
+	}
+	if _, err := cacheService.EvictToCapacity(context.Background()); err != nil {
+		log.Printf("integration cache eviction warning: %v", err)
+	}
+	maintenanceCtx, stopMaintenance := context.WithCancel(context.Background())
+	defer stopMaintenance()
+	go func() {
+		ticker := time.NewTicker(time.Hour)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-maintenanceCtx.Done():
+				return
+			case <-ticker.C:
+				if _, err := cacheService.PurgeExpired(maintenanceCtx); err != nil {
+					log.Printf("integration cache purge warning: %v", err)
+				}
+				if _, err := cacheService.EvictToCapacity(maintenanceCtx); err != nil {
+					log.Printf("integration cache eviction warning: %v", err)
+				}
+			}
+		}
+	}()
 	if engine := desktopApp.TaskEngine(); engine != nil {
 		engine.SetHandlers(taskengine.HandlerFuncs{
 			ReviewAnalysis: func(ctx context.Context, args taskengine.ReviewAnalysisJobArgs) error {
@@ -227,6 +291,7 @@ func run() error {
 			application.NewService(opsSuppliersService),
 			application.NewService(opsLogisticsService),
 			application.NewService(opsAdsService),
+			application.NewService(integrationsService),
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),

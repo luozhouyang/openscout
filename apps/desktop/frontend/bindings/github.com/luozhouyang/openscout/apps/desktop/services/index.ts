@@ -8,6 +8,7 @@ import * as DatabaseService from "./databaseservice.js";
 import * as DiscoveryService from "./discoveryservice.js";
 import * as EvidenceService from "./evidenceservice.js";
 import * as ExtensionService from "./extensionservice.js";
+import * as IntegrationsService from "./integrationsservice.js";
 import * as KeywordsService from "./keywordsservice.js";
 import * as ListingsService from "./listingsservice.js";
 import * as MarketService from "./marketservice.js";
@@ -38,6 +39,7 @@ export {
     DiscoveryService,
     EvidenceService,
     ExtensionService,
+    IntegrationsService,
     KeywordsService,
     ListingsService,
     MarketService,
@@ -110,6 +112,23 @@ export type {
     GetProductEvidenceInput,
     GetReviewSummaryInput,
     GetReviewsInput,
+    IntegrationAuth,
+    IntegrationAuthField,
+    IntegrationCacheClearInput,
+    IntegrationCacheStats,
+    IntegrationCacheStatsInput,
+    IntegrationCapability,
+    IntegrationCatalog,
+    IntegrationClearCacheOutput,
+    IntegrationConnection,
+    IntegrationDeleteOutput,
+    IntegrationIDInput,
+    IntegrationPricing,
+    IntegrationProvider,
+    IntegrationSaveConnectionInput,
+    IntegrationTestConnectionInput,
+    IntegrationTestConnectionResult,
+    IntegrationToggleInput,
     Keyword,
     KeywordDetail,
     KeywordIDInput,

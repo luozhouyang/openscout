@@ -6,6 +6,8 @@ require (
 	github.com/coder/websocket v1.8.16
 	github.com/emersion/go-autostart v0.0.0-20250403115856-34830d6457d2
 	github.com/go-playground/validator/v10 v10.30.6
+	github.com/luozhouyang/amazon-sp-go v1.0.0
+	github.com/luozhouyang/anyapi-go v1.0.0
 	github.com/luozhouyang/etsy-go v0.1.0
 	github.com/pressly/goose/v3 v3.30.2
 	github.com/riverqueue/river v0.51.2

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  INTEGRATIONS_NAV_ITEM,
   NAV_GROUPS,
   NAV_ITEMS,
   OPS_NAV_ITEMS,
@@ -66,5 +67,12 @@ describe('sidebar navigation', () => {
 
   it('maps a product detail route to the product entry', () => {
     expect(findNavItem('/products/p1')?.to).toBe('/products');
+  });
+
+  it('places integrations above settings in navigation', () => {
+    expect(INTEGRATIONS_NAV_ITEM.to).toBe('/integrations');
+    expect(INTEGRATIONS_NAV_ITEM.title).toBe('integrations.nav.title');
+    expect(findNavItem('/integrations')?.to).toBe('/integrations');
+    expect(isNavItemActive(INTEGRATIONS_NAV_ITEM, '/integrations')).toBe(true);
   });
 });

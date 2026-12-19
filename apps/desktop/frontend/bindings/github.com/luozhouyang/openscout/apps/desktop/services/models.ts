@@ -498,6 +498,126 @@ export interface GetReviewsInput {
     "offset"?: number;
 }
 
+export interface IntegrationAuth {
+    "type": string;
+    "fields": IntegrationAuthField[] | null;
+}
+
+export interface IntegrationAuthField {
+    "key": string;
+    "label": string;
+    "placeholder": string;
+    "hint": string;
+    "required": boolean;
+    "secret": boolean;
+}
+
+export interface IntegrationCacheClearInput {
+    "connectionId"?: string;
+    "providerId"?: string;
+}
+
+export interface IntegrationCacheStats {
+    "entries": number;
+    "totalBytes": number;
+    "hits": number;
+    "savedUsd": number;
+    "lastHitAt"?: string | null;
+}
+
+export interface IntegrationCacheStatsInput {
+    "connectionId"?: string;
+    "providerId"?: string;
+}
+
+export interface IntegrationCapability {
+    "id": string;
+    "name": string;
+    "categoryId": string;
+}
+
+export interface IntegrationCatalog {
+    "providers": IntegrationProvider[] | null;
+    "categories": string[] | null;
+    "connectedCounts": { [_ in string]?: number } | null;
+}
+
+export interface IntegrationClearCacheOutput {
+    "deleted": number;
+}
+
+export interface IntegrationConnection {
+    "id": string;
+    "providerId": string;
+    "label": string;
+    "enabled": boolean;
+    "cacheEnabled": boolean;
+    "config": { [_ in string]?: any } | null;
+    "hasApiKey": boolean;
+    "lastTestedAt"?: string | null;
+    "lastTestOk"?: boolean | null;
+    "lastLatencyMs"?: number | null;
+    "lastError": string;
+    "createdAt": string;
+    "updatedAt": string;
+}
+
+export interface IntegrationDeleteOutput {
+    "deleted": boolean;
+}
+
+export interface IntegrationIDInput {
+    "id": string;
+}
+
+export interface IntegrationPricing {
+    "model": string;
+    "label": string;
+    "detail": string;
+}
+
+export interface IntegrationProvider {
+    "id": string;
+    "name": string;
+    "vendor": string;
+    "description": string;
+    "icon": string;
+    "websiteUrl": string;
+    "docsUrl": string;
+    "categories": string[] | null;
+    "capabilities": IntegrationCapability[] | null;
+    "pricing": IntegrationPricing;
+    "auth": IntegrationAuth;
+    "status": string;
+    "catalogVersion": number;
+}
+
+export interface IntegrationSaveConnectionInput {
+    "id"?: string;
+    "providerId": string;
+    "label": string;
+    "apiKey"?: string | null;
+    "credentials"?: { [_ in string]?: string } | null;
+}
+
+export interface IntegrationTestConnectionInput {
+    "connectionId"?: string;
+    "providerId"?: string;
+    "apiKey"?: string | null;
+    "credentials"?: { [_ in string]?: string } | null;
+}
+
+export interface IntegrationTestConnectionResult {
+    "ok": boolean;
+    "latencyMs"?: number;
+    "error"?: string;
+}
+
+export interface IntegrationToggleInput {
+    "id": string;
+    "enabled": boolean;
+}
+
 /**
  * Keyword mirrors KeywordSchema.
  */
