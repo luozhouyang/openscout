@@ -24,6 +24,7 @@ type opsRTTestAdapter struct {
 	listListings    func(context.Context, integration.ConnectionCredential, integration.ListingQuery) (integration.ListingPage, error)
 	getListing      func(context.Context, integration.ConnectionCredential, string) (integration.ListingDetail, error)
 	updateListing   func(context.Context, integration.ConnectionCredential, string, integration.ListingUpdate) error
+	createListing   func(context.Context, integration.ConnectionCredential, integration.ListingCreate) (integration.Listing, error)
 	listOrders      func(context.Context, integration.ConnectionCredential, integration.OrderQuery) (integration.OrderPage, error)
 	getOrder        func(context.Context, integration.ConnectionCredential, string) (integration.OrderDetail, error)
 	pushFulfillment func(context.Context, integration.ConnectionCredential, string, integration.FulfillmentInput) error
@@ -64,6 +65,13 @@ func (a *opsRTTestAdapter) UpdateListing(ctx context.Context, cred integration.C
 		return errors.New("unexpected UpdateListing call")
 	}
 	return a.updateListing(ctx, cred, id, update)
+}
+
+func (a *opsRTTestAdapter) CreateListing(ctx context.Context, cred integration.ConnectionCredential, input integration.ListingCreate) (integration.Listing, error) {
+	if a.createListing == nil {
+		return integration.Listing{}, errors.New("unexpected CreateListing call")
+	}
+	return a.createListing(ctx, cred, input)
 }
 
 func (a *opsRTTestAdapter) ListOrders(ctx context.Context, cred integration.ConnectionCredential, q integration.OrderQuery) (integration.OrderPage, error) {

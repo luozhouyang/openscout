@@ -771,11 +771,15 @@ func (m *Manager) Verify(ctx context.Context, connectionID string) (*store.Conne
 		return nil, wrapAppError(err)
 	}
 	nowStr := m.nowUTC().Format(time.RFC3339)
-	fail := func(err error, secrets ...string) (*store.Connection, error) {
+	redactionSecrets := make([]string, 0, 8)
+	if apiKey := strings.TrimSpace(m.APIKey(conn.Platform)); apiKey != "" {
+		redactionSecrets = append(redactionSecrets, apiKey)
+	}
+	fail := func(err error) (*store.Connection, error) {
 		if err == nil {
 			err = apperr.New(apperr.CodeInternal, "verification failed")
 		}
-		sanitized := sanitizeError(err, secrets...)
+		sanitized := sanitizeError(err, redactionSecrets...)
 		status := "error"
 		if isUnauthorizedError(sanitized) {
 			status = "needs_reauth"
@@ -801,16 +805,20 @@ func (m *Manager) Verify(ctx context.Context, connectionID string) (*store.Conne
 		if strings.TrimSpace(reason) == "" {
 			reason = "platform is not ready for connection"
 		}
-		return fail(apperr.New(apperr.CodeInvalidInput, reason, apperr.WithContext(map[string]any{"platform": conn.Platform})), m.APIKey(conn.Platform))
+		return fail(apperr.New(apperr.CodeInvalidInput, reason, apperr.WithContext(map[string]any{"platform": conn.Platform})))
 	}
 	cred, err := m.Credential(ctx, *conn)
 	if err != nil {
 		return fail(err)
 	}
+	redactionSecrets = append(redactionSecrets, cred.AccessToken, cred.RefreshToken, cred.APIKey)
+	for _, value := range cred.Credentials {
+		redactionSecrets = append(redactionSecrets, value)
+	}
 	if oauthAdapter, ok := adapter.(integration.OAuthFlowAdapter); ok {
 		shops, err := oauthAdapter.DiscoverShops(ctx, cred)
 		if err != nil {
-			return fail(err, cred.AccessToken, cred.RefreshToken, cred.APIKey)
+			return fail(err)
 		}
 		if strings.TrimSpace(conn.ShopExternalID) != "" {
 			matched := false
@@ -825,36 +833,36 @@ func (m *Manager) Verify(ctx context.Context, connectionID string) (*store.Conne
 					apperr.CodeInvalidInput,
 					"authorized shops do not match connection shopExternalId",
 					apperr.WithContext(map[string]any{"connectionId": conn.ID}),
-				), cred.AccessToken, cred.RefreshToken, cred.APIKey)
+				))
 			}
 		}
 	} else if verifier, ok := adapter.(StoredCredentialVerifier); ok {
 		if err := verifier.VerifyConnection(ctx, cred); err != nil {
-			return fail(err, cred.AccessToken, cred.RefreshToken, cred.APIKey)
+			return fail(err)
 		}
 	} else if verifier, ok := adapter.(interface {
 		VerifyCredential(context.Context, integration.ConnectionCredential) error
 	}); ok {
 		if err := verifier.VerifyCredential(ctx, cred); err != nil {
-			return fail(err, cred.AccessToken, cred.RefreshToken, cred.APIKey)
+			return fail(err)
 		}
 	} else if verifier, ok := adapter.(interface {
 		VerifyStoredCredential(context.Context, integration.ConnectionCredential) error
 	}); ok {
 		if err := verifier.VerifyStoredCredential(ctx, cred); err != nil {
-			return fail(err, cred.AccessToken, cred.RefreshToken, cred.APIKey)
+			return fail(err)
 		}
 	} else if verifier, ok := adapter.(integration.CredentialVerifier); ok {
 		values := map[string]string{}
 		if m.cfg.Secrets != nil && conn.TokenSecretRef != nil && strings.TrimSpace(*conn.TokenSecretRef) != "" {
 			raw, err := m.cfg.Secrets.Get(ctx, strings.TrimSpace(*conn.TokenSecretRef))
 			if err != nil {
-				return fail(err, cred.AccessToken, cred.RefreshToken, cred.APIKey)
+				return fail(err)
 			}
 			if strings.TrimSpace(raw) != "" {
 				var bundle credentialBundle
 				if err := json.Unmarshal([]byte(raw), &bundle); err != nil {
-					return fail(apperr.New(apperr.CodeInternal, "stored connection credentials are invalid"), cred.AccessToken, cred.RefreshToken, cred.APIKey)
+					return fail(apperr.New(apperr.CodeInternal, "stored connection credentials are invalid"))
 				}
 				for key, value := range bundle.Credentials {
 					values[key] = value
@@ -862,7 +870,7 @@ func (m *Manager) Verify(ctx context.Context, connectionID string) (*store.Conne
 			}
 		}
 		if _, _, err := verifier.VerifyCredentials(ctx, conn.AuthMethod, values); err != nil {
-			return fail(err, cred.AccessToken, cred.RefreshToken, cred.APIKey)
+			return fail(err)
 		}
 	} else {
 		return fail(apperr.New(
@@ -1053,6 +1061,7 @@ func capabilitiesMap(caps integration.Capabilities) map[string]bool {
 	return map[string]bool{
 		"productsRead":     caps.ProductsRead,
 		"productsWrite":    caps.ProductsWrite,
+		"productsCreate":   caps.ProductsCreate,
 		"ordersRead":       caps.OrdersRead,
 		"ordersDetail":     caps.OrdersDetail,
 		"fulfillmentWrite": caps.FulfillmentWrite,

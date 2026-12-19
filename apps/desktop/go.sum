@@ -54,8 +54,8 @@ github.com/luozhouyang/amazon-sp-go v1.0.0 h1:oMBnMq98n9CdoS5uJDtc6aA2Lvfmu8BNbE
 github.com/luozhouyang/amazon-sp-go v1.0.0/go.mod h1:LCUVoeKBRmZ/jvfq+OsIK09fB6aPe0ppo22Tgh8PmL8=
 github.com/luozhouyang/anyapi-go v1.0.0 h1:lwT5B1LM1Fg0DQFHnwFsW1/1PCc3xCLeRm7OpUytk3c=
 github.com/luozhouyang/anyapi-go v1.0.0/go.mod h1:EwSb+VK+pgKJpFWSin2xa7IsnXEBW+qlj/xWtJIQOzY=
-github.com/luozhouyang/etsy-go v0.1.0 h1:Avm1wYbK94wKI4gLVMsHth/YyGSgcaIJsjUoK7EHunA=
-github.com/luozhouyang/etsy-go v0.1.0/go.mod h1:iF98vJUQll6SLXxsTc4enLFOzh8KWejY2BcJEdewojE=
+github.com/luozhouyang/etsy-go v0.2.0 h1:kKoPPTKW+Xc8IaI+KsW5KF8evxjfqNp0zescSeO7n3I=
+github.com/luozhouyang/etsy-go v0.2.0/go.mod h1:iF98vJUQll6SLXxsTc4enLFOzh8KWejY2BcJEdewojE=
 github.com/matryer/is v1.4.1 h1:55ehd8zaGABKLXQUe2awZ99BD/PTc2ls+KV/dXphgEQ=
 github.com/matryer/is v1.4.1/go.mod h1:8I/i5uYgLzgsgEloJE1U6xx5HkBQpAZvepWuujKwMRU=
 github.com/mattn/go-colorable v0.1.14 h1:9A9LHSqF/7dyVVX6g0U9cwm9pG3kP9gSzcuIPHPsaIE=

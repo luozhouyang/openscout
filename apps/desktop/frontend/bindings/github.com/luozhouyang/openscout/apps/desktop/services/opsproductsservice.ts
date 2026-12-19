@@ -15,6 +15,13 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 import * as $models from "./models.js";
 
 /**
+ * CreateListing creates a new listing through the platform API.
+ */
+export function CreateListing(input: $models.OpsCreateListingInput): $CancellablePromise<$models.OpsCreateListingResult> {
+    return $Call.ByID(2074540662, input);
+}
+
+/**
  * GetListing fetches one live listing and its native items.
  */
 export function GetListing(input: $models.OpsGetListingInput): $CancellablePromise<$models.OpsListingDetail> {

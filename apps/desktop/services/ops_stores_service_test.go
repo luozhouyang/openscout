@@ -572,11 +572,15 @@ func TestOpsStoresOAuthConnectFlowAndSecretSafety(t *testing.T) {
 	if err != nil {
 		t.Fatalf("list %v", err)
 	}
-	if len(listed.Connections) != 1 || listed.Connections[0].ID != conn.ID || !listed.Connections[0].HasCredentials {
+	if len(listed.Connections) != 1 || listed.Connections[0].ID != conn.ID || !listed.Connections[0].HasCredentials || listed.Total != 1 {
 		t.Fatalf("unexpected listed connections: %+v", listed)
 	}
+	listedJSON, listedMap := opsStoreTestJSON(t, listed)
+	if _, ok := listedMap["total"]; !ok || !strings.Contains(listedJSON, `"total":1`) {
+		t.Fatalf("listed connections JSON missing total: %s", listedJSON)
+	}
 	emptyList, err := env.service.ListConnections(OpsStoreListInput{Query: "no-match"})
-	if err != nil || emptyList.Connections == nil || len(emptyList.Connections) != 0 {
+	if err != nil || emptyList.Connections == nil || len(emptyList.Connections) != 0 || emptyList.Total != 0 {
 		t.Fatalf("unexpected empty list: %+v err=%v", emptyList, err)
 	}
 	opsStoreTestAssertNoSecrets(t, listed, "svc-access-token-1", "svc-refresh-token-1", "svc-app-key", "tokenSecretRef")
@@ -911,9 +915,10 @@ func TestOpsStoresConnectionMappingAndCapabilitiesFallback(t *testing.T) {
 		Status:         "error",
 		Scopes:         []string{"shops_r"},
 		Capabilities: map[string]bool{
-			"productsRead": true,
-			"ordersDetail": true,
-			"adsRead":      false,
+			"productsRead":   true,
+			"productsCreate": true,
+			"ordersDetail":   true,
+			"adsRead":        false,
 		},
 		LastVerifiedAt: &verifiedAt,
 		LastError:      &lastErr,
@@ -943,15 +948,15 @@ func TestOpsStoresConnectionMappingAndCapabilitiesFallback(t *testing.T) {
 	if err != nil {
 		t.Fatalf("list %v", err)
 	}
-	if len(listed.Connections) != 2 {
-		t.Fatalf("list len = %d", len(listed.Connections))
+	if len(listed.Connections) != 2 || listed.Total != 2 {
+		t.Fatalf("list len = %d total = %d", len(listed.Connections), listed.Total)
 	}
 	byID := map[string]OpsConnection{}
 	for _, conn := range listed.Connections {
 		byID[conn.ID] = conn
 	}
 	mapped := byID["conn_map"]
-	if !mapped.Capabilities.ProductsRead || mapped.Capabilities.ProductsWrite || !mapped.Capabilities.OrdersDetail ||
+	if !mapped.Capabilities.ProductsRead || mapped.Capabilities.ProductsWrite || !mapped.Capabilities.ProductsCreate || !mapped.Capabilities.OrdersDetail ||
 		mapped.Capabilities.OrdersRead || mapped.Capabilities.AdsRead || mapped.HasCredentials {
 		t.Fatalf("unexpected mapped capabilities: %+v", mapped)
 	}
@@ -959,7 +964,7 @@ func TestOpsStoresConnectionMappingAndCapabilitiesFallback(t *testing.T) {
 		t.Fatalf("unexpected pointer fields: %+v", mapped)
 	}
 	fallback := byID["conn_fallback"]
-	if !fallback.HasCredentials || !fallback.Capabilities.ProductsRead || !fallback.Capabilities.FulfillmentWrite || fallback.Capabilities.AdsRead {
+	if !fallback.HasCredentials || !fallback.Capabilities.ProductsRead || fallback.Capabilities.ProductsCreate || !fallback.Capabilities.FulfillmentWrite || fallback.Capabilities.AdsRead {
 		t.Fatalf("unexpected fallback connection DTO: %+v", fallback)
 	}
 	opsStoreTestAssertNoSecrets(t, listed, "ops:conn_fallback", "tokenSecretRef")

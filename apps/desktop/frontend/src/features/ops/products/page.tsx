@@ -1,4 +1,7 @@
-import type { OpsListing } from '../../../../bindings/github.com/luozhouyang/openscout/apps/desktop/services/models';
+import type {
+  OpsCreateListingResult,
+  OpsListing,
+} from '../../../../bindings/github.com/luozhouyang/openscout/apps/desktop/services/models';
 import { Alert, AlertDescription, AlertTitle } from '@openscout/ui/components/alert';
 import { Badge } from '@openscout/ui/components/badge';
 import { Button, buttonVariants } from '@openscout/ui/components/button';
@@ -20,7 +23,7 @@ import {
   TableHeader,
   TableRow,
 } from '@openscout/ui/components/table';
-import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CircleAlert, Package } from 'lucide-react';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 
@@ -33,9 +36,12 @@ import { redactFailureReason } from '../../../components/task-diagnostics';
 import { useBindingQuery } from '../../../hooks/use-binding-query';
 import { useT } from '../../../i18n';
 import { OpsProductsService } from '../../../lib/bindings';
-import { fetchAllConnections } from '../shared/connections';
-import { formatMinor, minorToInputValue as formatMinorToInput } from '../shared/format';
-const LISTING_PAGE_LIMIT = 50;
+import { fetchAllConnections, fetchPlatformCatalog, platformOptions } from '../shared/connections';
+import { formatMinorAmount, minorToInputValue, parsePriceToMinor } from '../shared/format';
+import { OpsPagination, useCursorPager } from '../shared/pagination';
+import { CreateListingDialog } from './create-listing-dialog';
+
+export { formatMinorAmount, minorToInputValue, parsePriceToMinor };
 
 interface ErrorInfo {
   code?: string;
@@ -69,40 +75,6 @@ function errorInfo(cause: unknown, fallback: string): ErrorInfo {
     ...(typeof code === 'string' && code.length > 0 ? { code } : {}),
     message,
   };
-}
-
-/** Format an integer minor-unit amount for display without floating point. */
-export function formatMinorAmount(
-  priceMinor: number | null | undefined,
-  currency: string | null | undefined,
-): string {
-  return formatMinor(priceMinor, currency);
-}
-
-/** Convert a minor-unit integer to a two-decimal input value without floats. */
-export function minorToInputValue(priceMinor: number): string {
-  return formatMinorToInput(priceMinor);
-}
-
-/**
- * Parse a decimal price string into integer minor units using string
- * arithmetic so values like 19.99 never pass through floating point.
- */
-export function parsePriceToMinor(raw: string): number | null {
-  const trimmed = raw.trim();
-  if (!/^\d+(\.\d{0,2})?$/.test(trimmed)) {
-    return null;
-  }
-  const [whole = '', fraction = ''] = trimmed.split('.');
-  if (whole === '') {
-    return null;
-  }
-  const paddedFraction = `${fraction}00`.slice(0, 2);
-  const minor = Number(whole) * 100 + Number(paddedFraction);
-  if (!Number.isSafeInteger(minor) || minor < 0) {
-    return null;
-  }
-  return minor;
 }
 
 function connectionLabel(connection: {
@@ -165,6 +137,8 @@ export function ProductsPage() {
   const [editError, setEditError] = useState<string | undefined>(undefined);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<string | undefined>(undefined);
+  const [createOpen, setCreateOpen] = useState(false);
+  const pager = useCursorPager();
 
   const connectionsQuery = useBindingQuery(
     ['ops', 'products', 'connections'],
@@ -172,14 +146,14 @@ export function ProductsPage() {
     { staleTime: 30_000 },
   );
   const connections = connectionsQuery.data ?? [];
+  const catalogQuery = useBindingQuery(
+    ['ops', 'platforms', 'catalog'],
+    () => fetchPlatformCatalog(),
+    { staleTime: 60_000 },
+  );
+  const catalog = catalogQuery.data ?? [];
+  const platformChoices = platformOptions(catalog, connections);
 
-  const platforms = [
-    ...new Set(
-      connections
-        .map((connection) => (connection.platform ?? '').trim())
-        .filter((platform) => platform !== ''),
-    ),
-  ];
   const visibleConnections =
     platformFilter === ''
       ? connections
@@ -188,46 +162,36 @@ export function ProductsPage() {
     visibleConnections.find((connection) => connection.id === selectedConnectionId) ??
     visibleConnections[0];
   const activeConnectionId = activeConnection?.id ?? '';
+  const activePlatform = activeConnection?.platform ?? '';
   const productsRead = activeConnection?.capabilities?.productsRead === true;
   const canWrite = activeConnection?.capabilities?.productsWrite === true;
+  const canCreate = activeConnection?.capabilities?.productsCreate === true;
   const canLoadListings = activeConnectionId !== '' && productsRead;
 
-  const listingsQuery = useInfiniteQuery({
+  const listingsQuery = useQuery({
     queryKey: [
       'ops',
       'products',
       'listings',
       activeConnectionId,
-      { query: appliedQuery, status: appliedStatus },
+      appliedQuery,
+      appliedStatus,
+      pager.cursor ?? '',
+      pager.pageSize,
     ],
-    queryFn: ({ pageParam }) => {
-      const input: {
-        connectionId: string;
-        query?: string;
-        status?: string;
-        cursor?: string;
-        limit: number;
-      } = { connectionId: activeConnectionId, limit: LISTING_PAGE_LIMIT };
-      if (appliedQuery !== '') {
-        input.query = appliedQuery;
-      }
-      if (appliedStatus !== '') {
-        input.status = appliedStatus;
-      }
-      if (typeof pageParam === 'string' && pageParam !== '') {
-        input.cursor = pageParam;
-      }
-      return OpsProductsService.ListListings(input);
-    },
-    initialPageParam: undefined as string | undefined,
-    getNextPageParam: (lastPage) => {
-      const next = (lastPage.nextCursor ?? '').trim();
-      return next === '' ? undefined : next;
-    },
+    queryFn: () =>
+      OpsProductsService.ListListings({
+        connectionId: activeConnectionId,
+        limit: pager.pageSize,
+        ...(appliedQuery !== '' ? { query: appliedQuery } : {}),
+        ...(appliedStatus !== '' ? { status: appliedStatus } : {}),
+        ...(pager.cursor !== undefined ? { cursor: pager.cursor } : {}),
+      }),
     enabled: canLoadListings,
     staleTime: 30_000,
   });
-  const listings = listingsQuery.data?.pages.flatMap((page) => page.items ?? []) ?? [];
+  const listings = listingsQuery.data?.items ?? [];
+  const nextCursor = (listingsQuery.data?.nextCursor ?? '').trim();
 
   const matchingSelection =
     selectedListing !== undefined && selectedListing.connectionId === activeConnectionId
@@ -253,34 +217,65 @@ export function ProductsPage() {
     setEditingListing(undefined);
     setEditError(undefined);
     setNotice(undefined);
-  }, [activeConnectionId]);
+    setCreateOpen(false);
+    pager.reset();
+  }, [activeConnectionId, pager.reset]);
 
   const clearDetailState = (): void => {
     setSelectedListing(undefined);
     setEditingListing(undefined);
     setEditError(undefined);
     setNotice(undefined);
+    setCreateOpen(false);
+  };
+
+  const handlePreviousPage = (): void => {
+    clearDetailState();
+    pager.goPrevious();
+  };
+
+  const handleNextPage = (): void => {
+    if (nextCursor === '') {
+      return;
+    }
+    clearDetailState();
+    pager.goNext(nextCursor);
+  };
+
+  const handlePageSizeChange = (pageSize: number): void => {
+    clearDetailState();
+    pager.setPageSize(pageSize);
   };
 
   const handlePlatformChange = (value: string): void => {
     setPlatformFilter(value);
     setSelectedConnectionId('');
     clearDetailState();
+    setCreateOpen(false);
+    pager.reset();
   };
 
   const handleConnectionChange = (value: string): void => {
     setSelectedConnectionId(value);
     clearDetailState();
+    setCreateOpen(false);
+    pager.reset();
   };
 
   const handleFilterSubmit = (event: FormEvent<HTMLFormElement>): void => {
     event.preventDefault();
     const nextQuery = searchDraft.trim();
     const nextStatus = statusDraft.trim();
+    const wasFirstPage = pager.cursor === undefined;
     clearDetailState();
+    pager.reset();
     if (nextQuery === appliedQuery && nextStatus === appliedStatus) {
       if (canLoadListings) {
-        void listingsQuery.refetch();
+        if (wasFirstPage) {
+          void listingsQuery.refetch();
+        } else {
+          void queryClient.invalidateQueries({ queryKey: ['ops', 'products', 'listings'] });
+        }
       }
       return;
     }
@@ -292,16 +287,31 @@ export function ProductsPage() {
     setSearchDraft('');
     setStatusDraft('');
     clearDetailState();
+    pager.reset();
     setAppliedQuery('');
     setAppliedStatus('');
   };
 
   const handleRefresh = async (): Promise<void> => {
     clearDetailState();
+    pager.reset();
     queryClient.removeQueries({ queryKey: ['ops', 'products', 'detail'] });
     if (canLoadListings) {
-      await listingsQuery.refetch();
+      await queryClient.invalidateQueries({ queryKey: ['ops', 'products', 'listings'] });
     }
+  };
+
+  const handleCreated = (result: OpsCreateListingResult): void => {
+    setCreateOpen(false);
+    pager.reset();
+    const createdTitle = (result.listing?.title ?? '').trim();
+    const createdId = (result.listing?.externalListingId ?? '').trim();
+    const title = createdTitle !== '' ? createdTitle : createdId;
+    const id = createdId !== '' ? createdId : title;
+    setNotice(t('opsProducts.create.success', { title, id }));
+    void queryClient.invalidateQueries({
+      queryKey: ['ops', 'products', 'listings', activeConnectionId],
+    });
   };
 
   const openDetail = (listing: OpsListing): void => {
@@ -429,14 +439,23 @@ export function ProductsPage() {
         title={t('opsProducts.title')}
         description={t('opsProducts.description')}
         actions={
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={!canLoadListings || listingsQuery.isFetching}
-            onClick={() => void handleRefresh()}
-          >
-            {t('opsProducts.refresh')}
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={!canLoadListings || listingsQuery.isFetching}
+              onClick={() => void handleRefresh()}
+            >
+              {t('opsProducts.refresh')}
+            </Button>
+            <Button
+              size="sm"
+              disabled={!canCreate || activeConnectionId === ''}
+              onClick={() => setCreateOpen(true)}
+            >
+              {t('opsProducts.create.open')}
+            </Button>
+          </div>
         }
       />
 
@@ -487,10 +506,7 @@ export function ProductsPage() {
                 id="ops-products-platform"
                 label={t('opsProducts.connections.platformLabel')}
                 value={platformFilter}
-                options={[
-                  { value: '', label: t('opsProducts.connections.allPlatforms') },
-                  ...platforms.map((platform) => ({ value: platform, label: platform })),
-                ]}
+                options={[{ value: '', label: t('ops.common.allPlatforms') }, ...platformChoices]}
                 onValueChange={handlePlatformChange}
               />
               <SelectField
@@ -552,6 +568,18 @@ export function ProductsPage() {
         <Alert>
           <AlertDescription>{notice}</AlertDescription>
         </Alert>
+      ) : null}
+
+      {connections.length > 0 && visibleConnections.length === 0 ? (
+        <EmptyState
+          icon={Package}
+          title={t('opsProducts.connections.noConnectionsForPlatform')}
+          action={
+            <a href="#/ops/stores" className={buttonVariants({ variant: 'outline', size: 'sm' })}>
+              {t('opsProducts.connections.emptyAction')}
+            </a>
+          }
+        />
       ) : null}
 
       {activeConnection !== undefined && !productsRead ? (
@@ -733,19 +761,16 @@ export function ProductsPage() {
         </div>
       ) : null}
 
-      {canLoadListings && listingsQuery.hasNextPage ? (
-        <div className="flex justify-center">
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={listingsQuery.isFetchingNextPage}
-            onClick={() => void listingsQuery.fetchNextPage()}
-          >
-            {listingsQuery.isFetchingNextPage
-              ? t('opsProducts.list.loadingMore')
-              : t('opsProducts.list.loadMore')}
-          </Button>
-        </div>
+      {canLoadListings ? (
+        <OpsPagination
+          page={pager.page}
+          pageSize={pager.pageSize}
+          hasPrevious={pager.canGoPrevious}
+          hasNext={nextCursor !== ''}
+          onPrevious={handlePreviousPage}
+          onNext={handleNextPage}
+          onPageSizeChange={handlePageSizeChange}
+        />
       ) : null}
 
       {canLoadListings && selectedListingId !== undefined ? (
@@ -908,6 +933,16 @@ export function ProductsPage() {
             ) : null}
           </CardContent>
         </Card>
+      ) : null}
+
+      {activeConnection !== undefined ? (
+        <CreateListingDialog
+          open={createOpen}
+          connection={activeConnection}
+          platform={activePlatform}
+          onClose={() => setCreateOpen(false)}
+          onCreated={handleCreated}
+        />
       ) : null}
     </PageShell>
   );

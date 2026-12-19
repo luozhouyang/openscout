@@ -69,6 +69,34 @@ type OpsUpdateListingInput struct {
 	PriceMinor        *int64 `json:"priceMinor,omitempty"`
 }
 
+// OpsCreateListingInput describes a new listing created on a connection.
+type OpsCreateListingInput struct {
+	ConnectionID      string         `json:"connectionId"`
+	Title             string         `json:"title"`
+	Description       string         `json:"description,omitempty"`
+	PriceMinor        int64          `json:"priceMinor"`
+	Currency          string         `json:"currency,omitempty"`
+	Quantity          int            `json:"quantity,omitempty"`
+	Tags              []string       `json:"tags,omitempty"`
+	Materials         []string       `json:"materials,omitempty"`
+	TaxonomyID        int64          `json:"taxonomyId,omitempty"`
+	WhoMade           string         `json:"whoMade,omitempty"`
+	WhenMade          string         `json:"whenMade,omitempty"`
+	ShippingProfileID int64          `json:"shippingProfileId,omitempty"`
+	ReturnPolicyID    int64          `json:"returnPolicyId,omitempty"`
+	Type              string         `json:"type,omitempty"`
+	SKU               string         `json:"sku,omitempty"`
+	ProductType       string         `json:"productType,omitempty"`
+	Attributes        map[string]any `json:"attributes,omitempty"`
+}
+
+// OpsCreateListingResult reports a listing created on a connection.
+type OpsCreateListingResult struct {
+	ConnectionID string     `json:"connectionId"`
+	Platform     string     `json:"platform"`
+	Listing      OpsListing `json:"listing"`
+}
+
 // OpsListingUpdateResult reports a successful upstream listing update.
 type OpsListingUpdateResult struct {
 	Synced            bool   `json:"synced"`
@@ -185,6 +213,64 @@ func (s *OpsProductsService) UpdateListing(input OpsUpdateListingInput) (OpsList
 			Synced:            true,
 			ConnectionID:      conn.ID,
 			ExternalListingID: externalID,
+		}, nil
+	})
+}
+
+// CreateListing creates a new listing through the platform API.
+func (s *OpsProductsService) CreateListing(input OpsCreateListingInput) (OpsCreateListingResult, error) {
+	connectionID := strings.TrimSpace(input.ConnectionID)
+	if connectionID == "" {
+		return OpsCreateListingResult{}, apperr.New(apperr.CodeInvalidInput, "connectionId is required", apperr.WithRetryable(false))
+	}
+	title := strings.TrimSpace(input.Title)
+	if title == "" {
+		return OpsCreateListingResult{}, apperr.New(apperr.CodeInvalidInput, "title is required", apperr.WithRetryable(false))
+	}
+	if input.PriceMinor <= 0 {
+		return OpsCreateListingResult{}, apperr.New(apperr.CodeInvalidInput, "priceMinor must be > 0", apperr.WithRetryable(false))
+	}
+	if input.Quantity <= 0 {
+		return OpsCreateListingResult{}, apperr.New(apperr.CodeInvalidInput, "quantity must be > 0", apperr.WithRetryable(false))
+	}
+	ctx := context.Background()
+	return opsRTWrite(ctx, s.runtime(), connectionID, "products", func(callCtx context.Context, conn *store.Connection, adapter integration.ChannelAdapter, cred integration.ConnectionCredential) (OpsCreateListingResult, error) {
+		if !opsRTConnectionCapability(conn, "productsCreate") {
+			return OpsCreateListingResult{}, integration.CapabilityUnavailableError("productsCreate")
+		}
+		creator, ok := adapter.(integration.ListingCreator)
+		if !ok {
+			return OpsCreateListingResult{}, integration.CapabilityUnavailableError("productsCreate")
+		}
+		listing, err := creator.CreateListing(callCtx, cred, integration.ListingCreate{
+			Title:             title,
+			Description:       input.Description,
+			PriceMinor:        input.PriceMinor,
+			Currency:          input.Currency,
+			Quantity:          input.Quantity,
+			Tags:              input.Tags,
+			Materials:         input.Materials,
+			TaxonomyID:        input.TaxonomyID,
+			WhoMade:           input.WhoMade,
+			WhenMade:          input.WhenMade,
+			ShippingProfileID: input.ShippingProfileID,
+			ReturnPolicyID:    input.ReturnPolicyID,
+			Type:              input.Type,
+			SKU:               input.SKU,
+			ProductType:       input.ProductType,
+			Attributes:        input.Attributes,
+		})
+		if err != nil {
+			return OpsCreateListingResult{}, err
+		}
+		platform := conn.Platform
+		if strings.TrimSpace(platform) == "" {
+			platform = adapter.Platform()
+		}
+		return OpsCreateListingResult{
+			ConnectionID: conn.ID,
+			Platform:     platform,
+			Listing:      opsRTToListing(listing),
 		}, nil
 	})
 }

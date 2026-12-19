@@ -1199,6 +1199,7 @@ export interface OpsConnectionIDInput {
  */
 export interface OpsConnectionListResult {
     "connections": OpsConnection[] | null;
+    "total": number;
 }
 
 /**
@@ -1208,6 +1209,38 @@ export interface OpsContinueConnectInput {
     "flowId": string;
     "values"?: { [_ in string]?: string } | null;
     "selectedOption"?: string;
+}
+
+/**
+ * OpsCreateListingInput describes a new listing created on a connection.
+ */
+export interface OpsCreateListingInput {
+    "connectionId": string;
+    "title": string;
+    "description"?: string;
+    "priceMinor": number;
+    "currency"?: string;
+    "quantity"?: number;
+    "tags"?: string[] | null;
+    "materials"?: string[] | null;
+    "taxonomyId"?: number;
+    "whoMade"?: string;
+    "whenMade"?: string;
+    "shippingProfileId"?: number;
+    "returnPolicyId"?: number;
+    "type"?: string;
+    "sku"?: string;
+    "productType"?: string;
+    "attributes"?: { [_ in string]?: any } | null;
+}
+
+/**
+ * OpsCreateListingResult reports a listing created on a connection.
+ */
+export interface OpsCreateListingResult {
+    "connectionId": string;
+    "platform": string;
+    "listing": OpsListing;
 }
 
 /**

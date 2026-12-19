@@ -106,6 +106,9 @@ func credentialFromBundle(conn store.Connection, bundle credentialBundle, appAPI
 		RefreshToken: bundle.RefreshToken,
 		ExpiresAt:    bundle.ExpiresAt,
 	}
+	if len(bundle.Credentials) > 0 {
+		cred.Credentials = copyCredentialValues(bundle.Credentials)
+	}
 	if bundle.Kind != "oauth" {
 		values := bundle.Credentials
 		if cred.BaseURL == "" {

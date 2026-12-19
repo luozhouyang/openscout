@@ -344,6 +344,82 @@ func TestListConnectionsFiltersPaginationAndValidation(t *testing.T) {
 	assertAppErrorCode(t, err, apperr.CodeInvalidInput)
 }
 
+func TestCountConnectionsFiltersAndPaginationIndependence(t *testing.T) {
+	db := openTestDB(t)
+	repo := New(db)
+	ctx := t.Context()
+
+	for _, c := range []Connection{
+		{ID: "cc1", Platform: "etsy", ShopExternalID: "cs1", ShopName: "North Wind", Marketplace: "US", Status: "connected", CreatedAt: "2026-01-01T00:00:00Z", UpdatedAt: "2026-01-01T00:00:00Z"},
+		{ID: "cc2", Platform: "etsy", ShopExternalID: "cs2", ShopName: "South Bay", Marketplace: "UK", Status: "connected", CreatedAt: "2026-01-02T00:00:00Z", UpdatedAt: "2026-01-02T00:00:00Z"},
+		{ID: "cc3", Platform: "etsy", ShopExternalID: "cs3", ShopName: "North Star", Marketplace: "US", Status: "needs_reauth", CreatedAt: "2026-01-03T00:00:00Z", UpdatedAt: "2026-01-03T00:00:00Z"},
+		{ID: "cc4", Platform: "amazon", ShopExternalID: "cs4", ShopName: "Amazon North", Marketplace: "US", Status: "connected", CreatedAt: "2026-01-04T00:00:00Z", UpdatedAt: "2026-01-04T00:00:00Z"},
+		{ID: "cc5", Platform: "amazon", ShopExternalID: "cs5", ShopName: "Amazon South", Marketplace: "DE", Status: "disconnected", CreatedAt: "2026-01-05T00:00:00Z", UpdatedAt: "2026-01-05T00:00:00Z"},
+	} {
+		if _, err := repo.UpsertConnection(ctx, c); err != nil {
+			t.Fatalf("seed %s: %v", c.ID, err)
+		}
+	}
+
+	countCases := []struct {
+		name   string
+		filter ConnectionFilter
+		want   int
+	}{
+		{name: "all", filter: ConnectionFilter{}, want: 5},
+		{name: "platform etsy", filter: ConnectionFilter{Platform: "etsy"}, want: 3},
+		{name: "platform amazon", filter: ConnectionFilter{Platform: "amazon"}, want: 2},
+		{name: "status connected", filter: ConnectionFilter{Status: "connected"}, want: 3},
+		{name: "status needs_reauth", filter: ConnectionFilter{Status: "needs_reauth"}, want: 1},
+		{name: "query north", filter: ConnectionFilter{Query: "north"}, want: 3},
+		{name: "query south", filter: ConnectionFilter{Query: "SOUTH"}, want: 2},
+		{name: "platform and query", filter: ConnectionFilter{Platform: "etsy", Query: "north"}, want: 2},
+		{name: "status and query", filter: ConnectionFilter{Status: "connected", Query: "north"}, want: 2},
+		{name: "platform status and query", filter: ConnectionFilter{Platform: "etsy", Status: "connected", Query: "south"}, want: 1},
+		{name: "no match", filter: ConnectionFilter{Query: "missing"}, want: 0},
+	}
+	for _, tc := range countCases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := repo.CountConnections(ctx, tc.filter)
+			if err != nil {
+				t.Fatalf("CountConnections: %v", err)
+			}
+			if got != tc.want {
+				t.Fatalf("CountConnections = %d, want %d", got, tc.want)
+			}
+		})
+	}
+
+	page, err := repo.ListConnections(ctx, ConnectionFilter{Limit: 2, Offset: 1})
+	if err != nil {
+		t.Fatalf("ListConnections page: %v", err)
+	}
+	if len(page) != 2 || page[0].ID != "cc4" || page[1].ID != "cc3" {
+		t.Fatalf("page = %+v", page)
+	}
+	total, err := repo.CountConnections(ctx, ConnectionFilter{Limit: 2, Offset: 1})
+	if err != nil {
+		t.Fatalf("CountConnections with pagination: %v", err)
+	}
+	if total != 5 {
+		t.Fatalf("CountConnections with pagination = %d, want 5", total)
+	}
+	filteredPage, err := repo.ListConnections(ctx, ConnectionFilter{Platform: "etsy", Limit: 1, Offset: 1})
+	if err != nil {
+		t.Fatalf("ListConnections filtered page: %v", err)
+	}
+	if len(filteredPage) != 1 || filteredPage[0].ID != "cc2" {
+		t.Fatalf("filtered page = %+v", filteredPage)
+	}
+	filteredTotal, err := repo.CountConnections(ctx, ConnectionFilter{Platform: "etsy", Limit: 1, Offset: 1})
+	if err != nil {
+		t.Fatalf("CountConnections filtered: %v", err)
+	}
+	if filteredTotal != 3 {
+		t.Fatalf("CountConnections filtered = %d, want 3", filteredTotal)
+	}
+}
+
 func TestRecordAndListAuditEvents(t *testing.T) {
 	db := openTestDB(t)
 	repo := New(db)

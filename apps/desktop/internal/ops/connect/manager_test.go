@@ -1350,6 +1350,78 @@ func TestConnectVerifyCredentialsAdapter(t *testing.T) {
 	}
 }
 
+func TestConnectVerifyRedactsCredentialMapValues(t *testing.T) {
+	adapter := newFakeCredsAdapter()
+	adapter.platform = "amazon"
+	adapter.verifyFn = func(_ context.Context, _ string, values map[string]string) (integration.ConnectionCredential, integration.ShopIdentity, error) {
+		credentials := make(map[string]string, len(values))
+		for key, value := range values {
+			credentials[key] = value
+		}
+		cred := integration.ConnectionCredential{
+			Platform:    "amazon",
+			ShopID:      "amazon-seller",
+			Marketplace: "ATVPDKIKX0DER",
+			BaseURL:     values["baseUrl"],
+			APIKey:      values["apiKey"],
+			Credentials: credentials,
+		}
+		identity := integration.ShopIdentity{
+			ShopExternalID: "amazon-seller",
+			ShopName:       "Amazon Seller",
+			Marketplace:    "ATVPDKIKX0DER",
+			Currency:       "USD",
+		}
+		return cred, identity, nil
+	}
+	env := newTestConnectEnv(t, adapter, []string{"amazon"}, nil)
+	ctx := context.Background()
+	credentialValues := map[string]string{
+		"baseUrl":         "https://amazon-credential-base-value.example",
+		"apiKey":          "amazon-credential-api-key-value",
+		"clientSecret":    "amazon-credential-client-secret-value",
+		"refreshToken":    "amazon-credential-refresh-value",
+		"secretAccessKey": "amazon-credential-access-secret-value",
+	}
+	step, err := env.manager.Start(ctx, StartInput{Platform: "amazon", Credentials: credentialValues})
+	if err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	if step.Status != flowStatusCompleted || step.Connection == nil {
+		t.Fatalf("unexpected start step: %+v", step)
+	}
+	conn := *step.Connection
+	adapter.verifyConnFn = func(_ context.Context, cred integration.ConnectionCredential) error {
+		return errors.New("amazon verification failed" +
+			" clientSecret=" + cred.Credentials["clientSecret"] +
+			" secretAccessKey=" + cred.Credentials["secretAccessKey"] +
+			" apiKey=" + cred.Credentials["apiKey"] +
+			" base=" + cred.BaseURL)
+	}
+	_, err = env.manager.Verify(ctx, conn.ID)
+	if err == nil {
+		t.Fatal("expected verify error")
+	}
+	failed, repoErr := env.repo.GetConnection(ctx, conn.ID)
+	if repoErr != nil {
+		t.Fatal(repoErr)
+	}
+	if failed.Status != "error" || failed.LastError == nil {
+		t.Fatalf("unexpected failed connection state: %+v", failed)
+	}
+	if !strings.Contains(*failed.LastError, "[redacted]") {
+		t.Fatalf("expected redaction marker in last error: %q", *failed.LastError)
+	}
+	for key, value := range credentialValues {
+		if strings.Contains(*failed.LastError, value) {
+			t.Fatalf("last error leaked %s value %q: %q", key, value, *failed.LastError)
+		}
+		if err != nil && strings.Contains(err.Error(), value) {
+			t.Fatalf("verify error leaked %s value %q: %q", key, value, err.Error())
+		}
+	}
+}
+
 func TestConnectManagerHelpersAndValidation(t *testing.T) {
 	adapter := newFakeOAuthAdapter()
 	env := newTestConnectEnv(t, adapter, []string{"etsy", "missing"}, map[string]string{"etsy": "app-key"})

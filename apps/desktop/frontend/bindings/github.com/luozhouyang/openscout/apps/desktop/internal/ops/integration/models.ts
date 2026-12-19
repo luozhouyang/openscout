@@ -45,6 +45,7 @@ export interface AuthOption {
 export interface Capabilities {
     "productsRead": boolean;
     "productsWrite": boolean;
+    "productsCreate": boolean;
     "ordersRead": boolean;
     "ordersDetail": boolean;
     "fulfillmentWrite": boolean;

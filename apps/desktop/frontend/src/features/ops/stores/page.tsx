@@ -33,16 +33,19 @@ import { EmptyState } from '../../../components/empty-state';
 import { LoadingState } from '../../../components/loading-state';
 import { PageHeader } from '../../../components/page-header';
 import { PageShell } from '../../../components/page-shell';
+import { SelectField } from '../../../components/select-field';
 import { redactFailureReason } from '../../../components/task-diagnostics';
 import { useBindingQuery } from '../../../hooks/use-binding-query';
 import { useT, type TranslateFunction } from '../../../i18n';
 import { OpsStoresService } from '../../../lib/bindings';
 import { isBindingError } from '../../../lib/errors';
-import { fetchAllConnections } from '../shared/connections';
+import { platformLabel, platformOptions } from '../shared/connections';
+import { OPS_DEFAULT_PAGE_SIZE, OpsPagination } from '../shared/pagination';
 
 const CAPABILITY_KEYS = [
   'productsRead',
   'productsWrite',
+  'productsCreate',
   'ordersRead',
   'ordersDetail',
   'fulfillmentWrite',
@@ -323,8 +326,19 @@ export function StoresPage() {
   const catalogQuery = useBindingQuery(['ops', 'stores', 'catalog'], () =>
     OpsStoresService.GetPlatformCatalog(),
   );
-  const connectionsQuery = useBindingQuery(['ops', 'stores', 'connections'], () =>
-    fetchAllConnections(),
+
+  const [platformFilter, setPlatformFilter] = useState('');
+  const [pageIndex, setPageIndex] = useState(0);
+  const [pageSize, setPageSize] = useState(OPS_DEFAULT_PAGE_SIZE);
+  const connectionsQuery = useBindingQuery(
+    ['ops', 'stores', 'connections', platformFilter, pageIndex, pageSize],
+    () =>
+      OpsStoresService.ListConnections({
+        ...(platformFilter === '' ? {} : { platform: platformFilter }),
+        limit: pageSize,
+        offset: pageIndex * pageSize,
+      }),
+    { staleTime: 0 },
   );
 
   const [notice, setNotice] = useState<string | undefined>(undefined);
@@ -357,8 +371,16 @@ export function StoresPage() {
   const [wizardStep, setWizardStep] = useState<OpsConnectStep | undefined>(undefined);
 
   const catalog: OpsPlatformDescriptor[] = catalogQuery.data ?? [];
-  const connections: OpsConnection[] = connectionsQuery.data ?? [];
+  const connections: OpsConnection[] = connectionsQuery.data?.connections ?? [];
+  const total = connectionsQuery.data?.total ?? 0;
   const availablePlatforms = catalog.filter((platform) => platform.available);
+  const platformFilterOptions = [
+    { value: '', label: t('opsStores.filter.allPlatforms') },
+    ...platformOptions(catalog, []).map((option) => ({
+      value: option.value,
+      label: platformLabel(option.value, catalog) || option.label,
+    })),
+  ];
 
   const refetch = connectionsQuery.refetch;
   const refetchCatalog = catalogQuery.refetch;
@@ -395,6 +417,26 @@ export function StoresPage() {
     setWizardMethodId('');
     setWizardPlatform('');
   };
+
+  useEffect(() => {
+    if (
+      connections.length === 0 &&
+      pageIndex > 0 &&
+      connectionsQuery.isSuccess &&
+      !connectionsQuery.isFetching &&
+      connectionsQuery.data !== undefined &&
+      queryError === undefined
+    ) {
+      setPageIndex((current) => Math.max(0, current - 1));
+    }
+  }, [
+    connections.length,
+    pageIndex,
+    connectionsQuery.data,
+    connectionsQuery.isFetching,
+    connectionsQuery.isSuccess,
+    queryError,
+  ]);
 
   useEffect(() => {
     if (pollFlowId === '') {
@@ -1335,6 +1377,23 @@ export function StoresPage() {
         }
       />
 
+      <Card size="sm">
+        <CardContent>
+          <div className="max-w-xs">
+            <SelectField
+              id="stores-platform-filter"
+              label={t('opsStores.filter.platform')}
+              value={platformFilter}
+              options={platformFilterOptions}
+              onValueChange={(value) => {
+                setPlatformFilter(value);
+                setPageIndex(0);
+              }}
+            />
+          </div>
+        </CardContent>
+      </Card>
+
       {notice !== undefined ? (
         <Alert>
           <CircleCheck />
@@ -1703,7 +1762,9 @@ export function StoresPage() {
                   const isPendingDelete = pendingDeleteId === connection.id;
                   return (
                     <TableRow key={connection.id} data-status={normalizedStatus}>
-                      <TableCell>{(connection.platform ?? '').trim() || emptyValue}</TableCell>
+                      <TableCell>
+                        {platformLabel((connection.platform ?? '').trim(), catalog) || emptyValue}
+                      </TableCell>
                       <TableCell>{(connection.shopName ?? '').trim() || emptyValue}</TableCell>
                       <TableCell>
                         {(connection.shopExternalId ?? '').trim() || emptyValue}
@@ -1869,6 +1930,22 @@ export function StoresPage() {
               </TableBody>
             </Table>
           </div>
+        ) : null}
+
+        {!connectionsQuery.isLoading && queryError === undefined ? (
+          <OpsPagination
+            page={pageIndex + 1}
+            pageSize={pageSize}
+            total={total}
+            hasPrevious={pageIndex > 0}
+            hasNext={(pageIndex + 1) * pageSize < total}
+            onPrevious={() => setPageIndex((current) => Math.max(0, current - 1))}
+            onNext={() => setPageIndex((current) => current + 1)}
+            onPageSizeChange={(nextPageSize) => {
+              setPageSize(nextPageSize);
+              setPageIndex(0);
+            }}
+          />
         ) : null}
       </div>
     </PageShell>

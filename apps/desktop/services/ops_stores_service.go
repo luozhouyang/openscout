@@ -36,6 +36,7 @@ type OpsConnection struct {
 // OpsConnectionListResult is the list response for connections.
 type OpsConnectionListResult struct {
 	Connections []OpsConnection `json:"connections"`
+	Total       int             `json:"total"`
 }
 
 // OpsPlatformDescriptor describes how a platform can be connected.
@@ -224,6 +225,7 @@ func opsStoreCapabilitiesFromMap(values map[string]bool) integration.Capabilitie
 	return integration.Capabilities{
 		ProductsRead:     opsStoreBoolValue(values, "productsRead", "products_read"),
 		ProductsWrite:    opsStoreBoolValue(values, "productsWrite", "products_write"),
+		ProductsCreate:   opsStoreBoolValue(values, "productsCreate", "products_create"),
 		OrdersRead:       opsStoreBoolValue(values, "ordersRead", "orders_read"),
 		OrdersDetail:     opsStoreBoolValue(values, "ordersDetail", "orders_detail"),
 		FulfillmentWrite: opsStoreBoolValue(values, "fulfillmentWrite", "fulfillment_write"),
@@ -405,17 +407,22 @@ func (s *OpsStoresService) ListConnections(input OpsStoreListInput) (OpsConnecti
 	if input.Offset < 0 {
 		return OpsConnectionListResult{}, invalidInput("offset must be >= 0")
 	}
-	connections, err := s.repo.ListConnections(context.Background(), store.ConnectionFilter{
+	filter := store.ConnectionFilter{
 		Platform: input.Platform,
 		Status:   input.Status,
 		Query:    input.Query,
 		Limit:    input.Limit,
 		Offset:   input.Offset,
-	})
+	}
+	connections, err := s.repo.ListConnections(context.Background(), filter)
 	if err != nil {
 		return OpsConnectionListResult{}, opsStoreWrapError(err)
 	}
-	result := OpsConnectionListResult{Connections: make([]OpsConnection, 0, len(connections))}
+	total, err := s.repo.CountConnections(context.Background(), filter)
+	if err != nil {
+		return OpsConnectionListResult{}, opsStoreWrapError(err)
+	}
+	result := OpsConnectionListResult{Connections: make([]OpsConnection, 0, len(connections)), Total: total}
 	for _, conn := range connections {
 		result.Connections = append(result.Connections, s.opsStoreConnection(conn))
 	}

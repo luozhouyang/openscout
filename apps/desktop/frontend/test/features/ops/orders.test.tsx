@@ -51,6 +51,33 @@ const CONNECTION_2 = {
   shopName: 'Shop Two',
 };
 
+const CONNECTION_AMAZON = {
+  ...CONNECTION_1,
+  id: 'conn-amazon',
+  platform: 'amazon',
+  shopExternalId: 'shop-amazon',
+  shopName: 'Amazon Shop',
+};
+
+const PLATFORM_CATALOG = [
+  {
+    platform: 'etsy',
+    displayName: 'Etsy',
+    available: true,
+    unavailableReason: '',
+    authMethods: [],
+    capabilities: {},
+  },
+  {
+    platform: 'amazon',
+    displayName: 'Amazon',
+    available: true,
+    unavailableReason: '',
+    authMethods: [],
+    capabilities: {},
+  },
+];
+
 const CONNECTION_NO_ORDERS = {
   ...CONNECTION_1,
   id: 'conn-3',
@@ -150,6 +177,7 @@ type Resolver = (input: Record<string, unknown>) => unknown;
 
 interface MockOptions {
   connections?: unknown[] | Resolver;
+  catalog?: unknown[] | Resolver;
   listOrders?: Resolver;
   orders?: unknown[];
   nextCursor?: string;
@@ -166,6 +194,10 @@ function mockBindings(options: MockOptions = {}) {
       const value = options.connections ?? [CONNECTION_1];
       const connections = typeof value === 'function' ? await value(input) : value;
       return { connections };
+    }
+    if (path === 'OpsStoresService.GetPlatformCatalog') {
+      const value = options.catalog ?? PLATFORM_CATALOG;
+      return typeof value === 'function' ? await value(input) : value;
     }
     if (path === 'OpsOrdersService.ListOrders') {
       if (options.listOrders) {
@@ -293,11 +325,107 @@ describe('OrdersPage', () => {
     expect(attempts).toBeGreaterThanOrEqual(2);
   });
 
-  it('loads live orders with connectionId and limit, supports filters, refresh, and next cursor', async () => {
+  it('loads live orders with connectionId and limit and supports filters and local search', async () => {
+    const user = userEvent.setup();
+    mockBindings();
+    renderPage(createClient());
+    expect(await screen.findByText('EXT-1001')).toBeInTheDocument();
+    expect(bindingInvokeMock).toHaveBeenCalledWith('OpsStoresService.ListConnections', {
+      limit: 100,
+      offset: 0,
+    });
+    expect(bindingInvokeMock).toHaveBeenCalledWith('OpsStoresService.GetPlatformCatalog');
+    expect(bindingInvokeMock).toHaveBeenCalledWith('OpsOrdersService.ListOrders', {
+      connectionId: 'conn-1',
+      limit: 20,
+    });
+    expect(screen.getByText('USD 12.34')).toBeInTheDocument();
+    expect(screen.getByText('Ada Lovelace')).toBeInTheDocument();
+    expect(screen.getByText('Paid')).toBeInTheDocument();
+    expect(screen.getByText('2026-12-01T10:00:00.000Z')).toBeInTheDocument();
+
+    await chooseOption(user, screen.getByLabelText('Status'), 'Paid');
+    await waitFor(() =>
+      expect(bindingInvokeMock).toHaveBeenCalledWith('OpsOrdersService.ListOrders', {
+        connectionId: 'conn-1',
+        status: 'paid',
+        limit: 20,
+      }),
+    );
+    await user.type(screen.getByLabelText('Search orders'), 'Ada');
+    expect(await screen.findByText('EXT-1001')).toBeInTheDocument();
+    expect(
+      callsFor('OpsOrdersService.ListOrders').every(
+        ([, input]) => (input as Record<string, unknown>).query === undefined,
+      ),
+    ).toBe(true);
+    expect(screen.getByText(/Filters only orders already loaded on this page/)).toBeInTheDocument();
+  });
+
+  it('filters connections by platform and requests the matching connection from the first page', async () => {
+    const user = userEvent.setup();
+    mockBindings({
+      connections: [CONNECTION_1, CONNECTION_AMAZON],
+      listOrders: (input) => {
+        if (input.cursor === 'next-page') {
+          return {
+            connectionId: 'conn-1',
+            platform: 'etsy',
+            orders: [ORDER_SUMMARY_2],
+            nextCursor: '',
+          };
+        }
+        return {
+          connectionId: input.connectionId,
+          platform: input.connectionId === 'conn-amazon' ? 'amazon' : 'etsy',
+          orders: input.connectionId === 'conn-amazon' ? [ORDER_SUMMARY_2] : [ORDER_SUMMARY],
+          nextCursor: input.connectionId === 'conn-1' ? 'next-page' : '',
+        };
+      },
+    });
+    renderPage(createClient());
+    expect(await screen.findByText('EXT-1001')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    await waitFor(() =>
+      expect(bindingInvokeMock).toHaveBeenCalledWith('OpsOrdersService.ListOrders', {
+        connectionId: 'conn-1',
+        limit: 20,
+        cursor: 'next-page',
+      }),
+    );
+    expect(await screen.findByText('Page 2')).toBeInTheDocument();
+
+    await user.click(screen.getByLabelText('Platform'));
+    expect(await screen.findByRole('option', { name: 'All platforms' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Etsy' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Amazon' })).toBeInTheDocument();
+    await user.click(screen.getByRole('option', { name: 'Amazon' }));
+
+    await waitFor(() =>
+      expect(bindingInvokeMock).toHaveBeenCalledWith('OpsOrdersService.ListOrders', {
+        connectionId: 'conn-amazon',
+        limit: 20,
+      }),
+    );
+    const lastInput = callsFor('OpsOrdersService.ListOrders').at(-1)?.[1] as Record<
+      string,
+      unknown
+    >;
+    expect(lastInput).toEqual({ connectionId: 'conn-amazon', limit: 20 });
+    expect(await screen.findByText('Page 1')).toBeInTheDocument();
+    expect(screen.getByLabelText('Store connection')).toHaveTextContent('Amazon Shop');
+
+    await user.click(screen.getByLabelText('Store connection'));
+    expect(await screen.findByRole('option', { name: 'Amazon Shop' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Shop One' })).not.toBeInTheDocument();
+  });
+
+  it('paginates orders with next, previous, and page size controls', async () => {
     const user = userEvent.setup();
     mockBindings({
       listOrders: (input) => {
-        if (input.cursor === 'cursor-1') {
+        if (input.cursor === 'next-page') {
           return {
             connectionId: 'conn-1',
             platform: 'etsy',
@@ -309,52 +437,68 @@ describe('OrdersPage', () => {
           connectionId: 'conn-1',
           platform: 'etsy',
           orders: [ORDER_SUMMARY],
-          nextCursor: 'cursor-1',
+          nextCursor: 'next-page',
         };
       },
     });
     renderPage(createClient());
     expect(await screen.findByText('EXT-1001')).toBeInTheDocument();
-    expect(bindingInvokeMock).toHaveBeenCalledWith('OpsStoresService.ListConnections', {
-      limit: 100,
-      offset: 0,
-    });
-    expect(bindingInvokeMock).toHaveBeenCalledWith('OpsOrdersService.ListOrders', {
-      connectionId: 'conn-1',
-      limit: 50,
-    });
-    expect(screen.getByText('USD 12.34')).toBeInTheDocument();
-    expect(screen.getByText('Ada Lovelace')).toBeInTheDocument();
-    expect(screen.getByText('Paid')).toBeInTheDocument();
-    expect(screen.getByText('2026-12-01T10:00:00.000Z')).toBeInTheDocument();
+    expect(screen.getByText('Page 1')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Previous' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled();
 
-    await user.click(await screen.findByRole('button', { name: 'Load more' }));
-    expect(await screen.findByText('EXT-1002')).toBeInTheDocument();
-    expect(bindingInvokeMock).toHaveBeenCalledWith('OpsOrdersService.ListOrders', {
-      connectionId: 'conn-1',
-      limit: 50,
-      cursor: 'cursor-1',
-    });
-    expect(screen.getByText('EXT-1001')).toBeInTheDocument();
-
-    await chooseOption(user, screen.getByLabelText('Status'), 'Paid');
+    await user.click(screen.getByRole('button', { name: 'Next' }));
     await waitFor(() =>
       expect(bindingInvokeMock).toHaveBeenCalledWith('OpsOrdersService.ListOrders', {
         connectionId: 'conn-1',
-        status: 'paid',
+        limit: 20,
+        cursor: 'next-page',
+      }),
+    );
+    expect(await screen.findByText('EXT-1002')).toBeInTheDocument();
+    expect(screen.queryByText('EXT-1001')).not.toBeInTheDocument();
+    expect(screen.getByText('Page 2')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Previous' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+
+    await user.click(screen.getByRole('button', { name: 'Previous' }));
+    await waitFor(() =>
+      expect(callsFor('OpsOrdersService.ListOrders').at(-1)?.[1]).toEqual({
+        connectionId: 'conn-1',
+        limit: 20,
+      }),
+    );
+    expect(await screen.findByText('EXT-1001')).toBeInTheDocument();
+    expect(screen.getByText('Page 1')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    expect(await screen.findByText('EXT-1002')).toBeInTheDocument();
+    await chooseOption(user, screen.getByLabelText('Rows per page'), '50');
+    await waitFor(() =>
+      expect(bindingInvokeMock).toHaveBeenCalledWith('OpsOrdersService.ListOrders', {
+        connectionId: 'conn-1',
         limit: 50,
       }),
     );
-    await user.type(screen.getByLabelText('Search orders'), 'Ada');
     expect(await screen.findByText('EXT-1001')).toBeInTheDocument();
-    expect(
-      callsFor('OpsOrdersService.ListOrders').every(
-        ([, input]) => (input as Record<string, unknown>).query === undefined,
-      ),
-    ).toBe(true);
-    expect(screen.getByText(/Filters only orders already loaded on this page/)).toBeInTheDocument();
+    expect(screen.getByText('Page 1')).toBeInTheDocument();
+  });
+
+  it('shows a refresh button in the header, refetches on click, and has no create-order action', async () => {
+    const user = userEvent.setup();
+    mockBindings();
+    renderPage(createClient());
+    expect(await screen.findByText('EXT-1001')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /create order/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /创建订单/ })).not.toBeInTheDocument();
+    const refreshButtons = screen.getAllByRole('button', { name: 'Refresh' });
+    expect(refreshButtons).toHaveLength(1);
+    const refreshButton = refreshButtons[0];
+    if (!refreshButton) {
+      throw new Error('refresh button not found');
+    }
     const callsBeforeRefresh = callsFor('OpsOrdersService.ListOrders').length;
-    await user.click(screen.getByRole('button', { name: 'Refresh' }));
+    await user.click(refreshButton);
     await waitFor(() =>
       expect(callsFor('OpsOrdersService.ListOrders').length).toBeGreaterThan(callsBeforeRefresh),
     );
@@ -490,7 +634,7 @@ describe('OrdersPage', () => {
     await waitFor(() =>
       expect(bindingInvokeMock).toHaveBeenCalledWith('OpsOrdersService.ListOrders', {
         connectionId: 'conn-2',
-        limit: 50,
+        limit: 20,
       }),
     );
     expect(await screen.findByRole('table', { name: 'Order items' })).toBeInTheDocument();
@@ -511,7 +655,7 @@ describe('OrdersPage', () => {
     await waitFor(() =>
       expect(bindingInvokeMock).toHaveBeenCalledWith('OpsOrdersService.ListOrders', {
         connectionId: 'conn-1',
-        limit: 50,
+        limit: 20,
       }),
     );
     expect(await screen.findByText('Ceramic mug')).toBeInTheDocument();
@@ -523,6 +667,201 @@ describe('OrdersPage', () => {
 
     await user.click(screen.getByRole('button', { name: 'Close details' }));
     await waitFor(() => expect(screen.queryByText('Ceramic mug')).not.toBeInTheDocument());
+  });
+
+  it('clears the platform filter when hashchange targets a connection on another platform', async () => {
+    const user = userEvent.setup();
+    mockBindings({
+      connections: [CONNECTION_1, CONNECTION_AMAZON],
+      listOrders: (input) => ({
+        connectionId: input.connectionId,
+        platform: input.connectionId === 'conn-amazon' ? 'amazon' : 'etsy',
+        orders: input.connectionId === 'conn-amazon' ? [ORDER_SUMMARY_2] : [ORDER_SUMMARY],
+        nextCursor: '',
+      }),
+    });
+    renderPage(createClient());
+    expect(await screen.findByText('EXT-1001')).toBeInTheDocument();
+
+    await chooseOption(user, screen.getByLabelText('Platform'), 'Amazon');
+    await waitFor(() =>
+      expect(bindingInvokeMock).toHaveBeenCalledWith('OpsOrdersService.ListOrders', {
+        connectionId: 'conn-amazon',
+        limit: 20,
+      }),
+    );
+    expect(await screen.findByText('EXT-1002')).toBeInTheDocument();
+
+    act(() => {
+      window.history.replaceState(null, '', '#/ops/orders?connectionId=conn-1');
+      window.dispatchEvent(new Event('hashchange'));
+    });
+    expect(await screen.findByText('EXT-1001')).toBeInTheDocument();
+    expect(screen.getByLabelText('Platform')).toHaveTextContent('All platforms');
+    expect(screen.getByLabelText('Store connection')).toHaveTextContent('Shop One');
+    expect(screen.queryByText(/does not exist or is unavailable/)).not.toBeInTheDocument();
+  });
+
+  it('shows a platform empty state and clears the hash when selecting a platform without connections', async () => {
+    const user = userEvent.setup();
+    window.history.replaceState(
+      null,
+      '',
+      '#/ops/orders?connectionId=conn-1&externalOrderId=EXT-1001',
+    );
+    mockBindings({
+      connections: [CONNECTION_1],
+      listOrders: (input) => ({
+        connectionId: input.connectionId,
+        platform: 'etsy',
+        orders: [ORDER_SUMMARY],
+        nextCursor: '',
+      }),
+    });
+    renderPage(createClient());
+    expect(await screen.findByText('EXT-1001')).toBeInTheDocument();
+    expect(window.location.hash).toContain('externalOrderId=EXT-1001');
+
+    await chooseOption(user, screen.getByLabelText('Platform'), 'Amazon');
+    expect(
+      await screen.findByText(
+        'No connected stores for this platform yet. Switch platforms or connect a store on the Stores page.',
+      ),
+    ).toBeInTheDocument();
+    expect(window.location.hash).toBe('#/ops/orders');
+    expect(screen.queryByText('Ceramic mug')).not.toBeInTheDocument();
+    const listCalls = callsFor('OpsOrdersService.ListOrders').map(([, input]) => input);
+    expect(listCalls.some((input) => (input as Record<string, unknown>).connectionId === '')).toBe(
+      false,
+    );
+  });
+
+  it('clears the selected order and hash externalOrderId when paging or changing page size', async () => {
+    const user = userEvent.setup();
+    mockBindings({
+      listOrders: (input) => {
+        if (input.cursor === 'next-page') {
+          return {
+            connectionId: 'conn-1',
+            platform: 'etsy',
+            orders: [ORDER_SUMMARY_2],
+            nextCursor: '',
+          };
+        }
+        return {
+          connectionId: 'conn-1',
+          platform: 'etsy',
+          orders: [ORDER_SUMMARY],
+          nextCursor: 'next-page',
+        };
+      },
+    });
+    renderPage(createClient());
+    expect(await screen.findByText('EXT-1001')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'View details for order EXT-1001' }));
+    expect(await screen.findByText('Ceramic mug')).toBeInTheDocument();
+    expect(window.location.hash).toContain('externalOrderId=EXT-1001');
+
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    expect(await screen.findByText('EXT-1002')).toBeInTheDocument();
+    await waitFor(() => expect(window.location.hash).toBe('#/ops/orders?connectionId=conn-1'));
+    await waitFor(() => expect(screen.queryByText('Ceramic mug')).not.toBeInTheDocument());
+
+    await user.click(screen.getByRole('button', { name: 'View details for order EXT-1002' }));
+    expect(await screen.findByText('Ceramic mug')).toBeInTheDocument();
+    expect(window.location.hash).toContain('externalOrderId=EXT-1002');
+
+    await user.click(screen.getByRole('button', { name: 'Previous' }));
+    expect(await screen.findByText('EXT-1001')).toBeInTheDocument();
+    await waitFor(() => expect(window.location.hash).toBe('#/ops/orders?connectionId=conn-1'));
+    expect(screen.queryByText('Ceramic mug')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    expect(await screen.findByText('EXT-1002')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'View details for order EXT-1002' }));
+    expect(await screen.findByText('Ceramic mug')).toBeInTheDocument();
+
+    await chooseOption(user, screen.getByRole('combobox', { name: 'Rows per page' }), '50');
+    await waitFor(() => {
+      const calls = callsFor('OpsOrdersService.ListOrders');
+      expect(calls[calls.length - 1]?.[1]).toEqual({ connectionId: 'conn-1', limit: 50 });
+    });
+    expect(await screen.findByText('EXT-1001')).toBeInTheDocument();
+    await waitFor(() => expect(window.location.hash).toBe('#/ops/orders?connectionId=conn-1'));
+    expect(screen.queryByText('Ceramic mug')).not.toBeInTheDocument();
+  });
+
+  it('keeps pagination visible while loading, on errors, and when local search has no match', async () => {
+    const user = userEvent.setup();
+    let failPageTwo = true;
+    mockBindings({
+      listOrders: (input) => {
+        if (input.cursor === 'next-page') {
+          if (failPageTwo) {
+            return Promise.reject(new Error('page two offline'));
+          }
+          return {
+            connectionId: 'conn-1',
+            platform: 'etsy',
+            orders: [],
+            nextCursor: '',
+          };
+        }
+        return {
+          connectionId: 'conn-1',
+          platform: 'etsy',
+          orders: [ORDER_SUMMARY],
+          nextCursor: 'next-page',
+        };
+      },
+    });
+    renderPage(createClient());
+    expect(await screen.findByText('EXT-1001')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    expect(await screen.findByText('Could not load orders')).toBeInTheDocument();
+    expect(screen.getByText('Page 2')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Previous' })).toBeEnabled();
+
+    await user.click(screen.getByRole('button', { name: 'Previous' }));
+    expect(await screen.findByText('Page 1')).toBeInTheDocument();
+    expect(await screen.findByText('EXT-1001')).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText('Search orders'), 'no-such-order');
+    expect(await screen.findByText('No orders yet')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled();
+
+    failPageTwo = false;
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    expect(await screen.findByText('No orders yet')).toBeInTheDocument();
+    expect(screen.getByText('Page 2')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Previous' })).toBeEnabled();
+  });
+
+  it('renders pagination while the first orders page is loading', async () => {
+    let resolveOrders!: (value: unknown) => void;
+    const pending = new Promise((resolve) => {
+      resolveOrders = resolve;
+    });
+    mockBindings({
+      listOrders: () => pending,
+    });
+    renderPage(createClient());
+    expect(await screen.findByRole('status', { name: 'Loading orders…' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Previous' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Next' })).toBeInTheDocument();
+
+    await act(async () => {
+      resolveOrders({
+        connectionId: 'conn-1',
+        platform: 'etsy',
+        orders: [],
+        nextCursor: '',
+      });
+    });
+    expect(await screen.findByText('No orders yet')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Previous' })).toBeInTheDocument();
   });
 
   it('clears the previous detail when switching connections', async () => {
@@ -544,7 +883,7 @@ describe('OrdersPage', () => {
     await waitFor(() =>
       expect(bindingInvokeMock).toHaveBeenCalledWith('OpsOrdersService.ListOrders', {
         connectionId: 'conn-2',
-        limit: 50,
+        limit: 20,
       }),
     );
     await waitFor(() => expect(screen.queryByText('Ceramic mug')).not.toBeInTheDocument());
@@ -730,7 +1069,7 @@ describe('OrdersPage', () => {
     await waitFor(() =>
       expect(bindingInvokeMock).toHaveBeenCalledWith('OpsOrdersService.ListOrders', {
         connectionId: 'conn-1',
-        limit: 50,
+        limit: 20,
       }),
     );
     expect(callsFor('OpsOrdersService.GetOrder')).toHaveLength(0);
@@ -750,7 +1089,7 @@ describe('OrdersPage', () => {
     await waitFor(() =>
       expect(bindingInvokeMock).toHaveBeenCalledWith('OpsOrdersService.ListOrders', {
         connectionId: 'conn-1',
-        limit: 50,
+        limit: 20,
         since: '2026-12-01T00:00:00Z',
       }),
     );
@@ -759,7 +1098,7 @@ describe('OrdersPage', () => {
     await waitFor(() =>
       expect(callsFor('OpsOrdersService.ListOrders').at(-1)?.[1]).toEqual({
         connectionId: 'conn-1',
-        limit: 50,
+        limit: 20,
       }),
     );
   });

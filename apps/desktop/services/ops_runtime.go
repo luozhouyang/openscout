@@ -475,6 +475,8 @@ func opsRTConnectionCapability(conn *store.Connection, capability string) bool {
 		return conn.Capabilities["products_read"]
 	case "productsWrite":
 		return conn.Capabilities["products_write"]
+	case "productsCreate":
+		return conn.Capabilities["products_create"]
 	case "ordersRead":
 		return conn.Capabilities["orders_read"]
 	case "ordersDetail":

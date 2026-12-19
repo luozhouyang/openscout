@@ -15,6 +15,9 @@ export const zh: Record<string, string> = {
   deleteFailed: '删除连接失败，请重试。',
   actionError: '操作失败',
 
+  'filter.platform': '平台',
+  'filter.allPlatforms': '全部平台',
+
   'catalog.title': '平台授权',
   'catalog.description': '选择平台并发起连接；平台声明的认证方式与能力会动态决定连接步骤。',
   'catalog.loading': '正在加载平台目录…',
@@ -162,6 +165,9 @@ export const en: Record<string, string> = {
   deleteSuccess: 'Store connection “{name}” deleted.',
   deleteFailed: 'Could not delete the connection. Please try again.',
   actionError: 'Action failed',
+
+  'filter.platform': 'Platform',
+  'filter.allPlatforms': 'All platforms',
 
   'catalog.title': 'Platform authorization',
   'catalog.description':

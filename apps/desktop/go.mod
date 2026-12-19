@@ -8,7 +8,7 @@ require (
 	github.com/go-playground/validator/v10 v10.30.6
 	github.com/luozhouyang/amazon-sp-go v1.0.0
 	github.com/luozhouyang/anyapi-go v1.0.0
-	github.com/luozhouyang/etsy-go v0.1.0
+	github.com/luozhouyang/etsy-go v0.2.0
 	github.com/pressly/goose/v3 v3.30.2
 	github.com/riverqueue/river v0.51.2
 	github.com/riverqueue/river/riverdriver/riversqlite v0.51.2

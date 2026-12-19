@@ -18,6 +18,7 @@ const (
 type Capabilities struct {
 	ProductsRead     bool `json:"productsRead"`
 	ProductsWrite    bool `json:"productsWrite"`
+	ProductsCreate   bool `json:"productsCreate"`
 	OrdersRead       bool `json:"ordersRead"`
 	OrdersDetail     bool `json:"ordersDetail"`
 	FulfillmentWrite bool `json:"fulfillmentWrite"`
@@ -127,6 +128,32 @@ type ListingQuery struct {
 type ListingUpdate struct {
 	Title      string `json:"title,omitempty"`
 	PriceMinor *int64 `json:"priceMinor,omitempty"`
+}
+
+// ListingCreate describes a new listing created through a channel API. Platform
+// adapters validate and use only the fields relevant to their platform.
+type ListingCreate struct {
+	Title             string         `json:"title"`
+	Description       string         `json:"description,omitempty"`
+	PriceMinor        int64          `json:"priceMinor"`
+	Currency          string         `json:"currency,omitempty"`
+	Quantity          int            `json:"quantity,omitempty"`
+	Tags              []string       `json:"tags,omitempty"`
+	Materials         []string       `json:"materials,omitempty"`
+	TaxonomyID        int64          `json:"taxonomyId,omitempty"`
+	WhoMade           string         `json:"whoMade,omitempty"`
+	WhenMade          string         `json:"whenMade,omitempty"`
+	ShippingProfileID int64          `json:"shippingProfileId,omitempty"`
+	ReturnPolicyID    int64          `json:"returnPolicyId,omitempty"`
+	Type              string         `json:"type,omitempty"`
+	SKU               string         `json:"sku,omitempty"`
+	ProductType       string         `json:"productType,omitempty"`
+	Attributes        map[string]any `json:"attributes,omitempty"`
+}
+
+// ListingCreator is optionally implemented by adapters that can create listings.
+type ListingCreator interface {
+	CreateListing(ctx context.Context, cred ConnectionCredential, input ListingCreate) (Listing, error)
 }
 
 // OrderItem is a normalized order line snapshot from the platform response.
@@ -252,6 +279,9 @@ type ConnectionCredential struct {
 	RefreshToken string `json:"-"`
 	APIKey       string `json:"-"`
 	ExpiresAt    int64  `json:"expiresAt,omitempty"`
+	// Credentials holds arbitrary credential-form fields for credential-based
+	// platforms. It must never be serialized to the UI or logs.
+	Credentials map[string]string `json:"-"`
 }
 
 // ChannelAdapter is the official-API contract implemented by platform

@@ -343,6 +343,31 @@ func (r *Repository) GetConnectionByNaturalKey(ctx context.Context, platform, sh
 	return conn, nil
 }
 
+// connectionWhere builds the shared WHERE clause and arguments used by
+// ListConnections and CountConnections. It returns a clause beginning with
+// " WHERE " when filters are present, or an empty string otherwise.
+func connectionWhere(filter ConnectionFilter) (string, []any) {
+	where := make([]string, 0, 3)
+	args := make([]any, 0, 4)
+	if platform := strings.TrimSpace(filter.Platform); platform != "" {
+		where = append(where, "platform = ?")
+		args = append(args, platform)
+	}
+	if status := strings.TrimSpace(filter.Status); status != "" {
+		where = append(where, "status = ?")
+		args = append(args, status)
+	}
+	if query := strings.ToLower(strings.TrimSpace(filter.Query)); query != "" {
+		where = append(where, "(lower(shop_name) LIKE ? OR lower(platform) LIKE ? OR lower(shop_external_id) LIKE ? OR lower(marketplace) LIKE ?)")
+		pattern := "%" + query + "%"
+		args = append(args, pattern, pattern, pattern, pattern)
+	}
+	if len(where) == 0 {
+		return "", args
+	}
+	return " WHERE " + strings.Join(where, " AND "), args
+}
+
 func (r *Repository) ListConnections(ctx context.Context, filter ConnectionFilter) ([]Connection, error) {
 	if err := r.requireDB(); err != nil {
 		return nil, err
@@ -361,25 +386,8 @@ func (r *Repository) ListConnections(ctx context.Context, filter ConnectionFilte
 		limit = 200
 	}
 
-	where := make([]string, 0, 3)
-	args := make([]any, 0, 4)
-	if platform := strings.TrimSpace(filter.Platform); platform != "" {
-		where = append(where, "platform = ?")
-		args = append(args, platform)
-	}
-	if status := strings.TrimSpace(filter.Status); status != "" {
-		where = append(where, "status = ?")
-		args = append(args, status)
-	}
-	if query := strings.ToLower(strings.TrimSpace(filter.Query)); query != "" {
-		where = append(where, "(lower(shop_name) LIKE ? OR lower(platform) LIKE ? OR lower(shop_external_id) LIKE ? OR lower(marketplace) LIKE ?)")
-		pattern := "%" + query + "%"
-		args = append(args, pattern, pattern, pattern, pattern)
-	}
-	querySQL := "SELECT " + connectionColumns + " FROM ops_channel_connections"
-	if len(where) > 0 {
-		querySQL += " WHERE " + strings.Join(where, " AND ")
-	}
+	whereSQL, args := connectionWhere(filter)
+	querySQL := "SELECT " + connectionColumns + " FROM ops_channel_connections" + whereSQL
 	querySQL += " ORDER BY created_at DESC, id ASC LIMIT ? OFFSET ?"
 	args = append(args, limit, filter.Offset)
 
@@ -400,6 +408,21 @@ func (r *Repository) ListConnections(ctx context.Context, filter ConnectionFilte
 		return nil, fmt.Errorf("iterate connections: %w", err)
 	}
 	return connections, nil
+}
+
+// CountConnections returns the total number of connections matching the
+// filter, ignoring Limit and Offset.
+func (r *Repository) CountConnections(ctx context.Context, filter ConnectionFilter) (int, error) {
+	if err := r.requireDB(); err != nil {
+		return 0, err
+	}
+	whereSQL, args := connectionWhere(filter)
+	querySQL := "SELECT COUNT(*) FROM ops_channel_connections" + whereSQL
+	var total int
+	if err := r.db.QueryRowContext(ctx, querySQL, args...).Scan(&total); err != nil {
+		return 0, fmt.Errorf("count connections: %w", err)
+	}
+	return total, nil
 }
 
 func (r *Repository) DeleteConnection(ctx context.Context, id string) error {

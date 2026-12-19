@@ -106,6 +106,7 @@ func (a *EtsyAdapter) Capabilities() Capabilities {
 	return Capabilities{
 		ProductsRead:     true,
 		ProductsWrite:    true,
+		ProductsCreate:   true,
 		OrdersRead:       true,
 		OrdersDetail:     true,
 		FulfillmentWrite: true,
@@ -133,6 +134,7 @@ func (a *EtsyAdapter) EffectiveCapabilities(scope string) Capabilities {
 	return Capabilities{
 		ProductsRead:     granted["listings_r"],
 		ProductsWrite:    granted["listings_w"],
+		ProductsCreate:   granted["listings_w"],
 		OrdersRead:       granted["transactions_r"],
 		OrdersDetail:     granted["transactions_r"],
 		FulfillmentWrite: granted["transactions_w"],
@@ -396,6 +398,75 @@ func (a *EtsyAdapter) UpdateListing(ctx context.Context, cred ConnectionCredenti
 		return etsyEmptyResponseError()
 	}
 	return ensureEtsyResponse(resp.HTTPResponse, resp.Body)
+}
+
+// CreateListing implements ListingCreator using the generated Etsy client
+// operation CreateDraftListing
+// (POST /v3/application/shops/{shop_id}/listings).
+func (a *EtsyAdapter) CreateListing(ctx context.Context, cred ConnectionCredential, input ListingCreate) (Listing, error) {
+	shopID, err := requireEtsyShopID(cred)
+	if err != nil {
+		return Listing{}, err
+	}
+	title := strings.TrimSpace(input.Title)
+	description := strings.TrimSpace(input.Description)
+	if title == "" || description == "" {
+		return Listing{}, apperr.New(apperr.CodeInvalidInput, "etsy listing title and description are required", apperr.WithRetryable(false))
+	}
+	whoMade := strings.TrimSpace(input.WhoMade)
+	whenMade := strings.TrimSpace(input.WhenMade)
+	if input.PriceMinor <= 0 || input.Quantity <= 0 || input.TaxonomyID <= 0 || whoMade == "" || whenMade == "" {
+		return Listing{}, apperr.New(apperr.CodeInvalidInput, "etsy listing requires price, quantity, taxonomyId, whoMade and whenMade", apperr.WithRetryable(false))
+	}
+	client, err := a.newEtsyClient(cred)
+	if err != nil {
+		return Listing{}, err
+	}
+	form := url.Values{}
+	form.Set("title", title)
+	form.Set("description", description)
+	form.Set("price", strconv.FormatFloat(float64(input.PriceMinor)/100, 'f', -1, 64))
+	if input.Quantity > 0 {
+		form.Set("quantity", strconv.Itoa(input.Quantity))
+	}
+	if input.TaxonomyID > 0 {
+		form.Set("taxonomy_id", strconv.FormatInt(input.TaxonomyID, 10))
+	}
+	if whoMade != "" {
+		form.Set("who_made", whoMade)
+	}
+	if whenMade != "" {
+		form.Set("when_made", whenMade)
+	}
+	if len(input.Tags) > 0 {
+		form.Set("tags", strings.Join(input.Tags, ","))
+	}
+	if len(input.Materials) > 0 {
+		form.Set("materials", strings.Join(input.Materials, ","))
+	}
+	if input.ShippingProfileID > 0 {
+		form.Set("shipping_profile_id", strconv.FormatInt(input.ShippingProfileID, 10))
+	}
+	if input.ReturnPolicyID > 0 {
+		form.Set("return_policy_id", strconv.FormatInt(input.ReturnPolicyID, 10))
+	}
+	if listingType := strings.TrimSpace(input.Type); listingType != "" {
+		form.Set("type", listingType)
+	}
+	resp, err := client.CreateDraftListingWithBodyWithResponse(ctx, shopID, "application/x-www-form-urlencoded", strings.NewReader(form.Encode()))
+	if err != nil {
+		return Listing{}, etsyRequestError(err)
+	}
+	if resp == nil {
+		return Listing{}, etsyEmptyResponseError()
+	}
+	if err := ensureEtsyResponse(resp.HTTPResponse, resp.Body); err != nil {
+		return Listing{}, err
+	}
+	if resp.JSON201 == nil {
+		return Listing{}, decodeError("etsy created listing", errors.New("empty response body"))
+	}
+	return normalizeEtsyListing(*resp.JSON201)
 }
 
 // ListOrders implements ChannelAdapter using the generated Etsy client
@@ -770,6 +841,22 @@ func etsyNextCursor(pagination *etsyPagination, count, offset, limit, resultLen 
 }
 
 func boolPtr(value bool) *bool {
+	return &value
+}
+
+func etsyStringsPtr(values []string) *[]string {
+	if len(values) == 0 {
+		return nil
+	}
+	copied := make([]string, len(values))
+	copy(copied, values)
+	return &copied
+}
+
+func etsyInt64Ptr(value int64) *int64 {
+	if value <= 0 {
+		return nil
+	}
 	return &value
 }
 

@@ -25,9 +25,9 @@ import {
   TableRow,
 } from '@openscout/ui/components/table';
 import { Textarea } from '@openscout/ui/components/textarea';
-import { useInfiniteQuery } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { CircleAlert, CircleCheck, RefreshCw } from 'lucide-react';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { EmptyState } from '../../../components/empty-state';
 import { LoadingState } from '../../../components/loading-state';
 import { PageHeader } from '../../../components/page-header';
@@ -37,8 +37,9 @@ import { redactFailureReason } from '../../../components/task-diagnostics';
 import { useBindingQuery } from '../../../hooks/use-binding-query';
 import { useT, type TranslateFunction } from '../../../i18n';
 import { OpsOrdersService, OpsSuppliersService } from '../../../lib/bindings';
-import { fetchAllConnections } from '../shared/connections';
+import { fetchAllConnections, fetchPlatformCatalog, platformOptions } from '../shared/connections';
 import { formatMinor, minorToInputValue } from '../shared/format';
+import { OpsPagination, useCursorPager } from '../shared/pagination';
 
 const STATUS_OPTIONS = [
   'pending',
@@ -693,6 +694,7 @@ export function OrdersPage() {
   const t = useT();
   const initialHashQuery =
     typeof window === 'undefined' ? undefined : readOrdersHashQuery(window.location.hash);
+  const [platformFilter, setPlatformFilter] = useState('');
   const [selectedConnectionId, setSelectedConnectionId] = useState(
     initialHashQuery?.connectionId ?? '',
   );
@@ -703,6 +705,7 @@ export function OrdersPage() {
   const [since, setSince] = useState('');
   const [search, setSearch] = useState('');
   const [localLinks, setLocalLinks] = useState<Record<string, OpsOrderSupplierLink | null>>({});
+  const pager = useCursorPager();
 
   useEffect(() => {
     const syncFromHash = () => {
@@ -712,6 +715,11 @@ export function OrdersPage() {
       }
       if (parsed.connectionId !== undefined) {
         setSelectedConnectionId(parsed.connectionId);
+        setPlatformFilter('');
+        setStatus('');
+        setSince('');
+        setSearch('');
+        pager.reset();
       }
       setSelectedOrderId(parsed.externalOrderId);
     };
@@ -719,8 +727,12 @@ export function OrdersPage() {
     return () => {
       window.removeEventListener('hashchange', syncFromHash);
     };
-  }, []);
+  }, [pager.reset]);
 
+  const catalogQuery = useBindingQuery(['ops', 'orders', 'catalog'], () => fetchPlatformCatalog(), {
+    staleTime: 60_000,
+  });
+  const catalog = catalogQuery.data ?? [];
   const connectionsQuery = useBindingQuery(
     ['ops', 'stores', 'connections'],
     () => fetchAllConnections(),
@@ -728,33 +740,40 @@ export function OrdersPage() {
   );
   const connectionsLoaded = connectionsQuery.data !== undefined;
   const connections = connectionsQuery.data ?? [];
+  const visibleConnections = useMemo(
+    () =>
+      platformFilter === ''
+        ? connections
+        : connections.filter((connection) => (connection.platform ?? '').trim() === platformFilter),
+    [connections, platformFilter],
+  );
 
   useEffect(() => {
-    if (!connectionsLoaded || connections.length === 0) {
+    if (!connectionsLoaded || visibleConnections.length === 0) {
       return;
     }
     setSelectedConnectionId((current) => {
       if (current !== '') {
         return current;
       }
-      return connections[0]?.id ?? '';
+      return visibleConnections[0]?.id ?? '';
     });
-  }, [connectionsLoaded, connections]);
+  }, [connectionsLoaded, visibleConnections]);
 
   useEffect(() => {
     if (!connectionsLoaded || selectedConnectionId === '') {
       return;
     }
-    if (!connections.some((connection) => connection.id === selectedConnectionId)) {
+    if (!visibleConnections.some((connection) => connection.id === selectedConnectionId)) {
       setSelectedOrderId(undefined);
     }
-  }, [connectionsLoaded, connections, selectedConnectionId]);
+  }, [connectionsLoaded, visibleConnections, selectedConnectionId]);
 
   const activeConnection =
     selectedConnectionId !== ''
-      ? connections.find((connection) => connection.id === selectedConnectionId)
+      ? visibleConnections.find((connection) => connection.id === selectedConnectionId)
       : connectionsLoaded
-        ? connections[0]
+        ? visibleConnections[0]
         : undefined;
   const invalidConnectionId =
     connectionsLoaded && selectedConnectionId !== '' && activeConnection === undefined;
@@ -763,30 +782,30 @@ export function OrdersPage() {
   const connectionId = activeConnection?.id ?? '';
   const trimmedQuery = search.trim();
   const sinceValue = toSinceRfc3339(since);
-  const listParams = {
-    ...(status === '' ? {} : { status }),
-    ...(sinceValue === undefined ? {} : { since: sinceValue }),
-  };
   const listEnabled = connectionsLoaded && activeConnection !== undefined && ordersRead;
-  const ordersQuery = useInfiniteQuery({
-    queryKey: ['ops', 'orders', 'list', connectionId, listParams],
-    queryFn: ({ pageParam }) =>
+  const ordersQuery = useQuery({
+    queryKey: [
+      'ops',
+      'orders',
+      'list',
+      connectionId,
+      status,
+      sinceValue ?? '',
+      pager.cursor ?? '',
+      pager.pageSize,
+    ],
+    queryFn: () =>
       OpsOrdersService.ListOrders({
         connectionId,
-        limit: 50,
-        ...(status === '' ? {} : { status }),
-        ...(sinceValue === undefined ? {} : { since: sinceValue }),
-        ...(pageParam === '' ? {} : { cursor: pageParam }),
+        limit: pager.pageSize,
+        ...(status !== '' ? { status } : {}),
+        ...(sinceValue !== undefined ? { since: sinceValue } : {}),
+        ...(pager.cursor !== undefined ? { cursor: pager.cursor } : {}),
       }),
-    initialPageParam: '',
-    getNextPageParam: (lastPage) =>
-      typeof lastPage.nextCursor === 'string' && lastPage.nextCursor.trim() !== ''
-        ? lastPage.nextCursor
-        : undefined,
     enabled: listEnabled,
-    staleTime: 30_000,
   });
-  const loadedOrders = ordersQuery.data?.pages.flatMap((page) => page.orders ?? []) ?? [];
+  const loadedOrders = ordersQuery.data?.orders ?? [];
+  const nextCursor = (ordersQuery.data?.nextCursor ?? '').trim();
   const orders =
     trimmedQuery === ''
       ? loadedOrders
@@ -812,6 +831,10 @@ export function OrdersPage() {
     if (typeof window === 'undefined') {
       return;
     }
+    if (nextConnectionId === '') {
+      window.history.replaceState(null, '', '#/ops/orders');
+      return;
+    }
     const params = new URLSearchParams();
     params.set('connectionId', nextConnectionId);
     if (externalOrderId !== undefined && externalOrderId !== '') {
@@ -820,10 +843,81 @@ export function OrdersPage() {
     window.history.replaceState(null, '', '#/ops/orders?' + params.toString());
   };
 
+  const resetOrderView = () => {
+    setSelectedOrderId(undefined);
+    setStatus('');
+    setSince('');
+    setSearch('');
+    pager.reset();
+  };
+
+  const handlePlatformChange = (nextPlatform: string) => {
+    const nextVisible =
+      nextPlatform === ''
+        ? connections
+        : connections.filter((connection) => (connection.platform ?? '').trim() === nextPlatform);
+    const nextConnectionId = nextVisible.some(
+      (connection) => connection.id === selectedConnectionId,
+    )
+      ? selectedConnectionId
+      : (nextVisible[0]?.id ?? '');
+    setPlatformFilter(nextPlatform);
+    setSelectedConnectionId(nextConnectionId);
+    resetOrderView();
+    updateHashForConnection(nextConnectionId);
+  };
+
   const handleConnectionChange = (nextConnectionId: string) => {
     setSelectedConnectionId(nextConnectionId);
-    setSelectedOrderId(undefined);
+    resetOrderView();
     updateHashForConnection(nextConnectionId);
+  };
+
+  const handleStatusChange = (nextStatus: string) => {
+    setStatus(nextStatus);
+    pager.reset();
+  };
+
+  const handleSinceChange = (nextSince: string) => {
+    setSince(nextSince);
+    pager.reset();
+  };
+
+  const clearHashOrderSelection = () => {
+    setSelectedOrderId(undefined);
+    if (connectionId !== '') {
+      updateHashForConnection(connectionId);
+    }
+  };
+
+  const handlePreviousPage = () => {
+    clearHashOrderSelection();
+    pager.goPrevious();
+  };
+
+  const handleNextPage = () => {
+    if (nextCursor === '') {
+      return;
+    }
+    clearHashOrderSelection();
+    pager.goNext(nextCursor);
+  };
+
+  const handlePageSizeChange = (nextPageSize: number) => {
+    clearHashOrderSelection();
+    pager.setPageSize(nextPageSize);
+  };
+
+  const handleRefresh = () => {
+    if (selectedOrderId !== undefined && connectionId !== '') {
+      updateHashForConnection(connectionId);
+    }
+    setSelectedOrderId(undefined);
+    if (pager.cursor !== undefined) {
+      pager.reset();
+      return;
+    }
+    void ordersQuery.refetch();
   };
 
   const handleSelectOrder = (orderId: string) => {
@@ -849,7 +943,22 @@ export function OrdersPage() {
 
   return (
     <PageShell>
-      <PageHeader title={t('opsOrders.title')} description={t('opsOrders.description')} />
+      <PageHeader
+        title={t('opsOrders.title')}
+        description={t('opsOrders.description')}
+        actions={
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={!ordersRead || ordersQuery.isFetching}
+            onClick={handleRefresh}
+          >
+            <RefreshCw aria-hidden="true" className="size-4" />
+            {t('opsOrders.refresh')}
+          </Button>
+        }
+      />
       {connectionsQuery.isLoading && connectionsQuery.data === undefined ? (
         <LoadingState label={t('opsOrders.connections.loading')} rows={2} />
       ) : (
@@ -892,12 +1001,23 @@ export function OrdersPage() {
             <>
               <div className="flex flex-wrap items-end gap-3">
                 <SelectField
+                  id="ops-orders-platform"
+                  label={t('opsOrders.connections.platformLabel')}
+                  value={platformFilter}
+                  className="min-w-44"
+                  options={[
+                    { value: '', label: t('opsOrders.connections.allPlatforms') },
+                    ...platformOptions(catalog, connections),
+                  ]}
+                  onValueChange={handlePlatformChange}
+                />
+                <SelectField
                   id="ops-orders-connection"
                   label={t('opsOrders.connections.label')}
                   value={activeConnection?.id ?? ''}
                   placeholder={t('opsOrders.connections.placeholder')}
                   className="min-w-56"
-                  options={connections.map((connection) => ({
+                  options={visibleConnections.map((connection) => ({
                     value: connection.id,
                     label: connection.shopName.trim() !== '' ? connection.shopName : connection.id,
                   }))}
@@ -917,7 +1037,7 @@ export function OrdersPage() {
                           label: statusLabel(option, t),
                         })),
                       ]}
-                      onValueChange={setStatus}
+                      onValueChange={handleStatusChange}
                     />
                     <div className="flex min-w-44 flex-col gap-1.5">
                       <Label htmlFor="ops-orders-since">{t('opsOrders.filters.sinceLabel')}</Label>
@@ -925,7 +1045,7 @@ export function OrdersPage() {
                         id="ops-orders-since"
                         type="date"
                         value={since}
-                        onChange={(event) => setSince(event.target.value)}
+                        onChange={(event) => handleSinceChange(event.target.value)}
                       />
                     </div>
                     <div className="flex min-w-56 flex-1 flex-col gap-1.5">
@@ -944,24 +1064,24 @@ export function OrdersPage() {
                         {t('opsOrders.filters.searchScopeNote')}
                       </p>
                     </div>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={ordersQuery.isFetching}
-                      onClick={() => {
-                        void ordersQuery.refetch();
-                      }}
-                    >
-                      <RefreshCw aria-hidden="true" className="size-4" />
-                      {t('opsOrders.refresh')}
-                    </Button>
                   </>
                 ) : null}
               </div>
 
               {activeConnection === undefined ? (
-                invalidConnectionId ? (
+                visibleConnections.length === 0 ? (
+                  <EmptyState
+                    title={t('opsOrders.connections.noConnectionsForPlatform')}
+                    action={
+                      <a
+                        href="#/ops/stores"
+                        className={buttonVariants({ variant: 'outline', size: 'sm' })}
+                      >
+                        {t('opsOrders.connections.goStores')}
+                      </a>
+                    }
+                  />
+                ) : invalidConnectionId ? (
                   <Alert variant="destructive">
                     <CircleAlert />
                     <AlertTitle>{t('opsOrders.connections.invalidTitle')}</AlertTitle>
@@ -991,7 +1111,8 @@ export function OrdersPage() {
                   ) : null}
                   {ordersQuery.isLoading ? (
                     <LoadingState label={t('opsOrders.loading')} rows={4} />
-                  ) : ordersError !== undefined ? (
+                  ) : null}
+                  {!ordersQuery.isLoading && ordersError !== undefined ? (
                     <Alert variant="destructive">
                       <CircleAlert />
                       <AlertTitle>{t('opsOrders.loadErrorTitle')}</AlertTitle>
@@ -1009,12 +1130,14 @@ export function OrdersPage() {
                         </Button>
                       </AlertDescription>
                     </Alert>
-                  ) : orders.length === 0 ? (
+                  ) : null}
+                  {!ordersQuery.isLoading && ordersError === undefined && orders.length === 0 ? (
                     <EmptyState
                       title={t('opsOrders.empty')}
                       description={t('opsOrders.emptyDescription')}
                     />
-                  ) : (
+                  ) : null}
+                  {!ordersQuery.isLoading && ordersError === undefined && orders.length > 0 ? (
                     <Card>
                       <CardContent className="px-0">
                         <Table aria-label={t('opsOrders.table.caption')}>
@@ -1064,25 +1187,21 @@ export function OrdersPage() {
                           </TableBody>
                         </Table>
                       </CardContent>
-                      {ordersQuery.hasNextPage ? (
-                        <div className="flex justify-center border-t border-border p-3">
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            disabled={ordersQuery.isFetchingNextPage}
-                            onClick={() => {
-                              void ordersQuery.fetchNextPage();
-                            }}
-                          >
-                            {ordersQuery.isFetchingNextPage
-                              ? t('opsOrders.loadingMore')
-                              : t('opsOrders.loadMore')}
-                          </Button>
-                        </div>
-                      ) : null}
                     </Card>
-                  )}
+                  ) : null}
+                  {listEnabled ? (
+                    <div className="rounded-lg border border-border p-3">
+                      <OpsPagination
+                        page={pager.page}
+                        pageSize={pager.pageSize}
+                        hasPrevious={pager.canGoPrevious}
+                        hasNext={nextCursor !== ''}
+                        onPrevious={handlePreviousPage}
+                        onNext={handleNextPage}
+                        onPageSizeChange={handlePageSizeChange}
+                      />
+                    </div>
+                  ) : null}
 
                   {activeConnection !== undefined &&
                   ordersDetail &&

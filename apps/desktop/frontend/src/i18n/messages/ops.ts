@@ -51,6 +51,13 @@ export const zh: Record<string, string> = {
   'common.confirm': '确认',
   'common.search': '搜索',
   'common.all': '全部',
+  'common.allPlatforms': '全部平台',
+
+  'pagination.previous': '上一页',
+  'pagination.next': '下一页',
+  'pagination.page': '第 {page} 页',
+  'pagination.pageSize': '每页条数',
+  'pagination.total': '共 {total} 条',
 };
 
 export const en: Record<string, string> = {
@@ -107,4 +114,11 @@ export const en: Record<string, string> = {
   'common.confirm': 'Confirm',
   'common.search': 'Search',
   'common.all': 'All',
+  'common.allPlatforms': 'All platforms',
+
+  'pagination.previous': 'Previous',
+  'pagination.next': 'Next',
+  'pagination.page': 'Page {page}',
+  'pagination.pageSize': 'Rows per page',
+  'pagination.total': '{total} total',
 };

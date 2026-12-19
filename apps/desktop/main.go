@@ -153,13 +153,14 @@ func run() error {
 	opsTokenStore := secureStore
 	opsRegistry := integration.NewRegistry(
 		integration.NewEtsyAdapter(nil, "https://openapi.etsy.com"),
+		integration.NewAmazonAdapter(nil),
 	)
 	connectManager := connect.NewManager(connect.Config{
 		Registry:    opsRegistry,
 		Secrets:     opsTokenStore,
 		Connections: store.New(desktopApp.DB()),
 		APIKeys:     map[string]string{"etsy": os.Getenv("ETSY_API_KEY")},
-		Platforms:   []string{"etsy"},
+		Platforms:   []string{"etsy", "amazon"},
 		RedirectURI: getenv("OPS_OAUTH_REDIRECT_URI", "http://127.0.0.1:47832/oauth/callback"),
 		ListenAddr:  getenv("OPS_OAUTH_LISTEN_ADDR", "127.0.0.1:47832"),
 		FlowTTL:     10 * time.Minute,

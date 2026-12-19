@@ -1,4 +1,7 @@
-import type { OpsConnection } from '../../../../bindings/github.com/luozhouyang/openscout/apps/desktop/services/models';
+import type {
+  OpsConnection,
+  OpsPlatformDescriptor,
+} from '../../../../bindings/github.com/luozhouyang/openscout/apps/desktop/services/models';
 import { OpsStoresService } from '../../../lib/bindings';
 
 export const CONNECTION_PAGE_SIZE = 100;
@@ -23,4 +26,50 @@ export async function fetchAllConnections(): Promise<OpsConnection[]> {
     }
   }
   return all;
+}
+
+/** Load the platform connection descriptors from the backend. */
+export async function fetchPlatformCatalog(): Promise<OpsPlatformDescriptor[]> {
+  const catalog = await OpsStoresService.GetPlatformCatalog();
+  return catalog ?? [];
+}
+
+/** Resolve a platform's display name, falling back to its raw identifier. */
+export function platformLabel(platform: string, catalog: OpsPlatformDescriptor[]): string {
+  const descriptor = catalog.find((item) => item.platform === platform);
+  return descriptor?.displayName || platform;
+}
+
+/**
+ * Build platform filter options without the "all platforms" entry. Catalog
+ * order wins, then any stored connection platforms missing from the catalog.
+ */
+export function platformOptions(
+  catalog: OpsPlatformDescriptor[],
+  connections: OpsConnection[],
+): Array<{ value: string; label: string }> {
+  const options: Array<{ value: string; label: string }> = [];
+  const seen = new Set<string>();
+
+  for (const descriptor of catalog) {
+    if (seen.has(descriptor.platform)) {
+      continue;
+    }
+    seen.add(descriptor.platform);
+    options.push({
+      value: descriptor.platform,
+      label: descriptor.displayName || descriptor.platform,
+    });
+  }
+
+  for (const connection of connections) {
+    const platform = connection.platform;
+    if (platform === '' || seen.has(platform)) {
+      continue;
+    }
+    seen.add(platform);
+    options.push({ value: platform, label: platform });
+  }
+
+  return options;
 }

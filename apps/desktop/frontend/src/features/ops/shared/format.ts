@@ -22,3 +22,32 @@ export function minorToInputValue(minor: number | null | undefined): string {
   const fraction = digits.slice(-2);
   return `${sign}${whole}.${fraction}`;
 }
+
+/** Format an integer minor-unit amount for display without floating point. */
+export function formatMinorAmount(
+  priceMinor: number | null | undefined,
+  currency: string | null | undefined,
+): string {
+  return formatMinor(priceMinor, currency);
+}
+
+/**
+ * Parse a decimal price string into integer minor units using string
+ * arithmetic so values like 19.99 never pass through floating point.
+ */
+export function parsePriceToMinor(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!/^\d+(\.\d{0,2})?$/.test(trimmed)) {
+    return null;
+  }
+  const [whole = '', fraction = ''] = trimmed.split('.');
+  if (whole === '') {
+    return null;
+  }
+  const paddedFraction = `${fraction}00`.slice(0, 2);
+  const minor = Number(whole) * 100 + Number(paddedFraction);
+  if (!Number.isSafeInteger(minor) || minor < 0) {
+    return null;
+  }
+  return minor;
+}

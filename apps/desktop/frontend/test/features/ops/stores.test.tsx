@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { StoresPage } from '../../../src/features/ops/stores/page';
 import { I18nProvider } from '../../../src/i18n';
+import { chooseOption } from '../../../src/test-support/select';
 
 const { bindingInvokeMock, openUrlMock } = vi.hoisted(() => ({
   bindingInvokeMock: vi.fn(),
@@ -21,6 +22,7 @@ vi.mock('../../../src/lib/bindings', async () => {
 const CAPABILITIES = {
   productsRead: true,
   productsWrite: true,
+  productsCreate: true,
   ordersRead: true,
   ordersDetail: true,
   fulfillmentWrite: true,
@@ -62,6 +64,88 @@ const WOO_FIELDS = [
     ],
   },
 ];
+
+const AMAZON_FIELDS = [
+  {
+    key: 'sellerId',
+    label: 'Seller ID',
+    type: 'text',
+    required: true,
+    secret: false,
+  },
+  {
+    key: 'clientId',
+    label: 'Client ID',
+    type: 'text',
+    required: true,
+    secret: false,
+  },
+  {
+    key: 'clientSecret',
+    label: 'Client Secret',
+    type: 'password',
+    required: true,
+    secret: true,
+  },
+  {
+    key: 'refreshToken',
+    label: 'Refresh Token',
+    type: 'password',
+    required: true,
+    secret: true,
+  },
+  {
+    key: 'accessKeyId',
+    label: 'Access Key ID',
+    type: 'text',
+    required: true,
+    secret: false,
+  },
+  {
+    key: 'secretAccessKey',
+    label: 'Secret Access Key',
+    type: 'password',
+    required: true,
+    secret: true,
+  },
+  {
+    key: 'region',
+    label: 'Region',
+    type: 'select',
+    required: true,
+    secret: false,
+    options: [
+      { value: 'na', label: 'North America' },
+      { value: 'eu', label: 'Europe' },
+    ],
+  },
+  {
+    key: 'marketplaceId',
+    label: 'Marketplace ID',
+    type: 'text',
+    required: true,
+    secret: false,
+    placeholder: 'ATVPDKIKX0DER',
+  },
+];
+
+const AMAZON_PLATFORM = {
+  platform: 'amazon',
+  displayName: 'Amazon',
+  available: true,
+  unavailableReason: '',
+  authMethods: [
+    {
+      id: 'credentials',
+      label: 'Amazon SP-API credentials',
+      kind: 'credentials',
+      fields: AMAZON_FIELDS,
+      scopes: null,
+      helpText: 'Enter Amazon SP-API credentials directly.',
+    },
+  ],
+  capabilities: CAPABILITIES,
+};
 
 const CATALOG = [
   {
@@ -159,6 +243,18 @@ const NEEDS_REAUTH = {
   lastError: null,
 };
 
+const AMAZON_CONNECTION = {
+  ...CONNECTED,
+  id: 'conn-amazon-1',
+  platform: 'amazon',
+  authMethod: 'credentials',
+  shopExternalId: 'A1EXAMPLE123',
+  shopName: 'Amazon Store',
+  marketplace: 'US',
+  scopes: [],
+  capabilities: CAPABILITIES,
+};
+
 const AWAITING_OAUTH_STEP = {
   flowId: 'flow-oauth',
   platform: 'etsy',
@@ -175,7 +271,7 @@ const AWAITING_OAUTH_STEP = {
 
 interface InvokeHandlers {
   catalog?: () => unknown;
-  connections?: () => unknown;
+  connections?: (input: unknown) => unknown;
   update?: (input: unknown) => unknown;
   remove?: (input: unknown) => unknown;
   verify?: (input: unknown) => unknown;
@@ -194,8 +290,8 @@ function setupInvoke(handlers: InvokeHandlers = {}): void {
         return handlers.catalog ? handlers.catalog() : Promise.resolve(CATALOG);
       case 'OpsStoresService.ListConnections':
         return handlers.connections
-          ? handlers.connections()
-          : Promise.resolve({ connections: [CONNECTED] });
+          ? handlers.connections(args[0])
+          : Promise.resolve({ connections: [CONNECTED], total: 1 });
       case 'OpsStoresService.UpdateConnection':
         return handlers.update ? handlers.update(args[0]) : Promise.resolve(CONNECTED);
       case 'OpsStoresService.UpdateConnectionCredentials':
@@ -246,12 +342,17 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  // Flush jsdom's rendering-update interval so requestAnimationFrame callbacks
+  // keep working for Base UI selects after fake-timer tests.
+  if (vi.isFakeTimers()) {
+    vi.advanceTimersByTime(20);
+  }
   vi.useRealTimers();
 });
 
 describe('StoresPage', () => {
   it('renders the platform catalog, disables unavailable platforms, and explains why', async () => {
-    setupInvoke({ connections: () => Promise.resolve({ connections: [] }) });
+    setupInvoke({ connections: () => Promise.resolve({ connections: [], total: 0 }) });
     renderPage();
 
     expect(await screen.findByText('Platform authorization')).toBeInTheDocument();
@@ -271,7 +372,7 @@ describe('StoresPage', () => {
   it('handles a null platform catalog without crashing', async () => {
     setupInvoke({
       catalog: () => Promise.resolve(null),
-      connections: () => Promise.resolve({ connections: [] }),
+      connections: () => Promise.resolve({ connections: [], total: 0 }),
     });
     renderPage();
 
@@ -279,20 +380,20 @@ describe('StoresPage', () => {
     expect(screen.getByRole('button', { name: 'Connect store' })).toBeDisabled();
   });
 
-  it('shows an empty connections state and calls ListConnections with the page limit', async () => {
-    setupInvoke({ connections: () => Promise.resolve({ connections: [] }) });
+  it('shows an empty connections state and calls ListConnections with the default page size', async () => {
+    setupInvoke({ connections: () => Promise.resolve({ connections: [], total: 0 }) });
     renderPage();
 
     expect(await screen.findByText('No store connections yet')).toBeInTheDocument();
     expect(bindingInvokeMock).toHaveBeenCalledWith('OpsStoresService.ListConnections', {
-      limit: 100,
+      limit: 20,
       offset: 0,
     });
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
 
   it('renders Chinese copy for the stores page', async () => {
-    setupInvoke({ connections: () => Promise.resolve({ connections: [] }) });
+    setupInvoke({ connections: () => Promise.resolve({ connections: [], total: 0 }) });
     renderPage('zh-CN');
 
     expect(screen.getByRole('heading', { name: '店铺' })).toBeInTheDocument();
@@ -303,7 +404,7 @@ describe('StoresPage', () => {
   it('lists connection details, statuses, capabilities, credentials, and redacted errors', async () => {
     setupInvoke({
       connections: () =>
-        Promise.resolve({ connections: [CONNECTED, ERROR_CONNECTION, NEEDS_REAUTH] }),
+        Promise.resolve({ connections: [CONNECTED, ERROR_CONNECTION, NEEDS_REAUTH], total: 3 }),
     });
     renderPage();
 
@@ -317,6 +418,7 @@ describe('StoresPage', () => {
     expect(within(table).getByText('Error')).toBeInTheDocument();
     expect(within(table).getByText('Needs re-authorization')).toBeInTheDocument();
     expect(within(table).getAllByLabelText('productsRead: supported').length).toBeGreaterThan(0);
+    expect(within(table).getAllByLabelText('productsCreate: supported').length).toBeGreaterThan(0);
     expect(within(table).getAllByLabelText('adsRead: not supported').length).toBeGreaterThan(0);
     expect(within(table).getAllByText('Configured').length).toBe(2);
     expect(within(table).getByText('Missing')).toBeInTheDocument();
@@ -331,7 +433,7 @@ describe('StoresPage', () => {
   it('edits a connection display name through UpdateConnection and refetches', async () => {
     const user = userEvent.setup();
     setupInvoke({
-      connections: () => Promise.resolve({ connections: [CONNECTED] }),
+      connections: () => Promise.resolve({ connections: [CONNECTED], total: 1 }),
       update: () => Promise.resolve({ ...CONNECTED, shopName: 'Renamed Shop' }),
     });
     renderPage();
@@ -360,7 +462,7 @@ describe('StoresPage', () => {
   it('verifies a connection, shows the result, and refetches', async () => {
     const user = userEvent.setup();
     setupInvoke({
-      connections: () => Promise.resolve({ connections: [CONNECTED] }),
+      connections: () => Promise.resolve({ connections: [CONNECTED], total: 1 }),
       verify: () => Promise.resolve({ ...CONNECTED, lastVerifiedAt: '2026-12-18T12:00:00.000Z' }),
     });
     renderPage();
@@ -385,7 +487,7 @@ describe('StoresPage', () => {
   it('deletes a connection only after confirmation and refetches', async () => {
     const user = userEvent.setup();
     setupInvoke({
-      connections: () => Promise.resolve({ connections: [CONNECTED] }),
+      connections: () => Promise.resolve({ connections: [CONNECTED], total: 1 }),
       remove: () => Promise.resolve(true),
     });
     renderPage();
@@ -414,7 +516,7 @@ describe('StoresPage', () => {
     const user = userEvent.setup();
     let flowStep: unknown;
     setupInvoke({
-      connections: () => Promise.resolve({ connections: [] }),
+      connections: () => Promise.resolve({ connections: [], total: 0 }),
       start: () => Promise.resolve(flowStep ?? AWAITING_OAUTH_STEP),
       continueFlow: () =>
         Promise.resolve({
@@ -503,7 +605,7 @@ describe('StoresPage', () => {
     const user = userEvent.setup();
     let sessionCalls = 0;
     setupInvoke({
-      connections: () => Promise.resolve({ connections: [] }),
+      connections: () => Promise.resolve({ connections: [], total: 0 }),
       start: () => Promise.resolve(AWAITING_OAUTH_STEP),
       getSession: () => {
         sessionCalls += 1;
@@ -582,7 +684,7 @@ describe('StoresPage', () => {
   it('polls GetConnectSession until the OAuth session completes', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     setupInvoke({
-      connections: () => Promise.resolve({ connections: [] }),
+      connections: () => Promise.resolve({ connections: [], total: 0 }),
       start: () => Promise.resolve(AWAITING_OAUTH_STEP),
       getSession: () =>
         Promise.resolve({
@@ -628,7 +730,7 @@ describe('StoresPage', () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     const user = userEvent.setup();
     setupInvoke({
-      connections: () => Promise.resolve({ connections: [] }),
+      connections: () => Promise.resolve({ connections: [], total: 0 }),
       start: () => Promise.resolve(AWAITING_OAUTH_STEP),
       getSession: () => Promise.resolve(AWAITING_OAUTH_STEP),
       cancel: () => Promise.resolve(true),
@@ -661,7 +763,7 @@ describe('StoresPage', () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     const user = userEvent.setup();
     setupInvoke({
-      connections: () => Promise.resolve({ connections: [NEEDS_REAUTH] }),
+      connections: () => Promise.resolve({ connections: [NEEDS_REAUTH], total: 1 }),
       reauthorize: () => Promise.resolve({ ...AWAITING_OAUTH_STEP, flowId: 'flow-reauth' }),
       cancel: () => Promise.resolve(true),
     });
@@ -699,7 +801,7 @@ describe('StoresPage', () => {
         }
         return CATALOG;
       },
-      connections: () => Promise.resolve({ connections: [] }),
+      connections: () => Promise.resolve({ connections: [], total: 0 }),
     });
     renderPage();
 
@@ -714,7 +816,7 @@ describe('StoresPage', () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     const user = userEvent.setup();
     setupInvoke({
-      connections: () => Promise.resolve({ connections: [] }),
+      connections: () => Promise.resolve({ connections: [], total: 0 }),
       start: () => Promise.resolve(AWAITING_OAUTH_STEP),
       getSession: () => Promise.resolve(AWAITING_OAUTH_STEP),
       cancel: () => Promise.resolve(false),
@@ -745,7 +847,7 @@ describe('StoresPage', () => {
     const user = userEvent.setup();
     let sessionCalls = 0;
     setupInvoke({
-      connections: () => Promise.resolve({ connections: [] }),
+      connections: () => Promise.resolve({ connections: [], total: 0 }),
       start: () => Promise.resolve(AWAITING_OAUTH_STEP),
       getSession: () => {
         sessionCalls += 1;
@@ -785,7 +887,7 @@ describe('StoresPage', () => {
     const user = userEvent.setup();
     let sessionCalls = 0;
     setupInvoke({
-      connections: () => Promise.resolve({ connections: [] }),
+      connections: () => Promise.resolve({ connections: [], total: 0 }),
       start: () => Promise.resolve(AWAITING_OAUTH_STEP),
       getSession: () => {
         sessionCalls += 1;
@@ -814,7 +916,7 @@ describe('StoresPage', () => {
   it('clears sensitive credential inputs after a credentials wizard completes', async () => {
     const user = userEvent.setup();
     setupInvoke({
-      connections: () => Promise.resolve({ connections: [] }),
+      connections: () => Promise.resolve({ connections: [], total: 0 }),
       start: () =>
         Promise.resolve({
           flowId: 'flow-cred',
@@ -868,7 +970,7 @@ describe('StoresPage', () => {
   it('updates credentials for a credentials-based connection and refetches', async () => {
     const user = userEvent.setup();
     setupInvoke({
-      connections: () => Promise.resolve({ connections: [ERROR_CONNECTION] }),
+      connections: () => Promise.resolve({ connections: [ERROR_CONNECTION], total: 1 }),
       credentials: () => Promise.resolve({ ...ERROR_CONNECTION, hasCredentials: true }),
     });
     renderPage();
@@ -901,7 +1003,7 @@ describe('StoresPage', () => {
   it('keeps updated credential inputs and shows a redacted error when saving fails', async () => {
     const user = userEvent.setup();
     setupInvoke({
-      connections: () => Promise.resolve({ connections: [ERROR_CONNECTION] }),
+      connections: () => Promise.resolve({ connections: [ERROR_CONNECTION], total: 1 }),
       credentials: () => Promise.reject(new Error('Bearer super-secret-token rejected')),
     });
     renderPage();
@@ -929,7 +1031,7 @@ describe('StoresPage', () => {
         if (attempt === 1) {
           return Promise.reject(new Error('Bearer secret-token offline'));
         }
-        return Promise.resolve({ connections: [CONNECTED] });
+        return Promise.resolve({ connections: [CONNECTED], total: 1 });
       },
     });
     renderPage();
@@ -940,5 +1042,348 @@ describe('StoresPage', () => {
 
     await user.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByText('Moonlight Studio')).toBeInTheDocument();
+  });
+
+  it('filters connections by platform on the server and supports all platforms', async () => {
+    const user = userEvent.setup();
+    setupInvoke({
+      catalog: () => Promise.resolve([CATALOG[0], AMAZON_PLATFORM]),
+      connections: (input) => {
+        const platform = (input as { platform?: string }).platform;
+        if (platform === 'amazon') {
+          return Promise.resolve({ connections: [AMAZON_CONNECTION], total: 1 });
+        }
+        return Promise.resolve({ connections: [CONNECTED], total: 1 });
+      },
+    });
+    renderPage();
+
+    expect(await screen.findByText('Moonlight Studio')).toBeInTheDocument();
+    await chooseOption(user, screen.getByRole('combobox', { name: 'Platform' }), 'Amazon');
+
+    await waitFor(() =>
+      expect(bindingInvokeMock).toHaveBeenCalledWith('OpsStoresService.ListConnections', {
+        platform: 'amazon',
+        limit: 20,
+        offset: 0,
+      }),
+    );
+    expect(await screen.findByText('Amazon Store')).toBeInTheDocument();
+    expect(screen.queryByText('Moonlight Studio')).not.toBeInTheDocument();
+
+    await chooseOption(user, screen.getByRole('combobox', { name: 'Platform' }), 'All platforms');
+    await waitFor(() => {
+      const listCalls = callsFor('OpsStoresService.ListConnections');
+      expect(listCalls[listCalls.length - 1]).toEqual([
+        'OpsStoresService.ListConnections',
+        { limit: 20, offset: 0 },
+      ]);
+    });
+    expect(await screen.findByText('Moonlight Studio')).toBeInTheDocument();
+  });
+
+  it('paginates server results with next, previous, and page size changes', async () => {
+    const user = userEvent.setup();
+    const requests: Array<Record<string, unknown>> = [];
+    setupInvoke({
+      connections: (input) => {
+        const params = input as { limit?: number; offset?: number };
+        requests.push(params);
+        const page =
+          params.offset === 0
+            ? [CONNECTED]
+            : params.offset === 20
+              ? [{ ...CONNECTED, id: 'conn-page-2', shopName: 'Second Page Shop' }]
+              : [{ ...CONNECTED, id: 'conn-page-3', shopName: 'Third Page Shop' }];
+        return Promise.resolve({ connections: page, total: 45 });
+      },
+    });
+    renderPage();
+
+    expect(await screen.findByText('Moonlight Studio')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Previous' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled();
+
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    await waitFor(() =>
+      expect(bindingInvokeMock).toHaveBeenCalledWith('OpsStoresService.ListConnections', {
+        limit: 20,
+        offset: 20,
+      }),
+    );
+    expect(await screen.findByText('Second Page Shop')).toBeInTheDocument();
+    expect(screen.getByText('Page 2')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Previous' }));
+    await waitFor(() => expect(requests[requests.length - 1]).toEqual({ limit: 20, offset: 0 }));
+    expect(await screen.findByText('Moonlight Studio')).toBeInTheDocument();
+    expect(screen.getByText('Page 1')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    expect(await screen.findByText('Second Page Shop')).toBeInTheDocument();
+    await chooseOption(user, screen.getByRole('combobox', { name: 'Rows per page' }), '50');
+    await waitFor(() =>
+      expect(bindingInvokeMock).toHaveBeenCalledWith('OpsStoresService.ListConnections', {
+        limit: 50,
+        offset: 0,
+      }),
+    );
+    expect(requests[requests.length - 1]).toEqual({ limit: 50, offset: 0 });
+    expect(screen.getByText('Page 1')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+  });
+
+  it('falls back one page when deleting the last connection on a later page', async () => {
+    const user = userEvent.setup();
+    let deleted = false;
+    const requests: Array<Record<string, unknown>> = [];
+    setupInvoke({
+      connections: (input) => {
+        const params = input as { limit?: number; offset?: number };
+        requests.push(params);
+        if (!deleted) {
+          return Promise.resolve({
+            connections:
+              params.offset === 20
+                ? [{ ...CONNECTED, id: 'conn-last', shopName: 'Last Page Shop' }]
+                : [CONNECTED],
+            total: 21,
+          });
+        }
+        if (params.offset === 20) {
+          return Promise.resolve({ connections: [], total: 20 });
+        }
+        return Promise.resolve({ connections: [CONNECTED], total: 20 });
+      },
+      remove: () => {
+        deleted = true;
+        return Promise.resolve(true);
+      },
+    });
+    renderPage();
+
+    await screen.findByText('Moonlight Studio');
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    expect(await screen.findByText('Last Page Shop')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Delete Last Page Shop' }));
+    await user.click(screen.getByRole('button', { name: 'Confirm delete Last Page Shop' }));
+
+    await waitFor(() => expect(requests[requests.length - 1]).toEqual({ limit: 20, offset: 0 }));
+    expect(await screen.findByText('Moonlight Studio')).toBeInTheDocument();
+    expect(screen.getByText('Page 1')).toBeInTheDocument();
+  });
+
+  it('derives platform filter options from the catalog instead of the current page', async () => {
+    const user = userEvent.setup();
+    let pageTwoRequests = 0;
+    setupInvoke({
+      catalog: () => Promise.resolve(null),
+      connections: (input) => {
+        const params = input as { offset?: number };
+        if (params.offset === 20) {
+          pageTwoRequests += 1;
+          return Promise.resolve({
+            connections: [
+              { ...CONNECTED, id: 'conn-page-2', platform: 'amazon', shopName: 'Amazon Shop' },
+            ],
+            total: 25,
+          });
+        }
+        return Promise.resolve({ connections: [CONNECTED], total: 25 });
+      },
+    });
+    renderPage();
+
+    expect(await screen.findByText('Moonlight Studio')).toBeInTheDocument();
+    await user.click(screen.getByRole('combobox', { name: 'Platform' }));
+    expect(await screen.findByRole('option', { name: 'All platforms' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Etsy' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('option', { name: 'All platforms' }));
+
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    expect(await screen.findByText('Amazon Shop')).toBeInTheDocument();
+    expect(pageTwoRequests).toBe(1);
+
+    await user.click(screen.getByRole('combobox', { name: 'Platform' }));
+    expect(await screen.findByRole('option', { name: 'All platforms' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Amazon' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Etsy' })).not.toBeInTheDocument();
+  });
+
+  it('shows catalog display names in the connection platform column', async () => {
+    setupInvoke({
+      catalog: () => Promise.resolve([CATALOG[0], AMAZON_PLATFORM]),
+      connections: () => Promise.resolve({ connections: [CONNECTED, AMAZON_CONNECTION], total: 2 }),
+    });
+    renderPage();
+
+    const etsyRow = (await screen.findByText('Moonlight Studio')).closest('tr');
+    const amazonRow = screen.getByText('Amazon Store').closest('tr');
+    if (etsyRow === null || amazonRow === null) {
+      throw new Error('connection rows not found');
+    }
+    expect(within(etsyRow).getByText('Etsy')).toBeInTheDocument();
+    expect(within(etsyRow).queryByText('etsy')).not.toBeInTheDocument();
+    expect(within(amazonRow).getByText('Amazon')).toBeInTheDocument();
+    expect(within(amazonRow).queryByText('amazon')).not.toBeInTheDocument();
+  });
+
+  it('does not jump back a page when loading the next page fails', async () => {
+    const user = userEvent.setup();
+    const requests: Array<Record<string, unknown>> = [];
+    let pageTwoAttempts = 0;
+    setupInvoke({
+      connections: (input) => {
+        const params = input as { limit?: number; offset?: number };
+        requests.push(params);
+        if (params.offset === 20) {
+          pageTwoAttempts += 1;
+          if (pageTwoAttempts === 1) {
+            return Promise.reject(new Error('page two failed'));
+          }
+          return Promise.resolve({
+            connections: [{ ...CONNECTED, id: 'conn-page-2', shopName: 'Second Page Shop' }],
+            total: 45,
+          });
+        }
+        return Promise.resolve({ connections: [CONNECTED], total: 45 });
+      },
+    });
+    renderPage();
+
+    expect(await screen.findByText('Moonlight Studio')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    expect(await screen.findByText('Failed to load store connections')).toBeInTheDocument();
+    expect(screen.queryByText('Page 1')).not.toBeInTheDocument();
+    expect(requests[requests.length - 1]).toEqual({ limit: 20, offset: 20 });
+    expect(requests.filter((request) => request.offset === 0)).toHaveLength(1);
+
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('Second Page Shop')).toBeInTheDocument();
+    expect(screen.getByText('Page 2')).toBeInTheDocument();
+    expect(requests[requests.length - 1]).toEqual({ limit: 20, offset: 20 });
+    expect(requests.filter((request) => request.offset === 0)).toHaveLength(1);
+  });
+
+  it('does not jump back while refetching a cached empty page', async () => {
+    const user = userEvent.setup();
+    const requests: Array<Record<string, unknown>> = [];
+    let pageTwoCalls = 0;
+    let resolveSecond!: (value: unknown) => void;
+    setupInvoke({
+      connections: (input) => {
+        const params = input as { limit?: number; offset?: number };
+        requests.push(params);
+        if (params.offset === 20) {
+          pageTwoCalls += 1;
+          if (pageTwoCalls === 1) {
+            return Promise.resolve({ connections: [], total: 45 });
+          }
+          return new Promise((resolve) => {
+            resolveSecond = resolve;
+          });
+        }
+        return Promise.resolve({ connections: [CONNECTED], total: 45 });
+      },
+    });
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, gcTime: 60_000, refetchOnWindowFocus: false },
+      },
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <I18nProvider initialLocale="en">
+          <StoresPage />
+        </I18nProvider>
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByText('Moonlight Studio')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    await waitFor(() => expect(requests.filter((request) => request.offset === 0)).toHaveLength(2));
+    expect(await screen.findByText('Page 1')).toBeInTheDocument();
+    expect(await screen.findByText('Moonlight Studio')).toBeInTheDocument();
+    const offsetZeroBefore = requests.filter((request) => request.offset === 0).length;
+
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    await waitFor(() => expect(pageTwoCalls).toBe(2));
+    expect(screen.getByText('Page 2')).toBeInTheDocument();
+    expect(requests[requests.length - 1]).toEqual({ limit: 20, offset: 20 });
+    expect(requests.filter((request) => request.offset === 0)).toHaveLength(offsetZeroBefore);
+
+    await act(async () => {
+      resolveSecond({
+        connections: [{ ...CONNECTED, id: 'conn-page-2', shopName: 'Second Page Shop' }],
+        total: 45,
+      });
+    });
+    expect(await screen.findByText('Second Page Shop')).toBeInTheDocument();
+    expect(screen.getByText('Page 2')).toBeInTheDocument();
+    expect(requests.filter((request) => request.offset === 0)).toHaveLength(offsetZeroBefore);
+  });
+
+  it('connects an Amazon store through multi-field credentials', async () => {
+    const user = userEvent.setup();
+    setupInvoke({
+      catalog: () => Promise.resolve([CATALOG[0], AMAZON_PLATFORM]),
+      connections: () => Promise.resolve({ connections: [], total: 0 }),
+      start: () => Promise.resolve(undefined),
+    });
+    renderPage();
+
+    const connectButton = await screen.findByRole('button', { name: 'Connect store' });
+    await waitFor(() => expect(connectButton).toBeEnabled());
+    await user.click(connectButton);
+    expect(await screen.findByText('Connect a store')).toBeInTheDocument();
+
+    const wizardPlatform = screen
+      .getAllByLabelText('Platform')
+      .find((element) => element.tagName === 'SELECT');
+    expect(wizardPlatform).toBeDefined();
+    await user.selectOptions(wizardPlatform as HTMLElement, 'amazon');
+
+    expect(await screen.findByLabelText('Seller ID')).toBeInTheDocument();
+    for (const label of [
+      'Seller ID',
+      'Client ID',
+      'Client Secret',
+      'Refresh Token',
+      'Access Key ID',
+      'Secret Access Key',
+      'Region',
+      'Marketplace ID',
+    ]) {
+      expect(screen.getByLabelText(label)).toBeInTheDocument();
+    }
+    expect(screen.getByLabelText('Client Secret')).toHaveAttribute('type', 'password');
+    expect(screen.getByLabelText('Secret Access Key')).toHaveAttribute('type', 'password');
+
+    await user.type(screen.getByLabelText('Seller ID'), 'A1EXAMPLE123');
+    await user.type(screen.getByLabelText('Client ID'), 'amzn-client');
+    await user.type(screen.getByLabelText('Client Secret'), 'client-secret');
+    await user.type(screen.getByLabelText('Refresh Token'), 'refresh-token');
+    await user.type(screen.getByLabelText('Access Key ID'), 'AKIAEXAMPLE');
+    await user.type(screen.getByLabelText('Secret Access Key'), 'aws-secret');
+    await user.selectOptions(screen.getByLabelText('Region'), 'na');
+    await user.type(screen.getByLabelText('Marketplace ID'), 'ATVPDKIKX0DER');
+    await user.click(screen.getByRole('button', { name: 'Start connection' }));
+
+    await waitFor(() =>
+      expect(bindingInvokeMock).toHaveBeenCalledWith('OpsStoresService.StartConnect', {
+        platform: 'amazon',
+        authMethod: 'credentials',
+        credentials: {
+          sellerId: 'A1EXAMPLE123',
+          clientId: 'amzn-client',
+          clientSecret: 'client-secret',
+          refreshToken: 'refresh-token',
+          accessKeyId: 'AKIAEXAMPLE',
+          secretAccessKey: 'aws-secret',
+          region: 'na',
+          marketplaceId: 'ATVPDKIKX0DER',
+        },
+      }),
+    );
   });
 });

@@ -75,6 +75,7 @@ func TestEtsyDescriptorAuthAndReadiness(t *testing.T) {
 	wantCaps := Capabilities{
 		ProductsRead:     true,
 		ProductsWrite:    true,
+		ProductsCreate:   true,
 		OrdersRead:       true,
 		OrdersDetail:     true,
 		FulfillmentWrite: true,
@@ -476,6 +477,209 @@ func TestEtsyUpdateListingValidationAndFailures(t *testing.T) {
 			t.Fatalf("expected upstream detail in message, got %q", appErr.Message)
 		}
 	})
+}
+
+func TestEtsyCapabilitiesIncludeProductsCreate(t *testing.T) {
+	t.Parallel()
+
+	adapter := NewEtsyAdapter(nil, "")
+	caps := adapter.Capabilities()
+	if !caps.ProductsCreate {
+		t.Fatal("Etsy ProductsCreate should be true")
+	}
+	granted := adapter.EffectiveCapabilities("listings_r listings_w")
+	if !granted.ProductsCreate {
+		t.Fatal("listings_w should grant productsCreate")
+	}
+	readOnly := adapter.EffectiveCapabilities("listings_r")
+	if readOnly.ProductsCreate {
+		t.Fatal("listings_r must not grant productsCreate")
+	}
+}
+
+func TestEtsyCreateListing(t *testing.T) {
+	t.Parallel()
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			t.Errorf("expected POST, got %s", r.Method)
+		}
+		if r.URL.Path != "/v3/application/shops/42/listings" {
+			t.Errorf("unexpected path: %s", r.URL.Path)
+		}
+		if got := r.Header.Get("x-api-key"); got != "test-api-key" {
+			t.Errorf("unexpected x-api-key: %q", got)
+		}
+		if got := r.Header.Get("Authorization"); got != "Bearer test-access-token" {
+			t.Errorf("unexpected Authorization: %q", got)
+		}
+		if got := r.Header.Get("Content-Type"); !strings.HasPrefix(got, "application/x-www-form-urlencoded") {
+			t.Errorf("unexpected Content-Type: %q", got)
+		}
+		if err := r.ParseForm(); err != nil {
+			t.Errorf("parse form: %v", err)
+		}
+		wantFields := map[string]string{
+			"title":               "Mug",
+			"description":         "Handmade mug",
+			"price":               "19.99",
+			"quantity":            "3",
+			"taxonomy_id":         "123",
+			"who_made":            "i_did",
+			"when_made":           "2020_2026",
+			"shipping_profile_id": "77",
+			"return_policy_id":    "88",
+			"type":                "physical",
+		}
+		for key, want := range wantFields {
+			if got := r.PostForm.Get(key); got != want {
+				t.Errorf("%s = %q, want %q", key, got, want)
+			}
+		}
+		if got := r.PostForm.Get("tags"); got != "ceramic,coffee" {
+			t.Errorf("tags = %q, want %q", got, "ceramic,coffee")
+		}
+		if got := r.PostForm.Get("materials"); got != "ceramic" {
+			t.Errorf("materials = %q, want %q", got, "ceramic")
+		}
+		for key := range r.PostForm {
+			if strings.Contains(key, "tags[") || strings.Contains(key, "materials[") {
+				t.Errorf("did not expect indexed form field in form: %#v", r.PostForm)
+			}
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_, _ = io.WriteString(w, `{
+			"listing_id": 555,
+			"shop_id": 42,
+			"title": "Mug",
+			"description": "Handmade mug",
+			"state": "draft",
+			"quantity": 3,
+			"price": {"amount": 1999, "divisor": 100, "currency_code": "USD"}
+		}`)
+	}))
+	defer server.Close()
+
+	adapter := NewEtsyAdapter(server.Client(), server.URL)
+	cred := testCredential()
+	cred.ShopID = "42"
+	listing, err := adapter.CreateListing(t.Context(), cred, ListingCreate{
+		Title:             "Mug",
+		Description:       "Handmade mug",
+		PriceMinor:        1999,
+		Quantity:          3,
+		Tags:              []string{"ceramic", "coffee"},
+		Materials:         []string{"ceramic"},
+		TaxonomyID:        123,
+		WhoMade:           "i_did",
+		WhenMade:          "2020_2026",
+		ShippingProfileID: 77,
+		ReturnPolicyID:    88,
+		Type:              "physical",
+	})
+	if err != nil {
+		t.Fatalf("CreateListing: %v", err)
+	}
+	if listing.ExternalListingID != "555" || listing.Title != "Mug" {
+		t.Fatalf("unexpected listing identity: %+v", listing)
+	}
+	if listing.Status != "draft" || listing.PriceMinor != 1999 || listing.Currency != "USD" {
+		t.Fatalf("unexpected listing fields: %+v", listing)
+	}
+}
+
+func TestEtsyCreateListingOmitsZeroOptionalFields(t *testing.T) {
+	t.Parallel()
+
+	requested := false
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requested = true
+		if err := r.ParseForm(); err != nil {
+			t.Errorf("parse form: %v", err)
+		}
+		for _, key := range []string{"shipping_profile_id", "return_policy_id", "type", "tags", "materials"} {
+			if r.PostForm.Has(key) {
+				t.Errorf("did not expect %s in form: %#v", key, r.PostForm)
+			}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_, _ = io.WriteString(w, `{
+			"listing_id": 556,
+			"title": "Mug",
+			"state": "draft",
+			"price": {"amount": 1999, "divisor": 100, "currency_code": "USD"}
+		}`)
+	}))
+	defer server.Close()
+
+	adapter := NewEtsyAdapter(server.Client(), server.URL)
+	cred := testCredential()
+	cred.ShopID = "42"
+	if _, err := adapter.CreateListing(t.Context(), cred, ListingCreate{
+		Title:       "Mug",
+		Description: "Handmade mug",
+		PriceMinor:  1999,
+		Quantity:    3,
+		TaxonomyID:  123,
+		WhoMade:     "i_did",
+		WhenMade:    "2020_2026",
+	}); err != nil {
+		t.Fatalf("CreateListing: %v", err)
+	}
+	if !requested {
+		t.Fatal("expected upstream request")
+	}
+}
+
+func TestEtsyCreateListingValidation(t *testing.T) {
+	t.Parallel()
+
+	base := ListingCreate{
+		Title:       "Mug",
+		Description: "Handmade mug",
+		PriceMinor:  1999,
+		Quantity:    3,
+		TaxonomyID:  123,
+		WhoMade:     "i_did",
+		WhenMade:    "2020_2026",
+	}
+	cases := []struct {
+		name  string
+		patch func(*ListingCreate)
+	}{
+		{name: "missing title", patch: func(in *ListingCreate) { in.Title = "  " }},
+		{name: "missing description", patch: func(in *ListingCreate) { in.Description = "" }},
+		{name: "non-positive price", patch: func(in *ListingCreate) { in.PriceMinor = 0 }},
+		{name: "non-positive quantity", patch: func(in *ListingCreate) { in.Quantity = 0 }},
+		{name: "missing taxonomy", patch: func(in *ListingCreate) { in.TaxonomyID = 0 }},
+		{name: "missing who made", patch: func(in *ListingCreate) { in.WhoMade = " " }},
+		{name: "missing when made", patch: func(in *ListingCreate) { in.WhenMade = "" }},
+	}
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			requested := false
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				requested = true
+				w.WriteHeader(http.StatusOK)
+			}))
+			defer server.Close()
+			adapter := NewEtsyAdapter(server.Client(), server.URL)
+			cred := testCredential()
+			cred.ShopID = "42"
+			input := base
+			tc.patch(&input)
+			_, err := adapter.CreateListing(t.Context(), cred, input)
+			requireEtsyAppErr(t, err, apperr.CodeInvalidInput)
+			if requested {
+				t.Fatal("expected no upstream request for invalid listing")
+			}
+		})
+	}
 }
 
 const testReceiptJSON = `{
