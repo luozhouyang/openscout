@@ -1,6 +1,5 @@
 packages:
   - apps/desktop/frontend
-  - apps/docs
   - apps/extension
   - packages/contracts
   - packages/shared

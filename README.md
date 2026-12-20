@@ -7,6 +7,13 @@
 - Chrome MV3 扩展通过本机通道 `127.0.0.1:47831`（`/ws`、`/health`）与桌面端通信。
 - 本地优先：数据默认保存在系统用户数据目录，兼容旧版 SQLite 数据库与 `secrets.key`/`secrets.json` 格式。
 
+## 文档
+
+- 中文文档：<https://luozhouyang.com/openscout/>
+- English documentation: <https://luozhouyang.com/openscout/en/>
+
+文档源码维护在统一站点 [`luozhouyang.com`](https://github.com/luozhouyang/luozhouyang.com/tree/main/src/content/docs/openscout)。
+
 ## 目录结构
 
 ```text
