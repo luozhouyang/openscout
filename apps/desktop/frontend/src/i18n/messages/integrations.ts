@@ -1,8 +1,8 @@
 /** Integrations feature namespace. */
 export const zh: Record<string, string> = {
   'nav.title': '集成',
-  'title': '集成',
-  'description': '管理你已配置的三方 API Provider、API Key 与本地响应缓存。',
+  title: '集成',
+  description: '管理你已配置的三方 API Provider、API Key 与本地响应缓存。',
   'stats.connections': '已集成 {count} 个连接',
   'stats.providers': '支持 {count} 个 Provider',
   'stats.enabled': '已启用 {count} 个',
@@ -61,7 +61,8 @@ export const zh: Record<string, string> = {
   'connection.disable': '停用',
   'connection.delete': '删除',
   'connection.deleteConfirmTitle': '删除连接？',
-  'connection.deleteConfirmDescription': '将删除“{name}”及其本机保存的 API Key 与缓存。此操作无法撤销。',
+  'connection.deleteConfirmDescription':
+    '将删除“{name}”及其本机保存的 API Key 与缓存。此操作无法撤销。',
   'connection.deleteCancel': '取消',
   'connection.deleteConfirm': '确认删除',
   'connection.deleting': '正在删除…',
@@ -106,8 +107,8 @@ export const zh: Record<string, string> = {
 
 export const en: Record<string, string> = {
   'nav.title': 'Integrations',
-  'title': 'Integrations',
-  'description': 'Manage configured third-party API providers, API keys and local response cache.',
+  title: 'Integrations',
+  description: 'Manage configured third-party API providers, API keys and local response cache.',
   'stats.connections': '{count} connected',
   'stats.providers': '{count} providers',
   'stats.enabled': '{count} enabled',
@@ -119,7 +120,8 @@ export const en: Record<string, string> = {
   'error.retry': 'Retry',
   'error.fallback': 'The action failed.',
   'installed.empty.title': 'No APIs connected yet',
-  'installed.empty.description': 'Browse the API catalog and connect your first provider with your own API key.',
+  'installed.empty.description':
+    'Browse the API catalog and connect your first provider with your own API key.',
   'installed.empty.action': 'Browse API catalog',
   'catalog.search.label': 'Search APIs',
   'catalog.search.placeholder': 'Search name, vendor, category or capability',
@@ -166,7 +168,8 @@ export const en: Record<string, string> = {
   'connection.disable': 'Disable',
   'connection.delete': 'Delete',
   'connection.deleteConfirmTitle': 'Delete connection?',
-  'connection.deleteConfirmDescription': 'Delete “{name}” and its locally stored API key and cache. This cannot be undone.',
+  'connection.deleteConfirmDescription':
+    'Delete “{name}” and its locally stored API key and cache. This cannot be undone.',
   'connection.deleteCancel': 'Cancel',
   'connection.deleteConfirm': 'Confirm delete',
   'connection.deleting': 'Deleting…',
@@ -176,8 +179,10 @@ export const en: Record<string, string> = {
   'connection.toggleCache': 'Toggle local cache',
   'form.createTitle': 'Connect {name}',
   'form.editTitle': 'Edit {name}',
-  'form.createDescription': 'Enter your {name} API key. It is encrypted locally and never echoed back.',
-  'form.editDescription': 'Update the label, API key or test the connection; leave the API key blank to keep the existing one.',
+  'form.createDescription':
+    'Enter your {name} API key. It is encrypted locally and never echoed back.',
+  'form.editDescription':
+    'Update the label, API key or test the connection; leave the API key blank to keep the existing one.',
   'form.label': 'Display name',
   'form.labelPlaceholder': 'e.g. AnyAPI main account',
   'form.apiKey': 'API key',

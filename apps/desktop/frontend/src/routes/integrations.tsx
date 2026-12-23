@@ -54,7 +54,9 @@ export function IntegrationsPage() {
   const [tab, setTab] = useState<Tab>('installed');
   const [filters, setFilters] = useState<IntegrationFilters>(EMPTY_CATALOG_FILTERS);
   const [dialog, setDialog] = useState<DialogState | undefined>(undefined);
-  const [notice, setNotice] = useState<{ kind: 'saved' | 'deleted' | 'error'; title: string; message: string } | undefined>(undefined);
+  const [notice, setNotice] = useState<
+    { kind: 'saved' | 'deleted' | 'error'; title: string; message: string } | undefined
+  >(undefined);
 
   const catalogQuery = useBindingQuery(['integrations', 'catalog'], () =>
     IntegrationsService.ListIntegrationCatalog(),
@@ -94,7 +96,10 @@ export function IntegrationsPage() {
         <Alert variant="destructive">
           <AlertTitle>{t('integrations.error.title')}</AlertTitle>
           <AlertDescription>
-            {describeError(catalogQuery.error ?? connectionsQuery.error, t('integrations.error.fallback'))}
+            {describeError(
+              catalogQuery.error ?? connectionsQuery.error,
+              t('integrations.error.fallback'),
+            )}
           </AlertDescription>
           <div className="mt-2">
             <Button type="button" size="sm" variant="outline" onClick={() => void refresh()}>
@@ -110,8 +115,12 @@ export function IntegrationsPage() {
     <PageShell>
       <PageHeader title={t('integrations.title')} description={t('integrations.description')} />
       <div className="flex flex-wrap gap-2 text-sm text-muted-foreground">
-        <Badge variant="outline">{t('integrations.stats.connections', { count: connections.length })}</Badge>
-        <Badge variant="outline">{t('integrations.stats.providers', { count: providers.length })}</Badge>
+        <Badge variant="outline">
+          {t('integrations.stats.connections', { count: connections.length })}
+        </Badge>
+        <Badge variant="outline">
+          {t('integrations.stats.providers', { count: providers.length })}
+        </Badge>
         <Badge variant="outline">{t('integrations.stats.enabled', { count: enabledCount })}</Badge>
       </div>
       {notice === undefined ? null : <Notice title={notice.title} message={notice.message} />}
@@ -180,11 +189,15 @@ export function IntegrationsPage() {
               id="integration-search"
               value={filters.search}
               placeholder={t('integrations.catalog.search.placeholder')}
-              onChange={(event) => setFilters((current) => ({ ...current, search: event.target.value }))}
+              onChange={(event) =>
+                setFilters((current) => ({ ...current, search: event.target.value }))
+              }
             />
           </div>
           <div className="flex flex-col gap-2">
-            <p className="text-xs font-medium text-muted-foreground">{t('integrations.catalog.filter.categories')}</p>
+            <p className="text-xs font-medium text-muted-foreground">
+              {t('integrations.catalog.filter.categories')}
+            </p>
             <div className="flex flex-wrap gap-2">
               {categories.map((category) => {
                 const active = filters.categories.includes(category);
@@ -209,7 +222,9 @@ export function IntegrationsPage() {
             </div>
           </div>
           <div className="flex flex-col gap-2">
-            <p className="text-xs font-medium text-muted-foreground">{t('integrations.catalog.filter.pricing')}</p>
+            <p className="text-xs font-medium text-muted-foreground">
+              {t('integrations.catalog.filter.pricing')}
+            </p>
             <div className="flex flex-wrap gap-2">
               {(['free', 'freemium', 'paid'] as const).map((model) => {
                 const active = filters.pricingModels.includes(model);
@@ -248,7 +263,9 @@ export function IntegrationsPage() {
               size="sm"
               variant={filters.connectionStatus === 'connected' ? 'default' : 'outline'}
               aria-pressed={filters.connectionStatus === 'connected'}
-              onClick={() => setFilters((current) => ({ ...current, connectionStatus: 'connected' }))}
+              onClick={() =>
+                setFilters((current) => ({ ...current, connectionStatus: 'connected' }))
+              }
             >
               {t('integrations.status.connected')}
             </Button>
@@ -257,12 +274,19 @@ export function IntegrationsPage() {
               size="sm"
               variant={filters.connectionStatus === 'disconnected' ? 'default' : 'outline'}
               aria-pressed={filters.connectionStatus === 'disconnected'}
-              onClick={() => setFilters((current) => ({ ...current, connectionStatus: 'disconnected' }))}
+              onClick={() =>
+                setFilters((current) => ({ ...current, connectionStatus: 'disconnected' }))
+              }
             >
               {t('integrations.status.disconnected')}
             </Button>
             {hasActiveFilters(filters) ? (
-              <Button type="button" size="sm" variant="outline" onClick={() => setFilters(EMPTY_CATALOG_FILTERS)}>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => setFilters(EMPTY_CATALOG_FILTERS)}
+              >
                 {t('integrations.catalog.filter.clear')}
               </Button>
             ) : null}
@@ -285,7 +309,9 @@ export function IntegrationsPage() {
                     provider={provider}
                     connectedCount={connectedCount}
                     onManage={() => {
-                      const existing = connections.find((connection) => connection.providerId === provider.id);
+                      const existing = connections.find(
+                        (connection) => connection.providerId === provider.id,
+                      );
                       if (connectedCount > 0 && existing !== undefined) {
                         setDialog({ provider, connection: existing });
                         setTab('installed');

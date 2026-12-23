@@ -49,10 +49,19 @@ export function ProviderCard({ provider, connectedCount, onManage }: ProviderCar
       </CardContent>
       <CardFooter className="justify-between gap-3">
         <span className="text-xs text-muted-foreground">
-          {connectedCount > 0 ? t('integrations.provider.connectedCount', { count: connectedCount }) : ''}
+          {connectedCount > 0
+            ? t('integrations.provider.connectedCount', { count: connectedCount })
+            : ''}
         </span>
-        <Button type="button" size="sm" variant={connectedCount > 0 ? 'outline' : 'default'} onClick={onManage}>
-          {connectedCount > 0 ? t('integrations.provider.manage') : t('integrations.provider.connect')}
+        <Button
+          type="button"
+          size="sm"
+          variant={connectedCount > 0 ? 'outline' : 'default'}
+          onClick={onManage}
+        >
+          {connectedCount > 0
+            ? t('integrations.provider.manage')
+            : t('integrations.provider.connect')}
         </Button>
       </CardFooter>
     </Card>

@@ -11,10 +11,7 @@ import {
 } from '@openscout/ui/components/dialog';
 import { Input } from '@openscout/ui/components/input';
 import { Label } from '@openscout/ui/components/label';
-import type {
-  IntegrationConnection,
-  IntegrationProvider,
-} from '@openscout/contracts';
+import type { IntegrationConnection, IntegrationProvider } from '@openscout/contracts';
 import { useState, type FormEvent } from 'react';
 import { useT } from '../../i18n';
 import { IntegrationsService } from '../../lib/bindings';
@@ -49,7 +46,9 @@ export function ConnectionFormDialog({
   const [submitting, setSubmitting] = useState(false);
   const [testing, setTesting] = useState(false);
   const [formError, setFormError] = useState<string | undefined>(undefined);
-  const [testResult, setTestResult] = useState<{ ok: boolean; text: string } | undefined>(undefined);
+  const [testResult, setTestResult] = useState<{ ok: boolean; text: string } | undefined>(
+    undefined,
+  );
 
   const filledCredentials = (): Record<string, string> => {
     const filled: Record<string, string> = {};
@@ -121,13 +120,17 @@ export function ConnectionFormDialog({
           ? { ok: true, text: t('integrations.form.testOk', { latency: result.latencyMs ?? 0 }) }
           : {
               ok: false,
-              text: t('integrations.form.testError', { error: result.error ?? t('integrations.form.testFailed') }),
+              text: t('integrations.form.testError', {
+                error: result.error ?? t('integrations.form.testFailed'),
+              }),
             },
       );
     } catch (error) {
       setTestResult({
         ok: false,
-        text: t('integrations.form.testError', { error: describeError(error, t('integrations.form.testFailed')) }),
+        text: t('integrations.form.testError', {
+          error: describeError(error, t('integrations.form.testFailed')),
+        }),
       });
     } finally {
       setTesting(false);
@@ -168,7 +171,8 @@ export function ConnectionFormDialog({
                 ? t('integrations.form.apiKeyPlaceholder')
                 : t('integrations.form.apiKeyEditPlaceholder')
               : connection === undefined
-                ? field.placeholder || t('integrations.form.fieldPlaceholder', { field: field.label })
+                ? field.placeholder ||
+                  t('integrations.form.fieldPlaceholder', { field: field.label })
                 : t('integrations.form.fieldEditPlaceholder', { field: field.label });
             const hint = field.hint || (legacyAPIKey ? t('integrations.form.apiKeyHint') : '');
             return (
@@ -181,7 +185,10 @@ export function ConnectionFormDialog({
                   value={credentialValues[field.key] ?? ''}
                   placeholder={placeholder}
                   onChange={(event) =>
-                    setCredentialValues((current) => ({ ...current, [field.key]: event.target.value }))
+                    setCredentialValues((current) => ({
+                      ...current,
+                      [field.key]: event.target.value,
+                    }))
                   }
                 />
                 {hint === '' ? null : <p className="text-xs text-muted-foreground">{hint}</p>}
@@ -193,7 +200,9 @@ export function ConnectionFormDialog({
             <p className="mt-1 text-sm text-muted-foreground">{provider.pricing.detail}</p>
           </section>
           <div className="flex flex-col gap-2">
-            <p className="text-xs font-medium text-muted-foreground">{t('integrations.form.categories')}</p>
+            <p className="text-xs font-medium text-muted-foreground">
+              {t('integrations.form.categories')}
+            </p>
             <div className="flex flex-wrap gap-1.5">
               {provider.categories.map((category) => (
                 <Badge key={category} variant="secondary">
@@ -204,7 +213,9 @@ export function ConnectionFormDialog({
           </div>
           {testResult === undefined ? null : (
             <Alert variant={testResult.ok ? undefined : 'destructive'}>
-              <AlertTitle>{testResult.ok ? t('integrations.form.test') : t('integrations.form.errorTitle')}</AlertTitle>
+              <AlertTitle>
+                {testResult.ok ? t('integrations.form.test') : t('integrations.form.errorTitle')}
+              </AlertTitle>
               <AlertDescription>{testResult.text}</AlertDescription>
             </Alert>
           )}
@@ -215,10 +226,20 @@ export function ConnectionFormDialog({
             </Alert>
           )}
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => void handleTest()} disabled={testing || submitting}>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => void handleTest()}
+              disabled={testing || submitting}
+            >
               {testing ? t('integrations.form.testing') : t('integrations.form.test')}
             </Button>
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={submitting}>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => onOpenChange(false)}
+              disabled={submitting}
+            >
               {t('integrations.form.cancel')}
             </Button>
             <Button type="submit" disabled={submitting}>

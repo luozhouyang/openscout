@@ -105,7 +105,11 @@ export const SETTINGS_NAV_ITEM: NavItem = {
 const ROOT_ONLY_PATHS = new Set(['/dashboard', '/ops']);
 
 export function findNavItem(path: string): NavItem | undefined {
-  const items = [...NAV_GROUPS.flatMap((group) => group.items), INTEGRATIONS_NAV_ITEM, SETTINGS_NAV_ITEM];
+  const items = [
+    ...NAV_GROUPS.flatMap((group) => group.items),
+    INTEGRATIONS_NAV_ITEM,
+    SETTINGS_NAV_ITEM,
+  ];
   return items.find((item) => {
     if (ROOT_ONLY_PATHS.has(item.to)) {
       return path === item.to;

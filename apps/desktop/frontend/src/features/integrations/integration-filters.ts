@@ -1,7 +1,4 @@
-import type {
-  IntegrationConnection,
-  IntegrationProvider,
-} from '@openscout/contracts';
+import type { IntegrationConnection, IntegrationProvider } from '@openscout/contracts';
 
 export type ConnectionStatusFilter = 'all' | 'connected' | 'disconnected';
 
@@ -20,9 +17,7 @@ export const EMPTY_CATALOG_FILTERS: IntegrationFilters = {
 };
 
 export function toggleFilterValue(values: readonly string[], value: string): string[] {
-  return values.includes(value)
-    ? values.filter((item) => item !== value)
-    : [...values, value];
+  return values.includes(value) ? values.filter((item) => item !== value) : [...values, value];
 }
 
 export function providerConnectionCount(
