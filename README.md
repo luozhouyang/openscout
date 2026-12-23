@@ -37,19 +37,20 @@
 
 ## 常用命令
 
-| 命令                               | 作用                                          |
-| ---------------------------------- | --------------------------------------------- |
-| `pnpm install`                     | 安装前端/扩展 workspace 依赖                  |
-| `pnpm dev` / `pnpm desktop`        | 启动 Wails 桌面开发模式（`wails3 dev`）       |
-| `pnpm web:dev`                     | 仅启动前端 Vite 开发服务器                    |
-| `pnpm build`                       | 构建桌面应用（`wails3 task build`）           |
-| `pnpm web:build`                   | 仅构建前端到 `apps/desktop/frontend/dist`     |
-| `pnpm test`                        | 运行所有 workspace 测试（前端、扩展、契约等） |
-| `pnpm test:go`                     | 运行 Go 全量测试                              |
-| `pnpm test:web`                    | 运行前端 Vitest                               |
-| `pnpm test:extension`              | 运行扩展 Vitest                               |
-| `pnpm check`                       | 仓库 lint / 类型检查                          |
-| `apps/desktop/scripts/test-all.sh` | 本地一键验证 Go/前端/扩展                     |
+| 命令                               | 作用                                                        |
+| ---------------------------------- | ----------------------------------------------------------- |
+| `pnpm install`                     | 安装前端/扩展 workspace 依赖                                |
+| `pnpm dev` / `pnpm desktop`        | 启动 Wails 桌面开发模式（`wails3 dev`）                     |
+| `pnpm web:dev`                     | 仅启动前端 Vite 开发服务器                                  |
+| `pnpm build`                       | 构建桌面应用（`wails3 task build`）                         |
+| `pnpm setup:linux-apparmor`        | Linux 安装 AppArmor userns profile，修复 WebKitGTK 沙箱启动 |
+| `pnpm web:build`                   | 仅构建前端到 `apps/desktop/frontend/dist`                   |
+| `pnpm test`                        | 运行所有 workspace 测试（前端、扩展、契约等）               |
+| `pnpm test:go`                     | 运行 Go 全量测试                                            |
+| `pnpm test:web`                    | 运行前端 Vitest                                             |
+| `pnpm test:extension`              | 运行扩展 Vitest                                             |
+| `pnpm check`                       | 仓库 lint / 类型检查                                        |
+| `apps/desktop/scripts/test-all.sh` | 本地一键验证 Go/前端/扩展                                   |
 
 Go 侧常用命令：
 
@@ -65,6 +66,18 @@ wails3 task build                          # 构建当前平台产物到 bin/
 ## 构建与打包
 
 `apps/desktop/build/` 包含 Wails v3 平台配置（macOS/Windows/Linux）与 Taskfile；`wails3 task build` 会依次执行绑定生成、前端构建与 Go 编译。发布流程、平台依赖与签名/公证说明见 `docs/go-wails/release/checklist-go-wails.md`。
+
+## Linux 开发环境（Ubuntu 24.04+）
+
+- WebKitGTK 依赖 unprivileged user namespace。Ubuntu 24.04 默认启用 AppArmor 限制，未配置时应用启动会出现 `bwrap: setting up uid map: Permission denied` / `Failed to fully launch dbus-proxy`。首次开发前运行一次（需要 sudo）：
+
+  ```bash
+  pnpm setup:linux-apparmor
+  ```
+
+  脚本按当前仓库绝对路径生成并加载 `/etc/apparmor.d/openscout`；仓库移动或换克隆目录后需重新运行。临时调试可用 `WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 pnpm dev`，但不建议长期使用。
+
+- pnpm 12 自管理安装若跳过自身 postinstall，会留下无 shebang 的 `pnpm` 启动器，wails3 内置 task runner 直接执行时会报 `task: precondition not met` / `pnpm not found`。`pnpm dev`、`pnpm desktop`、`pnpm build` 会先运行 `apps/desktop/scripts/preflight.mjs` 自动用 pnpm 自带 `install.js` 修复；直接执行 `wails3 task build` 前可先运行 `node apps/desktop/scripts/preflight.mjs`。
 
 ## 扩展加载与配对
 
