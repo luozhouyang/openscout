@@ -3,7 +3,6 @@
 
 import * as AIProviderService from "./aiproviderservice.js";
 import * as DashboardService from "./dashboardservice.js";
-import * as DataSourcesService from "./datasourcesservice.js";
 import * as DatabaseService from "./databaseservice.js";
 import * as DiscoveryService from "./discoveryservice.js";
 import * as EvidenceService from "./evidenceservice.js";
@@ -34,7 +33,6 @@ import * as TrendsService from "./trendsservice.js";
 export {
     AIProviderService,
     DashboardService,
-    DataSourcesService,
     DatabaseService,
     DiscoveryService,
     EvidenceService,
@@ -86,14 +84,10 @@ export type {
     DashboardCounts,
     DashboardNamedItem,
     DashboardSummary,
-    DataSource,
-    DataSourceIDInput,
-    DataSourceSaveInput,
     DatabaseBackupInput,
     DatabaseBackupResult,
     DatabaseInfo,
     DeclaredRatingBucket,
-    DeleteDataSourceOutput,
     DeleteProductResult,
     DiscoverNichesInput,
     DiscoveryNiche,
@@ -184,6 +178,8 @@ export type {
     OpsConnectionIDInput,
     OpsConnectionListResult,
     OpsContinueConnectInput,
+    OpsCreateListingInput,
+    OpsCreateListingResult,
     OpsFulfillmentResult,
     OpsGetListingInput,
     OpsGetOrderInput,

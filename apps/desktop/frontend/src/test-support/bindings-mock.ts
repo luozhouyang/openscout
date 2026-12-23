@@ -1,7 +1,6 @@
 const serviceNames = [
   'AIProviderService',
   'DashboardService',
-  'DataSourcesService',
   'DatabaseService',
   'DiscoveryService',
   'EvidenceService',

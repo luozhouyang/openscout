@@ -11,16 +11,6 @@ export const PlatformSchema = z.object({
 
 export type Platform = z.infer<typeof PlatformSchema>;
 
-export const DataSourceSchema = z.object({
-  id: IdSchema,
-  name: z.string().min(1),
-  sourceType: z.string().min(1),
-  enabled: z.boolean(),
-  config: JsonObjectSchema,
-});
-
-export type DataSource = z.infer<typeof DataSourceSchema>;
-
 export const ConnectorConfigSchema = z.object({
   id: IdSchema,
   connectorId: IdSchema,

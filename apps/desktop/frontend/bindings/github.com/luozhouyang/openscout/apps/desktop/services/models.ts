@@ -243,35 +243,6 @@ export interface DashboardSummary {
 }
 
 /**
- * DataSource mirrors DataSourceSchema.
- */
-export interface DataSource {
-    "id": string;
-    "name": string;
-    "sourceType": string;
-    "enabled": boolean;
-    "config": { [_ in string]?: any } | null;
-}
-
-/**
- * DataSourceIDInput carries a single data source id.
- */
-export interface DataSourceIDInput {
-    "id": string;
-}
-
-/**
- * DataSourceSaveInput mirrors DataSourceUpsertSchema.
- */
-export interface DataSourceSaveInput {
-    "id"?: string;
-    "name": string;
-    "sourceType": string;
-    "enabled": boolean;
-    "config": { [_ in string]?: any } | null;
-}
-
-/**
  * DatabaseBackupInput mirrors DatabaseBackupInputSchema in packages/contracts.
  */
 export interface DatabaseBackupInput {
@@ -305,13 +276,6 @@ export interface DeclaredRatingBucket {
     "rating": number;
     "ratio"?: number | null;
     "count"?: number | null;
-}
-
-/**
- * DeleteDataSourceOutput mirrors DataSourcesDeleteOutputSchema.
- */
-export interface DeleteDataSourceOutput {
-    "deleted": boolean;
 }
 
 /**

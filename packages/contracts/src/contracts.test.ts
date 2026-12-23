@@ -5,7 +5,6 @@ import {
   CollectTaskPayloadSchema,
   CollectionEventSchema,
   CustomerSegmentSchema,
-  DataSourceSchema,
   EvidenceSchema,
   ExtensionStatusSchema,
   MessageEnvelopeSchema,

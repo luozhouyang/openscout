@@ -13,7 +13,6 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     items: [
       { to: '/settings/general', label: 'settings.nav.general' },
       { to: '/settings/platforms', label: 'common.nav.platforms' },
-      { to: '/settings/data-sources', label: 'common.nav.dataSources' },
       { to: '/settings/ai-providers', label: 'settings.nav.aiProviders' },
       { to: '/settings/extension', label: 'common.nav.extension' },
       { to: '/settings/database', label: 'common.nav.database' },

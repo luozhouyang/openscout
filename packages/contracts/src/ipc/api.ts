@@ -36,7 +36,7 @@ import {
   DiscoveryRunSummarySchema,
   NicheSummarySchema,
 } from '../domain/discovery.ts';
-import { DataSourceSchema, PlatformSchema } from '../domain/platform.ts';
+import { PlatformSchema } from '../domain/platform.ts';
 import {
   ProfitCalculationInputSchema,
   ProfitCalculationResultSchema,
@@ -343,15 +343,6 @@ export const PlatformUpdateInputSchema = z.object({
 });
 
 export type PlatformUpdateInput = z.infer<typeof PlatformUpdateInputSchema>;
-
-/** Upsert payload for a data source; new rows may omit the id, enabled and config. */
-export const DataSourceUpsertSchema = DataSourceSchema.extend({
-  id: IdSchema.optional(),
-  enabled: z.boolean().optional(),
-  config: JsonObjectSchema.optional(),
-});
-
-export type DataSourceUpsert = z.infer<typeof DataSourceUpsertSchema>;
 
 export const DashboardCountsSchema = z.object({
   platforms: NonNegativeIntSchema,

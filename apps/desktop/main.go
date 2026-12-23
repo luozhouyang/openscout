@@ -130,7 +130,6 @@ func run() error {
 		DB:          desktopApp.DB(),
 		UserDataDir: appPaths.UserData,
 	})
-	dataSourcesService := services.NewDataSourcesService(desktopApp.DB())
 	dashboardService := services.NewDashboardService(desktopApp.DB())
 	marketService := services.NewMarketService(desktopApp.DB())
 	opportunitiesService := services.NewOpportunitiesService(desktopApp.DB())
@@ -275,7 +274,6 @@ func run() error {
 			application.NewService(researchService),
 			application.NewService(settingsService),
 			application.NewService(aiProviderService),
-			application.NewService(dataSourcesService),
 			application.NewService(dashboardService),
 			application.NewService(marketService),
 			application.NewService(opportunitiesService),

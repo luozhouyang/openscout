@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { INTEGRATIONS_NAV_ITEM, NAV_ITEMS, OPS_NAV_ITEMS, SETTINGS_NAV_ITEM } from '../../src/components/app-sidebar';
+import {
+  INTEGRATIONS_NAV_ITEM,
+  NAV_ITEMS,
+  OPS_NAV_ITEMS,
+  SETTINGS_NAV_ITEM,
+} from '../../src/components/app-sidebar';
 import { KeywordsPage } from '../../src/routes/keywords';
 import { NotFoundPage } from '../../src/routes/not-found';
 import { readHashPath, readProductId, resolveRoute } from '../../src/app/router';
@@ -126,5 +131,6 @@ describe('navigation/route parity', () => {
     ]) {
       expect(resolveRoute(path), path).toBe(NotFoundPage);
     }
+    expect(resolveRoute('/settings/data-sources')).toBe(NotFoundPage);
   });
 });
