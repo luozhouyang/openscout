@@ -65,7 +65,7 @@ wails3 task build                          # 构建当前平台产物到 bin/
 
 ## 构建与打包
 
-`apps/desktop/build/` 包含 Wails v3 平台配置（macOS/Windows/Linux）与 Taskfile；`wails3 task build` 会依次执行绑定生成、前端构建与 Go 编译。发布流程、平台依赖与签名/公证说明见 `docs/go-wails/release/checklist-go-wails.md`。
+`apps/desktop/build/` 包含 Wails v3 平台配置（macOS/Windows/Linux）与 Taskfile；`wails3 task build` 会依次执行绑定生成、前端构建与 Go 编译。发布流程、平台依赖与签名/公证说明见统一文档站 <https://luozhouyang.com/openscout/>。
 
 ## Linux 开发环境（Ubuntu 24.04+）
 
@@ -93,7 +93,7 @@ wails3 task build                          # 构建当前平台产物到 bin/
 - 默认数据目录沿用旧版用户数据目录布局；SQLite 迁移只增表/列，不破坏旧版读取。
 - 旧版 AES-GCM `secrets.key` / `secrets.json` 与 keyring 适配保持兼容。
 - 数据库备份使用 `VACUUM INTO` 到 `database/backups/`，可通过设置页触发。
-- 发布切换与回滚说明见 `docs/go-wails/rollback.md`。
+- 发布切换与回滚说明见统一文档站 <https://luozhouyang.com/openscout/>。
 
 ## 安全与原则
 

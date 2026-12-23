@@ -13,4 +13,8 @@
 
 - `pnpm dev`、`pnpm desktop` 启动前运行 preflight，并在 Linux 上提示未生效的 AppArmor profile；`pnpm build` 构建前运行 preflight。
 - 新增 `pnpm setup:linux-apparmor` 命令。
-- 更新 `README.md` 与 `docs/go-wails/testing.md`，补充 Linux 开发环境配置、AppArmor profile 更新时机及 preflight 用法。
+- 更新 `README.md`，补充 Linux 开发环境配置、AppArmor profile 更新时机及 preflight 用法。
+
+### Removed
+
+- 移除仓库内 `docs/` 目录的 git 追踪，项目文档统一维护在 `luozhouyang/luozhouyang.com` 仓库。
