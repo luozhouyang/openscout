@@ -8,7 +8,7 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Create } from "@wailsio/runtime";
+import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -18,40 +18,26 @@ import * as $models from "./models.js";
  * CreateListing creates a new listing through the platform API.
  */
 export function CreateListing(input: $models.OpsCreateListingInput): $CancellablePromise<$models.OpsCreateListingResult> {
-    return $Call.ByID(2074540662, input).then(($result: any) => {
-        return $$createType0($result);
-    });
+    return $Call.ByID(2074540662, input);
 }
 
 /**
  * GetListing fetches one live listing and its native items.
  */
 export function GetListing(input: $models.OpsGetListingInput): $CancellablePromise<$models.OpsListingDetail> {
-    return $Call.ByID(1375738734, input).then(($result: any) => {
-        return $$createType1($result);
-    });
+    return $Call.ByID(1375738734, input);
 }
 
 /**
  * ListListings lists live listings for a connection.
  */
 export function ListListings(input: $models.OpsListingQueryInput): $CancellablePromise<$models.OpsListingPage> {
-    return $Call.ByID(9260423, input).then(($result: any) => {
-        return $$createType2($result);
-    });
+    return $Call.ByID(9260423, input);
 }
 
 /**
  * UpdateListing updates supported listing fields directly on the platform.
  */
 export function UpdateListing(input: $models.OpsUpdateListingInput): $CancellablePromise<$models.OpsListingUpdateResult> {
-    return $Call.ByID(3127339341, input).then(($result: any) => {
-        return $$createType3($result);
-    });
+    return $Call.ByID(3127339341, input);
 }
-
-// Private type creation functions
-const $$createType0 = $models.OpsCreateListingResult.createFrom;
-const $$createType1 = $models.OpsListingDetail.createFrom;
-const $$createType2 = $models.OpsListingPage.createFrom;
-const $$createType3 = $models.OpsListingUpdateResult.createFrom;

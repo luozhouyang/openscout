@@ -3,17 +3,13 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import { Create as $Create } from "@wailsio/runtime";
-
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-ignore: Unused imports
 import * as decimal$0 from "../../../../../../../shopspring/decimal/models.js";
 
 /**
  * PlatformFeeRule mirrors packages/contracts PlatformFeeRule and also carries
  * the optional versioned-rule provenance fields used by the built-in catalog.
  */
-export class PlatformFeeRule {
+export interface PlatformFeeRule {
     "platformId": string;
     "marketId": string;
     "effectiveFrom": string;
@@ -36,29 +32,6 @@ export class PlatformFeeRule {
     "profile"?: string;
     "settlementModel"?: string;
     "fulfillmentModel"?: string;
-
-    /** Creates a new PlatformFeeRule instance. */
-    constructor($$source: Partial<PlatformFeeRule> = {}) {
-        if (!("platformId" in $$source)) {
-            this["platformId"] = "";
-        }
-        if (!("marketId" in $$source)) {
-            this["marketId"] = "";
-        }
-        if (!("effectiveFrom" in $$source)) {
-            this["effectiveFrom"] = "";
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new PlatformFeeRule instance from a string or object.
-     */
-    static createFrom($$source: any = {}): PlatformFeeRule {
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        return new PlatformFeeRule($$parsedSource as Partial<PlatformFeeRule>);
-    }
 }
 
 /**
@@ -66,7 +39,7 @@ export class PlatformFeeRule {
  * Monetary values use decimal.Decimal; JSON marshal/unmarshal follows
  * shopspring/decimal (numbers and numeric strings are accepted on input).
  */
-export class ProductCostProfile {
+export interface ProductCostProfile {
     "productId"?: string;
     "purchaseCost": decimal$0.Decimal;
     "productionCost": decimal$0.Decimal;
@@ -80,102 +53,18 @@ export class ProductCostProfile {
     "taxCost": decimal$0.Decimal;
     "otherCosts": decimal$0.Decimal;
     "currency": string;
-
-    /** Creates a new ProductCostProfile instance. */
-    constructor($$source: Partial<ProductCostProfile> = {}) {
-        if (!("purchaseCost" in $$source)) {
-            this["purchaseCost"] = null;
-        }
-        if (!("productionCost" in $$source)) {
-            this["productionCost"] = null;
-        }
-        if (!("packagingCost" in $$source)) {
-            this["packagingCost"] = null;
-        }
-        if (!("inboundShipping" in $$source)) {
-            this["inboundShipping"] = null;
-        }
-        if (!("outboundShipping" in $$source)) {
-            this["outboundShipping"] = null;
-        }
-        if (!("platformFees" in $$source)) {
-            this["platformFees"] = null;
-        }
-        if (!("paymentFees" in $$source)) {
-            this["paymentFees"] = null;
-        }
-        if (!("advertisingCost" in $$source)) {
-            this["advertisingCost"] = null;
-        }
-        if (!("refundAllowance" in $$source)) {
-            this["refundAllowance"] = null;
-        }
-        if (!("taxCost" in $$source)) {
-            this["taxCost"] = null;
-        }
-        if (!("otherCosts" in $$source)) {
-            this["otherCosts"] = null;
-        }
-        if (!("currency" in $$source)) {
-            this["currency"] = "";
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new ProductCostProfile instance from a string or object.
-     */
-    static createFrom($$source: any = {}): ProductCostProfile {
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        return new ProductCostProfile($$parsedSource as Partial<ProductCostProfile>);
-    }
 }
 
-export class ProfitCalculationInput {
+export interface ProfitCalculationInput {
     "sellingPrice": decimal$0.Decimal;
     "quantity": number;
     "costs": ProductCostProfile;
     "feeRule": PlatformFeeRule;
     "quoteId"?: string;
     "quoteEvidenceId"?: string;
-
-    /** Creates a new ProfitCalculationInput instance. */
-    constructor($$source: Partial<ProfitCalculationInput> = {}) {
-        if (!("sellingPrice" in $$source)) {
-            this["sellingPrice"] = null;
-        }
-        if (!("quantity" in $$source)) {
-            this["quantity"] = 0;
-        }
-        if (!("costs" in $$source)) {
-            this["costs"] = (new ProductCostProfile());
-        }
-        if (!("feeRule" in $$source)) {
-            this["feeRule"] = (new PlatformFeeRule());
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new ProfitCalculationInput instance from a string or object.
-     */
-    static createFrom($$source: any = {}): ProfitCalculationInput {
-        const $$createField2_0 = $$createType0;
-        const $$createField3_0 = $$createType1;
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("costs" in $$parsedSource) {
-            $$parsedSource["costs"] = $$createField2_0($$parsedSource["costs"]);
-        }
-        if ("feeRule" in $$parsedSource) {
-            $$parsedSource["feeRule"] = $$createField3_0($$parsedSource["feeRule"]);
-        }
-        return new ProfitCalculationInput($$parsedSource as Partial<ProfitCalculationInput>);
-    }
 }
 
-export class ProfitPaybackInput {
+export interface ProfitPaybackInput {
     "netProfitPerUnit": decimal$0.Decimal;
     "purchaseCostPerUnit": decimal$0.Decimal;
     "fixedCosts": decimal$0.Decimal;
@@ -183,37 +72,4 @@ export class ProfitPaybackInput {
     "expectedMonthlyUnits"?: decimal$0.Decimal | null;
     "currency": string;
     "reportingExchangeRate"?: decimal$0.Decimal | null;
-
-    /** Creates a new ProfitPaybackInput instance. */
-    constructor($$source: Partial<ProfitPaybackInput> = {}) {
-        if (!("netProfitPerUnit" in $$source)) {
-            this["netProfitPerUnit"] = null;
-        }
-        if (!("purchaseCostPerUnit" in $$source)) {
-            this["purchaseCostPerUnit"] = null;
-        }
-        if (!("fixedCosts" in $$source)) {
-            this["fixedCosts"] = null;
-        }
-        if (!("minimumOrderQuantity" in $$source)) {
-            this["minimumOrderQuantity"] = 0;
-        }
-        if (!("currency" in $$source)) {
-            this["currency"] = "";
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new ProfitPaybackInput instance from a string or object.
-     */
-    static createFrom($$source: any = {}): ProfitPaybackInput {
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        return new ProfitPaybackInput($$parsedSource as Partial<ProfitPaybackInput>);
-    }
 }
-
-// Private type creation functions
-const $$createType0 = ProductCostProfile.createFrom;
-const $$createType1 = PlatformFeeRule.createFrom;

@@ -68,7 +68,7 @@ export {
     TrendsService
 };
 
-export {
+export type {
     ActionItem,
     AiProvider,
     AiProviderIdInput,
@@ -234,6 +234,7 @@ export {
     OpsUpdateConnectionInput,
     OpsUpdateListingInput,
     Platform,
+    PlatformFeeSummary,
     PlatformIDInput,
     PlatformSetEnabledInput,
     PlatformUpdateInput,
@@ -245,6 +246,7 @@ export {
     PricingStrategy,
     ProductBackfillKeywordsResult,
     ProductComparisonItem,
+    ProductComparisonProfit,
     ProductComparisonWarning,
     ProductCompetitionAnalysis,
     ProductCompetitorLink,
@@ -289,11 +291,15 @@ export {
     ProductUpdateInput,
     ProductUpdateKeywordsInput,
     ProductUpdateOpportunitiesInput,
+    ProfitCalculationResult,
     ProfitDeleteScenarioOutput,
     ProfitListScenariosInput,
+    ProfitPaybackResult,
     ProfitSaveScenarioInput,
+    ProfitScenario,
     ProfitScenarioIDInput,
     ProfitSimulationInput,
+    ProfitSimulationScenario,
     PromoteOpportunityInput,
     ResearchCollectListingReviewsInput,
     ResearchCollectReviewsInput,
@@ -439,13 +445,4 @@ export {
     WatchUpdateInput,
     WindowSettings,
     WindowSettingsUpdateInput
-} from "./models.js";
-
-export type {
-    PlatformFeeSummary,
-    ProductComparisonProfit,
-    ProfitCalculationResult,
-    ProfitPaybackResult,
-    ProfitScenario,
-    ProfitSimulationScenario
 } from "./models.js";

@@ -67,6 +67,7 @@ docs/verification/social-live-*.md
 # Wails build outputs
 apps/desktop/bin/
 apps/desktop/desktop
+apps/desktop/build/linux/openscout.desktop
 
 # go-task cache
 .task/

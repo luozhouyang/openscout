@@ -8,7 +8,7 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Create } from "@wailsio/runtime";
+import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -18,45 +18,35 @@ import * as $models from "./models.js";
  * Get returns the persisted opportunity detail projection.
  */
 export function Get(input: $models.OpportunityIDInput): $CancellablePromise<$models.OpportunityDetail> {
-    return $Call.ByID(685673165, input).then(($result: any) => {
-        return $$createType0($result);
-    });
+    return $Call.ByID(685673165, input);
 }
 
 /**
  * GetOpportunity is an alias for Get.
  */
 export function GetOpportunity(input: $models.OpportunityIDInput): $CancellablePromise<$models.OpportunityDetail> {
-    return $Call.ByID(4018861218, input).then(($result: any) => {
-        return $$createType0($result);
-    });
+    return $Call.ByID(4018861218, input);
 }
 
 /**
  * List returns filtered opportunities ordered by score desc then newest.
  */
-export function List(input: $models.OpportunitiesListInput): $CancellablePromise<$models.Opportunity[]> {
-    return $Call.ByID(237505867, input).then(($result: any) => {
-        return $$createType2($result);
-    });
+export function List(input: $models.OpportunitiesListInput): $CancellablePromise<$models.Opportunity[] | null> {
+    return $Call.ByID(237505867, input);
 }
 
 /**
  * ListOpportunities is an alias for List.
  */
-export function ListOpportunities(input: $models.OpportunitiesListInput): $CancellablePromise<$models.Opportunity[]> {
-    return $Call.ByID(1175384, input).then(($result: any) => {
-        return $$createType2($result);
-    });
+export function ListOpportunities(input: $models.OpportunitiesListInput): $CancellablePromise<$models.Opportunity[] | null> {
+    return $Call.ByID(1175384, input);
 }
 
 /**
  * RecomputeOpportunityScore is an alias for RecomputeScore.
  */
 export function RecomputeOpportunityScore(input: $models.OpportunityIDInput): $CancellablePromise<$models.OpportunityDetail> {
-    return $Call.ByID(2358947730, input).then(($result: any) => {
-        return $$createType0($result);
-    });
+    return $Call.ByID(2358947730, input);
 }
 
 /**
@@ -64,12 +54,5 @@ export function RecomputeOpportunityScore(input: $models.OpportunityIDInput): $C
  * persisted per-product dimension assessments and returns the updated detail.
  */
 export function RecomputeScore(input: $models.OpportunityIDInput): $CancellablePromise<$models.OpportunityDetail> {
-    return $Call.ByID(1119828475, input).then(($result: any) => {
-        return $$createType0($result);
-    });
+    return $Call.ByID(1119828475, input);
 }
-
-// Private type creation functions
-const $$createType0 = $models.OpportunityDetail.createFrom;
-const $$createType1 = $models.Opportunity.createFrom;
-const $$createType2 = $Create.Array($$createType1);

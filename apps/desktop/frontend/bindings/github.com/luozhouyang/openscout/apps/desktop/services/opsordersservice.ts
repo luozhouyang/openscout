@@ -8,7 +8,7 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Create } from "@wailsio/runtime";
+import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -18,20 +18,12 @@ import * as $models from "./models.js";
  * GetOrder fetches one live order with its in-memory line items and address.
  */
 export function GetOrder(input: $models.OpsGetOrderInput): $CancellablePromise<$models.OpsOrder> {
-    return $Call.ByID(397758251, input).then(($result: any) => {
-        return $$createType0($result);
-    });
+    return $Call.ByID(397758251, input);
 }
 
 /**
  * ListOrders lists live orders for a connection.
  */
 export function ListOrders(input: $models.OpsOrderQueryInput): $CancellablePromise<$models.OpsOrderPage> {
-    return $Call.ByID(335137566, input).then(($result: any) => {
-        return $$createType1($result);
-    });
+    return $Call.ByID(335137566, input);
 }
-
-// Private type creation functions
-const $$createType0 = $models.OpsOrder.createFrom;
-const $$createType1 = $models.OpsOrderPage.createFrom;

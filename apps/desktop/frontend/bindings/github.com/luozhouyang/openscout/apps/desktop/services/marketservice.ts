@@ -8,7 +8,7 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Create } from "@wailsio/runtime";
+import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -18,9 +18,7 @@ import * as $models from "./models.js";
  * GetCompetition returns listing-derived competition analysis for the market.
  */
 export function GetCompetition(input: $models.MarketCompetitionInput): $CancellablePromise<$models.CompetitionAnalysis> {
-    return $Call.ByID(3919655387, input).then(($result: any) => {
-        return $$createType0($result);
-    });
+    return $Call.ByID(3919655387, input);
 }
 
 /**
@@ -29,68 +27,47 @@ export function GetCompetition(input: $models.MarketCompetitionInput): $Cancella
  * points and motivations stay empty until review themes are extracted.
  */
 export function GetCustomer(input: $models.MarketCustomerInput): $CancellablePromise<$models.CustomerAnalysis> {
-    return $Call.ByID(3140680748, input).then(($result: any) => {
-        return $$createType1($result);
-    });
+    return $Call.ByID(3140680748, input);
 }
 
 /**
  * GetMarketCompetition is an alias for GetCompetition.
  */
 export function GetMarketCompetition(input: $models.MarketCompetitionInput): $CancellablePromise<$models.CompetitionAnalysis> {
-    return $Call.ByID(2705346091, input).then(($result: any) => {
-        return $$createType0($result);
-    });
+    return $Call.ByID(2705346091, input);
 }
 
 /**
  * GetMarketCustomer is an alias for GetCustomer.
  */
 export function GetMarketCustomer(input: $models.MarketCustomerInput): $CancellablePromise<$models.CustomerAnalysis> {
-    return $Call.ByID(437849788, input).then(($result: any) => {
-        return $$createType1($result);
-    });
+    return $Call.ByID(437849788, input);
 }
 
 /**
  * GetMarketOverview is an alias for GetOverview.
  */
 export function GetMarketOverview(input: $models.MarketOverviewInput): $CancellablePromise<$models.MarketOverview> {
-    return $Call.ByID(3208600335, input).then(($result: any) => {
-        return $$createType2($result);
-    });
+    return $Call.ByID(3208600335, input);
 }
 
 /**
  * GetMarketTrends is an alias for GetTrends.
  */
-export function GetMarketTrends(input: $models.MarketTrendsInput): $CancellablePromise<$models.TrendObservation[]> {
-    return $Call.ByID(3056377000, input).then(($result: any) => {
-        return $$createType4($result);
-    });
+export function GetMarketTrends(input: $models.MarketTrendsInput): $CancellablePromise<$models.TrendObservation[] | null> {
+    return $Call.ByID(3056377000, input);
 }
 
 /**
  * GetOverview returns the market overview payload.
  */
 export function GetOverview(input: $models.MarketOverviewInput): $CancellablePromise<$models.MarketOverview> {
-    return $Call.ByID(1619883647, input).then(($result: any) => {
-        return $$createType2($result);
-    });
+    return $Call.ByID(1619883647, input);
 }
 
 /**
  * GetTrends returns trend observations scoped to the market's tagged keywords.
  */
-export function GetTrends(input: $models.MarketTrendsInput): $CancellablePromise<$models.TrendObservation[]> {
-    return $Call.ByID(1301790072, input).then(($result: any) => {
-        return $$createType4($result);
-    });
+export function GetTrends(input: $models.MarketTrendsInput): $CancellablePromise<$models.TrendObservation[] | null> {
+    return $Call.ByID(1301790072, input);
 }
-
-// Private type creation functions
-const $$createType0 = $models.CompetitionAnalysis.createFrom;
-const $$createType1 = $models.CustomerAnalysis.createFrom;
-const $$createType2 = $models.MarketOverview.createFrom;
-const $$createType3 = $models.TrendObservation.createFrom;
-const $$createType4 = $Create.Array($$createType3);

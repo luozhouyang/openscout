@@ -9,7 +9,7 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Create } from "@wailsio/runtime";
+import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -25,31 +25,20 @@ export function DeleteProvider(input: $models.AiProviderIdInput): $CancellablePr
 /**
  * ListProviders returns configured providers without exposing API keys.
  */
-export function ListProviders(): $CancellablePromise<$models.AiProvider[]> {
-    return $Call.ByID(1828488679).then(($result: any) => {
-        return $$createType1($result);
-    });
+export function ListProviders(): $CancellablePromise<$models.AiProvider[] | null> {
+    return $Call.ByID(1828488679);
 }
 
 /**
  * SaveProvider creates or updates a provider and stores any supplied API key encrypted.
  */
 export function SaveProvider(input: $models.AiProviderUpsert): $CancellablePromise<$models.AiProvider> {
-    return $Call.ByID(1284737759, input).then(($result: any) => {
-        return $$createType0($result);
-    });
+    return $Call.ByID(1284737759, input);
 }
 
 /**
  * TestProvider sends a minimal JSON request using the resolved provider.
  */
 export function TestProvider(input: $models.AiTestProviderInput): $CancellablePromise<$models.AiTestProviderResult> {
-    return $Call.ByID(929223506, input).then(($result: any) => {
-        return $$createType2($result);
-    });
+    return $Call.ByID(929223506, input);
 }
-
-// Private type creation functions
-const $$createType0 = $models.AiProvider.createFrom;
-const $$createType1 = $Create.Array($$createType0);
-const $$createType2 = $models.AiTestProviderResult.createFrom;

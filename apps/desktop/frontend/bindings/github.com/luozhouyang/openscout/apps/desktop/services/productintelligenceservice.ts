@@ -9,7 +9,7 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Create } from "@wailsio/runtime";
+import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -20,9 +20,7 @@ import * as $models from "./models.js";
  * linked keywords. It returns actionable suggestions only; nothing is written.
  */
 export function AnalyzeListing(input: $models.ListingOptimizationInput): $CancellablePromise<$models.ListingOptimizationResult> {
-    return $Call.ByID(1578950918, input).then(($result: any) => {
-        return $$createType0($result);
-    });
+    return $Call.ByID(1578950918, input);
 }
 
 /**
@@ -30,11 +28,5 @@ export function AnalyzeListing(input: $models.ListingOptimizationInput): $Cancel
  * listings. It reports local sample context and never claims platform-wide data.
  */
 export function GetPricingIntelligence(input: $models.PricingIntelligenceInput): $CancellablePromise<$models.PricingIntelligenceResult> {
-    return $Call.ByID(2047201379, input).then(($result: any) => {
-        return $$createType1($result);
-    });
+    return $Call.ByID(2047201379, input);
 }
-
-// Private type creation functions
-const $$createType0 = $models.ListingOptimizationResult.createFrom;
-const $$createType1 = $models.PricingIntelligenceResult.createFrom;

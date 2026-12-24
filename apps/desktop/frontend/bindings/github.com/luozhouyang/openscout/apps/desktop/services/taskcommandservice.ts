@@ -9,11 +9,7 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Create } from "@wailsio/runtime";
-
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-ignore: Unused imports
-import * as taskengine$0 from "../internal/taskengine/models.js";
+import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -23,9 +19,7 @@ import * as $models from "./models.js";
  * Acknowledge marks a command acknowledged using the injected clock.
  */
 export function Acknowledge(commandID: string): $CancellablePromise<$models.TaskCommand> {
-    return $Call.ByID(242475608, commandID).then(($result: any) => {
-        return $$createType0($result);
-    });
+    return $Call.ByID(242475608, commandID);
 }
 
 /**
@@ -38,28 +32,22 @@ export function ExpireStaleExecutions(at: string): $CancellablePromise<void> {
 /**
  * List returns persisted commands for a task oldest first.
  */
-export function List(taskID: string): $CancellablePromise<$models.TaskCommand[]> {
-    return $Call.ByID(2832134020, taskID).then(($result: any) => {
-        return $$createType1($result);
-    });
+export function List(taskID: string): $CancellablePromise<$models.TaskCommand[] | null> {
+    return $Call.ByID(2832134020, taskID);
 }
 
 /**
  * ListDue returns commands whose deadline has passed at now.
  */
-export function ListDue(now: string): $CancellablePromise<$models.TaskCommand[]> {
-    return $Call.ByID(94870462, now).then(($result: any) => {
-        return $$createType1($result);
-    });
+export function ListDue(now: string): $CancellablePromise<$models.TaskCommand[] | null> {
+    return $Call.ByID(94870462, now);
 }
 
 /**
  * ListPending returns commands waiting to be sent.
  */
-export function ListPending(): $CancellablePromise<$models.TaskCommand[]> {
-    return $Call.ByID(683360527).then(($result: any) => {
-        return $$createType1($result);
-    });
+export function ListPending(): $CancellablePromise<$models.TaskCommand[] | null> {
+    return $Call.ByID(683360527);
 }
 
 /**
@@ -69,7 +57,3 @@ export function ListPending(): $CancellablePromise<$models.TaskCommand[]> {
 export function Reconcile(at: string): $CancellablePromise<void> {
     return $Call.ByID(2195144112, at);
 }
-
-// Private type creation functions
-const $$createType0 = taskengine$0.TaskCommand.createFrom;
-const $$createType1 = $Create.Array($$createType0);

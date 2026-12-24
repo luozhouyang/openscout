@@ -8,7 +8,7 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Create } from "@wailsio/runtime";
+import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -19,9 +19,7 @@ import * as $models from "./models.js";
  * external platform order, or (nil, nil) when no link exists.
  */
 export function GetOrderSupplierLink(input: $models.OpsOrderSupplierLinkInput): $CancellablePromise<$models.OpsOrderSupplierLink | null> {
-    return $Call.ByID(1940287369, input).then(($result: any) => {
-        return $$createType1($result);
-    });
+    return $Call.ByID(1940287369, input);
 }
 
 /**
@@ -29,31 +27,19 @@ export function GetOrderSupplierLink(input: $models.OpsOrderSupplierLinkInput): 
  * order. It validates the local supplier and never copies platform order data.
  */
 export function LinkOrderSupplier(input: $models.OpsLinkSupplierInput): $CancellablePromise<$models.OpsOrderSupplierLink> {
-    return $Call.ByID(3252332855, input).then(($result: any) => {
-        return $$createType0($result);
-    });
+    return $Call.ByID(3252332855, input);
 }
 
 /**
  * ListSuppliers lists supplier directory records matching a query.
  */
 export function ListSuppliers(input: $models.OpsSupplierListInput): $CancellablePromise<$models.OpsSupplierListResult> {
-    return $Call.ByID(932294346, input).then(($result: any) => {
-        return $$createType2($result);
-    });
+    return $Call.ByID(932294346, input);
 }
 
 /**
  * SaveSupplier creates or updates a supplier directory record.
  */
 export function SaveSupplier(input: $models.OpsSaveSupplierInput): $CancellablePromise<$models.OpsSupplier> {
-    return $Call.ByID(609956392, input).then(($result: any) => {
-        return $$createType3($result);
-    });
+    return $Call.ByID(609956392, input);
 }
-
-// Private type creation functions
-const $$createType0 = $models.OpsOrderSupplierLink.createFrom;
-const $$createType1 = $Create.Nullable($$createType0);
-const $$createType2 = $models.OpsSupplierListResult.createFrom;
-const $$createType3 = $models.OpsSupplier.createFrom;

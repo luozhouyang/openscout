@@ -10,7 +10,7 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Create } from "@wailsio/runtime";
+import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -20,177 +20,131 @@ import * as $models from "./models.js";
  * Cancel cancels a task and dispatches cancel commands when possible.
  */
 export function Cancel(input: $models.ResearchIDInput): $CancellablePromise<$models.ResearchTask> {
-    return $Call.ByID(2276325559, input).then(($result: any) => {
-        return $$createType0($result);
-    });
+    return $Call.ByID(2276325559, input);
 }
 
 /**
  * CollectListingReviews starts a reviews collection task for a listing.
  */
 export function CollectListingReviews(input: $models.ResearchCollectListingReviewsInput): $CancellablePromise<$models.ResearchTask> {
-    return $Call.ByID(402518012, input).then(($result: any) => {
-        return $$createType0($result);
-    });
+    return $Call.ByID(402518012, input);
 }
 
 /**
  * CollectReviews starts a reviews collection task for a listing owned by a product.
  */
 export function CollectReviews(input: $models.ResearchCollectReviewsInput): $CancellablePromise<$models.ResearchTask> {
-    return $Call.ByID(344380662, input).then(($result: any) => {
-        return $$createType0($result);
-    });
+    return $Call.ByID(344380662, input);
 }
 
 /**
  * Create creates a collection task.
  */
 export function Create(input: $models.ResearchTaskInput): $CancellablePromise<$models.ResearchTask> {
-    return $Call.ByID(4102726729, input).then(($result: any) => {
-        return $$createType0($result);
-    });
+    return $Call.ByID(4102726729, input);
 }
 
 /**
  * CreateTask creates a collection task.
  */
 export function CreateTask(input: $models.ResearchTaskInput): $CancellablePromise<$models.ResearchTask> {
-    return $Call.ByID(1571340456, input).then(($result: any) => {
-        return $$createType0($result);
-    });
+    return $Call.ByID(1571340456, input);
 }
 
 /**
  * Delete deletes one task and its execution records.
  */
 export function Delete(input: $models.ResearchIDInput): $CancellablePromise<$models.ResearchDeleteOutput> {
-    return $Call.ByID(2458700926, input).then(($result: any) => {
-        return $$createType1($result);
-    });
+    return $Call.ByID(2458700926, input);
 }
 
 /**
  * DeleteTasks deletes tasks and their execution records.
  */
 export function DeleteTasks(input: $models.ResearchDeleteTasksInput): $CancellablePromise<$models.ResearchDeleteTasksOutput> {
-    return $Call.ByID(672228944, input).then(($result: any) => {
-        return $$createType2($result);
-    });
+    return $Call.ByID(672228944, input);
 }
 
 /**
  * Get returns a task detail.
  */
 export function Get(input: $models.ResearchIDInput): $CancellablePromise<$models.ResearchTaskDetail> {
-    return $Call.ByID(3363665979, input).then(($result: any) => {
-        return $$createType3($result);
-    });
+    return $Call.ByID(3363665979, input);
 }
 
 /**
  * GetTask returns a task detail.
  */
 export function GetTask(input: $models.ResearchIDInput): $CancellablePromise<$models.ResearchTaskDetail> {
-    return $Call.ByID(747370762, input).then(($result: any) => {
-        return $$createType3($result);
-    });
+    return $Call.ByID(747370762, input);
 }
 
 /**
  * List lists tasks.
  */
-export function List(...inputs: $models.ResearchListInput[]): $CancellablePromise<$models.ResearchTask[]> {
-    return $Call.ByID(2512161285, inputs).then(($result: any) => {
-        return $$createType4($result);
-    });
+export function List(...inputs: $models.ResearchListInput[]): $CancellablePromise<$models.ResearchTask[] | null> {
+    return $Call.ByID(2512161285, inputs);
 }
 
 /**
  * ListTasks lists tasks.
  */
-export function ListTasks(...inputs: $models.ResearchListInput[]): $CancellablePromise<$models.ResearchTask[]> {
-    return $Call.ByID(1558254509, inputs).then(($result: any) => {
-        return $$createType4($result);
-    });
+export function ListTasks(...inputs: $models.ResearchListInput[]): $CancellablePromise<$models.ResearchTask[] | null> {
+    return $Call.ByID(1558254509, inputs);
 }
 
 /**
  * Pause pauses a task and dispatches a pause command when possible.
  */
 export function Pause(input: $models.ResearchIDInput): $CancellablePromise<$models.ResearchTask> {
-    return $Call.ByID(201044377, input).then(($result: any) => {
-        return $$createType0($result);
-    });
+    return $Call.ByID(201044377, input);
 }
 
 /**
  * RerunStep resets one failed or completed step.
  */
 export function RerunStep(input: $models.ResearchRerunStepInput): $CancellablePromise<$models.ResearchTaskStep> {
-    return $Call.ByID(2897604579, input).then(($result: any) => {
-        return $$createType5($result);
-    });
+    return $Call.ByID(2897604579, input);
 }
 
 /**
  * Resume resumes a task and dispatches a resume command when possible.
  */
 export function Resume(input: $models.ResearchIDInput): $CancellablePromise<$models.ResearchTask> {
-    return $Call.ByID(3673886270, input).then(($result: any) => {
-        return $$createType0($result);
-    });
+    return $Call.ByID(3673886270, input);
 }
 
 /**
  * Retry retries a failed/blocked/scheduled/waiting/partial task.
  */
 export function Retry(input: $models.ResearchRetryInput): $CancellablePromise<$models.ResearchTask> {
-    return $Call.ByID(3344172421, input).then(($result: any) => {
-        return $$createType0($result);
-    });
+    return $Call.ByID(3344172421, input);
 }
 
 /**
  * Start starts a task.
  */
 export function Start(input: $models.ResearchIDInput): $CancellablePromise<$models.ResearchTask> {
-    return $Call.ByID(4273063771, input).then(($result: any) => {
-        return $$createType0($result);
-    });
+    return $Call.ByID(4273063771, input);
 }
 
 /**
  * StartTask starts a task.
  */
 export function StartTask(input: $models.ResearchIDInput): $CancellablePromise<$models.ResearchTask> {
-    return $Call.ByID(2737464170, input).then(($result: any) => {
-        return $$createType0($result);
-    });
+    return $Call.ByID(2737464170, input);
 }
 
 /**
  * Update renames a task.
  */
 export function Update(input: $models.ResearchUpdateInput): $CancellablePromise<$models.ResearchTask> {
-    return $Call.ByID(2520134104, input).then(($result: any) => {
-        return $$createType0($result);
-    });
+    return $Call.ByID(2520134104, input);
 }
 
 /**
  * UpdateTaskName renames a task.
  */
 export function UpdateTaskName(input: $models.ResearchUpdateInput): $CancellablePromise<$models.ResearchTask> {
-    return $Call.ByID(4268256606, input).then(($result: any) => {
-        return $$createType0($result);
-    });
+    return $Call.ByID(4268256606, input);
 }
-
-// Private type creation functions
-const $$createType0 = $models.ResearchTask.createFrom;
-const $$createType1 = $models.ResearchDeleteOutput.createFrom;
-const $$createType2 = $models.ResearchDeleteTasksOutput.createFrom;
-const $$createType3 = $models.ResearchTaskDetail.createFrom;
-const $$createType4 = $Create.Array($$createType0);
-const $$createType5 = $models.ResearchTaskStep.createFrom;

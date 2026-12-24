@@ -8,7 +8,7 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Create } from "@wailsio/runtime";
+import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -18,61 +18,40 @@ import * as $models from "./models.js";
  * AnalyzeReviews triggers manual analysis for one persisted listing.
  */
 export function AnalyzeReviews(input: $models.ListingReviewAnalysisInput): $CancellablePromise<$models.ReviewAnalysisState> {
-    return $Call.ByID(3253275764, input).then(($result: any) => {
-        return $$createType0($result);
-    });
+    return $Call.ByID(3253275764, input);
 }
 
 /**
  * Delete removes one or more persisted listings and their dependent rows.
  */
 export function Delete(input: $models.ListingsDeleteInput): $CancellablePromise<$models.ListingsDeleteResult> {
-    return $Call.ByID(1447233134, input).then(($result: any) => {
-        return $$createType1($result);
-    });
+    return $Call.ByID(1447233134, input);
 }
 
 /**
  * GetReviewSummary returns the review aggregate for one persisted listing.
  */
 export function GetReviewSummary(input: $models.ListingReviewSummaryInput): $CancellablePromise<$models.ProductReviewSummary> {
-    return $Call.ByID(3048589933, input).then(($result: any) => {
-        return $$createType2($result);
-    });
+    return $Call.ByID(3048589933, input);
 }
 
 /**
  * List returns one page of persisted listings filtered by platform and title.
  */
 export function List(input: $models.ListingsListInput): $CancellablePromise<$models.ListingsListResult> {
-    return $Call.ByID(794633365, input).then(($result: any) => {
-        return $$createType3($result);
-    });
+    return $Call.ByID(794633365, input);
 }
 
 /**
  * ListPlatforms returns platform filter options derived from persisted listings.
  */
-export function ListPlatforms(): $CancellablePromise<$models.ListingPlatformOption[]> {
-    return $Call.ByID(983227939).then(($result: any) => {
-        return $$createType5($result);
-    });
+export function ListPlatforms(): $CancellablePromise<$models.ListingPlatformOption[] | null> {
+    return $Call.ByID(983227939);
 }
 
 /**
  * ListReviews returns one page of persisted reviews for one listing.
  */
 export function ListReviews(input: $models.ListingReviewsInput): $CancellablePromise<$models.ProductReviewListResult> {
-    return $Call.ByID(484869414, input).then(($result: any) => {
-        return $$createType6($result);
-    });
+    return $Call.ByID(484869414, input);
 }
-
-// Private type creation functions
-const $$createType0 = $models.ReviewAnalysisState.createFrom;
-const $$createType1 = $models.ListingsDeleteResult.createFrom;
-const $$createType2 = $models.ProductReviewSummary.createFrom;
-const $$createType3 = $models.ListingsListResult.createFrom;
-const $$createType4 = $models.ListingPlatformOption.createFrom;
-const $$createType5 = $Create.Array($$createType4);
-const $$createType6 = $models.ProductReviewListResult.createFrom;

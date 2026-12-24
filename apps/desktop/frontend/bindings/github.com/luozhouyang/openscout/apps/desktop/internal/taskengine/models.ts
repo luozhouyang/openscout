@@ -3,16 +3,12 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import { Create as $Create } from "@wailsio/runtime";
-
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-ignore: Unused imports
 import * as json$0 from "../../../../../../../encoding/json/models.js";
 
 /**
  * TaskCommand is a persisted command row for a task execution.
  */
-export class TaskCommand {
+export interface TaskCommand {
     "id": string;
     "taskId": string;
     "attemptId"?: string;
@@ -24,66 +20,14 @@ export class TaskCommand {
     "sentAt"?: string | null;
     "ackedAt"?: string | null;
     "expiresAt"?: string | null;
-
-    /** Creates a new TaskCommand instance. */
-    constructor($$source: Partial<TaskCommand> = {}) {
-        if (!("id" in $$source)) {
-            this["id"] = "";
-        }
-        if (!("taskId" in $$source)) {
-            this["taskId"] = "";
-        }
-        if (!("type" in $$source)) {
-            this["type"] = "";
-        }
-        if (!("state" in $$source)) {
-            this["state"] = "";
-        }
-        if (!("createdAt" in $$source)) {
-            this["createdAt"] = "";
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new TaskCommand instance from a string or object.
-     */
-    static createFrom($$source: any = {}): TaskCommand {
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        return new TaskCommand($$parsedSource as Partial<TaskCommand>);
-    }
 }
 
 /**
  * TrackingRefreshJobArgs refreshes a tracked listing/product.
  */
-export class TrackingRefreshJobArgs {
+export interface TrackingRefreshJobArgs {
     "taskId": string;
     "attemptId"?: string;
     "productId": string;
     "listingId": string;
-
-    /** Creates a new TrackingRefreshJobArgs instance. */
-    constructor($$source: Partial<TrackingRefreshJobArgs> = {}) {
-        if (!("taskId" in $$source)) {
-            this["taskId"] = "";
-        }
-        if (!("productId" in $$source)) {
-            this["productId"] = "";
-        }
-        if (!("listingId" in $$source)) {
-            this["listingId"] = "";
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new TrackingRefreshJobArgs instance from a string or object.
-     */
-    static createFrom($$source: any = {}): TrackingRefreshJobArgs {
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        return new TrackingRefreshJobArgs($$parsedSource as Partial<TrackingRefreshJobArgs>);
-    }
 }
