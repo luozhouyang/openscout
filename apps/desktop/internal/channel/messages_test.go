@@ -154,6 +154,53 @@ func TestEnvelopeFixtures(t *testing.T) {
 	}
 }
 
+func TestDecodeBusinessEnvelope(t *testing.T) {
+	valid := []byte(`{
+		"protocolVersion": 2,
+		"messageId": "msg-1",
+		"messageType": "task.pause.ack",
+		"taskId": "task-1",
+		"attemptId": "attempt-1",
+		"executionId": "exec-1",
+		"timestamp": "2026-01-01T00:00:00Z",
+		"payload": {"commandId": "cmd-1", "status": "accepted"}
+	}`)
+	env, err := DecodeBusinessEnvelope(valid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if env.ProtocolVersion != 2 || env.MessageID != "msg-1" || env.MessageType != "task.pause.ack" ||
+		env.TaskID != "task-1" || env.AttemptID != "attempt-1" || env.ExecutionID != "exec-1" {
+		t.Fatalf("unexpected v2 envelope: %+v", env)
+	}
+	if string(env.Payload) != `{"commandId": "cmd-1", "status": "accepted"}` {
+		t.Fatalf("unexpected payload: %s", env.Payload)
+	}
+
+	badCases := map[string]string{
+		"not-object":      `[]`,
+		"v1":              `{"protocolVersion":1,"messageId":"m","messageType":"task.pause.ack","taskId":"t","attemptId":"a","executionId":"e","timestamp":"2026-01-01T00:00:00Z","payload":{}}`,
+		"missing-id":      `{"protocolVersion":2,"messageType":"task.pause.ack","taskId":"t","attemptId":"a","executionId":"e","timestamp":"2026-01-01T00:00:00Z","payload":{}}`,
+		"missing-type":    `{"protocolVersion":2,"messageId":"m","taskId":"t","attemptId":"a","executionId":"e","timestamp":"2026-01-01T00:00:00Z","payload":{}}`,
+		"unknown-type":    `{"protocolVersion":2,"messageId":"m","messageType":"nope","taskId":"t","attemptId":"a","executionId":"e","timestamp":"2026-01-01T00:00:00Z","payload":{}}`,
+		"missing-task":    `{"protocolVersion":2,"messageId":"m","messageType":"task.pause.ack","attemptId":"a","executionId":"e","timestamp":"2026-01-01T00:00:00Z","payload":{}}`,
+		"missing-attempt": `{"protocolVersion":2,"messageId":"m","messageType":"task.pause.ack","taskId":"t","executionId":"e","timestamp":"2026-01-01T00:00:00Z","payload":{}}`,
+		"missing-exec":    `{"protocolVersion":2,"messageId":"m","messageType":"task.pause.ack","taskId":"t","attemptId":"a","timestamp":"2026-01-01T00:00:00Z","payload":{}}`,
+		"bad-timestamp":   `{"protocolVersion":2,"messageId":"m","messageType":"task.pause.ack","taskId":"t","attemptId":"a","executionId":"e","timestamp":"yesterday","payload":{}}`,
+		"payload-array":   `{"protocolVersion":2,"messageId":"m","messageType":"task.pause.ack","taskId":"t","attemptId":"a","executionId":"e","timestamp":"2026-01-01T00:00:00Z","payload":[]}`,
+	}
+	for name, raw := range badCases {
+		t.Run(name, func(t *testing.T) {
+			if _, err := DecodeBusinessEnvelope([]byte(raw)); !errors.Is(err, ErrInvalidMessage) {
+				t.Fatalf("expected ErrInvalidMessage, got %v", err)
+			}
+		})
+	}
+	if _, err := DecodeEnvelope(valid); !errors.Is(err, ErrInvalidMessage) {
+		t.Fatalf("v1 DecodeEnvelope must reject v2 frames, got %v", err)
+	}
+}
+
 func TestValidToken(t *testing.T) {
 	if !ValidToken(testToken) {
 		t.Fatal("expected valid token")

@@ -66,7 +66,7 @@ function searchListing(overrides: Partial<NormalizedListing> = {}): NormalizedLi
 function listingDetail(overrides: Partial<ListingDetail> = {}): ListingDetail {
   return {
     id: 'etsy-listing-1234567890',
-    platform: 'etsy',
+    platformId: 'etsy',
     externalId: '1234567890',
     url: LISTING_URL,
     title: 'Speckled ceramic mug',

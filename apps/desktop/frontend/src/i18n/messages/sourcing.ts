@@ -173,7 +173,7 @@ export const en: Record<string, string> = {
   'load.suppliersUnavailable': 'Suppliers unavailable',
   'load.noSuppliersTitle': 'No supplier data',
   'load.noSuppliersDescription':
-    'Suppliers captured from sourcing research appear here with their verification status.',
+    'Suppliers captured from sourcing analysis appear here with their verification status.',
   'load.loadingQuotes': 'Loading quotes…',
   'load.quotesUnavailable': 'Quotes unavailable',
   'load.noQuotesTitle': 'No supplier quotes',

@@ -70,7 +70,7 @@ export function SellerListDrawer({
             >
               <span className="block truncate font-medium">{name}</span>
               <span className="block truncate text-xs text-muted-foreground">
-                {seller.platform === undefined ? '' : `${seller.platform} · `}
+                {seller.platformId === undefined ? '' : `${seller.platformId} · `}
                 {seller.shopUrl ?? ''}
               </span>
             </button>
@@ -127,7 +127,7 @@ export function SellerDetailDrawer({ sellerId }: { sellerId: string }) {
           <p className="truncate text-lg font-semibold">
             {sellerDisplayName(seller, t('products.seller.unknown'))}
           </p>
-          <p className="text-xs text-muted-foreground">{seller.platform}</p>
+          <p className="text-xs text-muted-foreground">{seller.platformId}</p>
         </div>
       </div>
       <dl className="grid grid-cols-2 gap-3 text-sm">

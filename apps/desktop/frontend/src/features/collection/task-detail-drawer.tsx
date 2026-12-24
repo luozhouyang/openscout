@@ -33,7 +33,7 @@ import { LoadingState } from '../../components/loading-state';
 import { redactFailureReason } from '../../components/task-diagnostics';
 import { useBindingQuery } from '../../hooks/use-binding-query';
 import { useWailsEvent } from '../../hooks/use-wails-event';
-import { ResearchService } from '../../lib/bindings';
+import { TaskService } from '../../lib/bindings';
 import { useT, type TranslateFunction } from '../../i18n';
 import { describeCaptureError } from '../social/capture-errors';
 import { formatCollectionDate } from './format';
@@ -730,11 +730,11 @@ class DrawerErrorBoundary extends Component<DrawerErrorBoundaryProps, { error: E
 function TaskDetailBody({ taskId }: { taskId: string }) {
   const t = useT();
   const query = useBindingQuery(['research', 'get', { id: taskId }], () =>
-    ResearchService.Get({ id: taskId }),
+    TaskService.Get({ id: taskId }),
   );
   const refetch = query.refetch;
 
-  useWailsEvent('research.task.updated', (payload) => {
+  useWailsEvent('task.updated', (payload) => {
     if (payload.id === taskId) {
       void refetch();
     }

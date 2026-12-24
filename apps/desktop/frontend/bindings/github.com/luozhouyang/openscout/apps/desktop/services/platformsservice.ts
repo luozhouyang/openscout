@@ -8,7 +8,7 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wailsio/runtime";
+import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Create } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -18,54 +18,74 @@ import * as $models from "./models.js";
  * Get is an alias for GetPlatform.
  */
 export function Get(input: $models.PlatformIDInput): $CancellablePromise<$models.Platform> {
-    return $Call.ByID(3778231374, input);
+    return $Call.ByID(3778231374, input).then(($result: any) => {
+        return $$createType0($result);
+    });
 }
 
 /**
  * GetPlatform returns one platform by id.
  */
 export function GetPlatform(input: $models.PlatformIDInput): $CancellablePromise<$models.Platform> {
-    return $Call.ByID(503380349, input);
+    return $Call.ByID(503380349, input).then(($result: any) => {
+        return $$createType0($result);
+    });
 }
 
 /**
  * List is an alias for ListPlatforms.
  */
-export function List(): $CancellablePromise<$models.Platform[] | null> {
-    return $Call.ByID(3800036318);
+export function List(): $CancellablePromise<$models.Platform[]> {
+    return $Call.ByID(3800036318).then(($result: any) => {
+        return $$createType1($result);
+    });
 }
 
 /**
  * ListPlatforms returns all platforms ordered by name then id.
  */
-export function ListPlatforms(): $CancellablePromise<$models.Platform[] | null> {
-    return $Call.ByID(3362681402);
+export function ListPlatforms(): $CancellablePromise<$models.Platform[]> {
+    return $Call.ByID(3362681402).then(($result: any) => {
+        return $$createType1($result);
+    });
 }
 
 /**
  * SetEnabled is an alias for SetPlatformEnabled.
  */
 export function SetEnabled(input: $models.PlatformSetEnabledInput): $CancellablePromise<$models.Platform> {
-    return $Call.ByID(3876825471, input);
+    return $Call.ByID(3876825471, input).then(($result: any) => {
+        return $$createType0($result);
+    });
 }
 
 /**
  * SetPlatformEnabled flips a platform's enabled flag and returns the updated row.
  */
 export function SetPlatformEnabled(input: $models.PlatformSetEnabledInput): $CancellablePromise<$models.Platform> {
-    return $Call.ByID(579760578, input);
+    return $Call.ByID(579760578, input).then(($result: any) => {
+        return $$createType0($result);
+    });
 }
 
 /**
  * Update is an alias for UpdatePlatform.
  */
 export function Update(input: $models.PlatformUpdateInput): $CancellablePromise<$models.Platform> {
-    return $Call.ByID(68933947, input);
+    return $Call.ByID(68933947, input).then(($result: any) => {
+        return $$createType0($result);
+    });
 }
 
 /**
  * UpdatePlatform renames a platform in place.
  */
 export function UpdatePlatform(input: $models.PlatformUpdateInput): $CancellablePromise<$models.Platform> {
-    return $Call.ByID(2841583428, input);
+    return $Call.ByID(2841583428, input).then(($result: any) => {
+        return $$createType0($result);
+    });
 }
+
+// Private type creation functions
+const $$createType0 = $models.Platform.createFrom;
+const $$createType1 = $Create.Array($$createType0);

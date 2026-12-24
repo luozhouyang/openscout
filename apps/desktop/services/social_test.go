@@ -26,6 +26,10 @@ func socialTestOpenDB(t *testing.T) *sql.DB {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
+	for _, platformID := range []string{"reddit", "tiktok", "pinterest", "instagram", "youtube", "x", "etsy", "*"} {
+		gdsoEnsurePlatform(t, db, platformID)
+	}
+	gdsoEnsureMarket(t, db, "US")
 	return db
 }
 
@@ -55,7 +59,7 @@ func socialTestSeedPost(t *testing.T, db *sql.DB, id, platform, externalID, titl
 	t.Helper()
 	socialTestExec(t, db, `
 		INSERT INTO social_posts (
-			id, platform, external_id, kind, url, title, text, author_handle,
+			id, platform_id, external_id, kind, url, title, text, author_handle,
 			published_at, first_seen_at, last_seen_at, attributes_json,
 			quality_flags_json, deleted_at
 		) VALUES (?, ?, ?, 'thread', ?, NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''),
@@ -98,8 +102,9 @@ func TestSocialListPostsFiltersPaginationAndProductBridge(t *testing.T) {
 	socialTestSeedPost(t, db, "p2", "tiktok", "ext-2", "Mug ASMR", "", "bob", "2026-12-02T00:00:00.000Z", "2026-12-06T00:00:00.000Z", nil)
 	socialTestSeedPost(t, db, "p3", "reddit", "ext-3", "Deleted post", "ceramic vanished", "", "", "2026-12-04T00:00:00.000Z", "2026-12-04T00:00:00.000Z")
 	socialTestSeedPost(t, db, "p4", "reddit", "ext-4", "Ceramic mug deal", "discount", "carol", "2026-12-03T00:00:00.000Z", "2026-12-07T00:00:00.000Z", nil)
+	gdsoEnsureProduct(t, db, "product-1")
 	socialTestExec(t, db, `
-		INSERT INTO platform_listings (
+		INSERT INTO product_listings (
 			id, product_id, platform_id, external_id, url, title, first_seen_at, last_seen_at
 		) VALUES ('l1', 'product-1', 'etsy', 'listing-ext-1', 'https://example.test/l1', 'Mug', ?, ?)`,
 		"2026-12-01T00:00:00.000Z", "2026-12-07T00:00:00.000Z")
@@ -203,14 +208,22 @@ func TestSocialCommentsCapturesAndCancel(t *testing.T) {
 	socialTestExec(t, db, `UPDATE social_ingest_runs SET started_at = '2026-12-10T00:01:00.000Z', post_count = 2, comment_count = 2 WHERE id = 'run-1'`)
 	socialTestExec(t, db, `UPDATE social_ingest_runs SET completed_at = '2026-12-11T00:01:00.000Z' WHERE id = 'run-2'`)
 
+	for _, id := range []string{"ev-1", "ev-2", "ev-3"} {
+		gdsoEnsureEvidence(t, db, id)
+	}
 	socialTestExec(t, db, `
 		INSERT INTO social_comments (
-			id, post_id, platform, external_id, author_handle, text, published_at,
-			collected_at, source_run_id, evidence_id
+			id, post_id, platform_id, external_id, author_handle, text, published_at,
+			collected_at, source_run_id
 		) VALUES
-			('c1', 'p1', 'reddit', 'ce-1', 'alice', 'First comment', '2026-12-02T00:00:00.000Z', '2026-12-10T00:00:00.000Z', 'run-1', 'ev-1'),
-			('c2', 'p1', 'reddit', 'ce-2', 'bob', 'Second comment', '2026-12-03T00:00:00.000Z', '2026-12-10T00:00:00.000Z', 'run-1', 'ev-2'),
-			('c3', 'p1', 'reddit', 'ce-3', 'carol', 'Deleted comment', '2026-12-04T00:00:00.000Z', '2026-12-10T00:00:00.000Z', 'run-1', 'ev-3')`)
+			('c1', 'p1', 'reddit', 'ce-1', 'alice', 'First comment', '2026-12-02T00:00:00.000Z', '2026-12-10T00:00:00.000Z', 'run-1'),
+			('c2', 'p1', 'reddit', 'ce-2', 'bob', 'Second comment', '2026-12-03T00:00:00.000Z', '2026-12-10T00:00:00.000Z', 'run-1'),
+			('c3', 'p1', 'reddit', 'ce-3', 'carol', 'Deleted comment', '2026-12-04T00:00:00.000Z', '2026-12-10T00:00:00.000Z', 'run-1')`)
+	socialTestExec(t, db, `
+		INSERT INTO social_comment_evidence (comment_id, evidence_id, field_path, created_at) VALUES
+			('c1', 'ev-1', 'comment', '2026-12-10T00:00:00.000Z'),
+			('c2', 'ev-2', 'comment', '2026-12-10T00:00:00.000Z'),
+			('c3', 'ev-3', 'comment', '2026-12-10T00:00:00.000Z')`)
 	socialTestExec(t, db, `UPDATE social_comments SET deleted_at = '2026-12-11T00:00:00.000Z' WHERE id = 'c3'`)
 
 	transport := &socialTestTransport{connected: true}
@@ -250,7 +263,7 @@ func TestSocialCommentsCapturesAndCancel(t *testing.T) {
 		t.Fatalf("captures order = %+v", captures.Runs)
 	}
 	run1 := captures.Runs[1]
-	if run1.Platform != "reddit" || run1.Mode != "task" || run1.Status != "running" {
+	if run1.PlatformID != "reddit" || run1.Mode != "task" || run1.Status != "running" {
 		t.Fatalf("run1 = %+v", run1)
 	}
 	if run1.Query == nil || *run1.Query != "ceramic mug" {
@@ -441,7 +454,7 @@ func TestSocialStartCaptureAndSessionState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if summary.ID != "run-1" || summary.Platform != "reddit" || summary.Mode != "task" || summary.Status != "pending" {
+	if summary.ID != "run-1" || summary.PlatformID != "reddit" || summary.Mode != "task" || summary.Status != "pending" {
 		t.Fatalf("summary = %+v", summary)
 	}
 	if summary.Query == nil || *summary.Query != "ceramic mug" {
@@ -539,7 +552,7 @@ func TestSocialReadModelsSignalsTrendsAuthors(t *testing.T) {
 	socialTestExec(t, db, `UPDATE social_ingest_runs SET started_at = '2026-12-01T00:00:00.000Z', provider = 'chrome-extension' WHERE id = 'run-src'`)
 	socialTestExec(t, db, `
 		INSERT INTO social_signals (
-			id, subject_type, subject_id, platform, signal_type, score, confidence,
+			id, subject_type, subject_id, platform_id, signal_type, score, confidence,
 			sample_size, window_from, window_to, methodology, version, computed_at,
 			evidence_ids_json, created_at
 		) VALUES
@@ -551,14 +564,14 @@ func TestSocialReadModelsSignalsTrendsAuthors(t *testing.T) {
 			 '2026-12-02T00:00:00.000Z', '[]', '2026-12-02T00:00:00.000Z')`)
 	socialTestExec(t, db, `
 		INSERT INTO social_trend_points (
-			id, platform, provider, term, term_kind, region, granularity, observed_at,
-			rank, value, change_pct, source_run_id, evidence_id, created_at
+			id, platform_id, provider, term, term_kind, region, granularity, observed_at,
+			rank, value, change_pct, source_run_id, created_at
 		) VALUES
 			('tp-1', 'tiktok', 'chrome-extension', 'cottagecore', 'hashtag', 'US', 'day',
-			 '2026-12-01T00:00:00.000Z', 3, 75.5, 1.2, 'run-src', NULL, '2026-12-01T00:00:00.000Z')`)
+			 '2026-12-01T00:00:00.000Z', 3, 75.5, 1.2, 'run-src', '2026-12-01T00:00:00.000Z')`)
 	socialTestExec(t, db, `
 		INSERT INTO social_authors (
-			id, platform, external_id, handle, display_name, avatar_url, bio, profile_url,
+			id, platform_id, external_id, handle, display_name, avatar_url, bio, profile_url,
 			follower_count, following_count, post_count, is_verified, joined_at, metadata_json,
 			first_seen_at, last_seen_at
 		) VALUES
@@ -640,7 +653,7 @@ func TestSocialDeleteCapturesRemovesRunsAndKeepsCapturedData(t *testing.T) {
 	socialTestSeedRun(t, db, "run-2", "tiktok", "session", "completed", "", "", "[]", "[]", "[]", "2026-12-11T00:00:00.000Z")
 	socialTestExec(t, db, `
 		INSERT INTO social_comments (
-			id, post_id, platform, external_id, author_handle, text, published_at,
+			id, post_id, platform_id, external_id, author_handle, text, published_at,
 			collected_at, source_run_id
 		) VALUES ('c1', 'p1', 'reddit', 'ce-1', 'alice', 'First comment', '2026-12-02T00:00:00.000Z', '2026-12-10T00:00:00.000Z', 'run-1')`)
 	socialTestExec(t, db, `

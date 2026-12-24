@@ -78,7 +78,7 @@ describe('product workspace contracts', () => {
         {
           id: 'r1',
           listingId: 'l1',
-          platform: 'etsy',
+          platformId: 'etsy',
           listingTitle: 'Linen tote',
           listingUrl: 'https://www.etsy.com/listing/1',
           rating: 5,
@@ -172,14 +172,14 @@ describe('product workspace contracts', () => {
       sellers: [
         {
           id: 's1',
-          platform: 'etsy',
+          platformId: 'etsy',
           name: 'Linen Lab',
           shopUrl: 'https://www.etsy.com/shop/linen-lab',
         },
       ],
     });
     expect(summary.sellers?.[0]?.name).toBe('Linen Lab');
-    expect(summary.sellers?.[0]?.platform).toBe('etsy');
+    expect(summary.sellers?.[0]?.platformId).toBe('etsy');
 
     const review = ProductReviewSummarySchema.parse({
       status: 'partial',
@@ -201,7 +201,7 @@ describe('product workspace contracts', () => {
   it('accepts optional seller stats', () => {
     const seller = SellerDetailSchema.parse({
       id: 's1',
-      platform: 'etsy',
+      platformId: 'etsy',
       externalId: 'shop-1',
       name: 'Linen Lab',
       metadata: {},

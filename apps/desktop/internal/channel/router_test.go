@@ -47,6 +47,18 @@ func (f *fakeHandler) Handle(ctx context.Context, envelope MessageEnvelope) erro
 	return f.err
 }
 
+type fakeBusinessHandler struct {
+	calls int
+	last  BusinessEnvelope
+	err   error
+}
+
+func (f *fakeBusinessHandler) HandleBusiness(_ context.Context, envelope BusinessEnvelope) error {
+	f.calls++
+	f.last = envelope
+	return f.err
+}
+
 func TestRouterDispatchesAllCategories(t *testing.T) {
 	cases := []struct {
 		msgType  string
@@ -64,6 +76,10 @@ func TestRouterDispatchesAllCategories(t *testing.T) {
 		{"task.result", "task_events"},
 		{"task.completed", "task_events"},
 		{"task.failed", "task_events"},
+		{"task.pause.ack", "command_ack"},
+		{"task.resume.ack", "command_ack"},
+		{"task.cancel.ack", "command_ack"},
+		{"execution.command.ack", "command_ack"},
 		{"desktop.focus", "desktop_focus"},
 	}
 	for _, tc := range cases {
@@ -74,6 +90,7 @@ func TestRouterDispatchesAllCategories(t *testing.T) {
 			social := &fakeHandler{}
 			tasks := &fakeHandler{}
 			focus := &fakeHandler{}
+			commandAck := &fakeHandler{}
 			r := NewRouter(RouterDeps{
 				Collect:      collect,
 				Quick:        quick,
@@ -81,6 +98,7 @@ func TestRouterDispatchesAllCategories(t *testing.T) {
 				Social:       social,
 				TaskEvents:   tasks,
 				DesktopFocus: focus,
+				CommandAck:   commandAck,
 			})
 			sender := &fakeSender{}
 			env := MustEnvelope(t, tc.msgType, map[string]any{"taskId": "t1"})
@@ -93,6 +111,7 @@ func TestRouterDispatchesAllCategories(t *testing.T) {
 				"session":       session,
 				"social":        social,
 				"task_events":   tasks,
+				"command_ack":   commandAck,
 				"desktop_focus": focus,
 			}
 			for name, h := range got {
@@ -111,6 +130,72 @@ func TestRouterDispatchesAllCategories(t *testing.T) {
 				t.Fatalf("unexpected frames sent: %#v", frames)
 			}
 		})
+	}
+}
+
+func TestRouterDispatchesV2BusinessEnvelope(t *testing.T) {
+	business := &fakeBusinessHandler{}
+	r := NewRouter(RouterDeps{
+		Business: business,
+		Features: DefaultFeatures(),
+	})
+	sender := &fakeSender{}
+	raw := []byte(`{
+		"protocolVersion": 2,
+		"messageId": "msg-1",
+		"messageType": "task.pause.ack",
+		"taskId": "task-1",
+		"attemptId": "attempt-1",
+		"executionId": "exec-1",
+		"timestamp": "2026-01-01T00:00:00Z",
+		"payload": {"commandId": "cmd-1", "status": "accepted"}
+	}`)
+	if err := r.Handle(context.Background(), sender, raw); err != nil {
+		t.Fatal(err)
+	}
+	if business.calls != 1 {
+		t.Fatalf("business calls=%d, want 1", business.calls)
+	}
+	if business.last.MessageType != "task.pause.ack" || business.last.TaskID != "task-1" ||
+		business.last.AttemptID != "attempt-1" || business.last.ExecutionID != "exec-1" {
+		t.Fatalf("unexpected business envelope: %+v", business.last)
+	}
+	if frames := sender.Frames(); len(frames) != 0 {
+		t.Fatalf("unexpected frames: %#v", frames)
+	}
+}
+
+func TestRouterRejectsV2WithoutNegotiatedFeature(t *testing.T) {
+	business := &fakeBusinessHandler{}
+	r := NewRouter(RouterDeps{
+		Business: business,
+		Features: []string{FeatureCollectQuick},
+	})
+	sender := &fakeSender{}
+	env := BusinessEnvelope{
+		ProtocolVersion: 2,
+		MessageID:       "msg-1",
+		MessageType:     "task.pause.ack",
+		TaskID:          "task-1",
+		AttemptID:       "attempt-1",
+		ExecutionID:     "exec-1",
+		Timestamp:       "2026-01-01T00:00:00Z",
+		Payload:         json.RawMessage(`{"commandId":"cmd-1","status":"accepted"}`),
+	}
+	err := r.Handle(context.Background(), sender, env)
+	if !errors.Is(err, ErrProtocolMismatch) {
+		t.Fatalf("expected ErrProtocolMismatch, got %v", err)
+	}
+	if business.calls != 0 {
+		t.Fatal("business handler must not run without feature negotiation")
+	}
+	frames := sender.Frames()
+	if len(frames) != 1 {
+		t.Fatalf("frames=%d, want 1", len(frames))
+	}
+	chErr, ok := frames[0].(ChannelError)
+	if !ok || chErr.Code != ErrorProtocolMismatch {
+		t.Fatalf("unexpected frame: %#v", frames[0])
 	}
 }
 

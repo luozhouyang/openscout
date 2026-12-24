@@ -44,7 +44,7 @@ const TASK: ResearchTask = {
 
 const RUN: SocialCaptureRunSummary = {
   id: 'run-1',
-  platform: 'tiktok',
+  platformId: 'tiktok',
   mode: 'task',
   status: 'completed',
   query: '#ceramicmug',
@@ -183,7 +183,7 @@ describe('CollectionTaskTable', () => {
     await user.click(screen.getByRole('button', { name: 'Pause task-1' }));
 
     await waitFor(() => {
-      expect(invokeBindingMock).toHaveBeenCalledWith('ResearchService.Pause', { id: 'task-1' });
+      expect(invokeBindingMock).toHaveBeenCalledWith('TaskService.Pause', { id: 'task-1' });
     });
   });
 
@@ -285,7 +285,7 @@ describe('CollectionTaskTable', () => {
 
     await user.click(screen.getByRole('button', { name: 'Rerun from start task-4' }));
     await waitFor(() => {
-      expect(invokeBindingMock).toHaveBeenLastCalledWith('ResearchService.Retry', {
+      expect(invokeBindingMock).toHaveBeenLastCalledWith('TaskService.Retry', {
         id: 'task-4',
         mode: 'rerun',
       });
@@ -293,7 +293,7 @@ describe('CollectionTaskTable', () => {
 
     await user.click(screen.getByRole('button', { name: 'Handled — continue task-5' }));
     await waitFor(() => {
-      expect(invokeBindingMock).toHaveBeenLastCalledWith('ResearchService.Retry', {
+      expect(invokeBindingMock).toHaveBeenLastCalledWith('TaskService.Retry', {
         id: 'task-5',
         mode: 'resume',
       });
@@ -301,7 +301,7 @@ describe('CollectionTaskTable', () => {
 
     await user.click(screen.getByRole('button', { name: 'Retry now task-3' }));
     await waitFor(() => {
-      expect(invokeBindingMock).toHaveBeenLastCalledWith('ResearchService.Retry', {
+      expect(invokeBindingMock).toHaveBeenLastCalledWith('TaskService.Retry', {
         id: 'task-3',
         mode: 'resume',
       });
@@ -324,7 +324,7 @@ describe('CollectionTaskTable', () => {
     const user = userEvent.setup();
     mockQueries({ tasks: { data: [TASK] }, runs: { data: { runs: [RUN], truncated: false } } });
     invokeBindingMock.mockImplementation((path: string) => {
-      if (path === 'ResearchService.DeleteTasks') return Promise.resolve({ deleted: 1 });
+      if (path === 'TaskService.DeleteTasks') return Promise.resolve({ deleted: 1 });
       if (path === 'SocialService.DeleteCaptures') return Promise.resolve({ deleted: 1 });
       return Promise.resolve({});
     });
@@ -349,7 +349,7 @@ describe('CollectionTaskTable', () => {
     await user.click(screen.getByRole('button', { name: 'Delete' }));
 
     await waitFor(() => {
-      expect(invokeBindingMock).toHaveBeenCalledWith('ResearchService.DeleteTasks', {
+      expect(invokeBindingMock).toHaveBeenCalledWith('TaskService.DeleteTasks', {
         ids: ['task-1'],
       });
       expect(invokeBindingMock).toHaveBeenCalledWith('SocialService.DeleteCaptures', {

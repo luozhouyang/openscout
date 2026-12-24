@@ -91,12 +91,12 @@ type ProductKeywordFacet struct {
 const productListWhere = `
 WHERE (? = 1 OR p.status <> 'archived')
   AND (? IS NULL OR p.canonical_name LIKE '%' || ? || '%' OR EXISTS (
-    SELECT 1 FROM platform_listings l WHERE l.product_id = p.id AND l.title LIKE '%' || ? || '%'
+    SELECT 1 FROM product_listings l WHERE l.product_id = p.id AND l.title LIKE '%' || ? || '%'
   ))
   AND (? IS NULL OR p.status = ?)
   AND (? IS NULL OR p.decision = ?)
   AND (? IS NULL OR EXISTS (
-    SELECT 1 FROM platform_listings l WHERE l.product_id = p.id AND l.platform_id = ?
+    SELECT 1 FROM product_listings l WHERE l.product_id = p.id AND l.platform_id = ?
   ))
   AND (? IS NULL OR EXISTS (
     SELECT 1 FROM product_keywords pk
@@ -109,17 +109,17 @@ SELECT
   p.canonical_name,
   p.status,
   p.decision,
-  (SELECT GROUP_CONCAT(DISTINCT l.platform_id) FROM platform_listings l WHERE l.product_id = p.id) AS platforms,
-  (SELECT COUNT(*) FROM platform_listings l WHERE l.product_id = p.id) AS listing_count,
+  (SELECT GROUP_CONCAT(DISTINCT l.platform_id) FROM product_listings l WHERE l.product_id = p.id) AS platforms,
+  (SELECT COUNT(*) FROM product_listings l WHERE l.product_id = p.id) AS listing_count,
   (SELECT json_group_array(json_object('currency', currency, 'min', min_price, 'max', max_price, 'count', count))
      FROM (
        SELECT currency, MIN(price) AS min_price, MAX(price) AS max_price, COUNT(*) AS count
-       FROM platform_listings
+       FROM product_listings
        WHERE product_id = p.id AND price IS NOT NULL AND currency IS NOT NULL
        GROUP BY currency
      )) AS price_ranges_json,
   (SELECT json_extract(l.image_urls_json, '$[0]')
-     FROM platform_listings l
+     FROM product_listings l
      WHERE l.product_id = p.id
        AND json_array_length(l.image_urls_json) > 0
        AND coalesce(json_extract(l.image_urls_json, '$[0]'), '') <> ''
@@ -135,18 +135,18 @@ SELECT
        LIMIT 6
      )) AS keywords_json,
   (SELECT SUM(o.review_count)
-     FROM platform_listings l
-     JOIN listing_observations o ON o.id = (
-       SELECT o2.id FROM listing_observations o2
+     FROM product_listings l
+     JOIN product_listing_observations o ON o.id = (
+       SELECT o2.id FROM product_listing_observations o2
        WHERE o2.listing_id = l.id
        ORDER BY o2.observed_at DESC, o2.id DESC
        LIMIT 1
      )
      WHERE l.product_id = p.id AND o.review_count IS NOT NULL) AS review_count,
   (SELECT COUNT(DISTINCT l.id)
-     FROM platform_listings l
-     JOIN listing_observations o ON o.id = (
-       SELECT o2.id FROM listing_observations o2
+     FROM product_listings l
+     JOIN product_listing_observations o ON o.id = (
+       SELECT o2.id FROM product_listing_observations o2
        WHERE o2.listing_id = l.id
        ORDER BY o2.observed_at DESC, o2.id DESC
        LIMIT 1
@@ -154,18 +154,18 @@ SELECT
      WHERE l.product_id = p.id AND o.review_count IS NOT NULL) AS reviews_covered,
   (SELECT SUM(o.rating * COALESCE(NULLIF(o.review_count, 0), 1))
        / SUM(COALESCE(NULLIF(o.review_count, 0), 1))
-     FROM platform_listings l
-     JOIN listing_observations o ON o.id = (
-       SELECT o2.id FROM listing_observations o2
+     FROM product_listings l
+     JOIN product_listing_observations o ON o.id = (
+       SELECT o2.id FROM product_listing_observations o2
        WHERE o2.listing_id = l.id
        ORDER BY o2.observed_at DESC, o2.id DESC
        LIMIT 1
      )
      WHERE l.product_id = p.id AND o.rating BETWEEN 1 AND 5) AS average_rating,
   (SELECT COUNT(DISTINCT l.id)
-     FROM platform_listings l
-     JOIN listing_observations o ON o.id = (
-       SELECT o2.id FROM listing_observations o2
+     FROM product_listings l
+     JOIN product_listing_observations o ON o.id = (
+       SELECT o2.id FROM product_listing_observations o2
        WHERE o2.listing_id = l.id
        ORDER BY o2.observed_at DESC, o2.id DESC
        LIMIT 1
@@ -180,8 +180,8 @@ SELECT
      WHERE ps.product_id = p.id
      ORDER BY ps.created_at DESC, ps.id DESC
      LIMIT 1) AS profit_margin,
-  (SELECT MIN(l.first_seen_at) FROM platform_listings l WHERE l.product_id = p.id) AS first_seen_at,
-  (SELECT MAX(l.last_seen_at) FROM platform_listings l WHERE l.product_id = p.id) AS last_seen_at
+  (SELECT MIN(l.first_seen_at) FROM product_listings l WHERE l.product_id = p.id) AS first_seen_at,
+  (SELECT MAX(l.last_seen_at) FROM product_listings l WHERE l.product_id = p.id) AS last_seen_at
 FROM products p`
 
 const productListSQL = productListSelect + productListWhere + `
@@ -405,7 +405,12 @@ func (r *Products) Update(ctx context.Context, id string, patch ProductPatch, up
 		args = append(args, nullStringValue(patch.MergedIntoID.Value))
 	}
 	args = append(args, id)
-	res, err := r.db.ExecContext(ctx, `UPDATE products SET `+strings.Join(sets, ", ")+` WHERE id = ?`, args...)
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, fmt.Errorf("update product %q: begin: %w", id, err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	res, err := tx.ExecContext(ctx, `UPDATE products SET `+strings.Join(sets, ", ")+` WHERE id = ?`, args...)
 	if err != nil {
 		return nil, fmt.Errorf("update product %q: %w", id, err)
 	}
@@ -416,6 +421,18 @@ func (r *Products) Update(ctx context.Context, id string, patch ProductPatch, up
 	if n == 0 {
 		return nil, fmt.Errorf("update product %q: %w", id, sql.ErrNoRows)
 	}
+	if patch.Status != nil && *patch.Status == "confirmed" {
+		hasListing, err := productHasListingTx(ctx, tx, id)
+		if err != nil {
+			return nil, fmt.Errorf("update product %q: verify listing: %w", id, err)
+		}
+		if !hasListing {
+			return nil, fmt.Errorf("update product %q: %w", id, ErrProductConfirmedWithoutListing)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("update product %q: commit: %w", id, err)
+	}
 	return r.Get(ctx, id)
 }
 
@@ -423,7 +440,7 @@ func (r *Products) Update(ctx context.Context, id string, patch ProductPatch, up
 func (r *Products) CountListings(ctx context.Context, productID string) (int, error) {
 	var n int
 	if err := r.db.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM platform_listings WHERE product_id = ?`, productID,
+		`SELECT COUNT(*) FROM product_listings WHERE product_id = ?`, productID,
 	).Scan(&n); err != nil {
 		return 0, fmt.Errorf("count listings for product %q: %w", productID, err)
 	}
@@ -477,7 +494,7 @@ func (r *Products) Delete(ctx context.Context, id string) (bool, error) {
 		return false, fmt.Errorf("delete product %q: %w", id, err)
 	}
 
-	const listingsOfProduct = `SELECT id FROM platform_listings WHERE product_id = ?`
+	const listingsOfProduct = `SELECT id FROM product_listings WHERE product_id = ?`
 	exec := func(query string, args ...any) error {
 		if _, err := tx.ExecContext(ctx, query, args...); err != nil {
 			return fmt.Errorf("delete product %q: %w", id, err)
@@ -486,8 +503,8 @@ func (r *Products) Delete(ctx context.Context, id string) (bool, error) {
 	}
 
 	for _, table := range []string{
-		"listing_observations", "reviews", "social_post_listings", "niche_listings",
-		"keyword_serp_results", "product_competitors",
+		"product_listing_observations", "reviews", "social_post_listings", "niche_listings",
+		"product_competitors",
 	} {
 		if err := exec(`DELETE FROM `+table+` WHERE listing_id IN (`+listingsOfProduct+`)`, id); err != nil {
 			return false, err
@@ -510,7 +527,7 @@ func (r *Products) Delete(ctx context.Context, id string) (bool, error) {
 	if err := exec(`UPDATE products SET merged_into_id = NULL WHERE merged_into_id = ?`, id); err != nil {
 		return false, err
 	}
-	if err := exec(`DELETE FROM platform_listings WHERE product_id = ?`, id); err != nil {
+	if err := exec(`DELETE FROM product_listings WHERE product_id = ?`, id); err != nil {
 		return false, err
 	}
 	if err := exec(`DELETE FROM products WHERE id = ?`, id); err != nil {

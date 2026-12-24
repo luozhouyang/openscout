@@ -132,7 +132,11 @@ beforeEach(() => {
               taxCost: 0,
               otherCosts: 0,
             },
-            feeRule: { platform: 'etsy', market: 'US', effectiveFrom: '2026-01-01T00:00:00.000Z' },
+            feeRule: {
+              platformId: 'etsy',
+              marketId: 'US',
+              effectiveFrom: '2026-01-01T00:00:00.000Z',
+            },
           },
           result: {
             revenue: 30,
@@ -417,7 +421,7 @@ describe('ProductsPage', () => {
       if (channel === 'sellers.get') {
         return queryResult({
           id: 's1',
-          platform: 'etsy',
+          platformId: 'etsy',
           externalId: 'shop-1',
           name: 'Linen Lab',
           metadata: {},
@@ -691,7 +695,7 @@ describe('ProductsPage', () => {
           listings: [
             listing({
               id: 'l1',
-              platform: 'etsy',
+              platformId: 'etsy',
               externalId: 'etsy-1',
               url: 'https://www.etsy.com/listing/1',
               title: 'Linen bag one',
@@ -701,7 +705,7 @@ describe('ProductsPage', () => {
             }),
             listing({
               id: 'l2',
-              platform: 'etsy',
+              platformId: 'etsy',
               externalId: 'etsy-2',
               url: 'https://www.etsy.com/listing/2',
               title: 'Linen bag two',
@@ -711,7 +715,7 @@ describe('ProductsPage', () => {
             }),
             listing({
               id: 'l3',
-              platform: 'temu',
+              platformId: 'temu',
               externalId: 'temu-1',
               url: 'https://www.temu.com/listing/3',
               title: 'Temu tote',

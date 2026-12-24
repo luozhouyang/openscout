@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { TaskStatusSchema } from '../domain/research.ts';
+import { TaskStatusSchema } from '../domain/task-execution.ts';
 import { IdSchema, IsoDateSchema } from '../schemas/primitives.ts';
 
 export const ResearchTaskProgressEventSchema = z.object({

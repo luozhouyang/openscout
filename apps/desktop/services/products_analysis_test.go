@@ -15,6 +15,14 @@ func paPtrString(v string) *string { return &v }
 func seedProductAnalysisFixture(t *testing.T, db *sql.DB) {
 	t.Helper()
 	now := "2026-01-01T00:00:00.000Z"
+	mustExecProductsTest(t, db, `INSERT INTO platforms (id, name, display_name, enabled, created_at)
+		VALUES (?, ?, ?, 1, ?)`, "etsy", "etsy", "Etsy", now)
+	mustExecProductsTest(t, db, `INSERT INTO markets (id, country_code, name, currency, language, created_at)
+		VALUES (?, ?, ?, ?, ?, ?)`, "US", "US", "United States", "USD", "en", now)
+	mustExecProductsTest(t, db, `INSERT INTO sellers (id, platform_id, external_id, name, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?)`, "s-own", "etsy", "own-shop", "Own Shop", now, now)
+	mustExecProductsTest(t, db, `INSERT INTO sellers (id, platform_id, external_id, name, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?)`, "s-rival", "etsy", "rival-shop", "Rival Shop", now, now)
 	// Products
 	mustExecProductsTest(t, db, `INSERT INTO products (
 		id, canonical_name, description, product_type, attributes_json, status, decision, created_at, updated_at
@@ -30,7 +38,7 @@ func seedProductAnalysisFixture(t *testing.T, db *sql.DB) {
 		"p3", "Empty Product", "unknown", `{}`, "provisional", "undecided", now, "2026-01-03T00:00:00.000Z")
 
 	// Listings
-	mustExecProductsTest(t, db, `INSERT INTO platform_listings (
+	mustExecProductsTest(t, db, `INSERT INTO product_listings (
 		id, product_id, platform_id, market_id, external_id, url, title, description,
 		price, currency, seller_id, category, image_urls_json, attributes_json,
 		first_seen_at, last_seen_at
@@ -38,7 +46,7 @@ func seedProductAnalysisFixture(t *testing.T, db *sql.DB) {
 		"l1", "p1", "etsy", "US", "own-1", "https://e.test/l1", "Linen tote bag", "Soft linen bag",
 		20.0, "USD", "s-own", "bags", `[]`, `{"material":"linen"}`,
 		"2026-10-01T00:00:00.000Z", "2026-10-12T00:00:00.000Z")
-	mustExecProductsTest(t, db, `INSERT INTO platform_listings (
+	mustExecProductsTest(t, db, `INSERT INTO product_listings (
 		id, product_id, platform_id, market_id, external_id, url, title, description,
 		price, currency, seller_id, category, image_urls_json, attributes_json,
 		first_seen_at, last_seen_at
@@ -46,7 +54,7 @@ func seedProductAnalysisFixture(t *testing.T, db *sql.DB) {
 		"l2", "p2", "etsy", "US", "rival-1", "https://e.test/l2", "Rival linen tote", nil,
 		25.0, "USD", "s-rival", "bags", `[]`, `{"material":"cotton"}`,
 		"2026-10-02T00:00:00.000Z", "2026-10-12T00:00:00.000Z")
-	mustExecProductsTest(t, db, `INSERT INTO platform_listings (
+	mustExecProductsTest(t, db, `INSERT INTO product_listings (
 		id, product_id, platform_id, market_id, external_id, url, title, description,
 		price, currency, seller_id, category, image_urls_json, attributes_json,
 		first_seen_at, last_seen_at
@@ -92,49 +100,49 @@ func seedProductAnalysisFixture(t *testing.T, db *sql.DB) {
 		"opp2", nil, "No niche idea", nil, `[]`, `[]`, "validated", 0.6, nil, now)
 
 	// Listing observations
-	mustExecProductsTest(t, db, `INSERT INTO listing_observations (
-		id, listing_id, observed_at, price, currency, review_count, rating, source_id, evidence_id, created_at
+	mustExecProductsTest(t, db, `INSERT INTO product_listing_observations (
+		id, listing_id, observed_at, price, currency, review_count, rating, source_id, observation_key, created_at
 	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		"o1", "l1", "2026-10-01T00:00:00.000Z", 20.0, "USD", 100, 4.5, "fixture", "ev-o1", now)
-	mustExecProductsTest(t, db, `INSERT INTO listing_observations (
-		id, listing_id, observed_at, price, currency, review_count, rating, source_id, evidence_id, created_at
+		"o1", "l1", "2026-10-01T00:00:00.000Z", 20.0, "USD", 100, 4.5, "fixture", "obs-o1", now)
+	mustExecProductsTest(t, db, `INSERT INTO product_listing_observations (
+		id, listing_id, observed_at, price, currency, review_count, rating, source_id, observation_key, created_at
 	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		"o2", "l1", "2026-10-11T00:00:00.000Z", 20.0, "USD", 150, 4.5, "fixture", "ev-o2", now)
-	mustExecProductsTest(t, db, `INSERT INTO listing_observations (
-		id, listing_id, observed_at, price, currency, review_count, rating, source_id, evidence_id, created_at
+		"o2", "l1", "2026-10-11T00:00:00.000Z", 20.0, "USD", 150, 4.5, "fixture", "obs-o2", now)
+	mustExecProductsTest(t, db, `INSERT INTO product_listing_observations (
+		id, listing_id, observed_at, price, currency, review_count, rating, source_id, observation_key, created_at
 	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		"o3", "l2", "2026-10-05T00:00:00.000Z", 25.0, "USD", 40, 4.0, "fixture", "ev-l2", now)
+		"o3", "l2", "2026-10-05T00:00:00.000Z", 25.0, "USD", 40, 4.0, "fixture", "obs-o3", now)
 
 	// Keyword observations + trends
 	mustExecProductsTest(t, db, `INSERT INTO keyword_observations (
-		id, keyword_id, observed_at, search_volume, trend_index, source_id, evidence_id, created_at
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		"ko1", "k1", "2026-10-01T00:00:00.000Z", 1200, 52.0, "fixture", "ev-k1", now)
+		id, keyword_id, observed_at, search_volume, trend_index, source_id, created_at
+	) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		"ko1", "k1", "2026-10-01T00:00:00.000Z", 1200, 52.0, "fixture", now)
 	mustExecProductsTest(t, db, `INSERT INTO keyword_observations (
-		id, keyword_id, observed_at, search_volume, trend_index, source_id, evidence_id, created_at
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		"ko2", "k1", "2026-10-15T00:00:00.000Z", 1500, 60.0, "fixture", "ev-k2", now)
+		id, keyword_id, observed_at, search_volume, trend_index, source_id, created_at
+	) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		"ko2", "k1", "2026-10-15T00:00:00.000Z", 1500, 60.0, "fixture", now)
 	mustExecProductsTest(t, db, `INSERT INTO trend_observations (
-		id, keyword_id, period_start, period_end, value, source_id, evidence_id, created_at
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		"t1", "k1", "2026-09-01T00:00:00.000Z", "2026-10-01T00:00:00.000Z", 60.0, "fixture", "ev-t1", now)
+		id, keyword_id, period_start, period_end, value, source_id, created_at
+	) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		"t1", "k1", "2026-09-01T00:00:00.000Z", "2026-10-01T00:00:00.000Z", 60.0, "fixture", now)
 
 	// Reviews: own (r1, r2) and competitor (r3)
 	mustExecProductsTest(t, db, `INSERT INTO reviews (
-		id, listing_id, external_id, rating, content, language, country, created_at, collected_at, evidence_id
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		id, listing_id, external_id, rating, content, language, country, created_at, collected_at
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		"r1", "l1", "e1", 5.0, "Soft linen tote bag", "en", "United States",
-		"2026-10-12T00:00:00.000Z", "2026-10-12T00:00:00.000Z", "ev-r1")
+		"2026-10-12T00:00:00.000Z", "2026-10-12T00:00:00.000Z")
 	mustExecProductsTest(t, db, `INSERT INTO reviews (
-		id, listing_id, external_id, rating, content, language, country, created_at, collected_at, evidence_id
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		id, listing_id, external_id, rating, content, language, country, created_at, collected_at
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		"r2", "l1", "e2", 4.0, "Soft linen fabric", "en", "美国",
-		"2026-10-11T00:00:00.000Z", "2026-10-11T00:00:00.000Z", "ev-r2")
+		"2026-10-11T00:00:00.000Z", "2026-10-11T00:00:00.000Z")
 	mustExecProductsTest(t, db, `INSERT INTO reviews (
-		id, listing_id, external_id, rating, content, language, country, created_at, collected_at, evidence_id
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		id, listing_id, external_id, rating, content, language, country, created_at, collected_at
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		"r3", "l2", "e3", 1.0, "Flimsy straps and torn linen", "en", "DE",
-		"2026-10-12T00:00:00.000Z", "2026-10-12T00:00:00.000Z", "ev-r3")
+		"2026-10-12T00:00:00.000Z", "2026-10-12T00:00:00.000Z")
 
 	// Persisted aspect mentions + analysis job
 	mustExecProductsTest(t, db, `INSERT INTO review_aspect_mentions (
@@ -177,17 +185,32 @@ func seedProductAnalysisFixture(t *testing.T, db *sql.DB) {
 	) VALUES (?, ?, ?, ?, ?)`, "s1", "Factory A", "verified", `{}`, now)
 	mustExecProductsTest(t, db, `INSERT INTO supplier_quotes (
 		id, supplier_id, product_id, unit_price, currency, minimum_order_quantity,
-		lead_time_days, evidence_id, created_at
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		"q1", "s1", "p1", 8.0, "USD", 100, 15, "ev-quote", now)
+		lead_time_days, created_at
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		"q1", "s1", "p1", 8.0, "USD", 100, 15, now)
 
 	// Evidence rows referenced by the fixture.
 	for _, evidenceID := range []string{
 		"ev-o1", "ev-o2", "ev-l2", "ev-k1", "ev-k2", "ev-t1", "ev-r1", "ev-r2", "ev-r3", "ev-quote",
 	} {
 		mustExecProductsTest(t, db, `INSERT OR IGNORE INTO evidence (
-			id, source_type, source_id, collected_at, metadata_json
-		) VALUES (?, ?, ?, ?, ?)`, evidenceID, "listing", "fixture", now, `{}`)
+			id, source_type, source_id, collected_at, metadata_json, evidence_key, created_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?)`, evidenceID, "marketplace", "fixture", now, `{}`, evidenceID, now)
+	}
+	for _, link := range []struct{ table, idColumn, entityID, evidenceID string }{
+		{"product_listing_observation_evidence", "observation_id", "o1", "ev-o1"},
+		{"product_listing_observation_evidence", "observation_id", "o2", "ev-o2"},
+		{"product_listing_observation_evidence", "observation_id", "o3", "ev-l2"},
+		{"keyword_observation_evidence", "keyword_observation_id", "ko1", "ev-k1"},
+		{"keyword_observation_evidence", "keyword_observation_id", "ko2", "ev-k2"},
+		{"trend_observation_evidence", "trend_observation_id", "t1", "ev-t1"},
+		{"review_evidence", "review_id", "r1", "ev-r1"},
+		{"review_evidence", "review_id", "r2", "ev-r2"},
+		{"review_evidence", "review_id", "r3", "ev-r3"},
+		{"supplier_quote_evidence", "supplier_quote_id", "q1", "ev-quote"},
+	} {
+		mustExecProductsTest(t, db, `INSERT INTO `+link.table+` (`+link.idColumn+`, evidence_id, field_path, created_at)
+			VALUES (?, ?, 'value', ?)`, link.entityID, link.evidenceID, now)
 	}
 }
 
@@ -208,7 +231,7 @@ func TestProductsServiceAnalysisPromoteAndSuggestions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if promoted.CanonicalName != "Tote Opportunity" || promoted.Status != "confirmed" {
+	if promoted.CanonicalName != "Tote Opportunity" || promoted.Status != "provisional" {
 		t.Fatalf("promoted = %+v", promoted)
 	}
 	if promoted.Description == nil || *promoted.Description != "Opportunity desc" {
@@ -310,35 +333,59 @@ func TestProductsServiceAnalysisPromoteAndSuggestions(t *testing.T) {
 func TestProductsServiceAnalysisBackfillKeywords(t *testing.T) {
 	db := openProductsServiceTestDB(t)
 	now := "2026-10-01T00:00:00.000Z"
+	mustExecProductsTest(t, db, `INSERT INTO platforms (id, name, display_name, enabled, created_at)
+		VALUES (?, ?, ?, 1, ?)`, "etsy", "etsy", "Etsy", now)
+	mustExecProductsTest(t, db, `INSERT INTO markets (id, country_code, name, currency, language, created_at)
+		VALUES (?, ?, ?, ?, ?, ?)`, "US", "US", "United States", "USD", "en", now)
 	mustExecProductsTest(t, db, `INSERT INTO products (
 		id, canonical_name, product_type, attributes_json, status, decision, created_at, updated_at
 	) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
 		"p1", "Ceramic Mug", "unknown", `{}`, "provisional", "undecided", now, now)
-	mustExecProductsTest(t, db, `INSERT INTO platform_listings (
+	mustExecProductsTest(t, db, `INSERT INTO product_listings (
 		id, product_id, platform_id, external_id, url, title, image_urls_json, attributes_json,
 		first_seen_at, last_seen_at
 	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		"l1", "p1", "etsy", "own-1", "https://e.test/l1", "Ceramic mug blue", `[]`, `{}`, now, now)
-	mustExecProductsTest(t, db, `INSERT INTO platform_listings (
+	mustExecProductsTest(t, db, `INSERT INTO product_listings (
 		id, product_id, platform_id, external_id, url, title, image_urls_json, attributes_json,
 		first_seen_at, last_seen_at
 	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		"l2", nil, "etsy", "new-ext", "https://e.test/l2", "Ceramic mug green", `[]`, `{}`, now, now)
 	payloadJSON := `{"input":{"goal":"ceramic mug","platforms":["etsy"],"mode":"search","marketId":"US"},"platforms":["etsy"]}`
-	mustExecProductsTest(t, db, `INSERT INTO task_jobs (id, kind, name, status, payload_json, progress, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?)`, "search-1", "collection", "mug", "completed", payloadJSON, 1.0, now)
-	mustExecProductsTest(t, db, `INSERT INTO task_jobs (id, kind, name, status, payload_json, progress, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?)`, "quick:abc", "collection", "quick", "completed", payloadJSON, 1.0, now)
+	mustExecProductsTest(t, db, `INSERT INTO tasks (id, type, name, status, payload_json, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?)`, "search-1", "collection", "mug", "completed", payloadJSON, now, now)
+	mustExecProductsTest(t, db, `INSERT INTO tasks (id, type, name, status, payload_json, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?)`, "quick:abc", "collection", "quick", "completed", payloadJSON, now, now)
 	reviewTaskPayload := `{"input":{"goal":"mug","platforms":["etsy"],"mode":"reviews"},"platforms":["etsy"]}`
-	mustExecProductsTest(t, db, `INSERT INTO task_jobs (id, kind, name, status, payload_json, progress, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?)`, "review-1", "collection", "reviews", "completed", reviewTaskPayload, 1.0, now)
-	chunkPayload := `{"taskId":"search-1::etsy","platform":"etsy","action":"search","pageUrl":"https://e.test/search","records":[{"externalId":"own-1"},{"externalId":"new-ext"}],"extractedAt":"2026-10-14T10:00:00.000Z","warnings":[]}`
-	mustExecProductsTest(t, db, `INSERT INTO collection_result_chunks (
-		id, task_id, page_index, chunk_index, payload, hash, created_at
-	) VALUES (?, ?, ?, ?, ?, ?, ?)`, "c1", "search-1::etsy", 0, 0, chunkPayload, "h1", now)
-	mustExecProductsTest(t, db, `INSERT INTO collection_result_chunks (
-		id, task_id, page_index, chunk_index, payload, hash, created_at
-	) VALUES (?, ?, ?, ?, ?, ?, ?)`, "c2", "search-1::etsy", 0, 1, `{"bad":true}`, "h2", now)
+	mustExecProductsTest(t, db, `INSERT INTO tasks (id, type, name, status, payload_json, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?)`, "review-1", "collection", "reviews", "completed", reviewTaskPayload, now, now)
+	mustExecProductsTest(t, db, `INSERT INTO task_attempts (id, task_id, attempt_number, status, created_at)
+		VALUES (?, ?, ?, ?, ?)`, "a1", "search-1", 1, "completed", now)
+	mustExecProductsTest(t, db, `INSERT INTO task_executions (
+		id, task_id, attempt_id, execution_type, platform, status, created_at, updated_at
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, "x1", "search-1", "a1", "collection", "etsy", "completed", now, now)
+	mustExecProductsTest(t, db, `INSERT INTO collection_result_batches (
+		id, task_id, attempt_id, execution_id, platform, collector_type, action,
+		page_index, chunk_index, schema_version, record_count, payload_bytes,
+		page_url, extracted_at, collected_at, warnings_json, status, received_at
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		"b1", "search-1", "a1", "x1", "etsy", "browser", "search", 0, 0, 1, 2, 200,
+		"https://e.test/search", "2026-10-14T10:00:00.000Z", now, `[]`, "processed", now)
+	mustExecProductsTest(t, db, `INSERT INTO collection_result_batches (
+		id, task_id, attempt_id, execution_id, platform, collector_type, action,
+		page_index, chunk_index, schema_version, record_count, payload_bytes,
+		page_url, extracted_at, collected_at, warnings_json, status, received_at
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?)`,
+		"b2", "search-1", "a1", "x1", "etsy", "browser", "search", 0, 1, 1, 0, 0,
+		"2026-10-14T10:00:00.000Z", now, `[]`, "processed", now)
+	for i, externalID := range []string{"own-1", "new-ext"} {
+		mustExecProductsTest(t, db, `INSERT INTO collection_raw_records (
+			id, batch_id, task_id, attempt_id, execution_id, platform, collector_type, action,
+			record_index, schema_version, raw_data_json, created_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			"raw-"+externalID, "b1", "search-1", "a1", "x1", "etsy", "browser", "search",
+			i, 1, `{"externalId":"`+externalID+`"}`, now)
+	}
 	svc := NewProductsService(db)
 
 	dry, err := svc.BackfillKeywords(BackfillKeywordsInput{DryRun: true})
@@ -388,7 +435,7 @@ func TestProductsServiceAnalysisBackfillKeywords(t *testing.T) {
 		t.Fatalf("linkCount = %d, want 2", linkCount)
 	}
 	var newProductID string
-	if err := db.QueryRow(`SELECT product_id FROM platform_listings WHERE id = 'l2'`).Scan(&newProductID); err != nil {
+	if err := db.QueryRow(`SELECT product_id FROM product_listings WHERE id = 'l2'`).Scan(&newProductID); err != nil {
 		t.Fatal(err)
 	}
 	if newProductID == "" || newProductID == "p1" {
@@ -445,8 +492,7 @@ func TestProductsServiceAnalysisDemandCompetitionCustomer(t *testing.T) {
 		t.Fatalf("priceDistribution = %+v", demand.PriceDistribution)
 	}
 	if len(demand.TrendPoints) != 1 || demand.TrendPoints[0].KeywordID != "k1" ||
-		demand.TrendPoints[0].Value != 60 || demand.TrendPoints[0].EvidenceID == nil ||
-		*demand.TrendPoints[0].EvidenceID != "ev-t1" {
+		demand.TrendPoints[0].Value != 60 || !paContains(demand.TrendPoints[0].EvidenceIDs, "ev-t1") {
 		t.Fatalf("trendPoints = %+v", demand.TrendPoints)
 	}
 	if demand.ObservedTrend == nil || demand.ObservedTrend.Status != "ok" ||
@@ -700,7 +746,7 @@ func TestProductsServiceAnalysisEntryStrategy(t *testing.T) {
 func TestProductsServiceAnalysisReviewSummaryAndList(t *testing.T) {
 	db := openProductsServiceTestDB(t)
 	seedProductAnalysisFixture(t, db)
-	mustExecProductsTest(t, db, `UPDATE listing_observations
+	mustExecProductsTest(t, db, `UPDATE product_listing_observations
 		SET rating_distribution_json = ?
 		WHERE id = 'o2'`,
 		`[{"rating":5,"ratio":0.7,"count":100},{"rating":4,"ratio":0.3,"count":50}]`)
@@ -789,15 +835,15 @@ func TestProductsServiceAnalysisReviewSummaryAndList(t *testing.T) {
 		id, canonical_name, product_type, attributes_json, status, decision, created_at, updated_at
 	) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
 		"pdecl", "Declared Product", "unknown", `{}`, "confirmed", "watch", declaredNow, declaredNow)
-	mustExecProductsTest(t, db, `INSERT INTO platform_listings (
+	mustExecProductsTest(t, db, `INSERT INTO product_listings (
 		id, product_id, platform_id, external_id, url, title, image_urls_json, attributes_json,
 		first_seen_at, last_seen_at
 	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		"ldecl", "pdecl", "etsy", "decl-1", "https://e.test/ldecl", "Declared Listing", `[]`, `{}`, declaredNow, declaredNow)
-	mustExecProductsTest(t, db, `INSERT INTO listing_observations (
-		id, listing_id, observed_at, review_count, rating, source_id, created_at
-	) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		"odecl", "ldecl", declaredNow, 40, 4.0, "fixture", declaredNow)
+	mustExecProductsTest(t, db, `INSERT INTO product_listing_observations (
+		id, listing_id, observed_at, review_count, rating, source_id, observation_key, created_at
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		"odecl", "ldecl", declaredNow, 40, 4.0, "fixture", "obs-decl", declaredNow)
 	declaredOnly, err := svc.GetReviewSummary(GetReviewSummaryInput{ProductID: "pdecl"})
 	if err != nil {
 		t.Fatal(err)
@@ -819,15 +865,15 @@ func TestProductsServiceAnalysisReviewSummaryAndList(t *testing.T) {
 		id, canonical_name, product_type, attributes_json, status, decision, created_at, updated_at
 	) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
 		"pdist", "Distribution Product", "unknown", `{}`, "confirmed", "watch", declaredNow, declaredNow)
-	mustExecProductsTest(t, db, `INSERT INTO platform_listings (
+	mustExecProductsTest(t, db, `INSERT INTO product_listings (
 		id, product_id, platform_id, external_id, url, title, image_urls_json, attributes_json,
 		first_seen_at, last_seen_at
 	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		"ldist", "pdist", "etsy", "dist-1", "https://e.test/ldist", "Distribution Listing", `[]`, `{}`, declaredNow, declaredNow)
-	mustExecProductsTest(t, db, `INSERT INTO listing_observations (
-		id, listing_id, observed_at, rating_distribution_json, source_id, created_at
-	) VALUES (?, ?, ?, ?, ?, ?)`,
-		"odist", "ldist", declaredNow, `[{"rating":5,"ratio":0.9},{"rating":1,"ratio":0.1}]`, "fixture", declaredNow)
+	mustExecProductsTest(t, db, `INSERT INTO product_listing_observations (
+		id, listing_id, observed_at, rating_distribution_json, source_id, observation_key, created_at
+	) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		"odist", "ldist", declaredNow, `[{"rating":5,"ratio":0.9},{"rating":1,"ratio":0.1}]`, "fixture", "obs-dist", declaredNow)
 	distOnly, err := svc.GetReviewSummary(GetReviewSummaryInput{ProductID: "pdist"})
 	if err != nil {
 		t.Fatal(err)
@@ -858,7 +904,7 @@ func TestProductsServiceAnalysisReviewSummaryAndList(t *testing.T) {
 		t.Fatalf("reviews page = %+v", page)
 	}
 	item := page.Items[0]
-	if item.ID != "r1" || item.ListingID != "l1" || item.Platform != "etsy" ||
+	if item.ID != "r1" || item.ListingID != "l1" || item.PlatformID != "etsy" ||
 		item.ListingTitle != "Linen tote bag" || item.ListingURL != "https://e.test/l1" ||
 		item.Content != "Soft linen tote bag" || item.CreatedAt == "" {
 		t.Fatalf("review item = %+v", item)
@@ -888,23 +934,29 @@ func TestProductsServiceAnalysisReviewSummaryAndList(t *testing.T) {
 func TestProductsServiceAnalysisReviewUngroundedWarning(t *testing.T) {
 	db := openProductsServiceTestDB(t)
 	now := "2026-10-01T00:00:00.000Z"
+	mustExecProductsTest(t, db, `INSERT INTO platforms (id, name, display_name, enabled, created_at)
+		VALUES (?, ?, ?, 1, ?)`, "etsy", "etsy", "Etsy", now)
 	mustExecProductsTest(t, db, `INSERT INTO products (
 		id, canonical_name, product_type, attributes_json, status, decision, created_at, updated_at
 	) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
 		"p1", "Test Product", "unknown", `{}`, "provisional", "undecided", now, now)
-	mustExecProductsTest(t, db, `INSERT INTO platform_listings (
+	mustExecProductsTest(t, db, `INSERT INTO product_listings (
 		id, product_id, platform_id, external_id, url, title, image_urls_json, attributes_json,
 		first_seen_at, last_seen_at
 	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		"l1", "p1", "etsy", "e1", "https://e.test/l1", "Test Listing", `[]`, `{}`, now, now)
 	mustExecProductsTest(t, db, `INSERT INTO reviews (
-		id, listing_id, external_id, rating, content, created_at, collected_at, evidence_id
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		"r1", "l1", "ext1", 5.0, "Soft linen", now, now, "ev-r1")
+		id, listing_id, external_id, rating, content, created_at, collected_at
+	) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		"r1", "l1", "ext1", 5.0, "Soft linen", now, now)
 	mustExecProductsTest(t, db, `INSERT INTO reviews (
-		id, listing_id, external_id, rating, content, created_at, collected_at, evidence_id
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		"r2", "l1", "ext2", 4.0, "No evidence", now, now, nil)
+		id, listing_id, external_id, rating, content, created_at, collected_at
+	) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		"r2", "l1", "ext2", 4.0, "No evidence", now, now)
+	mustExecProductsTest(t, db, `INSERT INTO evidence (id, source_type, source_id, collected_at, metadata_json, evidence_key, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?)`, "ev-r1", "marketplace", "l1", now, `{}`, "ev-r1", now)
+	mustExecProductsTest(t, db, `INSERT INTO review_evidence (review_id, evidence_id, field_path, created_at)
+		VALUES (?, ?, ?, ?)`, "r1", "ev-r1", "content", now)
 	svc := NewProductsService(db)
 	summary, err := svc.GetReviewSummary(GetReviewSummaryInput{ProductID: "p1"})
 	if err != nil {

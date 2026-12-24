@@ -54,6 +54,12 @@ func requireOpportunitiesAppErr(t *testing.T, err error, code string) *apperr.Er
 func seedOpportunitiesGraph(t *testing.T, db *sql.DB) {
 	t.Helper()
 	now := "2026-12-01T00:00:00.000Z"
+	gdsoEnsureNiche(t, db, "n1", now)
+	gdsoEnsureNiche(t, db, "n2", now)
+	gdsoEnsureProduct(t, db, "p1")
+	gdsoEnsureProduct(t, db, "p2")
+	gdsoEnsureEvidence(t, db, "ev-a")
+	gdsoEnsureEvidence(t, db, "ev-z")
 	mustExecOpportunitiesTest(t, db, `INSERT INTO opportunities (id, niche_id, name, description, target_markets_json, platforms_json, status, score, confidence, created_at) VALUES ('opp-1', 'n1', 'Mug Opportunity', 'desc', '["US"]', '["etsy"]', 'validated', 55, 0.8, ?)`, now)
 	mustExecOpportunitiesTest(t, db, `INSERT INTO opportunities (id, niche_id, name, target_markets_json, platforms_json, status, score, created_at) VALUES ('opp-2', 'n2', 'Lamp Opportunity', '["DE"]', '["amazon"]', 'candidate', 80, '2026-12-02T00:00:00.000Z')`)
 	mustExecOpportunitiesTest(t, db, `INSERT INTO opportunities (id, niche_id, name, target_markets_json, platforms_json, status, score, created_at) VALUES ('opp-3', 'n1', 'Unscored', '[]', '[]', 'candidate', NULL, '2026-12-03T00:00:00.000Z')`)
@@ -155,7 +161,7 @@ func TestOpportunitiesServiceGetDetailAndMissingErrors(t *testing.T) {
 	if score.OpportunityID != "opp-1" || score.TotalScore == nil || *score.TotalScore != 55 {
 		t.Fatalf("score = %+v", score)
 	}
-	if score.Status != "scored" || score.ScoreVersion != "latest-per-dimension" {
+	if score.Status != "scored" || score.ScoreVersion != "opportunity-v1" {
 		t.Fatalf("score status/version = %+v", score)
 	}
 	if math.Abs(score.Coverage-0.6) > 1e-9 || math.Abs(score.EvidenceConfidence-0.7) > 1e-9 {
@@ -197,7 +203,7 @@ func TestOpportunitiesServiceGetDetailAndMissingErrors(t *testing.T) {
 	for _, key := range []string{
 		`"opportunity"`, `"nicheId":"n1"`, `"targetMarkets"`, `"score"`, `"opportunityId":"opp-1"`,
 		`"totalScore":55`, `"dimensions"`, `"explanations"`, `"evidenceConfidence"`,
-		`"missingData"`, `"scoreVersion":"latest-per-dimension"`, `"coverage":0.6`, `"status":"scored"`,
+		`"missingData"`, `"scoreVersion":"opportunity-v1"`, `"coverage":0.6`, `"status":"scored"`,
 		`"evidence"`, `"linkedProductIds":["p1","p2"]`, `"dimensionAssessments"`, `"evidenceIds":["ev-g"]`,
 	} {
 		if !strings.Contains(string(raw), key) {
@@ -224,6 +230,7 @@ func seedAssessment(t *testing.T, db *sql.DB, opportunityID, productID, dimensio
 func TestOpportunitiesServiceRecomputeScoreCoverageAndIdempotence(t *testing.T) {
 	db := openOpportunitiesServiceTestDB(t)
 	now := "2026-12-15T10:00:00.000Z"
+	gdsoEnsureProduct(t, db, "p1")
 	mustExecOpportunitiesTest(t, db, `INSERT INTO opportunities (id, name, target_markets_json, platforms_json, status, created_at) VALUES ('opp-r', 'Recompute', '["US"]', '["etsy"]', 'candidate', ?)`, now)
 	seedAssessment(t, db, "opp-r", "p1", "growth", 60, 0.8, `["ev-g"]`, "growth_rate_centered_50", now)
 	seedAssessment(t, db, "opp-r", "p1", "competition", 80, 0.4, `["ev-c"]`, "competition_hhi_inverse", now)
@@ -301,6 +308,7 @@ func TestOpportunitiesServiceRecomputeScoreCoverageAndIdempotence(t *testing.T) 
 func TestOpportunitiesServiceRecomputeInsufficientDataAndEmpty(t *testing.T) {
 	db := openOpportunitiesServiceTestDB(t)
 	now := "2026-12-15T10:00:00.000Z"
+	gdsoEnsureProduct(t, db, "p1")
 	mustExecOpportunitiesTest(t, db, `INSERT INTO opportunities (id, name, target_markets_json, platforms_json, status, created_at) VALUES ('opp-ins', 'Partial', '[]', '[]', 'candidate', ?)`, now)
 	seedAssessment(t, db, "opp-ins", "p1", "profitability", 30, 0.5, `["ev-p"]`, "net_margin_percent", now)
 	mustExecOpportunitiesTest(t, db, `INSERT INTO opportunities (id, name, target_markets_json, platforms_json, status, score, created_at) VALUES ('opp-none', 'None', '[]', '[]', 'candidate', 77, ?)`, now)

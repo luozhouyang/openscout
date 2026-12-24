@@ -1,4 +1,4 @@
-import { ResearchService, SocialService } from '../../lib/bindings';
+import { TaskService, SocialService } from '../../lib/bindings';
 import {
   platformForCollectUrl,
   type ResearchTaskInput,
@@ -202,11 +202,11 @@ export function CollectionComposer({
         ? { goal, platforms: [source.platform], mode: 'search', marketId }
         : { goal, platforms: [source.platform], mode: 'link', url: linkUrl, marketId };
 
-    const task = await ResearchService.Create(
-      input as unknown as Parameters<typeof ResearchService.Create>[0],
+    const task = await TaskService.Create(
+      input as unknown as Parameters<typeof TaskService.Create>[0],
     );
     try {
-      await ResearchService.Start({ id: task.id });
+      await TaskService.Start({ id: task.id });
       setStarted({ id: task.id, started: true, rowKey: 'marketplace:' + task.id });
     } catch (error) {
       setStarted({ id: task.id, started: false, rowKey: 'marketplace:' + task.id });

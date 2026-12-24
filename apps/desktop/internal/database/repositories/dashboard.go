@@ -23,8 +23,14 @@ type DashboardCounts struct {
 	PursueProducts      int `json:"pursueProducts,omitempty"`
 }
 
-// DashboardResearchTask mirrors the persisted research_tasks row with its
-// JSON columns decoded for the dashboard DTO.
+// DashboardCollectionCounts holds pending and active collection task counts.
+type DashboardCollectionCounts struct {
+	PendingTasks int
+	ActiveTasks  int
+}
+
+// DashboardResearchTask mirrors the persisted collection task projection with
+// its JSON columns decoded for the dashboard DTO.
 type DashboardResearchTask struct {
 	ID          string         `json:"id"`
 	Name        string         `json:"name"`
@@ -74,7 +80,7 @@ func (r *Dashboard) Counts(ctx context.Context) (DashboardCounts, error) {
 		dst   *int
 	}{
 		{"platforms", &out.Platforms},
-		{"platform_listings", &out.Listings},
+		{"product_listings", &out.Listings},
 		{"sellers", &out.Sellers},
 		{"reviews", &out.Reviews},
 		{"opportunities", &out.Opportunities},
@@ -86,7 +92,7 @@ func (r *Dashboard) Counts(ctx context.Context) (DashboardCounts, error) {
 			return DashboardCounts{}, err
 		}
 	}
-	if out.ResearchTasks, err = r.scalar(ctx, `SELECT COUNT(*) FROM task_jobs WHERE kind IN ('collection', 'research.collection')`); err != nil {
+	if out.ResearchTasks, err = r.scalar(ctx, `SELECT COUNT(*) FROM tasks WHERE type LIKE 'collection.%' OR legacy_kind IN ('collection', 'research.collection')`); err != nil {
 		return DashboardCounts{}, err
 	}
 	if out.ProvisionalProducts, err = r.scalar(ctx, `SELECT COUNT(*) FROM products WHERE status = 'provisional'`); err != nil {
@@ -112,9 +118,9 @@ func (r *Dashboard) scalar(ctx context.Context, query string) (int, error) {
 	return n, nil
 }
 
-// RecentTasks returns newest research tasks ordered by created_at desc, id asc.
-// Research tasks live in the generic task_jobs table after migration 23, with
-// their input and platforms stored inside payload_json.
+// RecentTasks returns newest collection tasks ordered by created_at desc, id asc.
+// Collection tasks live in the tasks table with their input and platforms
+// stored inside input_json and payload_json.
 func (r *Dashboard) RecentTasks(ctx context.Context, limit int) ([]DashboardResearchTask, error) {
 	if err := r.requireDB(); err != nil {
 		return nil, err
@@ -123,9 +129,9 @@ func (r *Dashboard) RecentTasks(ctx context.Context, limit int) ([]DashboardRese
 		limit = 50
 	}
 	rows, err := r.db.QueryContext(ctx, `
-		SELECT id, name, status, payload_json, progress, started_at, completed_at, created_at
-		  FROM task_jobs
-		 WHERE kind IN ('collection', 'research.collection')
+		SELECT id, name, status, input_json, payload_json, progress, started_at, completed_at, created_at
+		  FROM tasks
+		 WHERE type LIKE 'collection.%' OR legacy_kind IN ('collection', 'research.collection')
 		 ORDER BY created_at DESC, id ASC
 		 LIMIT ?`, limit)
 	if err != nil {
@@ -137,17 +143,18 @@ func (r *Dashboard) RecentTasks(ctx context.Context, limit int) ([]DashboardRese
 	for rows.Next() {
 		var (
 			task        DashboardResearchTask
+			inputJSON   sql.NullString
 			payloadJSON sql.NullString
 			startedAt   sql.NullString
 			completedAt sql.NullString
 		)
 		if err := rows.Scan(
-			&task.ID, &task.Name, &task.Status, &payloadJSON,
+			&task.ID, &task.Name, &task.Status, &inputJSON, &payloadJSON,
 			&task.Progress, &startedAt, &completedAt, &task.CreatedAt,
 		); err != nil {
 			return nil, fmt.Errorf("scan recent research task: %w", err)
 		}
-		task.Input, task.Platforms = decodeDashboardTaskPayload(payloadJSON.String)
+		task.Input, task.Platforms = decodeDashboardTaskPayloads(inputJSON.String, payloadJSON.String)
 		if task.Status == "queued" {
 			task.Status = "pending"
 		}
@@ -161,7 +168,7 @@ func (r *Dashboard) RecentTasks(ctx context.Context, limit int) ([]DashboardRese
 	return tasks, nil
 }
 
-func decodeDashboardTaskPayload(payloadJSON string) (map[string]any, []string) {
+func decodeDashboardTaskPayloads(inputJSON, payloadJSON string) (map[string]any, []string) {
 	payload := map[string]any{}
 	_ = json.Unmarshal([]byte(payloadJSON), &payload)
 	input := map[string]any{}
@@ -169,6 +176,13 @@ func decodeDashboardTaskPayload(payloadJSON string) (map[string]any, []string) {
 		if nested, ok := raw.(map[string]any); ok {
 			input = nested
 		}
+	}
+	direct := map[string]any{}
+	if strings.TrimSpace(inputJSON) != "" {
+		_ = json.Unmarshal([]byte(inputJSON), &direct)
+	}
+	if len(direct) > 0 {
+		input = direct
 	}
 	if len(input) == 0 {
 		for key, value := range payload {
@@ -179,21 +193,20 @@ func decodeDashboardTaskPayload(payloadJSON string) (map[string]any, []string) {
 		}
 	}
 	platforms := make([]string, 0)
-	if raw, ok := payload["platforms"].([]any); ok {
-		for _, item := range raw {
+	collect := func(raw any) {
+		items, ok := raw.([]any)
+		if !ok {
+			return
+		}
+		for _, item := range items {
 			if value, ok := item.(string); ok && strings.TrimSpace(value) != "" {
 				platforms = append(platforms, value)
 			}
 		}
 	}
+	collect(payload["platforms"])
 	if len(platforms) == 0 {
-		if raw, ok := input["platforms"].([]any); ok {
-			for _, item := range raw {
-				if value, ok := item.(string); ok && strings.TrimSpace(value) != "" {
-					platforms = append(platforms, value)
-				}
-			}
-		}
+		collect(input["platforms"])
 	}
 	if _, ok := input["platforms"]; !ok {
 		input["platforms"] = platforms
@@ -201,12 +214,33 @@ func decodeDashboardTaskPayload(payloadJSON string) (map[string]any, []string) {
 	return input, platforms
 }
 
+// CollectionCounts returns pending and active collection task counts. Pending
+// tasks are scheduled or waiting for an attempt; active tasks are currently
+// running or waiting on the browser extension.
+func (r *Dashboard) CollectionCounts(ctx context.Context) (DashboardCollectionCounts, error) {
+	if err := r.requireDB(); err != nil {
+		return DashboardCollectionCounts{}, err
+	}
+	var out DashboardCollectionCounts
+	err := r.db.QueryRowContext(ctx, `
+		SELECT
+		  COALESCE(SUM(CASE WHEN status IN ('pending', 'queued', 'retry_scheduled') THEN 1 ELSE 0 END), 0),
+		  COALESCE(SUM(CASE WHEN status IN ('running', 'waiting_for_browser') THEN 1 ELSE 0 END), 0)
+		  FROM tasks
+		 WHERE type LIKE 'collection.%' OR legacy_kind IN ('collection', 'research.collection')`).
+		Scan(&out.PendingTasks, &out.ActiveTasks)
+	if err != nil {
+		return DashboardCollectionCounts{}, fmt.Errorf("dashboard collection counts: %w", err)
+	}
+	return out, nil
+}
+
 // CountTasks returns the total number of research task rows.
 func (r *Dashboard) CountTasks(ctx context.Context) (int, error) {
 	if err := r.requireDB(); err != nil {
 		return 0, err
 	}
-	return r.scalar(ctx, `SELECT COUNT(*) FROM task_jobs WHERE kind IN ('collection', 'research.collection')`)
+	return r.scalar(ctx, `SELECT COUNT(*) FROM tasks WHERE type LIKE 'collection.%' OR legacy_kind IN ('collection', 'research.collection')`)
 }
 
 // MarshalInputJSON is a small helper used by tests and callers that need a

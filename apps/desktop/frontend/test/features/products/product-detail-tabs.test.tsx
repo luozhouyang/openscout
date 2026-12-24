@@ -4,7 +4,6 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { I18nProvider } from '../../../src/i18n';
 import { ProductQuotesPanel } from '../../../src/features/products/product-quotes-panel';
-import { ProductReportsPanel } from '../../../src/features/products/product-reports-panel';
 import { ProductEvidencePanel } from '../../../src/features/products/product-evidence-panel';
 
 const { useIpcQueryMock } = vi.hoisted(() => ({ useIpcQueryMock: vi.fn() }));
@@ -34,16 +33,6 @@ describe('product detail tabs', () => {
       </I18nProvider>,
     );
     expect(screen.getByText('USD 8.00')).toBeInTheDocument();
-  });
-
-  it('shows an honest empty state for reports', () => {
-    useIpcQueryMock.mockReturnValue({ data: [], isLoading: false, error: null });
-    render(
-      <I18nProvider initialLocale="en">
-        <ProductReportsPanel productId="p1" />
-      </I18nProvider>,
-    );
-    expect(screen.getByText('No reports for this product yet')).toBeInTheDocument();
   });
 
   it('lists persisted evidence and opens the shared evidence drawer', async () => {

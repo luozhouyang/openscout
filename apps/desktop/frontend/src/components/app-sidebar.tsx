@@ -17,8 +17,8 @@ import {
   Boxes,
   Compass,
   Database,
-  FileBarChart,
   Gauge,
+  GitCompareArrows,
   LayoutDashboard,
   Megaphone,
   Package,
@@ -74,10 +74,10 @@ export const SELECTION_NAV_ITEMS: readonly NavItem[] = [
     activePrefix: '/discovery',
   },
   { title: 'common.nav.products', to: '/products', icon: Boxes, activePrefix: '/products' },
+  { title: 'comparison.nav.title', to: '/compare', icon: GitCompareArrows },
   { title: 'keywords.nav.title', to: '/keywords', icon: Tags, activePrefix: '/keywords' },
   { title: 'common.nav.tracking', to: '/tracking', icon: Activity },
   { title: 'common.nav.suppliers', to: '/suppliers', icon: PackageSearch },
-  { title: 'common.nav.reports', to: '/reports', icon: FileBarChart },
   { title: 'common.nav.collection', to: '/collection', icon: Database },
 ];
 

@@ -168,6 +168,19 @@ func TestOrderLinkUsesConnectionAndExternalOrderReference(t *testing.T) {
 	db := openTestDB(t)
 	repo := New(db)
 	ctx := t.Context()
+	if _, err := db.Exec(`INSERT INTO platforms (id, name, display_name, enabled, created_at) VALUES ('etsy', 'etsy', 'Etsy', 1, '2026-01-01T00:00:00.000Z')`); err != nil {
+		t.Fatal(err)
+	}
+	for _, connID := range []string{"c1", "c2"} {
+		if _, err := db.Exec(`INSERT INTO ops_channel_connections (id, platform_id, shop_external_id, created_at, updated_at) VALUES (?, 'etsy', ?, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')`, connID, "shop-"+connID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, id := range []string{"s1", "s2", "s3"} {
+		if _, err := repo.UpsertSupplier(ctx, SupplierRecord{ID: id, Name: id}); err != nil {
+			t.Fatal(err)
+		}
+	}
 
 	missing, err := repo.GetOrderLink(ctx, "c1", "ext-missing")
 	if err != nil {

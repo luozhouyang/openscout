@@ -11,7 +11,7 @@ import (
 // SocialPostRecord mirrors a row in social_posts.
 type SocialPostRecord struct {
 	ID                  string
-	Platform            string
+	PlatformID          string
 	ExternalID          string
 	Kind                string
 	URL                 string
@@ -30,7 +30,7 @@ type SocialPostRecord struct {
 	AuthState           *string
 	AttributesJSON      string
 	QualityFlagsJSON    string
-	EvidenceID          *string
+	EvidenceIDs         []string
 	DeletedAt           *string
 }
 
@@ -38,7 +38,7 @@ type SocialPostRecord struct {
 type SocialCommentRecord struct {
 	ID                string
 	PostID            string
-	Platform          string
+	PlatformID        string
 	ExternalID        string
 	ParentID          *string
 	AuthorExternalID  *string
@@ -51,7 +51,7 @@ type SocialCommentRecord struct {
 	PublishedAt       *string
 	CollectedAt       string
 	SourceRunID       *string
-	EvidenceID        *string
+	EvidenceIDs       []string
 	DeletedAt         *string
 }
 
@@ -99,7 +99,7 @@ type SocialSignalRecord struct {
 	ID              string
 	SubjectType     string
 	SubjectID       string
-	Platform        string
+	PlatformID      string
 	SignalType      string
 	Score           *float64
 	Confidence      float64
@@ -116,7 +116,7 @@ type SocialSignalRecord struct {
 // SocialTrendPointRecord mirrors a row in social_trend_points.
 type SocialTrendPointRecord struct {
 	ID          string
-	Platform    string
+	PlatformID  string
 	Provider    string
 	Term        string
 	TermKind    string
@@ -127,14 +127,14 @@ type SocialTrendPointRecord struct {
 	Value       *float64
 	ChangePct   *float64
 	SourceRunID *string
-	EvidenceID  *string
+	EvidenceIDs []string
 	CreatedAt   string
 }
 
 // SocialAuthorRecord mirrors a row in social_authors.
 type SocialAuthorRecord struct {
 	ID             string
-	Platform       string
+	PlatformID     string
 	ExternalID     string
 	Handle         *string
 	DisplayName    *string
@@ -155,7 +155,7 @@ type SocialAuthorRecord struct {
 type SocialSignalFilter struct {
 	SubjectType string
 	SubjectID   string
-	Platform    string
+	PlatformID  string
 	SignalType  string
 	Limit       int
 	Offset      int
@@ -163,7 +163,7 @@ type SocialSignalFilter struct {
 
 // SocialTrendFilter narrows social trend-point listing.
 type SocialTrendFilter struct {
-	Platform    string
+	PlatformID  string
 	Provider    string
 	Term        string
 	Query       string
@@ -178,10 +178,10 @@ type SocialTrendFilter struct {
 
 // SocialAuthorFilter narrows author listing.
 type SocialAuthorFilter struct {
-	Platform string
-	Query    string
-	Limit    int
-	Offset   int
+	PlatformID string
+	Query      string
+	Limit      int
+	Offset     int
 }
 
 // Social provides SQL access to the social_* read models and capture runs.
@@ -202,10 +202,20 @@ func NewSocialRepository(db *sql.DB) *Social {
 	return NewSocial(db)
 }
 
-const socialPostColumns = `id, platform, external_id, kind, url, title, text, language,
-	author_external_id, author_handle, author_display_name, author_follower_count,
-	last_ingest_run_id, published_at, first_seen_at, last_seen_at, content_hash,
-	auth_state, attributes_json, quality_flags_json, evidence_id, deleted_at`
+func socialPostColumnsFor(alias string) string {
+	prefix := ""
+	if alias != "" {
+		prefix = alias + "."
+	}
+	return prefix + `id, ` + prefix + `platform_id, ` + prefix + `external_id, ` + prefix + `kind, ` +
+		prefix + `url, ` + prefix + `title, ` + prefix + `text, ` + prefix + `language, ` +
+		prefix + `author_external_id, ` + prefix + `author_handle, ` + prefix + `author_display_name, ` +
+		prefix + `author_follower_count, ` + prefix + `last_ingest_run_id, ` + prefix + `published_at, ` +
+		prefix + `first_seen_at, ` + prefix + `last_seen_at, ` + prefix + `content_hash, ` +
+		prefix + `auth_state, ` + prefix + `attributes_json, ` + prefix + `quality_flags_json, ` +
+		`(SELECT GROUP_CONCAT(DISTINCT e.evidence_id) FROM social_post_evidence e WHERE e.post_id = ` + prefix + `id) AS evidence_ids, ` +
+		prefix + `deleted_at`
+}
 
 func scanSocialPost(scanner rowScanner) (SocialPostRecord, error) {
 	var (
@@ -213,14 +223,14 @@ func scanSocialPost(scanner rowScanner) (SocialPostRecord, error) {
 		title, text, language                      sql.NullString
 		authorExternalID, authorHandle, authorName sql.NullString
 		lastRun, publishedAt, contentHash          sql.NullString
-		authState, evidenceID, deletedAt           sql.NullString
+		authState, evidenceIDs, deletedAt          sql.NullString
 		authorFollowerCount                        sql.NullInt64
 	)
 	if err := scanner.Scan(
-		&p.ID, &p.Platform, &p.ExternalID, &p.Kind, &p.URL, &title, &text, &language,
+		&p.ID, &p.PlatformID, &p.ExternalID, &p.Kind, &p.URL, &title, &text, &language,
 		&authorExternalID, &authorHandle, &authorName, &authorFollowerCount,
 		&lastRun, &publishedAt, &p.FirstSeenAt, &p.LastSeenAt, &contentHash,
-		&authState, &p.AttributesJSON, &p.QualityFlagsJSON, &evidenceID, &deletedAt,
+		&authState, &p.AttributesJSON, &p.QualityFlagsJSON, &evidenceIDs, &deletedAt,
 	); err != nil {
 		return SocialPostRecord{}, err
 	}
@@ -238,7 +248,7 @@ func scanSocialPost(scanner rowScanner) (SocialPostRecord, error) {
 	p.PublishedAt = nullStringPtr(publishedAt)
 	p.ContentHash = nullStringPtr(contentHash)
 	p.AuthState = nullStringPtr(authState)
-	p.EvidenceID = nullStringPtr(evidenceID)
+	p.EvidenceIDs = parseEvidenceLinkIDs(evidenceIDs.String)
 	p.DeletedAt = nullStringPtr(deletedAt)
 	return p, nil
 }
@@ -265,9 +275,9 @@ func (r *Social) ListPostsByPlatform(ctx context.Context, platform string, limit
 	if r == nil || r.db == nil {
 		return nil, fmt.Errorf("social repository: database is nil")
 	}
-	query := `SELECT ` + socialPostColumns + ` FROM social_posts
-		WHERE platform = ? AND deleted_at IS NULL
-		ORDER BY published_at DESC, id ASC`
+	query := `SELECT ` + socialPostColumnsFor("p") + ` FROM social_posts p
+		WHERE p.platform_id = ? AND p.deleted_at IS NULL
+		ORDER BY p.published_at DESC, p.id ASC`
 	args := []any{platform}
 	if limit > 0 {
 		query += ` LIMIT ?`
@@ -297,7 +307,7 @@ func (r *Social) SearchPosts(ctx context.Context, query string, limit int, platf
 	platformPredicate := ""
 	args := []any{escaped}
 	if platform != "" {
-		platformPredicate = " AND p.platform = ?"
+		platformPredicate = " AND p.platform_id = ?"
 		args = append(args, platform)
 	}
 	if limit > 0 {
@@ -307,7 +317,7 @@ func (r *Social) SearchPosts(ctx context.Context, query string, limit int, platf
 	if limit > 0 {
 		limitSQL = " LIMIT ?"
 	}
-	sqlQuery := `SELECT ` + socialPrefixedPostColumns("p") + `
+	sqlQuery := `SELECT ` + socialPostColumnsFor("p") + `
 		FROM social_post_fts
 		JOIN social_posts AS p ON p.rowid = social_post_fts.rowid
 		WHERE social_post_fts MATCH ? AND p.deleted_at IS NULL` + platformPredicate + `
@@ -317,20 +327,6 @@ func (r *Social) SearchPosts(ctx context.Context, query string, limit int, platf
 		return nil, fmt.Errorf("search social posts: %w", err)
 	}
 	return r.scanSocialPosts(rows)
-}
-
-func socialPrefixedPostColumns(alias string) string {
-	names := []string{
-		"id", "platform", "external_id", "kind", "url", "title", "text", "language",
-		"author_external_id", "author_handle", "author_display_name", "author_follower_count",
-		"last_ingest_run_id", "published_at", "first_seen_at", "last_seen_at", "content_hash",
-		"auth_state", "attributes_json", "quality_flags_json", "evidence_id", "deleted_at",
-	}
-	parts := make([]string, len(names))
-	for i, name := range names {
-		parts[i] = alias + "." + name
-	}
-	return strings.Join(parts, ", ")
 }
 
 // FindPostsByIDs returns posts matching ids, including tombstones, in no
@@ -345,7 +341,7 @@ func (r *Social) FindPostsByIDs(ctx context.Context, ids []string) ([]SocialPost
 	}
 	placeholders, args := socialPlaceholders(unique)
 	rows, err := r.db.QueryContext(ctx,
-		`SELECT `+socialPostColumns+` FROM social_posts WHERE id IN (`+placeholders+`)`, args...)
+		`SELECT `+socialPostColumnsFor("p")+` FROM social_posts p WHERE p.id IN (`+placeholders+`)`, args...)
 	if err != nil {
 		return nil, fmt.Errorf("find social posts: %w", err)
 	}
@@ -362,7 +358,7 @@ func (r *Social) ListPostsByProduct(ctx context.Context, productID, platform, qu
 	conditions := []string{"p.deleted_at IS NULL", "l.product_id = ?"}
 	args := []any{productID}
 	if platform != "" {
-		conditions = append(conditions, "p.platform = ?")
+		conditions = append(conditions, "p.platform_id = ?")
 		args = append(args, platform)
 	}
 	trimmedQuery := strings.TrimSpace(query)
@@ -372,10 +368,10 @@ func (r *Social) ListPostsByProduct(ctx context.Context, productID, platform, qu
 			`(lower(coalesce(p.title, '')) LIKE ? ESCAPE '\' OR lower(coalesce(p.text, '')) LIKE ? ESCAPE '\')`)
 		args = append(args, like, like)
 	}
-	sqlQuery := `SELECT ` + socialPrefixedPostColumns("p") + `
+	sqlQuery := `SELECT ` + socialPostColumnsFor("p") + `
 		FROM social_posts AS p
 		JOIN social_post_listings AS spl ON spl.post_id = p.id
-		JOIN platform_listings AS l ON l.id = spl.listing_id
+		JOIN product_listings AS l ON l.id = spl.listing_id
 		WHERE ` + strings.Join(conditions, " AND ") + `
 		GROUP BY p.id
 		ORDER BY p.last_seen_at DESC, p.id ASC`
@@ -392,9 +388,9 @@ func (r *Social) ListPostsByRun(ctx context.Context, runID string, limit int) ([
 	if r == nil || r.db == nil {
 		return nil, fmt.Errorf("social repository: database is nil")
 	}
-	query := `SELECT ` + socialPostColumns + ` FROM social_posts
-		WHERE last_ingest_run_id = ? AND deleted_at IS NULL
-		ORDER BY last_seen_at DESC, id ASC`
+	query := `SELECT ` + socialPostColumnsFor("p") + ` FROM social_posts p
+		WHERE p.last_ingest_run_id = ? AND p.deleted_at IS NULL
+		ORDER BY p.last_seen_at DESC, p.id ASC`
 	args := []any{runID}
 	if limit > 0 {
 		query += ` LIMIT ?`
@@ -407,24 +403,27 @@ func (r *Social) ListPostsByRun(ctx context.Context, runID string, limit int) ([
 	return r.scanSocialPosts(rows)
 }
 
-const socialCommentColumns = `id, post_id, platform, external_id, parent_id,
+const socialCommentColumns = `id, post_id, platform_id, external_id, parent_id,
 	author_external_id, author_handle, author_display_name, text, language,
 	like_count, reply_count, published_at, collected_at, source_run_id,
-	evidence_id, deleted_at`
+	(SELECT GROUP_CONCAT(DISTINCT e.evidence_id)
+	   FROM social_comment_evidence e
+	  WHERE e.comment_id = social_comments.id) AS evidence_ids,
+	deleted_at`
 
 func scanSocialComment(scanner rowScanner) (SocialCommentRecord, error) {
 	var (
-		c                                             SocialCommentRecord
-		parentID, authorExternal, authorHandle        sql.NullString
-		authorDisplayName, text, language             sql.NullString
-		publishedAt, sourceRunID, evidenceID, deleted sql.NullString
-		likeCount, replyCount                         sql.NullInt64
+		c                                              SocialCommentRecord
+		parentID, authorExternal, authorHandle         sql.NullString
+		authorDisplayName, text, language              sql.NullString
+		publishedAt, sourceRunID, evidenceIDs, deleted sql.NullString
+		likeCount, replyCount                          sql.NullInt64
 	)
 	if err := scanner.Scan(
-		&c.ID, &c.PostID, &c.Platform, &c.ExternalID, &parentID,
+		&c.ID, &c.PostID, &c.PlatformID, &c.ExternalID, &parentID,
 		&authorExternal, &authorHandle, &authorDisplayName, &text, &language,
 		&likeCount, &replyCount, &publishedAt, &c.CollectedAt, &sourceRunID,
-		&evidenceID, &deleted,
+		&evidenceIDs, &deleted,
 	); err != nil {
 		return SocialCommentRecord{}, err
 	}
@@ -444,7 +443,7 @@ func scanSocialComment(scanner rowScanner) (SocialCommentRecord, error) {
 	}
 	c.PublishedAt = nullStringPtr(publishedAt)
 	c.SourceRunID = nullStringPtr(sourceRunID)
-	c.EvidenceID = nullStringPtr(evidenceID)
+	c.EvidenceIDs = parseEvidenceLinkIDs(evidenceIDs.String)
 	c.DeletedAt = nullStringPtr(deleted)
 	return c, nil
 }
@@ -522,8 +521,8 @@ type SocialPostMetricRecord struct {
 	QuoteCount   *int
 	Score        *int
 	UpvoteRatio  *float64
-	SourceRunID  string
-	EvidenceID   *string
+	SourceRunID  *string
+	EvidenceIDs  []string
 }
 
 // ListPostMetrics returns metric snapshots for a post ordered by observed_at DESC.
@@ -531,10 +530,13 @@ func (r *Social) ListPostMetrics(ctx context.Context, postID string, limit int) 
 	if r == nil || r.db == nil {
 		return nil, fmt.Errorf("social repository: database is nil")
 	}
-	query := `SELECT id, post_id, observed_at, collected_at, view_count, like_count,
-		comment_count, share_count, save_count, repost_count, quote_count, score,
-		upvote_ratio, source_run_id, evidence_id
-		FROM social_post_metrics WHERE post_id = ? ORDER BY observed_at DESC, id ASC`
+	query := `SELECT m.id, m.post_id, m.observed_at, m.collected_at, m.view_count, m.like_count,
+		m.comment_count, m.share_count, m.save_count, m.repost_count, m.quote_count, m.score,
+		m.upvote_ratio, m.source_run_id,
+		(SELECT GROUP_CONCAT(DISTINCT e.evidence_id)
+		   FROM social_post_metric_evidence e
+		  WHERE e.metric_id = m.id) AS evidence_ids
+		FROM social_post_metrics m WHERE m.post_id = ? ORDER BY m.observed_at DESC, m.id ASC`
 	args := []any{postID}
 	if limit > 0 {
 		query += ` LIMIT ?`
@@ -552,15 +554,16 @@ func (r *Social) ListPostMetrics(ctx context.Context, postID string, limit int) 
 			views, likes, comments, shares, saves, reposts, quotes sql.NullInt64
 			score                                                  sql.NullInt64
 			ratio                                                  sql.NullFloat64
-			evidenceID                                             sql.NullString
+			sourceRunID, evidenceIDs                               sql.NullString
 		)
 		if err := rows.Scan(
 			&m.ID, &m.PostID, &m.ObservedAt, &m.CollectedAt, &views, &likes,
 			&comments, &shares, &saves, &reposts, &quotes, &score,
-			&ratio, &m.SourceRunID, &evidenceID,
+			&ratio, &sourceRunID, &evidenceIDs,
 		); err != nil {
 			return nil, fmt.Errorf("scan social post metric: %w", err)
 		}
+		m.SourceRunID = nullStringPtr(sourceRunID)
 		m.ViewCount = socialIntPtr(views)
 		m.LikeCount = socialIntPtr(likes)
 		m.CommentCount = socialIntPtr(comments)
@@ -573,7 +576,7 @@ func (r *Social) ListPostMetrics(ctx context.Context, postID string, limit int) 
 			v := ratio.Float64
 			m.UpvoteRatio = &v
 		}
-		m.EvidenceID = nullStringPtr(evidenceID)
+		m.EvidenceIDs = parseEvidenceLinkIDs(evidenceIDs.String)
 		out = append(out, m)
 	}
 	if err := rows.Err(); err != nil {
@@ -841,7 +844,7 @@ func (r *Social) UpdateRunCounts(ctx context.Context, id string, postCount, comm
 	return nil
 }
 
-const socialSignalColumns = `id, subject_type, subject_id, platform, signal_type,
+const socialSignalColumns = `id, subject_type, subject_id, platform_id, signal_type,
 	score, confidence, sample_size, window_from, window_to, methodology, version,
 	computed_at, evidence_ids_json, created_at`
 
@@ -856,9 +859,9 @@ func (r *Social) signalWhere(filter SocialSignalFilter) (string, []any) {
 		conditions = append(conditions, "subject_id = ?")
 		args = append(args, filter.SubjectID)
 	}
-	if filter.Platform != "" {
-		conditions = append(conditions, "platform = ?")
-		args = append(args, filter.Platform)
+	if filter.PlatformID != "" {
+		conditions = append(conditions, "platform_id = ?")
+		args = append(args, filter.PlatformID)
 	}
 	if filter.SignalType != "" {
 		conditions = append(conditions, "signal_type = ?")
@@ -898,7 +901,7 @@ func (r *Social) ListSignals(ctx context.Context, filter SocialSignalFilter) ([]
 			score sql.NullFloat64
 		)
 		if err := rows.Scan(
-			&s.ID, &s.SubjectType, &s.SubjectID, &s.Platform, &s.SignalType,
+			&s.ID, &s.SubjectType, &s.SubjectID, &s.PlatformID, &s.SignalType,
 			&score, &s.Confidence, &s.SampleSize, &s.WindowFrom, &s.WindowTo,
 			&s.Methodology, &s.Version, &s.ComputedAt, &s.EvidenceIDsJSON, &s.CreatedAt,
 		); err != nil {
@@ -929,8 +932,12 @@ func (r *Social) CountSignals(ctx context.Context, filter SocialSignalFilter) (i
 	return total, nil
 }
 
-const socialTrendPointColumns = `id, platform, provider, term, term_kind, region,
-	granularity, observed_at, rank, value, change_pct, source_run_id, evidence_id, created_at`
+const socialTrendPointColumns = `id, platform_id, provider, term, term_kind, region,
+	granularity, observed_at, rank, value, change_pct, source_run_id,
+	(SELECT GROUP_CONCAT(DISTINCT e.evidence_id)
+	   FROM social_trend_point_evidence e
+	  WHERE e.trend_point_id = social_trend_points.id) AS evidence_ids,
+	created_at`
 
 func (r *Social) trendPointWhere(filter SocialTrendFilter) (string, []any) {
 	conditions := make([]string, 0, 10)
@@ -941,7 +948,7 @@ func (r *Social) trendPointWhere(filter SocialTrendFilter) (string, []any) {
 			args = append(args, value)
 		}
 	}
-	add("platform", filter.Platform)
+	add("platform_id", filter.PlatformID)
 	add("provider", filter.Provider)
 	add("term", filter.Term)
 	add("term_kind", filter.TermKind)
@@ -990,15 +997,15 @@ func (r *Social) ListTrendPoints(ctx context.Context, filter SocialTrendFilter) 
 	out := make([]SocialTrendPointRecord, 0)
 	for rows.Next() {
 		var (
-			p                       SocialTrendPointRecord
-			rank                    sql.NullInt64
-			value, changePct        sql.NullFloat64
-			sourceRunID, evidenceID sql.NullString
+			p                        SocialTrendPointRecord
+			rank                     sql.NullInt64
+			value, changePct         sql.NullFloat64
+			sourceRunID, evidenceIDs sql.NullString
 		)
 		if err := rows.Scan(
-			&p.ID, &p.Platform, &p.Provider, &p.Term, &p.TermKind, &p.Region,
+			&p.ID, &p.PlatformID, &p.Provider, &p.Term, &p.TermKind, &p.Region,
 			&p.Granularity, &p.ObservedAt, &rank, &value, &changePct,
-			&sourceRunID, &evidenceID, &p.CreatedAt,
+			&sourceRunID, &evidenceIDs, &p.CreatedAt,
 		); err != nil {
 			return nil, fmt.Errorf("scan social trend point: %w", err)
 		}
@@ -1015,7 +1022,7 @@ func (r *Social) ListTrendPoints(ctx context.Context, filter SocialTrendFilter) 
 			p.ChangePct = &v
 		}
 		p.SourceRunID = nullStringPtr(sourceRunID)
-		p.EvidenceID = nullStringPtr(evidenceID)
+		p.EvidenceIDs = parseEvidenceLinkIDs(evidenceIDs.String)
 		out = append(out, p)
 	}
 	if err := rows.Err(); err != nil {
@@ -1037,16 +1044,16 @@ func (r *Social) CountTrendPoints(ctx context.Context, filter SocialTrendFilter)
 	return total, nil
 }
 
-const socialAuthorColumns = `id, platform, external_id, handle, display_name,
+const socialAuthorColumns = `id, platform_id, external_id, handle, display_name,
 	avatar_url, bio, profile_url, follower_count, following_count, post_count,
 	is_verified, joined_at, metadata_json, first_seen_at, last_seen_at`
 
 func (r *Social) authorWhere(filter SocialAuthorFilter) (string, []any) {
 	conditions := make([]string, 0, 2)
 	args := make([]any, 0, 3)
-	if filter.Platform != "" {
-		conditions = append(conditions, "platform = ?")
-		args = append(args, filter.Platform)
+	if filter.PlatformID != "" {
+		conditions = append(conditions, "platform_id = ?")
+		args = append(args, filter.PlatformID)
 	}
 	if q := strings.TrimSpace(filter.Query); q != "" {
 		like := "%" + socialEscapeLike(strings.ToLower(q)) + "%"
@@ -1091,7 +1098,7 @@ func (r *Social) ListAuthors(ctx context.Context, filter SocialAuthorFilter) ([]
 			isVerified                               sql.NullInt64
 		)
 		if err := rows.Scan(
-			&a.ID, &a.Platform, &a.ExternalID, &handle, &displayName, &avatarURL,
+			&a.ID, &a.PlatformID, &a.ExternalID, &handle, &displayName, &avatarURL,
 			&bio, &profileURL, &followerCount, &followingCount, &postCount,
 			&isVerified, &joinedAt, &a.MetadataJSON, &a.FirstSeenAt, &a.LastSeenAt,
 		); err != nil {

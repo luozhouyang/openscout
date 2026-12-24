@@ -221,7 +221,7 @@ export const ListingTrendViewSchema = z.object({
   status: z.enum(['ok', 'insufficient_data']),
   listing: z.object({
     id: IdSchema,
-    platform: z.string(),
+    platformId: z.string(),
     externalId: z.string(),
     title: z.string().optional(),
   }),

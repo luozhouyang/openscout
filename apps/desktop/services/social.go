@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/luozhouyang/openscout/apps/desktop/internal/apperr"
+	"github.com/luozhouyang/openscout/apps/desktop/internal/channel"
 	"github.com/luozhouyang/openscout/apps/desktop/internal/database/repositories"
 )
 
@@ -209,7 +210,7 @@ type SocialListAuthorsInput struct {
 // SocialPostSummary mirrors SocialPostSummarySchema.
 type SocialPostSummary struct {
 	ID           string  `json:"id"`
-	Platform     string  `json:"platform"`
+	PlatformID   string  `json:"platformId"`
 	ExternalID   string  `json:"externalId"`
 	Kind         string  `json:"kind"`
 	URL          string  `json:"url"`
@@ -231,7 +232,7 @@ type SocialListPostsOutput struct {
 type SocialCommentSummary struct {
 	ID           string   `json:"id"`
 	PostID       string   `json:"postId"`
-	Platform     string   `json:"platform"`
+	PlatformID   string   `json:"platformId"`
 	ExternalID   string   `json:"externalId"`
 	ParentID     *string  `json:"parentId,omitempty"`
 	Text         *string  `json:"text,omitempty"`
@@ -256,7 +257,7 @@ type SocialCaptureRunError struct {
 // SocialCaptureRunSummary mirrors SocialCaptureRunSummarySchema.
 type SocialCaptureRunSummary struct {
 	ID           string                  `json:"id"`
-	Platform     string                  `json:"platform"`
+	PlatformID   string                  `json:"platformId"`
 	Mode         string                  `json:"mode"`
 	Status       string                  `json:"status"`
 	Query        *string                 `json:"query,omitempty"`
@@ -301,7 +302,7 @@ type SocialSignal struct {
 	ID          string             `json:"id"`
 	SubjectType string             `json:"subjectType"`
 	SubjectID   string             `json:"subjectId"`
-	Platform    string             `json:"platform"`
+	PlatformID  string             `json:"platformId"`
 	SignalType  string             `json:"signalType"`
 	Score       *float64           `json:"score,omitempty"`
 	Confidence  float64            `json:"confidence"`
@@ -328,7 +329,7 @@ type SocialTrendProvenance struct {
 
 // SocialTrendPoint mirrors SocialTrendPointSchema for persisted trend points.
 type SocialTrendPoint struct {
-	Platform    string                 `json:"platform"`
+	PlatformID  string                 `json:"platformId"`
 	Provider    *string                `json:"provider,omitempty"`
 	Term        string                 `json:"term"`
 	Kind        string                 `json:"kind"`
@@ -349,7 +350,7 @@ type SocialListTrendsOutput struct {
 
 // SocialAuthor mirrors the SocialAuthorSchema read model.
 type SocialAuthor struct {
-	Platform       string  `json:"platform"`
+	PlatformID     string  `json:"platformId"`
 	ExternalID     string  `json:"externalId"`
 	Handle         *string `json:"handle,omitempty"`
 	DisplayName    *string `json:"displayName,omitempty"`
@@ -381,6 +382,80 @@ type SocialCaptureTransport interface {
 	StartTask(ctx context.Context, task SocialCaptureTask) error
 	CancelTask(ctx context.Context, runID string) error
 	RequestSession(ctx context.Context, input SocialStartSessionInput) (requestID string, err error)
+}
+
+// ChannelSocialTransport adapts the desktop extension channel to
+// SocialCaptureTransport so capture start, cancel and session requests reach
+// the extension over real channel envelopes.
+type ChannelSocialTransport struct {
+	server *channel.Server
+}
+
+var _ SocialCaptureTransport = (*ChannelSocialTransport)(nil)
+
+// NewChannelSocialTransport wraps server as a SocialCaptureTransport.
+func NewChannelSocialTransport(server *channel.Server) *ChannelSocialTransport {
+	return &ChannelSocialTransport{server: server}
+}
+
+func (t *ChannelSocialTransport) IsConnected() bool {
+	return t != nil && t.server != nil && t.server.Status().Connected
+}
+
+func (t *ChannelSocialTransport) sendEnvelope(msgType, correlationID string, payload any) error {
+	if !t.IsConnected() {
+		return apperr.New("BROWSER_DISCONNECTED", "The extension is not connected")
+	}
+	data, err := json.Marshal(payload)
+	if err != nil {
+		return apperr.New(apperr.CodeInternal, "encode social capture envelope: "+err.Error())
+	}
+	envelope := channel.MessageEnvelope{
+		ID:            "social-env-" + generateServiceUUID(),
+		Version:       "1",
+		Type:          msgType,
+		Timestamp:     time.Now().UTC().Format(time.RFC3339),
+		Source:        "desktop",
+		Target:        "extension",
+		CorrelationID: correlationID,
+		Data:          data,
+	}
+	if err := t.server.Send(envelope); err != nil {
+		return apperr.New("BROWSER_DISCONNECTED", "The extension is not connected")
+	}
+	return nil
+}
+
+// StartTask sends social.capture.task to the extension.
+func (t *ChannelSocialTransport) StartTask(_ context.Context, task SocialCaptureTask) error {
+	return t.sendEnvelope("social.capture.task", task.TaskID, task)
+}
+
+// CancelTask sends social.capture.cancel for one task run.
+func (t *ChannelSocialTransport) CancelTask(_ context.Context, runID string) error {
+	return t.sendEnvelope("social.capture.cancel", runID, map[string]any{"taskId": runID})
+}
+
+// RequestSession sends social.capture.session.request and returns the
+// generated request id the popup uses to arm the user-assisted session.
+func (t *ChannelSocialTransport) RequestSession(_ context.Context, input SocialStartSessionInput) (string, error) {
+	requestID := "session-request-" + generateServiceUUID()
+	payload := map[string]any{
+		"requestId": requestID,
+		"platform":  input.Platform,
+		"query":     strings.TrimSpace(input.Query),
+		"subject": map[string]any{
+			"type": input.Subject.Type,
+			"id":   input.Subject.ID,
+		},
+	}
+	if input.Caps != nil {
+		payload["caps"] = input.Caps
+	}
+	if err := t.sendEnvelope("social.capture.session.request", requestID, payload); err != nil {
+		return "", err
+	}
+	return requestID, nil
 }
 
 // SocialServiceOptions configures SocialService; mainly useful for tests.
@@ -636,7 +711,7 @@ func socialSummaryFromRun(run repositories.SocialIngestRunRecord) (SocialCapture
 	}
 	summary := SocialCaptureRunSummary{
 		ID:           run.ID,
-		Platform:     platform,
+		PlatformID:   platform,
 		Mode:         mode,
 		Status:       run.Status,
 		PostCount:    run.PostCount,
@@ -674,7 +749,7 @@ func socialSummaryFromRun(run repositories.SocialIngestRunRecord) (SocialCapture
 func socialPostSummary(row repositories.SocialPostRecord) SocialPostSummary {
 	summary := SocialPostSummary{
 		ID:         row.ID,
-		Platform:   row.Platform,
+		PlatformID: row.PlatformID,
 		ExternalID: row.ExternalID,
 		Kind:       row.Kind,
 		URL:        row.URL,
@@ -703,10 +778,10 @@ func socialCommentSummary(row repositories.SocialCommentRecord) SocialCommentSum
 	summary := SocialCommentSummary{
 		ID:          row.ID,
 		PostID:      row.PostID,
-		Platform:    row.Platform,
+		PlatformID:  row.PlatformID,
 		ExternalID:  row.ExternalID,
 		CollectedAt: row.CollectedAt,
-		EvidenceIDs: make([]string, 0),
+		EvidenceIDs: append([]string{}, row.EvidenceIDs...),
 	}
 	if row.ParentID != nil {
 		value := *row.ParentID
@@ -723,9 +798,6 @@ func socialCommentSummary(row repositories.SocialCommentRecord) SocialCommentSum
 	if row.PublishedAt != nil {
 		value := *row.PublishedAt
 		summary.PublishedAt = &value
-	}
-	if row.EvidenceID != nil {
-		summary.EvidenceIDs = []string{*row.EvidenceID}
 	}
 	return summary
 }
@@ -1308,7 +1380,7 @@ func (s *SocialService) ListSignals(input SocialListSignalsInput) (SocialListSig
 	filter := repositories.SocialSignalFilter{
 		SubjectType: input.SubjectType,
 		SubjectID:   input.SubjectID,
-		Platform:    input.Platform,
+		PlatformID:  input.Platform,
 		SignalType:  input.SignalType,
 		Limit:       input.Limit,
 		Offset:      input.Offset,
@@ -1328,7 +1400,7 @@ func (s *SocialService) ListSignals(input SocialListSignalsInput) (SocialListSig
 			ID:          row.ID,
 			SubjectType: row.SubjectType,
 			SubjectID:   row.SubjectID,
-			Platform:    row.Platform,
+			PlatformID:  row.PlatformID,
 			SignalType:  row.SignalType,
 			Score:       row.Score,
 			Confidence:  row.Confidence,
@@ -1370,7 +1442,7 @@ func (s *SocialService) ListTrends(input SocialListTrendsInput) (SocialListTrend
 		return SocialListTrendsOutput{}, invalidInput("limit and offset must not be negative")
 	}
 	filter := repositories.SocialTrendFilter{
-		Platform:    input.Platform,
+		PlatformID:  input.Platform,
 		Provider:    input.Provider,
 		Term:        input.Term,
 		Query:       input.Query,
@@ -1395,7 +1467,7 @@ func (s *SocialService) ListTrends(input SocialListTrendsInput) (SocialListTrend
 	runCache := map[string]*repositories.SocialIngestRunRecord{}
 	for _, row := range rows {
 		point := SocialTrendPoint{
-			Platform:   row.Platform,
+			PlatformID: row.PlatformID,
 			Term:       row.Term,
 			Kind:       row.TermKind,
 			ObservedAt: row.ObservedAt,
@@ -1455,10 +1527,10 @@ func (s *SocialService) ListAuthors(input SocialListAuthorsInput) (SocialListAut
 		return SocialListAuthorsOutput{}, invalidInput("limit and offset must not be negative")
 	}
 	filter := repositories.SocialAuthorFilter{
-		Platform: input.Platform,
-		Query:    input.Query,
-		Limit:    input.Limit,
-		Offset:   input.Offset,
+		PlatformID: input.Platform,
+		Query:      input.Query,
+		Limit:      input.Limit,
+		Offset:     input.Offset,
 	}
 	ctx := context.Background()
 	rows, err := repo.ListAuthors(ctx, filter)
@@ -1472,7 +1544,7 @@ func (s *SocialService) ListAuthors(input SocialListAuthorsInput) (SocialListAut
 	items := make([]SocialAuthor, 0, len(rows))
 	for _, row := range rows {
 		items = append(items, SocialAuthor{
-			Platform:       row.Platform,
+			PlatformID:     row.PlatformID,
 			ExternalID:     row.ExternalID,
 			Handle:         row.Handle,
 			DisplayName:    row.DisplayName,

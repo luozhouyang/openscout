@@ -116,6 +116,124 @@ type MessageEnvelope struct {
 // Envelope is an alias kept for the interface name in the implementation plan.
 type Envelope = MessageEnvelope
 
+// BusinessProtocolVersion is the protocolVersion carried by v2 BusinessEnvelope
+// frames (packages/contracts messaging/execution.ts).
+const BusinessProtocolVersion = 2
+
+// BusinessEnvelope is the v2 wire envelope for desktop-managed execution
+// messages. It requires the three independent execution ids; quick/session/
+// social compatibility messages intentionally stay on v1 MessageEnvelope so
+// they never fabricate a business Task.
+type BusinessEnvelope struct {
+	ProtocolVersion int             `json:"protocolVersion"`
+	MessageID       string          `json:"messageId"`
+	MessageType     string          `json:"messageType"`
+	TaskID          string          `json:"taskId"`
+	AttemptID       string          `json:"attemptId"`
+	ExecutionID     string          `json:"executionId"`
+	Timestamp       string          `json:"timestamp"`
+	Payload         json.RawMessage `json:"payload"`
+}
+
+// MessageEnvelopeV2 is an explicit alias for BusinessEnvelope.
+type MessageEnvelopeV2 = BusinessEnvelope
+
+// executionMessageFeatures maps every v2 message type from
+// packages/contracts EXECUTION_MESSAGE_TYPES to the feature that must be
+// negotiated before it is accepted.
+var executionMessageFeatures = map[string]string{
+	"task.dispatch":         FeatureTaskExecutionV2,
+	"execution.dispatch":    FeatureTaskExecutionV2,
+	"task.cancel":           FeatureTaskExecutionV2,
+	"task.cancel.ack":       FeatureTaskExecutionV2,
+	"task.pause":            FeatureTaskExecutionV2,
+	"task.pause.ack":        FeatureTaskExecutionV2,
+	"task.resume":           FeatureTaskExecutionV2,
+	"task.resume.ack":       FeatureTaskExecutionV2,
+	"execution.command":     FeatureTaskExecutionV2,
+	"execution.command.ack": FeatureTaskExecutionV2,
+	"execution.event":       FeatureTaskExecutionV2,
+	"execution.accepted":    FeatureTaskExecutionV2,
+	"execution.started":     FeatureTaskExecutionV2,
+	"execution.checkpoint":  FeatureCheckpointSyncV1,
+	"execution.progress":    FeatureTaskExecutionV2,
+	"execution.heartbeat":   FeatureTaskExecutionV2,
+	"execution.completed":   FeatureTaskExecutionV2,
+	"execution.partial":     FeatureTaskExecutionV2,
+	"execution.failed":      FeatureTaskExecutionV2,
+	"execution.cancelled":   FeatureTaskExecutionV2,
+	"result.batch":          FeatureResultBatchV2,
+	"result.batch.ack":      FeatureResultBatchV2,
+	"result.batch.reject":   FeatureResultBatchV2,
+	"protocol.error":        FeatureTaskExecutionV2,
+	"execution.error":       FeatureTaskExecutionV2,
+}
+
+// IsExecutionMessageType reports whether typ is a known v2 message type.
+func IsExecutionMessageType(typ string) bool {
+	_, ok := executionMessageFeatures[typ]
+	return ok
+}
+
+func requiredFeatureForExecutionType(typ string) string {
+	return executionMessageFeatures[typ]
+}
+
+func validateBusinessEnvelope(env BusinessEnvelope) error {
+	if env.ProtocolVersion != BusinessProtocolVersion {
+		return fmt.Errorf("%w: envelope protocolVersion must be 2", ErrInvalidMessage)
+	}
+	if strings.TrimSpace(env.MessageID) == "" {
+		return fmt.Errorf("%w: envelope messageId is required", ErrInvalidMessage)
+	}
+	if strings.TrimSpace(env.MessageType) == "" {
+		return fmt.Errorf("%w: envelope messageType is required", ErrInvalidMessage)
+	}
+	if _, ok := executionMessageFeatures[env.MessageType]; !ok {
+		return fmt.Errorf("%w: unsupported v2 message type %q", ErrInvalidMessage, env.MessageType)
+	}
+	if strings.TrimSpace(env.TaskID) == "" || strings.TrimSpace(env.AttemptID) == "" || strings.TrimSpace(env.ExecutionID) == "" {
+		return fmt.Errorf("%w: v2 envelope requires taskId, attemptId and executionId", ErrInvalidMessage)
+	}
+	if _, err := time.Parse(time.RFC3339, env.Timestamp); err != nil {
+		return fmt.Errorf("%w: invalid v2 envelope timestamp", ErrInvalidMessage)
+	}
+	data := bytes.TrimSpace(env.Payload)
+	if len(data) == 0 || data[0] != '{' || !json.Valid(data) {
+		return fmt.Errorf("%w: v2 envelope payload must be an object", ErrInvalidMessage)
+	}
+	return nil
+}
+
+// DecodeBusinessEnvelope parses and validates a v2 BusinessEnvelope frame.
+func DecodeBusinessEnvelope(raw []byte) (BusinessEnvelope, error) {
+	if len(raw) > MaxWSMessageBytes {
+		return BusinessEnvelope{}, ErrMessageTooLarge
+	}
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 {
+		return BusinessEnvelope{}, fmt.Errorf("%w: empty frame", ErrInvalidMessage)
+	}
+	var env BusinessEnvelope
+	if err := json.Unmarshal(trimmed, &env); err != nil {
+		return BusinessEnvelope{}, fmt.Errorf("%w: invalid v2 envelope: %v", ErrInvalidMessage, err)
+	}
+	if err := validateBusinessEnvelope(env); err != nil {
+		return BusinessEnvelope{}, err
+	}
+	return env, nil
+}
+
+func isBusinessEnvelopeRaw(raw []byte) bool {
+	var probe struct {
+		ProtocolVersion int `json:"protocolVersion"`
+	}
+	if err := json.Unmarshal(raw, &probe); err != nil {
+		return false
+	}
+	return probe.ProtocolVersion == BusinessProtocolVersion
+}
+
 func NewChannelError(code ChannelErrorCode, message string) ChannelError {
 	return ChannelError{Type: "channel.error", Code: code, Message: message}
 }

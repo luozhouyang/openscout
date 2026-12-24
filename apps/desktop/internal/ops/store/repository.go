@@ -160,7 +160,7 @@ func decodeCapabilities(raw string) map[string]bool {
 	return capabilities
 }
 
-const connectionColumns = `id, platform, auth_method, shop_external_id, shop_name, marketplace,
+const connectionColumns = `id, platform_id, auth_method, shop_external_id, shop_name, marketplace,
 	currency, status, scopes_json, capabilities_json, token_secret_ref,
 	last_verified_at, last_error, created_at, updated_at`
 
@@ -249,13 +249,20 @@ func (r *Repository) UpsertConnection(ctx context.Context, conn Connection) (*Co
 		return nil, err
 	}
 
+	if _, err := r.db.ExecContext(ctx, `
+		INSERT OR IGNORE INTO platforms (id, name, display_name, enabled, created_at)
+		VALUES (?, ?, ?, 1, ?)`,
+		conn.Platform, conn.Platform, conn.Platform, createdAt,
+	); err != nil {
+		return nil, fmt.Errorf("ensure platform %q: %w", conn.Platform, err)
+	}
 	_, err = r.db.ExecContext(ctx, `
 		INSERT INTO ops_channel_connections (
-			id, platform, auth_method, shop_external_id, shop_name, marketplace,
+			id, platform_id, auth_method, shop_external_id, shop_name, marketplace,
 			currency, status, scopes_json, capabilities_json, token_secret_ref,
 			last_verified_at, last_error, created_at, updated_at
 		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT(platform, shop_external_id, marketplace) DO UPDATE SET
+		ON CONFLICT(platform_id, shop_external_id, marketplace) DO UPDATE SET
 			auth_method = excluded.auth_method,
 			shop_name = excluded.shop_name,
 			currency = excluded.currency,
@@ -276,7 +283,7 @@ func (r *Repository) UpsertConnection(ctx context.Context, conn Connection) (*Co
 		return nil, fmt.Errorf("upsert connection %q: %w", conn.ID, err)
 	}
 	row := r.db.QueryRowContext(ctx,
-		"SELECT "+connectionColumns+" FROM ops_channel_connections WHERE platform = ? AND shop_external_id = ? AND marketplace = ?",
+		"SELECT "+connectionColumns+" FROM ops_channel_connections WHERE platform_id = ? AND shop_external_id = ? AND marketplace = ?",
 		conn.Platform, conn.ShopExternalID, conn.Marketplace,
 	)
 	saved, err := scanConnection(row)
@@ -330,7 +337,7 @@ func (r *Repository) GetConnectionByNaturalKey(ctx context.Context, platform, sh
 		return nil, err
 	}
 	row := r.db.QueryRowContext(ctx,
-		"SELECT "+connectionColumns+" FROM ops_channel_connections WHERE platform = ? AND shop_external_id = ? AND marketplace = ?",
+		"SELECT "+connectionColumns+" FROM ops_channel_connections WHERE platform_id = ? AND shop_external_id = ? AND marketplace = ?",
 		strings.TrimSpace(platform), strings.TrimSpace(shopExternalID), strings.TrimSpace(marketplace),
 	)
 	conn, err := scanConnection(row)
@@ -350,7 +357,7 @@ func connectionWhere(filter ConnectionFilter) (string, []any) {
 	where := make([]string, 0, 3)
 	args := make([]any, 0, 4)
 	if platform := strings.TrimSpace(filter.Platform); platform != "" {
-		where = append(where, "platform = ?")
+		where = append(where, "platform_id = ?")
 		args = append(args, platform)
 	}
 	if status := strings.TrimSpace(filter.Status); status != "" {
@@ -358,7 +365,7 @@ func connectionWhere(filter ConnectionFilter) (string, []any) {
 		args = append(args, status)
 	}
 	if query := strings.ToLower(strings.TrimSpace(filter.Query)); query != "" {
-		where = append(where, "(lower(shop_name) LIKE ? OR lower(platform) LIKE ? OR lower(shop_external_id) LIKE ? OR lower(marketplace) LIKE ?)")
+		where = append(where, "(lower(shop_name) LIKE ? OR lower(platform_id) LIKE ? OR lower(shop_external_id) LIKE ? OR lower(marketplace) LIKE ?)")
 		pattern := "%" + query + "%"
 		args = append(args, pattern, pattern, pattern, pattern)
 	}

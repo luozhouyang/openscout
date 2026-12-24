@@ -561,7 +561,7 @@ describe('Amazon seller extraction', () => {
     const seller: SellerDetail | undefined = result.data[0];
     expect(seller).toMatchObject({
       id: `amazon-seller-${SELLER_ID}`,
-      platform: 'amazon',
+      platformId: 'amazon',
       externalId: SELLER_ID,
       name: 'Nova Blue',
       shopUrl: `https://www.amazon.com/sp?seller=${SELLER_ID}`,
@@ -946,7 +946,7 @@ describe('Amazon product detail extraction', () => {
     const detail = result.data[0];
     expect(detail).toMatchObject({
       id: `amazon-listing-${ASIN}`,
-      platform: 'amazon',
+      platformId: 'amazon',
       externalId: ASIN,
       title: PRODUCT_TITLE,
       url: `https://www.amazon.com/dp/${ASIN}`,

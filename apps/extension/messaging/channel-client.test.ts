@@ -1,4 +1,4 @@
-import type { MessageEnvelope } from '@openscout/contracts';
+import type { BusinessEnvelope, MessageEnvelope } from '@openscout/contracts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ChannelClient, type ChannelSocketLike, type ChannelTokenStore } from './channel-client.ts';
@@ -545,6 +545,138 @@ describe('ChannelClient', () => {
     }
     await vi.advanceTimersByTimeAsync(1_000);
     expect(sockets).toHaveLength(1);
+    client.disconnect();
+  });
+});
+
+describe('ChannelClient v2 BusinessEnvelope support', () => {
+  const V2_FEATURES = ['task-execution-v2', 'result-batch-v2', 'checkpoint-sync-v1'];
+
+  function v2Envelope(overrides: Partial<BusinessEnvelope> = {}): BusinessEnvelope {
+    return {
+      protocolVersion: 2,
+      messageId: 'msg-1',
+      messageType: 'task.pause',
+      taskId: 'task-1',
+      attemptId: 'attempt-1',
+      executionId: 'exec-1',
+      timestamp: TIMESTAMP,
+      payload: { commandId: 'cmd-1' },
+      ...overrides,
+    };
+  }
+
+  it('receives and dispatches v2 envelopes after ready feature negotiation', async () => {
+    const client = createClient();
+    const received: BusinessEnvelope[] = [];
+    client.onExecutionEnvelope((envelope) => received.push(envelope));
+    await client.connect();
+    sockets[0]?.open();
+    sockets[0]?.receive({
+      type: 'channel.ready',
+      protocolVersion: 1,
+      features: V2_FEATURES,
+    });
+    expect(client.isReady).toBe(true);
+
+    sockets[0]?.receive(v2Envelope());
+    expect(received).toHaveLength(1);
+    expect(received[0]).toMatchObject({
+      protocolVersion: 2,
+      messageType: 'task.pause',
+      taskId: 'task-1',
+      attemptId: 'attempt-1',
+      executionId: 'exec-1',
+    });
+    client.disconnect();
+  });
+
+  it('drops inbound v2 envelopes when the feature was not negotiated', async () => {
+    const client = createClient();
+    const received: BusinessEnvelope[] = [];
+    client.onExecutionEnvelope((envelope) => received.push(envelope));
+    await client.connect();
+    sockets[0]?.open();
+    sockets[0]?.receive({
+      type: 'channel.ready',
+      protocolVersion: 1,
+      features: ['collect.quick'],
+    });
+    sockets[0]?.receive(v2Envelope());
+
+    expect(received).toHaveLength(0);
+    expect(client.status.lastError).toContain('negotiated');
+    client.disconnect();
+  });
+
+  it('sends outbound v2 envelopes once task-execution-v2 is negotiated', async () => {
+    const client = createClient();
+    await client.connect();
+    sockets[0]?.open();
+    sockets[0]?.receive({
+      type: 'channel.ready',
+      protocolVersion: 1,
+      features: V2_FEATURES,
+    });
+
+    client.send(
+      v2Envelope({
+        messageType: 'task.pause.ack',
+        payload: { commandId: 'cmd-1', status: 'accepted' },
+      }),
+    );
+
+    const sent = sockets[0]?.sent.map((frame) => JSON.parse(frame)) ?? [];
+    expect(sent[1]).toMatchObject({
+      protocolVersion: 2,
+      messageType: 'task.pause.ack',
+      taskId: 'task-1',
+      attemptId: 'attempt-1',
+      executionId: 'exec-1',
+      payload: { commandId: 'cmd-1', status: 'accepted' },
+    });
+    client.disconnect();
+  });
+
+  it('queues outbound v2 envelopes before ready and flushes after negotiation', async () => {
+    const client = createClient();
+    await client.connect();
+    sockets[0]?.open();
+    client.send(
+      v2Envelope({
+        messageType: 'task.pause.ack',
+        payload: { commandId: 'cmd-1', status: 'accepted' },
+      }),
+    );
+    expect(sockets[0]?.sent).toHaveLength(1); // none before ready
+
+    sockets[0]?.receive({
+      type: 'channel.ready',
+      protocolVersion: 1,
+      features: V2_FEATURES,
+    });
+    const sent = sockets[0]?.sent.map((frame) => JSON.parse(frame)) ?? [];
+    expect(sent[1]).toMatchObject({
+      protocolVersion: 2,
+      messageType: 'task.pause.ack',
+      taskId: 'task-1',
+    });
+    client.disconnect();
+  });
+
+  it('drops outbound v2 envelopes without the negotiated feature', async () => {
+    const client = createClient();
+    await client.connect();
+    sockets[0]?.open();
+    sockets[0]?.receive({
+      type: 'channel.ready',
+      protocolVersion: 1,
+      features: ['collect.quick'],
+    });
+    client.send(v2Envelope());
+
+    expect(sockets[0]?.sent).toHaveLength(1); // only channel.hello
+    expect(client.status.lastError).toContain('negotiated');
     client.disconnect();
   });
 });

@@ -8,7 +8,7 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wailsio/runtime";
+import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Create } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -20,7 +20,9 @@ import * as $models from "./models.js";
  * status insufficient_data with an explicit warning.
  */
 export function AnalyzeSeasonality(input: $models.TrendsSeasonalityInput): $CancellablePromise<$models.TrendsSeasonalityResult> {
-    return $Call.ByID(1257551940, input);
+    return $Call.ByID(1257551940, input).then(($result: any) => {
+        return $$createType0($result);
+    });
 }
 
 /**
@@ -29,7 +31,9 @@ export function AnalyzeSeasonality(input: $models.TrendsSeasonalityInput): $Canc
  * explicit insufficient-data consensus instead of fabricated values.
  */
 export function GetKeywordTrends(input: $models.TrendsKeywordTrendsInput): $CancellablePromise<$models.TrendsKeywordTrendsResult> {
-    return $Call.ByID(3011662019, input);
+    return $Call.ByID(3011662019, input).then(($result: any) => {
+        return $$createType1($result);
+    });
 }
 
 /**
@@ -38,7 +42,9 @@ export function GetKeywordTrends(input: $models.TrendsKeywordTrendsInput): $Canc
  * points; anything shorter reports insufficient_data with explicit warnings.
  */
 export function GetListingView(input: $models.TrendListingViewInput): $CancellablePromise<$models.TrendListingViewResult> {
-    return $Call.ByID(1472294233, input);
+    return $Call.ByID(1472294233, input).then(($result: any) => {
+        return $$createType2($result);
+    });
 }
 
 /**
@@ -47,7 +53,9 @@ export function GetListingView(input: $models.TrendListingViewInput): $Cancellab
  * with explicit warnings instead of fabricated growth.
  */
 export function GetMarketView(input: $models.TrendMarketViewInput): $CancellablePromise<$models.TrendMarketView> {
-    return $Call.ByID(3673921473, input);
+    return $Call.ByID(3673921473, input).then(($result: any) => {
+        return $$createType3($result);
+    });
 }
 
 /**
@@ -55,14 +63,18 @@ export function GetMarketView(input: $models.TrendMarketViewInput): $Cancellable
  * observations idempotently, returning per-row diagnostics.
  */
 export function Import(request: $models.TrendImportRequest): $CancellablePromise<$models.TrendImportResult> {
-    return $Call.ByID(2061847985, request);
+    return $Call.ByID(2061847985, request).then(($result: any) => {
+        return $$createType4($result);
+    });
 }
 
 /**
  * ListKeywordObservations lists persisted keyword observations.
  */
-export function ListKeywordObservations(input: $models.TrendsKeywordObservationsInput): $CancellablePromise<$models.TrendsKeywordObservation[] | null> {
-    return $Call.ByID(3708320652, input);
+export function ListKeywordObservations(input: $models.TrendsKeywordObservationsInput): $CancellablePromise<$models.TrendsKeywordObservation[]> {
+    return $Call.ByID(3708320652, input).then(($result: any) => {
+        return $$createType6($result);
+    });
 }
 
 /**
@@ -70,20 +82,40 @@ export function ListKeywordObservations(input: $models.TrendsKeywordObservations
  * for enabled platforms. Browser sources wait for a connected extension unless
  * configured otherwise.
  */
-export function ListSources(): $CancellablePromise<$models.TrendSourceDescriptor[] | null> {
-    return $Call.ByID(835261270);
+export function ListSources(): $CancellablePromise<$models.TrendSourceDescriptor[]> {
+    return $Call.ByID(835261270).then(($result: any) => {
+        return $$createType8($result);
+    });
 }
 
 /**
  * ListTrendObservations lists persisted period trend observations.
  */
-export function ListTrendObservations(input: $models.TrendsTrendObservationsInput): $CancellablePromise<$models.TrendsTrendObservation[] | null> {
-    return $Call.ByID(3109749424, input);
+export function ListTrendObservations(input: $models.TrendsTrendObservationsInput): $CancellablePromise<$models.TrendsTrendObservation[]> {
+    return $Call.ByID(3109749424, input).then(($result: any) => {
+        return $$createType10($result);
+    });
 }
 
 /**
  * SearchKeywords searches persisted keywords by case-insensitive term text.
  */
 export function SearchKeywords(input: $models.TrendsKeywordSearchInput): $CancellablePromise<$models.TrendsKeywordSearchResult> {
-    return $Call.ByID(3180261568, input);
+    return $Call.ByID(3180261568, input).then(($result: any) => {
+        return $$createType11($result);
+    });
 }
+
+// Private type creation functions
+const $$createType0 = $models.TrendsSeasonalityResult.createFrom;
+const $$createType1 = $models.TrendsKeywordTrendsResult.createFrom;
+const $$createType2 = $models.TrendListingViewResult.createFrom;
+const $$createType3 = $models.TrendMarketView.createFrom;
+const $$createType4 = $models.TrendImportResult.createFrom;
+const $$createType5 = $models.TrendsKeywordObservation.createFrom;
+const $$createType6 = $Create.Array($$createType5);
+const $$createType7 = $models.TrendSourceDescriptor.createFrom;
+const $$createType8 = $Create.Array($$createType7);
+const $$createType9 = $models.TrendsTrendObservation.createFrom;
+const $$createType10 = $Create.Array($$createType9);
+const $$createType11 = $models.TrendsKeywordSearchResult.createFrom;

@@ -25,7 +25,6 @@ import { ProductEvidencePanel } from '../features/products/product-evidence-pane
 import { ProductKeywordsTab } from '../features/products/product-keywords-tab';
 import { ProductOverview } from '../features/products/product-overview';
 import { ProductQuotesPanel } from '../features/products/product-quotes-panel';
-import { ProductReportsPanel } from '../features/products/product-reports-panel';
 import { ProductReviewsPanel } from '../features/products/product-reviews-panel';
 import { ProductSocialPanel } from '../features/products/product-social-panel';
 import { useBindingQuery } from '../hooks/use-binding-query';
@@ -42,8 +41,7 @@ export type TabKey =
   | 'customer'
   | 'profit'
   | 'entry'
-  | 'social'
-  | 'reports';
+  | 'social';
 
 const TABS: readonly { key: TabKey; labelKey: string }[] = [
   { key: 'overview', labelKey: 'products.detail.tabs.overview' },
@@ -55,7 +53,6 @@ const TABS: readonly { key: TabKey; labelKey: string }[] = [
   { key: 'profit', labelKey: 'products.detail.tabs.profit' },
   { key: 'entry', labelKey: 'products.detail.tabs.entry' },
   { key: 'social', labelKey: 'products.detail.tabs.social' },
-  { key: 'reports', labelKey: 'products.detail.tabs.reports' },
 ];
 
 /**
@@ -123,7 +120,7 @@ function profitDefaultsFor(detail: ProductDetail | undefined) {
     return range?.currency === undefined ? undefined : { currency: range.currency };
   }
   const currency = primary.currency ?? range?.currency;
-  const platform = primary.platform;
+  const platform = primary.platformId;
   const market = primary.marketId;
   const sellingPrice = primary.price;
   return {
@@ -249,14 +246,6 @@ export function ProductDetailPage({ productId }: ProductDetailPageProps = {}) {
             <ProductSocialPanel productId={product.product.id} />
             <ProductEvidencePanel productId={product.product.id} />
           </div>
-        );
-      case 'reports':
-        return (
-          <ProductReportsPanel
-            productId={product.product.id}
-            marketId={marketId}
-            opportunityIds={product.opportunities.map((opportunity) => opportunity.opportunityId)}
-          />
         );
     }
   };

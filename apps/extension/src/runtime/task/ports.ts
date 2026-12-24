@@ -13,6 +13,14 @@ import type {
   TaskRecord,
   TaskStatus,
 } from './model.ts';
+import type {
+  ExecutionCheckpoint,
+  ExecutionCheckpointRecord,
+  ExtensionExecutionRecord,
+  IngestResultBatch,
+  ResultBatchInput,
+  ResultBatchRecord,
+} from './execution-model.ts';
 
 /** Resolves a URL or platform to its social adapter. */
 export interface SocialAdapterRegistry {
@@ -91,6 +99,69 @@ export interface CheckpointStorePort {
   get(taskId: string): Promise<CheckpointRecord | undefined>;
   delete(taskId: string): Promise<void>;
   list(): Promise<CheckpointRecord[]>;
+  clear(): Promise<void>;
+}
+
+/** Versioned per-execution checkpoint persistence (IndexedDB v2). */
+export interface ExecutionCheckpointStorePort {
+  save(
+    executionId: string,
+    checkpoint: ExecutionCheckpoint,
+    taskId?: string,
+  ): Promise<{ record: ExecutionCheckpointRecord; changed: boolean }>;
+  get(executionId: string): Promise<ExecutionCheckpointRecord | undefined>;
+  listByTask(taskId: string): Promise<ExecutionCheckpointRecord[]>;
+  delete(executionId: string): Promise<void>;
+  list(): Promise<ExecutionCheckpointRecord[]>;
+  clear(): Promise<void>;
+}
+
+/** Execution record persistence (IndexedDB v2). */
+export interface ExecutionStorePort {
+  put(record: ExtensionExecutionRecord): Promise<void>;
+  upsert(record: ExtensionExecutionRecord): Promise<ExtensionExecutionRecord>;
+  get(executionId: string): Promise<ExtensionExecutionRecord | undefined>;
+  latestByTask(taskId: string): Promise<ExtensionExecutionRecord | undefined>;
+  listByTask(taskId: string): Promise<ExtensionExecutionRecord[]>;
+  listByStatus(status: ExtensionExecutionRecord['status']): Promise<ExtensionExecutionRecord[]>;
+  list(): Promise<ExtensionExecutionRecord[]>;
+  updateCheckpoint(
+    executionId: string,
+    checkpoint: ExecutionCheckpoint,
+  ): Promise<ExtensionExecutionRecord | undefined>;
+  recordBatch(executionId: string, batchId: string): Promise<void>;
+  delete(executionId: string): Promise<void>;
+  clear(): Promise<void>;
+}
+
+/** ResultBatch persistence keyed by `executionId + pageIndex + chunkIndex`. */
+export interface ResultBatchStorePort {
+  ingest(input: ResultBatchInput, options?: { now?: string }): Promise<IngestResultBatch>;
+  get(batchId: string): Promise<ResultBatchRecord | undefined>;
+  getByIdempotencyKey(idempotencyKey: string): Promise<ResultBatchRecord | undefined>;
+  listByExecution(executionId: string): Promise<ResultBatchRecord[]>;
+  listByTask(taskId: string): Promise<ResultBatchRecord[]>;
+  acknowledge(
+    batchId: string,
+    at?: string,
+  ): Promise<{ batch: ResultBatchRecord | undefined; changed: boolean }>;
+  acknowledgeByBatchOrKey(
+    batchId: string,
+    idempotencyKey?: string,
+    at?: string,
+  ): Promise<{ batch: ResultBatchRecord | undefined; changed: boolean }>;
+  reject(
+    batchId: string,
+    rejection: { code: string; message: string; retryable: boolean },
+    at?: string,
+  ): Promise<{ batch: ResultBatchRecord | undefined; changed: boolean }>;
+  listPendingAck(executionId?: string): Promise<ResultBatchRecord[]>;
+  pruneAcked(options?: {
+    retentionMs?: number;
+    now?: string;
+    before?: string;
+  }): Promise<{ deleted: string[] }>;
+  deleteByExecution(executionId: string): Promise<void>;
   clear(): Promise<void>;
 }
 

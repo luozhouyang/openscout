@@ -42,31 +42,35 @@ type DiscoveryNicheSummaryRow struct {
 type ListingObservationSummary struct {
 	ReviewCount *int
 	EvidenceID  *string
+	EvidenceIDs []string
 }
 
 // DiscoveryReviewRecord is a review projection for discovery.
 type DiscoveryReviewRecord struct {
-	ID         string
-	ListingID  string
-	Rating     float64
-	Content    string
-	EvidenceID *string
+	ID          string
+	ListingID   string
+	Rating      float64
+	Content     string
+	EvidenceID  *string
+	EvidenceIDs []string
 }
 
 // DiscoveryKeywordObservation is a persisted keyword observation point.
 type DiscoveryKeywordObservation struct {
-	Keyword    string
-	ObservedAt string
-	Value      float64
-	EvidenceID *string
+	Keyword     string
+	ObservedAt  string
+	Value       float64
+	EvidenceID  *string
+	EvidenceIDs []string
 }
 
 // DiscoveryTrendObservationRecord is a persisted trend observation point.
 type DiscoveryTrendObservationRecord struct {
-	Keyword    string
-	ObservedAt string
-	Value      float64
-	EvidenceID *string
+	Keyword     string
+	ObservedAt  string
+	Value       float64
+	EvidenceID  *string
+	EvidenceIDs []string
 }
 
 // DiscoveryTrendData is the market-scoped trend input for discovery runs.
@@ -266,7 +270,7 @@ func (r *Discovery) ListNiches(ctx context.Context) ([]DiscoveryNicheSummaryRow,
 		productRows, err := r.db.QueryContext(ctx, `
 			SELECT l.product_id
 			  FROM niche_listings AS nl
-			  JOIN platform_listings AS l ON l.id = nl.listing_id
+			  JOIN product_listings AS l ON l.id = nl.listing_id
 			 WHERE nl.niche_id = ? AND l.product_id IS NOT NULL
 			 ORDER BY nl.listing_id ASC`, niche.ID)
 		if err != nil {
@@ -316,23 +320,28 @@ func (r *Discovery) LatestListingObservation(ctx context.Context, listingID stri
 	}
 	var (
 		reviewCount sql.NullInt64
-		evidenceID  sql.NullString
+		evidenceIDs sql.NullString
 	)
 	err := r.db.QueryRowContext(ctx, `
-		SELECT review_count, evidence_id
-		  FROM listing_observations
-		 WHERE listing_id = ?
-		 ORDER BY observed_at DESC
-		 LIMIT 1`, listingID).Scan(&reviewCount, &evidenceID)
+		SELECT o.review_count,
+		       (SELECT GROUP_CONCAT(DISTINCT e.evidence_id)
+		          FROM product_listing_observation_evidence e
+		         WHERE e.observation_id = o.id) AS evidence_ids
+		  FROM product_listing_observations o
+		 WHERE o.listing_id = ?
+		 ORDER BY o.observed_at DESC, o.id ASC
+		 LIMIT 1`, listingID).Scan(&reviewCount, &evidenceIDs)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, nil
 		}
 		return nil, fmt.Errorf("latest listing observation: %w", err)
 	}
+	ids := parseEvidenceLinkIDs(evidenceIDs.String)
 	return &ListingObservationSummary{
 		ReviewCount: nullIntPtr(reviewCount),
-		EvidenceID:  nullStringPtr(evidenceID),
+		EvidenceID:  primaryEvidenceLinkID(ids),
+		EvidenceIDs: ids,
 	}, nil
 }
 
@@ -345,9 +354,12 @@ func (r *Discovery) ListDiscoveryReviews(ctx context.Context, limit int) ([]Disc
 		limit = 1000
 	}
 	rows, err := r.db.QueryContext(ctx, `
-		SELECT id, listing_id, rating, content, evidence_id
-		  FROM reviews
-		 ORDER BY created_at DESC, id ASC
+		SELECT r.id, r.listing_id, r.rating, r.content,
+		       (SELECT GROUP_CONCAT(DISTINCT e.evidence_id)
+		          FROM review_evidence e
+		         WHERE e.review_id = r.id) AS evidence_ids
+		  FROM reviews r
+		 ORDER BY r.created_at DESC, r.id ASC
 		 LIMIT ?`, limit)
 	if err != nil {
 		return nil, fmt.Errorf("list discovery reviews: %w", err)
@@ -356,13 +368,14 @@ func (r *Discovery) ListDiscoveryReviews(ctx context.Context, limit int) ([]Disc
 	out := make([]DiscoveryReviewRecord, 0)
 	for rows.Next() {
 		var (
-			record     DiscoveryReviewRecord
-			evidenceID sql.NullString
+			record      DiscoveryReviewRecord
+			evidenceIDs sql.NullString
 		)
-		if err := rows.Scan(&record.ID, &record.ListingID, &record.Rating, &record.Content, &evidenceID); err != nil {
+		if err := rows.Scan(&record.ID, &record.ListingID, &record.Rating, &record.Content, &evidenceIDs); err != nil {
 			return nil, fmt.Errorf("scan discovery review: %w", err)
 		}
-		record.EvidenceID = nullStringPtr(evidenceID)
+		record.EvidenceIDs = parseEvidenceLinkIDs(evidenceIDs.String)
+		record.EvidenceID = primaryEvidenceLinkID(record.EvidenceIDs)
 		out = append(out, record)
 	}
 	if err := rows.Err(); err != nil {
@@ -412,10 +425,13 @@ func (r *Discovery) DiscoveryTrendInput(ctx context.Context, marketID string) (D
 
 	for _, kw := range keywords {
 		obsRows, err := r.db.QueryContext(ctx, `
-			SELECT observed_at, search_volume, trend_index, evidence_id
-			  FROM keyword_observations
-			 WHERE keyword_id = ?
-			 ORDER BY observed_at DESC, id ASC`, kw.id)
+			SELECT ko.observed_at, ko.search_volume, ko.trend_index,
+			       (SELECT GROUP_CONCAT(DISTINCT e.evidence_id)
+			          FROM keyword_observation_evidence e
+			         WHERE e.keyword_observation_id = ko.id) AS evidence_ids
+			  FROM keyword_observations ko
+			 WHERE ko.keyword_id = ?
+			 ORDER BY ko.observed_at DESC, ko.id ASC`, kw.id)
 		if err != nil {
 			return DiscoveryTrendData{}, fmt.Errorf("list keyword observations: %w", err)
 		}
@@ -424,9 +440,9 @@ func (r *Discovery) DiscoveryTrendInput(ctx context.Context, marketID string) (D
 				observedAt   string
 				searchVolume sql.NullInt64
 				trendIndex   sql.NullFloat64
-				evidenceID   sql.NullString
+				evidenceIDs  sql.NullString
 			)
-			if err := obsRows.Scan(&observedAt, &searchVolume, &trendIndex, &evidenceID); err != nil {
+			if err := obsRows.Scan(&observedAt, &searchVolume, &trendIndex, &evidenceIDs); err != nil {
 				obsRows.Close()
 				return DiscoveryTrendData{}, fmt.Errorf("scan keyword observation: %w", err)
 			}
@@ -438,14 +454,16 @@ func (r *Discovery) DiscoveryTrendInput(ctx context.Context, marketID string) (D
 				v := trendIndex.Float64
 				value = &v
 			}
-			if value == nil || !evidenceID.Valid {
+			ids := parseEvidenceLinkIDs(evidenceIDs.String)
+			if value == nil || len(ids) == 0 {
 				continue
 			}
 			data.KeywordObservations = append(data.KeywordObservations, DiscoveryKeywordObservation{
-				Keyword:    kw.term,
-				ObservedAt: observedAt,
-				Value:      *value,
-				EvidenceID: nullStringPtr(evidenceID),
+				Keyword:     kw.term,
+				ObservedAt:  observedAt,
+				Value:       *value,
+				EvidenceID:  primaryEvidenceLinkID(ids),
+				EvidenceIDs: ids,
 			})
 		}
 		if err := obsRows.Err(); err != nil {
@@ -455,10 +473,13 @@ func (r *Discovery) DiscoveryTrendInput(ctx context.Context, marketID string) (D
 		obsRows.Close()
 
 		trendRows, err := r.db.QueryContext(ctx, `
-			SELECT period_start, value, evidence_id
-			  FROM trend_observations
-			 WHERE keyword_id = ?
-			 ORDER BY period_start DESC, id ASC`, kw.id)
+			SELECT t.period_start, t.value,
+			       (SELECT GROUP_CONCAT(DISTINCT e.evidence_id)
+			          FROM trend_observation_evidence e
+			         WHERE e.trend_observation_id = t.id) AS evidence_ids
+			  FROM trend_observations t
+			 WHERE t.keyword_id = ?
+			 ORDER BY t.period_start DESC, t.id ASC`, kw.id)
 		if err != nil {
 			return DiscoveryTrendData{}, fmt.Errorf("list trend observations: %w", err)
 		}
@@ -466,20 +487,22 @@ func (r *Discovery) DiscoveryTrendInput(ctx context.Context, marketID string) (D
 			var (
 				periodStart string
 				value       float64
-				evidenceID  sql.NullString
+				evidenceIDs sql.NullString
 			)
-			if err := trendRows.Scan(&periodStart, &value, &evidenceID); err != nil {
+			if err := trendRows.Scan(&periodStart, &value, &evidenceIDs); err != nil {
 				trendRows.Close()
 				return DiscoveryTrendData{}, fmt.Errorf("scan trend observation: %w", err)
 			}
-			if !evidenceID.Valid {
+			ids := parseEvidenceLinkIDs(evidenceIDs.String)
+			if len(ids) == 0 {
 				continue
 			}
 			data.TrendObservations = append(data.TrendObservations, DiscoveryTrendObservationRecord{
-				Keyword:    kw.term,
-				ObservedAt: periodStart,
-				Value:      value,
-				EvidenceID: nullStringPtr(evidenceID),
+				Keyword:     kw.term,
+				ObservedAt:  periodStart,
+				Value:       value,
+				EvidenceID:  primaryEvidenceLinkID(ids),
+				EvidenceIDs: ids,
 			})
 		}
 		if err := trendRows.Err(); err != nil {

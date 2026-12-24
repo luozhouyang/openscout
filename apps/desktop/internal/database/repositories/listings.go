@@ -13,7 +13,7 @@ const (
 	maxListingsPageSize     = 200
 )
 
-// ListingRecord mirrors a platform_listings row with decoded JSON fields.
+// ListingRecord mirrors a product_listings row with decoded JSON fields.
 type ListingRecord struct {
 	ID          string
 	ProductID   *string
@@ -171,12 +171,12 @@ func (r *Listings) ListPage(ctx context.Context, input ListingsPageInput) (Listi
 	}
 
 	var total int
-	if err := r.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM platform_listings"+where, args...).Scan(&total); err != nil {
+	if err := r.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM product_listings"+where, args...).Scan(&total); err != nil {
 		return ListingsPageResult{}, fmt.Errorf("count listings: %w", err)
 	}
 	pageArgs := append(append([]any{}, args...), limit, offset)
 	rows, err := r.db.QueryContext(ctx,
-		"SELECT "+listingColumns+" FROM platform_listings"+where+
+		"SELECT "+listingColumns+" FROM product_listings"+where+
 			" ORDER BY last_seen_at DESC, id ASC LIMIT ? OFFSET ?",
 		pageArgs...)
 	if err != nil {
@@ -237,7 +237,7 @@ func (r *Listings) ListAll(ctx context.Context) ([]ListingRecord, error) {
 		return nil, err
 	}
 	rows, err := r.db.QueryContext(ctx,
-		"SELECT "+listingColumns+" FROM platform_listings ORDER BY last_seen_at DESC, id ASC")
+		"SELECT "+listingColumns+" FROM product_listings ORDER BY last_seen_at DESC, id ASC")
 	if err != nil {
 		return nil, fmt.Errorf("list all listings: %w", err)
 	}
@@ -264,7 +264,7 @@ func (r *Listings) PlatformOptions(ctx context.Context) ([]ListingPlatformOption
 	}
 	rows, err := r.db.QueryContext(ctx, `
 		SELECT l.platform_id, COALESCE(p.display_name, ''), COUNT(*)
-		FROM platform_listings l
+		FROM product_listings l
 		LEFT JOIN platforms p ON p.id = l.platform_id
 		GROUP BY l.platform_id, p.display_name
 		ORDER BY l.platform_id ASC`)
@@ -295,7 +295,7 @@ func (r *Listings) PlatformOptions(ctx context.Context) ([]ListingPlatformOption
 }
 
 // DeleteByIDs removes persisted listings and their dependent rows. Returns the
-// number of platform_listings rows actually deleted.
+// number of product_listings rows actually deleted.
 func (r *Listings) DeleteByIDs(ctx context.Context, ids []string) (int, error) {
 	if err := r.requireDB(); err != nil {
 		return 0, err
@@ -310,7 +310,7 @@ func (r *Listings) DeleteByIDs(ctx context.Context, ids []string) (int, error) {
 	defer func() { _ = tx.Rollback() }()
 
 	statements := []string{
-		"DELETE FROM listing_observations WHERE listing_id = ?",
+		"DELETE FROM product_listing_observations WHERE listing_id = ?",
 		"DELETE FROM reviews WHERE listing_id = ?",
 		"DELETE FROM review_aspect_extractions WHERE listing_id = ?",
 		"DELETE FROM review_aspect_mentions WHERE listing_id = ?",
@@ -333,7 +333,7 @@ func (r *Listings) DeleteByIDs(ctx context.Context, ids []string) (int, error) {
 			id, id); err != nil {
 			return 0, fmt.Errorf("delete product matches: %w", err)
 		}
-		res, err := tx.ExecContext(ctx, "DELETE FROM platform_listings WHERE id = ?", id)
+		res, err := tx.ExecContext(ctx, "DELETE FROM product_listings WHERE id = ?", id)
 		if err != nil {
 			return 0, fmt.Errorf("delete listing %s: %w", id, err)
 		}

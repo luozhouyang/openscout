@@ -36,6 +36,7 @@ type SupplierQuote struct {
 	SourceURL            *string
 	VerifiedAt           *string
 	EvidenceID           *string
+	EvidenceIDs          []string
 	CreatedAt            string
 }
 
@@ -66,9 +67,12 @@ const supplierColumns = `id, name, platform, url, country, contact,
 	minimum_order_quantity, lead_time_days, verification_status, verified_at,
 	metadata_json, created_at`
 
-const supplierQuoteColumns = `id, supplier_id, product_id, unit_price, currency,
-	minimum_order_quantity, lead_time_days, source_url, verified_at, evidence_id,
-	created_at`
+const supplierQuoteColumns = `q.id, q.supplier_id, q.product_id, q.unit_price, q.currency,
+	q.minimum_order_quantity, q.lead_time_days, q.source_url, q.verified_at,
+	(SELECT GROUP_CONCAT(DISTINCT e.evidence_id)
+	   FROM supplier_quote_evidence e
+	  WHERE e.supplier_quote_id = q.id) AS evidence_ids,
+	q.created_at`
 
 func (r *Sourcing) ListSuppliers(ctx context.Context, filter SupplierFilter) ([]Supplier, error) {
 	if r == nil || r.db == nil {
@@ -196,17 +200,17 @@ func (r *Sourcing) ListQuotes(ctx context.Context, filter QuoteFilter) ([]Suppli
 	if r == nil || r.db == nil {
 		return nil, fmt.Errorf("sourcing repository: database is nil")
 	}
-	query := "SELECT " + supplierQuoteColumns + " FROM supplier_quotes WHERE 1 = 1"
+	query := "SELECT " + supplierQuoteColumns + " FROM supplier_quotes q WHERE 1 = 1"
 	args := make([]any, 0, 2)
 	if filter.SupplierID != nil && strings.TrimSpace(*filter.SupplierID) != "" {
-		query += " AND supplier_id = ?"
+		query += " AND q.supplier_id = ?"
 		args = append(args, *filter.SupplierID)
 	}
 	if filter.ProductID != nil && strings.TrimSpace(*filter.ProductID) != "" {
-		query += " AND product_id = ?"
+		query += " AND q.product_id = ?"
 		args = append(args, *filter.ProductID)
 	}
-	query += " ORDER BY created_at DESC, id ASC"
+	query += " ORDER BY q.created_at DESC, q.id ASC"
 	rows, err := r.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("list supplier quotes: %w", err)
@@ -231,7 +235,7 @@ func (r *Sourcing) GetQuote(ctx context.Context, id string) (*SupplierQuote, err
 		return nil, fmt.Errorf("sourcing repository: database is nil")
 	}
 	row := r.db.QueryRowContext(ctx,
-		"SELECT "+supplierQuoteColumns+" FROM supplier_quotes WHERE id = ?", id,
+		"SELECT "+supplierQuoteColumns+" FROM supplier_quotes q WHERE q.id = ?", id,
 	)
 	quote, err := scanSupplierQuote(row)
 	if err != nil {
@@ -247,11 +251,16 @@ func (r *Sourcing) UpsertQuote(ctx context.Context, input SupplierQuote) (*Suppl
 	if r == nil || r.db == nil {
 		return nil, fmt.Errorf("sourcing repository: database is nil")
 	}
-	_, err := r.db.ExecContext(ctx, `
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, fmt.Errorf("upsert supplier quote %q: begin: %w", input.ID, err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO supplier_quotes (
 			id, supplier_id, product_id, unit_price, currency, minimum_order_quantity,
-			lead_time_days, source_url, verified_at, evidence_id, created_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			lead_time_days, source_url, verified_at, created_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET
 			supplier_id = excluded.supplier_id,
 			product_id = excluded.product_id,
@@ -260,15 +269,28 @@ func (r *Sourcing) UpsertQuote(ctx context.Context, input SupplierQuote) (*Suppl
 			minimum_order_quantity = excluded.minimum_order_quantity,
 			lead_time_days = excluded.lead_time_days,
 			source_url = excluded.source_url,
-			verified_at = excluded.verified_at,
-			evidence_id = excluded.evidence_id`,
+			verified_at = excluded.verified_at`,
 		input.ID, input.SupplierID, nullStringValue(input.ProductID), input.UnitPrice,
 		input.Currency, input.MinimumOrderQuantity, nullIntValue(input.LeadTimeDays),
 		nullStringValue(input.SourceURL), nullStringValue(input.VerifiedAt),
-		nullStringValue(input.EvidenceID), input.CreatedAt,
-	)
-	if err != nil {
+		input.CreatedAt,
+	); err != nil {
 		return nil, fmt.Errorf("upsert supplier quote %q: %w", input.ID, err)
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM supplier_quote_evidence WHERE supplier_quote_id = ?`, input.ID); err != nil {
+		return nil, fmt.Errorf("clear supplier quote evidence %q: %w", input.ID, err)
+	}
+	if input.EvidenceID != nil && strings.TrimSpace(*input.EvidenceID) != "" {
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO supplier_quote_evidence (supplier_quote_id, evidence_id, field_path, created_at)
+			VALUES (?, ?, 'supplier.quote', ?)`,
+			input.ID, strings.TrimSpace(*input.EvidenceID), input.CreatedAt,
+		); err != nil {
+			return nil, fmt.Errorf("insert supplier quote evidence %q: %w", input.ID, err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("upsert supplier quote %q: commit: %w", input.ID, err)
 	}
 	return r.GetQuote(ctx, input.ID)
 }
@@ -323,13 +345,14 @@ func scanSupplier(row sourcingRowScanner) (*Supplier, error) {
 
 func scanSupplierQuote(row sourcingRowScanner) (*SupplierQuote, error) {
 	var (
-		quote                                        SupplierQuote
-		productID, sourceURL, verifiedAt, evidenceID sql.NullString
-		leadTime                                     sql.NullInt64
+		quote                          SupplierQuote
+		productID, sourceURL, verified sql.NullString
+		evidenceIDs                    sql.NullString
+		leadTime                       sql.NullInt64
 	)
 	if err := row.Scan(
 		&quote.ID, &quote.SupplierID, &productID, &quote.UnitPrice, &quote.Currency,
-		&quote.MinimumOrderQuantity, &leadTime, &sourceURL, &verifiedAt, &evidenceID,
+		&quote.MinimumOrderQuantity, &leadTime, &sourceURL, &verified, &evidenceIDs,
 		&quote.CreatedAt,
 	); err != nil {
 		return nil, err
@@ -340,8 +363,9 @@ func scanSupplierQuote(row sourcingRowScanner) (*SupplierQuote, error) {
 		quote.LeadTimeDays = &v
 	}
 	quote.SourceURL = nullStringPtr(sourceURL)
-	quote.VerifiedAt = nullStringPtr(verifiedAt)
-	quote.EvidenceID = nullStringPtr(evidenceID)
+	quote.VerifiedAt = nullStringPtr(verified)
+	quote.EvidenceIDs = parseEvidenceLinkIDs(evidenceIDs.String)
+	quote.EvidenceID = primaryEvidenceLinkID(quote.EvidenceIDs)
 	return &quote, nil
 }
 

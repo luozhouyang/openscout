@@ -1463,7 +1463,7 @@ function buildListingDetail(
 
   const detail: ListingDetail = {
     id: `${PLATFORM}-${externalId}`,
-    platform: PLATFORM,
+    platformId: PLATFORM,
     externalId,
     title,
     url,
@@ -1820,7 +1820,7 @@ export class TemuAdapter implements PlatformAdapter {
 
     const detail: SellerDetail = {
       id: `${PLATFORM}-seller-${externalId}`,
-      platform: PLATFORM,
+      platformId: PLATFORM,
       externalId,
       shopUrl,
       ...(name === undefined ? {} : { name }),

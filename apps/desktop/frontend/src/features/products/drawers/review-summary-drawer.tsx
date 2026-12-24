@@ -1,4 +1,4 @@
-import type { PlatformListing, ProductReviewSummary } from '@openscout/contracts';
+import type { ProductListing, ProductReviewSummary } from '@openscout/contracts';
 import { Alert, AlertDescription } from '@openscout/ui/components/alert';
 import { Badge } from '@openscout/ui/components/badge';
 
@@ -35,7 +35,7 @@ export function ReviewSummaryDrawer({ productId }: { productId: string }) {
     void query.refetch();
   });
 
-  const listings = detailQuery.data?.listings as unknown as readonly PlatformListing[] | undefined;
+  const listings = detailQuery.data?.listings as unknown as readonly ProductListing[] | undefined;
   const collector = (
     <ReviewCollectCard
       productId={productId}

@@ -8,7 +8,7 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wailsio/runtime";
+import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Create } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -22,28 +22,36 @@ import * as $models from "./models.js";
  * CheckUpdate checks the configured release source.
  */
 export function CheckUpdate(): $CancellablePromise<system$0.UpdateStatus> {
-    return $Call.ByID(523876450);
+    return $Call.ByID(523876450).then(($result: any) => {
+        return $$createType0($result);
+    });
 }
 
 /**
  * GetAppInfo returns application metadata for the About screen.
  */
 export function GetAppInfo(): $CancellablePromise<$models.AppInfo> {
-    return $Call.ByID(2482575798);
+    return $Call.ByID(2482575798).then(($result: any) => {
+        return $$createType1($result);
+    });
 }
 
 /**
  * GetAutostart reports the current login item status.
  */
 export function GetAutostart(): $CancellablePromise<$models.AutoStartStatus> {
-    return $Call.ByID(1588697588);
+    return $Call.ByID(1588697588).then(($result: any) => {
+        return $$createType2($result);
+    });
 }
 
 /**
  * GetUpdateStatus returns the current update state.
  */
 export function GetUpdateStatus(): $CancellablePromise<system$0.UpdateStatus> {
-    return $Call.ByID(683659132);
+    return $Call.ByID(683659132).then(($result: any) => {
+        return $$createType0($result);
+    });
 }
 
 /**
@@ -52,19 +60,32 @@ export function GetUpdateStatus(): $CancellablePromise<system$0.UpdateStatus> {
  * daemon behavior.
  */
 export function InstallUpdate(): $CancellablePromise<$models.UpdateInstallResult> {
-    return $Call.ByID(3753708021);
+    return $Call.ByID(3753708021).then(($result: any) => {
+        return $$createType3($result);
+    });
 }
 
 /**
  * OpenReleasePage opens the release page in the system browser.
  */
 export function OpenReleasePage(): $CancellablePromise<$models.OpenReleasePageResult> {
-    return $Call.ByID(958875885);
+    return $Call.ByID(958875885).then(($result: any) => {
+        return $$createType4($result);
+    });
 }
 
 /**
  * SetAutostart enables or disables launch at login.
  */
 export function SetAutostart(input: $models.AutoStartInput): $CancellablePromise<$models.AutoStartStatus> {
-    return $Call.ByID(8588104, input);
+    return $Call.ByID(8588104, input).then(($result: any) => {
+        return $$createType2($result);
+    });
 }
+
+// Private type creation functions
+const $$createType0 = system$0.UpdateStatus.createFrom;
+const $$createType1 = $models.AppInfo.createFrom;
+const $$createType2 = $models.AutoStartStatus.createFrom;
+const $$createType3 = $models.UpdateInstallResult.createFrom;
+const $$createType4 = $models.OpenReleasePageResult.createFrom;

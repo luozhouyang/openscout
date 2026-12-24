@@ -78,7 +78,7 @@ func isTemuPlatform(platform string) bool {
 }
 
 func baseTemuProfile(rule PlatformFeeRule) string {
-	if !isTemuPlatform(rule.Platform) {
+	if !isTemuPlatform(rule.PlatformID) {
 		return ""
 	}
 	switch TemuFeeProfile(rule.Profile) {
@@ -104,7 +104,7 @@ func SimulateProfit(input SimulationInput) (ProfitSimulationResult, error) {
 
 	resolutionPlatforms := make(map[string]struct{})
 	if len(input.Markets) > 0 {
-		resolutionPlatforms[normalizePlatform(input.Base.FeeRule.Platform)] = struct{}{}
+		resolutionPlatforms[normalizePlatform(input.Base.FeeRule.PlatformID)] = struct{}{}
 	}
 	for _, platform := range input.Platforms {
 		resolutionPlatforms[normalizePlatform(platform)] = struct{}{}
@@ -115,7 +115,7 @@ func SimulateProfit(input SimulationInput) (ProfitSimulationResult, error) {
 		profile = baseTemuProfile(input.Base.FeeRule)
 	}
 	if _, needsTemu := resolutionPlatforms["temu"]; needsTemu && profile == "" {
-		return ProfitSimulationResult{}, &TemuProfileRequiredError{Market: input.Base.FeeRule.Market}
+		return ProfitSimulationResult{}, &TemuProfileRequiredError{Market: input.Base.FeeRule.MarketID}
 	}
 
 	resolverOptions := ResolveFeeRuleOptions{
@@ -168,7 +168,7 @@ func SimulateProfit(input SimulationInput) (ProfitSimulationResult, error) {
 	}
 
 	for _, market := range input.Markets {
-		feeRule, err := ResolveFeeRule(input.Base.FeeRule.Platform, market, at, resolverOptions)
+		feeRule, err := ResolveFeeRule(input.Base.FeeRule.PlatformID, market, at, resolverOptions)
 		if err != nil {
 			return ProfitSimulationResult{}, err
 		}
@@ -178,7 +178,7 @@ func SimulateProfit(input SimulationInput) (ProfitSimulationResult, error) {
 	}
 
 	for _, platform := range input.Platforms {
-		feeRule, err := ResolveFeeRule(platform, input.Base.FeeRule.Market, at, resolverOptions)
+		feeRule, err := ResolveFeeRule(platform, input.Base.FeeRule.MarketID, at, resolverOptions)
 		if err != nil {
 			return ProfitSimulationResult{}, err
 		}

@@ -51,10 +51,17 @@ func requireMarketAppErr(t *testing.T, err error, code string) {
 func seedMarketListings(t *testing.T, db *sql.DB) {
 	t.Helper()
 	now := "2026-12-01T00:00:00.000Z"
-	mustExecMarketTest(t, db, `INSERT INTO platform_listings (id, platform_id, external_id, url, title, price, currency, seller_id, market_id, first_seen_at, last_seen_at) VALUES ('l-us-1', 'etsy', 'ext1', 'https://e/1', 'L1', 10, 'USD', 's1', 'US', ?, ?)`, now, now)
-	mustExecMarketTest(t, db, `INSERT INTO platform_listings (id, platform_id, external_id, url, title, price, currency, seller_id, market_id, first_seen_at, last_seen_at) VALUES ('l-us-2', 'etsy', 'ext2', 'https://e/2', 'L2', 20, 'USD', 's2', 'US', ?, ?)`, now, now)
-	mustExecMarketTest(t, db, `INSERT INTO platform_listings (id, platform_id, external_id, url, title, price, currency, first_seen_at, last_seen_at) VALUES ('l-legacy', 'etsy', 'ext3', 'https://e/3', 'Legacy', NULL, 'USD', ?, ?)`, now, now)
-	mustExecMarketTest(t, db, `INSERT INTO platform_listings (id, platform_id, external_id, url, title, price, currency, seller_id, market_id, first_seen_at, last_seen_at) VALUES ('l-sg', 'etsy', 'ext4', 'https://e/4', 'SG', 40, 'SGD', 's3', 'SG', ?, ?)`, now, now)
+	gdsoEnsurePlatform(t, db, "etsy")
+	gdsoEnsureMarket(t, db, "US")
+	gdsoEnsureMarket(t, db, "DE")
+	gdsoEnsureMarket(t, db, "SG")
+	gdsoEnsureSeller(t, db, "s1", "etsy")
+	gdsoEnsureSeller(t, db, "s2", "etsy")
+	gdsoEnsureSeller(t, db, "s3", "etsy")
+	mustExecMarketTest(t, db, `INSERT INTO product_listings (id, platform_id, external_id, url, title, price, currency, seller_id, market_id, first_seen_at, last_seen_at) VALUES ('l-us-1', 'etsy', 'ext1', 'https://e/1', 'L1', 10, 'USD', 's1', 'US', ?, ?)`, now, now)
+	mustExecMarketTest(t, db, `INSERT INTO product_listings (id, platform_id, external_id, url, title, price, currency, seller_id, market_id, first_seen_at, last_seen_at) VALUES ('l-us-2', 'etsy', 'ext2', 'https://e/2', 'L2', 20, 'USD', 's2', 'US', ?, ?)`, now, now)
+	mustExecMarketTest(t, db, `INSERT INTO product_listings (id, platform_id, external_id, url, title, price, currency, first_seen_at, last_seen_at) VALUES ('l-legacy', 'etsy', 'ext3', 'https://e/3', 'Legacy', NULL, 'USD', ?, ?)`, now, now)
+	mustExecMarketTest(t, db, `INSERT INTO product_listings (id, platform_id, external_id, url, title, price, currency, seller_id, market_id, first_seen_at, last_seen_at) VALUES ('l-sg', 'etsy', 'ext4', 'https://e/4', 'SG', 40, 'SGD', 's3', 'SG', ?, ?)`, now, now)
 }
 
 func TestMarketServiceOverviewAndCompetition(t *testing.T) {
@@ -189,6 +196,8 @@ func TestMarketServiceOverviewUnavailableAndInvalidMarket(t *testing.T) {
 func TestMarketServiceTrendsScopedByMarket(t *testing.T) {
 	db := openMarketServiceTestDB(t)
 	now := "2026-12-01T00:00:00.000Z"
+	gdsoEnsureMarket(t, db, "US")
+	gdsoEnsureMarket(t, db, "DE")
 	mustExecMarketTest(t, db, `INSERT INTO keywords (id, term, normalized_term, market_id, created_at) VALUES ('k-us', 'mug', 'mug', 'US', ?)`, now)
 	mustExecMarketTest(t, db, `INSERT INTO keywords (id, term, normalized_term, market_id, created_at) VALUES ('k-de', 'tasse', 'tasse', 'DE', ?)`, now)
 	mustExecMarketTest(t, db, `INSERT INTO trend_observations (id, keyword_id, period_start, period_end, value, source_id, created_at) VALUES ('t1', 'k-us', '2026-11-01T00:00:00.000Z', '2026-11-30T00:00:00.000Z', 50, 'manual', ?)`, now)
@@ -261,10 +270,21 @@ func TestMarketServiceCustomerAnalysis(t *testing.T) {
 		t.Fatalf("empty warnings = %+v", empty.Warnings)
 	}
 
-	mustExecMarketTest(t, db, `INSERT INTO reviews (id, listing_id, external_id, rating, content, country, created_at, collected_at, evidence_id) VALUES ('r1', 'l1', 'e1', 5, 'love it', 'United States', ?, ?, 'ev1')`, now, now)
-	mustExecMarketTest(t, db, `INSERT INTO reviews (id, listing_id, external_id, rating, content, country, created_at, collected_at, evidence_id) VALUES ('r2', 'l1', 'e2', 4, 'good', 'US', ?, ?, 'ev2')`, now, now)
-	mustExecMarketTest(t, db, `INSERT INTO reviews (id, listing_id, external_id, rating, content, country, created_at, collected_at, evidence_id) VALUES ('r3', 'l2', 'e3', 3, 'ok', 'uk', ?, ?, 'ev3')`, now, now)
-	mustExecMarketTest(t, db, `INSERT INTO reviews (id, listing_id, external_id, rating, content, country, created_at, collected_at, evidence_id) VALUES ('r4', 'l2', 'e4', 2, 'meh', 'unknown', ?, ?, 'ev4')`, now, now)
+	gdsoEnsurePlatform(t, db, "etsy")
+	gdsoEnsureMarket(t, db, "US")
+	gdsoEnsureListing(t, db, "l1", "", "etsy", "ext-l1", "L1", now)
+	gdsoEnsureListing(t, db, "l2", "", "etsy", "ext-l2", "L2", now)
+	for _, id := range []string{"ev1", "ev2", "ev3", "ev4"} {
+		gdsoEnsureEvidence(t, db, id)
+	}
+	mustExecMarketTest(t, db, `INSERT INTO reviews (id, listing_id, external_id, rating, content, country, created_at, collected_at) VALUES ('r1', 'l1', 'e1', 5, 'love it', 'United States', ?, ?)`, now, now)
+	mustExecMarketTest(t, db, `INSERT INTO review_evidence (review_id, evidence_id, field_path, created_at) VALUES ('r1', 'ev1', 'review', ?)`, now)
+	mustExecMarketTest(t, db, `INSERT INTO reviews (id, listing_id, external_id, rating, content, country, created_at, collected_at) VALUES ('r2', 'l1', 'e2', 4, 'good', 'US', ?, ?)`, now, now)
+	mustExecMarketTest(t, db, `INSERT INTO review_evidence (review_id, evidence_id, field_path, created_at) VALUES ('r2', 'ev2', 'review', ?)`, now)
+	mustExecMarketTest(t, db, `INSERT INTO reviews (id, listing_id, external_id, rating, content, country, created_at, collected_at) VALUES ('r3', 'l2', 'e3', 3, 'ok', 'uk', ?, ?)`, now, now)
+	mustExecMarketTest(t, db, `INSERT INTO review_evidence (review_id, evidence_id, field_path, created_at) VALUES ('r3', 'ev3', 'review', ?)`, now)
+	mustExecMarketTest(t, db, `INSERT INTO reviews (id, listing_id, external_id, rating, content, country, created_at, collected_at) VALUES ('r4', 'l2', 'e4', 2, 'meh', 'unknown', ?, ?)`, now, now)
+	mustExecMarketTest(t, db, `INSERT INTO review_evidence (review_id, evidence_id, field_path, created_at) VALUES ('r4', 'ev4', 'review', ?)`, now)
 
 	analysis, err := svc.GetCustomer(MarketCustomerInput{MarketID: "US", NicheID: "n1"})
 	if err != nil {

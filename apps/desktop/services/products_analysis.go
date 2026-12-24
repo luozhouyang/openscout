@@ -145,11 +145,11 @@ type ProductObservationTrend struct {
 }
 
 type ProductTrendPoint struct {
-	KeywordID   string  `json:"keywordId"`
-	PeriodStart string  `json:"periodStart"`
-	PeriodEnd   string  `json:"periodEnd"`
-	Value       float64 `json:"value"`
-	EvidenceID  *string `json:"evidenceId,omitempty"`
+	KeywordID   string   `json:"keywordId"`
+	PeriodStart string   `json:"periodStart"`
+	PeriodEnd   string   `json:"periodEnd"`
+	Value       float64  `json:"value"`
+	EvidenceIDs []string `json:"evidenceIds,omitempty"`
 }
 
 type ProductDemandAnalysis struct {
@@ -368,7 +368,7 @@ type ProductReviewSummary struct {
 type ProductReviewItem struct {
 	ID           string  `json:"id"`
 	ListingID    string  `json:"listingId"`
-	Platform     string  `json:"platform"`
+	PlatformID   string  `json:"platformId"`
 	ListingTitle string  `json:"listingTitle"`
 	ListingURL   string  `json:"listingUrl"`
 	Rating       float64 `json:"rating"`
@@ -468,13 +468,10 @@ func paListingEvidenceFor(latest map[string]repositories.ProductAnalysisObservat
 	ids := make([]string, 0, len(listingIDs))
 	for _, listingID := range listingIDs {
 		observation, ok := latest[listingID]
-		if !ok || observation.EvidenceID == nil {
+		if !ok {
 			continue
 		}
-		id := strings.TrimSpace(*observation.EvidenceID)
-		if id != "" {
-			ids = append(ids, id)
-		}
+		ids = append(ids, observation.EvidenceIDs...)
 	}
 	return paUniqueEvidenceIDs(ids)
 }
@@ -604,14 +601,10 @@ func (s *ProductsService) resolveProductAnalysisScope(ctx context.Context, produ
 	evidenceIDs = append(evidenceIDs, paListingEvidenceFor(latest, ownListingOrder)...)
 	evidenceIDs = append(evidenceIDs, paListingEvidenceFor(latest, orderedCompetitorIDs)...)
 	for _, review := range ownReviews {
-		if review.EvidenceID != nil {
-			evidenceIDs = append(evidenceIDs, *review.EvidenceID)
-		}
+		evidenceIDs = append(evidenceIDs, review.EvidenceIDs...)
 	}
 	for _, review := range competitorReviews {
-		if review.EvidenceID != nil {
-			evidenceIDs = append(evidenceIDs, *review.EvidenceID)
-		}
+		evidenceIDs = append(evidenceIDs, review.EvidenceIDs...)
 	}
 	return &paAnalysisScope{
 		product:                product,
@@ -677,7 +670,7 @@ func (s *ProductsService) PromoteOpportunity(input PromoteOpportunityInput) (Pro
 		Description:    opportunity.Description,
 		ProductType:    "unknown",
 		AttributesJSON: "{}",
-		Status:         "confirmed",
+		Status:         "provisional",
 		Decision:       "undecided",
 		CreatedAt:      now,
 		UpdatedAt:      now,
@@ -881,60 +874,81 @@ func (s *ProductsService) SuggestCompetitors(input SuggestCompetitorsInput) ([]P
 // Keyword backfill
 // ---------------------------------------------------------------------------
 
-type paCollectChunkPayload struct {
-	TaskID      string
+type paBackfillTaskInput struct {
+	Goal     string `json:"goal"`
+	Mode     string `json:"mode,omitempty"`
+	MarketID string `json:"marketId,omitempty"`
+}
+
+func paDecodeBackfillTaskPayload(payloadJSON string) paBackfillTaskInput {
+	var input paBackfillTaskInput
+	if strings.TrimSpace(payloadJSON) == "" {
+		return input
+	}
+	var wrapper struct {
+		Input json.RawMessage `json:"input"`
+	}
+	if err := json.Unmarshal([]byte(payloadJSON), &wrapper); err == nil &&
+		len(wrapper.Input) > 0 && string(wrapper.Input) != "null" {
+		_ = json.Unmarshal(wrapper.Input, &input)
+		return input
+	}
+	_ = json.Unmarshal([]byte(payloadJSON), &input)
+	return input
+}
+
+type paCollectBatchPayload struct {
 	Platform    string
 	Action      string
 	PageURL     string
 	Records     []json.RawMessage
 	ExtractedAt string
-	Warnings    []string
 }
 
-func paParseCollectChunkPayload(raw string) (*paCollectChunkPayload, bool) {
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal([]byte(raw), &fields); err != nil {
+func paParseCollectBatch(batch repositories.CollectionBatchAnalysisRecord) (*paCollectBatchPayload, bool) {
+	platform := strings.ToLower(strings.TrimSpace(batch.Platform))
+	if platform == "" {
 		return nil, false
 	}
-	for _, key := range []string{"taskId", "platform", "pageUrl", "records", "extractedAt", "warnings"} {
-		if _, ok := fields[key]; !ok {
-			return nil, false
-		}
-	}
-	var payload paCollectChunkPayload
-	if err := json.Unmarshal(fields["taskId"], &payload.TaskID); err != nil || strings.TrimSpace(payload.TaskID) == "" {
-		return nil, false
-	}
-	if err := json.Unmarshal(fields["platform"], &payload.Platform); err != nil || payload.Platform == "" {
-		return nil, false
-	}
-	if err := json.Unmarshal(fields["pageUrl"], &payload.PageURL); err != nil || strings.TrimSpace(payload.PageURL) == "" {
-		return nil, false
-	}
-	parsedURL, err := url.Parse(payload.PageURL)
+	pageURL := strings.TrimSpace(batch.PageURL)
+	parsedURL, err := url.Parse(pageURL)
 	if err != nil || parsedURL.Scheme == "" || parsedURL.Host == "" {
 		return nil, false
 	}
-	if err := json.Unmarshal(fields["records"], &payload.Records); err != nil || payload.Records == nil {
+	extractedAt := strings.TrimSpace(batch.ExtractedAt)
+	if extractedAt == "" {
 		return nil, false
 	}
-	if err := json.Unmarshal(fields["extractedAt"], &payload.ExtractedAt); err != nil || strings.TrimSpace(payload.ExtractedAt) == "" {
+	if _, ok := paParseMillis(extractedAt); !ok {
 		return nil, false
 	}
-	if _, ok := paParseMillis(payload.ExtractedAt); !ok {
-		return nil, false
-	}
-	if err := json.Unmarshal(fields["warnings"], &payload.Warnings); err != nil || payload.Warnings == nil {
-		return nil, false
-	}
-	if rawAction, ok := fields["action"]; ok && string(rawAction) != "null" {
-		var action string
-		if err := json.Unmarshal(rawAction, &action); err != nil {
+	records := make([]json.RawMessage, 0, len(batch.Records))
+	if len(batch.Records) > 0 {
+		for _, raw := range batch.Records {
+			trimmed := strings.TrimSpace(raw)
+			if trimmed == "" || !json.Valid([]byte(trimmed)) {
+				return nil, false
+			}
+			records = append(records, json.RawMessage(trimmed))
+		}
+	} else if strings.TrimSpace(batch.PayloadJSON) != "" {
+		var payload struct {
+			Records []json.RawMessage `json:"records"`
+		}
+		if err := json.Unmarshal([]byte(batch.PayloadJSON), &payload); err != nil || payload.Records == nil {
 			return nil, false
 		}
-		payload.Action = action
+		records = payload.Records
+	} else {
+		return nil, false
 	}
-	return &payload, true
+	return &paCollectBatchPayload{
+		Platform:    platform,
+		Action:      strings.TrimSpace(batch.Action),
+		PageURL:     pageURL,
+		Records:     records,
+		ExtractedAt: extractedAt,
+	}, true
 }
 
 type paLinkCollectedStats struct {
@@ -1197,21 +1211,20 @@ func (s *ProductsService) linkCollectedListings(ctx context.Context, term, marke
 
 func (s *ProductsService) BackfillKeywords(input BackfillKeywordsInput) (ProductBackfillKeywordsResult, error) {
 	ctx := context.Background()
-	research := repositories.NewResearch(s.db)
-	tasks, err := research.ListTasks(ctx, repositories.ResearchTaskFilter{})
+	tasks, err := s.products.ListBackfillCollectionTasks(ctx)
 	if err != nil {
 		return ProductBackfillKeywordsResult{}, internalError(err)
 	}
 	type searchTask struct {
 		id    string
-		input ResearchTaskInput
+		input paBackfillTaskInput
 	}
 	searchTasks := make([]searchTask, 0)
 	for _, task := range tasks {
 		if strings.HasPrefix(task.ID, "quick:") || strings.HasPrefix(task.ID, "session:") {
 			continue
 		}
-		input, _ := decodeResearchPayload(task.PayloadJSON)
+		input := paDecodeBackfillTaskPayload(task.PayloadJSON)
 		if strings.TrimSpace(input.Mode) != "search" {
 			continue
 		}
@@ -1238,11 +1251,11 @@ func (s *ProductsService) BackfillKeywords(input BackfillKeywordsInput) (Product
 	seenListings := map[string]struct{}{}
 	countedKeywordScopes := map[string]struct{}{}
 	for _, task := range searchTasks {
-		chunks, err := s.products.ListCollectionChunksForTaskPrefix(ctx, task.id)
+		batches, err := s.products.ListCollectionBatchesForTask(ctx, task.id)
 		if err != nil {
 			return ProductBackfillKeywordsResult{}, internalError(err)
 		}
-		if len(chunks) == 0 {
+		if len(batches) == 0 {
 			continue
 		}
 		result.TasksWithChunks++
@@ -1254,13 +1267,13 @@ func (s *ProductsService) BackfillKeywords(input BackfillKeywordsInput) (Product
 		platformOrder := make([]string, 0)
 		platformIDs := map[string][]string{}
 		platformSeen := map[string]map[string]struct{}{}
-		for _, chunk := range chunks {
-			payload, ok := paParseCollectChunkPayload(chunk.Payload)
+		for _, batch := range batches {
+			payload, ok := paParseCollectBatch(batch)
 			if !ok {
 				addWarning("invalid_chunk_payload")
 				continue
 			}
-			if payload.Action == "reviews" {
+			if strings.EqualFold(payload.Action, "reviews") {
 				continue
 			}
 			platform := strings.ToLower(strings.TrimSpace(payload.Platform))
@@ -1375,7 +1388,7 @@ func (s *ProductsService) getDemandAnalysisForMarket(ctx context.Context, produc
 		point := market.ObservationTrendPoint{
 			ListingID:  observation.ListingID,
 			ObservedAt: observation.ObservedAt,
-			EvidenceID: observation.EvidenceID,
+			EvidenceID: paFirstEvidenceID(observation.EvidenceIDs),
 		}
 		if observation.ReviewCount != nil {
 			v := float64(*observation.ReviewCount)
@@ -1473,9 +1486,7 @@ func (s *ProductsService) getDemandAnalysisForMarket(ctx context.Context, produc
 				v := *latest.ReviewCount
 				entry.ReviewCount = &v
 			}
-			if latest.EvidenceID != nil {
-				entry.EvidenceIDs = []string{*latest.EvidenceID}
-			}
+			entry.EvidenceIDs = append([]string{}, latest.EvidenceIDs...)
 		}
 		if listing.Price != nil && listing.Currency != nil && strings.TrimSpace(*listing.Currency) == resolved.Currency {
 			v := *listing.Price
@@ -1503,9 +1514,7 @@ func (s *ProductsService) getDemandAnalysisForMarket(ctx context.Context, produc
 			v := *observation.TrendIndex
 			entry.TrendIndex = &v
 		}
-		if observation.EvidenceID != nil {
-			entry.EvidenceIDs = []string{*observation.EvidenceID}
-		}
+		entry.EvidenceIDs = append([]string{}, observation.EvidenceIDs...)
 		keywordObservations = append(keywordObservations, entry)
 	}
 	trendRecords, err := keywordRepo.ListTrends(ctx, keywordIDs, 0)
@@ -1519,7 +1528,7 @@ func (s *ProductsService) getDemandAnalysisForMarket(ctx context.Context, produc
 			PeriodStart: trend.PeriodStart,
 			PeriodEnd:   trend.PeriodEnd,
 			Value:       trend.Value,
-			EvidenceID:  trend.EvidenceID,
+			EvidenceIDs: append([]string{}, trend.EvidenceIDs...),
 		})
 	}
 	engineResult := paValidateMarket(paMarketInput{
@@ -1547,9 +1556,7 @@ func (s *ProductsService) getDemandAnalysisForMarket(ctx context.Context, produc
 	allEvidence := append([]string{}, listingEvidence...)
 	allEvidence = append(allEvidence, metricEvidence...)
 	for _, point := range outputTrendPoints {
-		if point.EvidenceID != nil {
-			allEvidence = append(allEvidence, *point.EvidenceID)
-		}
+		allEvidence = append(allEvidence, point.EvidenceIDs...)
 	}
 	allEvidence = append(allEvidence, observedTrend.EvidenceIDs...)
 	allWarnings := append([]string{}, warnings...)
@@ -1678,16 +1685,14 @@ func (s *ProductsService) getCompetitionAnalysisForMarket(ctx context.Context, p
 	}
 	reviewEvidence := make([]string, 0, len(competitorReviews))
 	for _, review := range competitorReviews {
-		if review.EvidenceID != nil && strings.TrimSpace(*review.EvidenceID) != "" {
-			reviewEvidence = append(reviewEvidence, *review.EvidenceID)
-		}
+		reviewEvidence = append(reviewEvidence, review.EvidenceIDs...)
 	}
 	reviewEvidence = paUniqueEvidenceIDs(reviewEvidence)
 	engineListings := make([]paCompetitionListing, 0, len(competitorListings))
 	for _, listing := range competitorListings {
 		entry := paCompetitionListing{
 			ID:         listing.ID,
-			Platform:   listing.Platform,
+			Platform:   listing.PlatformID,
 			ExternalID: listing.ExternalID,
 			Title:      listing.Title,
 			Price:      listing.Price,
@@ -1804,13 +1809,13 @@ func (s *ProductsService) getCustomerAnalysisForMarket(ctx context.Context, prod
 	}
 	groundedOwn := make([]repositories.ProductReviewRecord, 0)
 	for _, review := range scope.ownReviews {
-		if review.EvidenceID != nil && strings.TrimSpace(*review.EvidenceID) != "" {
+		if paHasEvidence(review.EvidenceIDs) {
 			groundedOwn = append(groundedOwn, review)
 		}
 	}
 	groundedCompetitor := make([]repositories.ProductReviewRecord, 0)
 	for _, review := range scope.competitorReviews {
-		if review.EvidenceID != nil && strings.TrimSpace(*review.EvidenceID) != "" {
+		if paHasEvidence(review.EvidenceIDs) {
 			groundedCompetitor = append(groundedCompetitor, review)
 		}
 	}
@@ -1844,12 +1849,9 @@ func (s *ProductsService) getCustomerAnalysisForMarket(ctx context.Context, prod
 	themeInputs := make([]paThemeInput, 0, len(selectedReviews))
 	for _, review := range selectedReviews {
 		rating := review.Rating
-		evidenceID := ""
-		if review.EvidenceID != nil {
-			evidenceID = strings.TrimSpace(*review.EvidenceID)
-		}
 		themeInputs = append(themeInputs, paThemeInput{
-			ID: review.ID, Content: review.Content, Rating: &rating, EvidenceID: evidenceID,
+			ID: review.ID, Content: review.Content, Rating: &rating,
+			EvidenceIDs: append([]string{}, review.EvidenceIDs...),
 		})
 	}
 	themes := paExtractReviewThemes(themeInputs)
@@ -1875,13 +1877,10 @@ func (s *ProductsService) getCustomerAnalysisForMarket(ctx context.Context, prod
 			groups[country] = group
 		}
 		group.count++
-		if review.EvidenceID != nil {
-			evidenceID := strings.TrimSpace(*review.EvidenceID)
-			if evidenceID != "" {
-				if _, seen := group.seen[evidenceID]; !seen {
-					group.seen[evidenceID] = struct{}{}
-					group.evidenceIDs = append(group.evidenceIDs, evidenceID)
-				}
+		for _, evidenceID := range paUniqueEvidenceIDs(review.EvidenceIDs) {
+			if _, seen := group.seen[evidenceID]; !seen {
+				group.seen[evidenceID] = struct{}{}
+				group.evidenceIDs = append(group.evidenceIDs, evidenceID)
 			}
 		}
 	}
@@ -1928,13 +1927,10 @@ func (s *ProductsService) getCustomerAnalysisForMarket(ctx context.Context, prod
 	for _, link := range scope.confirmedKeywords {
 		evidenceIDs := make([]string, 0)
 		for _, observation := range keywordObservations {
-			if observation.KeywordID != link.KeywordID || observation.EvidenceID == nil {
+			if observation.KeywordID != link.KeywordID || !paHasEvidence(observation.EvidenceIDs) {
 				continue
 			}
-			evidenceID := strings.TrimSpace(*observation.EvidenceID)
-			if evidenceID != "" {
-				evidenceIDs = append(evidenceIDs, evidenceID)
-			}
+			evidenceIDs = append(evidenceIDs, observation.EvidenceIDs...)
 		}
 		evidenceIDs = paUniqueEvidenceIDs(evidenceIDs)
 		if len(evidenceIDs) == 0 {
@@ -1961,9 +1957,7 @@ func (s *ProductsService) getCustomerAnalysisForMarket(ctx context.Context, prod
 	motivationsAll := make([]string, 0)
 	evidenceAll := make([]string, 0)
 	for _, review := range selectedReviews {
-		if review.EvidenceID != nil {
-			evidenceAll = append(evidenceAll, *review.EvidenceID)
-		}
+		evidenceAll = append(evidenceAll, review.EvidenceIDs...)
 	}
 	for _, signal := range keywordSignals {
 		evidenceAll = append(evidenceAll, signal.EvidenceIDs...)
@@ -2102,7 +2096,8 @@ func (s *ProductsService) GetEntryStrategy(input GetEntryStrategyInput) (Product
 	}
 	sourcingRecommendations := make([]SourcingRecommendation, 0)
 	for _, quote := range quotes {
-		if quote.EvidenceID == nil || strings.TrimSpace(*quote.EvidenceID) == "" {
+		quoteEvidenceIDs := paUniqueEvidenceIDs(quote.EvidenceIDs)
+		if len(quoteEvidenceIDs) == 0 {
 			continue
 		}
 		supplier, err := sourcingRepo.GetSupplier(ctx, quote.SupplierID)
@@ -2127,7 +2122,7 @@ func (s *ProductsService) GetEntryStrategy(input GetEntryStrategyInput) (Product
 			SupplierID:  quote.SupplierID,
 			QuoteID:     quote.ID,
 			Rationale:   rationale,
-			EvidenceIDs: []string{strings.TrimSpace(*quote.EvidenceID)},
+			EvidenceIDs: quoteEvidenceIDs,
 		})
 	}
 	if len(sourcingRecommendations) == 0 {
@@ -2459,7 +2454,7 @@ func (s *ProductsService) reviewSummaryForListings(ctx context.Context, listingI
 	}
 	grounded := make([]repositories.ProductReviewRecord, 0)
 	for _, review := range analyzed {
-		if review.EvidenceID != nil && strings.TrimSpace(*review.EvidenceID) != "" {
+		if paHasEvidence(review.EvidenceIDs) {
 			grounded = append(grounded, review)
 		}
 	}
@@ -2497,12 +2492,9 @@ func (s *ProductsService) reviewSummaryForListings(ctx context.Context, listingI
 	themeInputs := make([]paThemeInput, 0, len(grounded))
 	for _, review := range grounded {
 		rating := review.Rating
-		evidenceID := ""
-		if review.EvidenceID != nil {
-			evidenceID = strings.TrimSpace(*review.EvidenceID)
-		}
 		themeInputs = append(themeInputs, paThemeInput{
-			ID: review.ID, Content: review.Content, Rating: &rating, EvidenceID: evidenceID,
+			ID: review.ID, Content: review.Content, Rating: &rating,
+			EvidenceIDs: append([]string{}, review.EvidenceIDs...),
 		})
 	}
 	themeResults := paExtractReviewThemes(themeInputs)
@@ -2587,9 +2579,7 @@ func (s *ProductsService) reviewSummaryForListings(ctx context.Context, listingI
 	}
 	evidenceIDs := make([]string, 0)
 	for _, review := range grounded {
-		if review.EvidenceID != nil {
-			evidenceIDs = append(evidenceIDs, *review.EvidenceID)
-		}
+		evidenceIDs = append(evidenceIDs, review.EvidenceIDs...)
 	}
 	for _, theme := range themes {
 		evidenceIDs = append(evidenceIDs, theme.EvidenceIDs...)
@@ -2713,7 +2703,7 @@ func (s *ProductsService) GetReviews(input GetReviewsInput) (ProductReviewListRe
 		item := ProductReviewItem{
 			ID:           record.ID,
 			ListingID:    record.ListingID,
-			Platform:     record.Platform,
+			PlatformID:   record.PlatformID,
 			ListingTitle: record.ListingTitle,
 			ListingURL:   record.ListingURL,
 			Rating:       record.Rating,

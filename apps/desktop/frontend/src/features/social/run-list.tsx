@@ -159,7 +159,7 @@ export function SocialRunList({ refreshToken, limit = RUN_LIMIT }: SocialRunList
             return (
               <li key={run.id} className="rounded-lg border border-border p-3">
                 <div className="flex flex-wrap items-center gap-2">
-                  <Badge variant="outline">{t(`social.platform.${run.platform}`)}</Badge>
+                  <Badge variant="outline">{t(`social.platform.${run.platformId}`)}</Badge>
                   <Badge variant={statusVariant(run.status)}>
                     {t(`social.runs.status.${run.status}`)}
                   </Badge>

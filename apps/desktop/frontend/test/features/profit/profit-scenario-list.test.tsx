@@ -49,8 +49,8 @@ const INPUT: ProfitCalculationInput = {
     currency: 'USD',
   },
   feeRule: {
-    platform: 'Etsy',
-    market: 'US',
+    platformId: 'Etsy',
+    marketId: 'US',
     effectiveFrom: '2026-01-01T00:00:00.000Z',
   },
 };

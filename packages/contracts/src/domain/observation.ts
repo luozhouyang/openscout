@@ -7,7 +7,7 @@ import {
   NonNegativeNumberSchema,
 } from '../schemas/primitives.ts';
 
-export const ListingObservationSchema = z.object({
+export const ProductListingObservationSchema = z.object({
   id: IdSchema,
   listingId: IdSchema,
   observedAt: IsoDateSchema,
@@ -23,7 +23,7 @@ export const ListingObservationSchema = z.object({
   evidenceId: IdSchema.optional(),
 });
 
-export type ListingObservation = z.infer<typeof ListingObservationSchema>;
+export type ProductListingObservation = z.infer<typeof ProductListingObservationSchema>;
 
 export const SellerObservationSchema = z.object({
   id: IdSchema,

@@ -64,16 +64,16 @@ type PipelineOptions struct {
 
 // NormalizedReview is the canonical review shape produced by the pipeline.
 type NormalizedReview struct {
-	ID          string  `json:"id"`
-	ListingID   string  `json:"listingId"`
-	ExternalID  string  `json:"externalId"`
-	Rating      float64 `json:"rating"`
-	Content     string  `json:"content"`
-	Language    string  `json:"language,omitempty"`
-	Country     string  `json:"country,omitempty"`
-	CreatedAt   string  `json:"createdAt"`
-	CollectedAt string  `json:"collectedAt"`
-	EvidenceID  string  `json:"evidenceId,omitempty"`
+	ID          string   `json:"id"`
+	ListingID   string   `json:"listingId"`
+	ExternalID  string   `json:"externalId"`
+	Rating      float64  `json:"rating"`
+	Content     string   `json:"content"`
+	Language    string   `json:"language,omitempty"`
+	Country     string   `json:"country,omitempty"`
+	CreatedAt   string   `json:"createdAt"`
+	CollectedAt string   `json:"collectedAt"`
+	EvidenceIDs []string `json:"evidenceIds,omitempty"`
 }
 
 // ProductMatch mirrors the contracts ProductMatch schema. The matcher itself
@@ -352,18 +352,11 @@ func RunPipeline(raw PipelineRawInput, options PipelineOptions) PipelineResult {
 			}),
 		})
 
-		var observationEvidenceID string
-		for _, field := range []string{"price", "rating", "reviewCount", "rank"} {
-			matched := false
-			for _, entry := range listingEvidence {
-				if entry.FieldPath == field {
-					observationEvidenceID = entry.ID
-					matched = true
-					break
-				}
-			}
-			if matched {
-				break
+		observationEvidenceIDs := make([]string, 0, 4)
+		for _, entry := range listingEvidence {
+			switch entry.FieldPath {
+			case "price", "rating", "reviewCount", "rank":
+				observationEvidenceIDs = append(observationEvidenceIDs, entry.ID)
 			}
 		}
 		obsSourceID := sourceID
@@ -377,7 +370,7 @@ func RunPipeline(raw PipelineRawInput, options PipelineOptions) PipelineResult {
 			Rating:      listing.Rating,
 			Rank:        copyIntPointer(listing.SearchPosition),
 			SourceID:    obsSourceID,
-			EvidenceID:  observationEvidenceID,
+			EvidenceIDs: observationEvidenceIDs,
 		}
 		if listing.Price != nil {
 			amount := listing.Price.Amount

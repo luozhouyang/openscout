@@ -209,7 +209,7 @@ describe('TaskDetailDrawer', () => {
     await user.click(continueButton);
 
     await waitFor(() => {
-      expect(invokeBindingMock).toHaveBeenCalledWith('ResearchService.Retry', {
+      expect(invokeBindingMock).toHaveBeenCalledWith('TaskService.Retry', {
         id: 'task-1',
         mode: 'resume',
       });
@@ -241,7 +241,7 @@ describe('TaskDetailDrawer', () => {
     await user.click(screen.getByRole('button', { name: 'Rerun from start' }));
 
     await waitFor(() => {
-      expect(invokeBindingMock).toHaveBeenCalledWith('ResearchService.Retry', {
+      expect(invokeBindingMock).toHaveBeenCalledWith('TaskService.Retry', {
         id: 'task-1',
         mode: 'rerun',
       });
@@ -423,10 +423,10 @@ describe('TaskDetailDrawer', () => {
 
     renderDrawer(<TaskDetailDrawer taskId="task-1" onClose={vi.fn()} />);
 
-    handlers.get('research.task.updated')?.({ id: 'task-2' });
+    handlers.get('task.updated')?.({ id: 'task-2' });
     expect(refetch).not.toHaveBeenCalled();
 
-    handlers.get('research.task.updated')?.({ id: 'task-1' });
+    handlers.get('task.updated')?.({ id: 'task-1' });
     expect(refetch).toHaveBeenCalledTimes(1);
   });
 });

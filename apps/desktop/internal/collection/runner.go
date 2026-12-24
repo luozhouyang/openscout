@@ -3,20 +3,21 @@ package collection
 import (
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/riverqueue/river"
+
 	"github.com/luozhouyang/openscout/apps/desktop/internal/channel"
 	"github.com/luozhouyang/openscout/apps/desktop/internal/database/repositories"
+	"github.com/luozhouyang/openscout/apps/desktop/internal/ingestion"
 	"github.com/luozhouyang/openscout/apps/desktop/internal/taskengine"
 )
 
@@ -65,6 +66,9 @@ type Runner struct {
 	timeout   time.Duration
 	newID     func(prefix string) string
 
+	receiver  *ingestion.Receiver
+	processor *ingestion.Processor
+
 	mu       sync.Mutex
 	waiters  map[string]*waiter
 	ingestMu sync.Mutex
@@ -90,27 +94,41 @@ type chunkStats struct {
 	chunks  int
 }
 
+type researchTaskInput struct {
+	Goal              string   `json:"goal"`
+	Platforms         []string `json:"platforms"`
+	Mode              string   `json:"mode"`
+	URL               string   `json:"url"`
+	MarketID          string   `json:"marketId"`
+	MaxItems          int      `json:"maxItems,omitempty"`
+	MaxPages          int      `json:"maxPages,omitempty"`
+	ExpectedAuthState string   `json:"expectedAuthState,omitempty"`
+	ClearAttention    bool     `json:"clearAttention,omitempty"`
+	Checkpoint        string   `json:"checkpoint,omitempty"`
+	LeaseMs           int      `json:"leaseMs,omitempty"`
+}
+
 type researchTaskPayload struct {
-	Input struct {
-		Goal      string   `json:"goal"`
-		Platforms []string `json:"platforms"`
-		Mode      string   `json:"mode"`
-		URL       string   `json:"url"`
-		MarketID  string   `json:"marketId"`
-	} `json:"input"`
-	Platforms []string `json:"platforms"`
+	Input     researchTaskInput `json:"input"`
+	Platforms []string          `json:"platforms"`
 }
 
 type collectTaskPayload struct {
-	TaskID           string `json:"taskId"`
-	Platform         string `json:"platform"`
-	Action           string `json:"action"`
-	Query            string `json:"query,omitempty"`
-	URL              string `json:"url"`
-	MarketID         string `json:"marketId,omitempty"`
-	ExpectedCurrency string `json:"expectedCurrency,omitempty"`
-	Mode             string `json:"mode,omitempty"`
-	AttemptID        string `json:"attemptId,omitempty"`
+	TaskID            string `json:"taskId"`
+	Platform          string `json:"platform"`
+	Action            string `json:"action"`
+	Query             string `json:"query,omitempty"`
+	URL               string `json:"url"`
+	MarketID          string `json:"marketId,omitempty"`
+	ExpectedCurrency  string `json:"expectedCurrency,omitempty"`
+	MaxItems          int    `json:"maxItems,omitempty"`
+	MaxPages          int    `json:"maxPages,omitempty"`
+	ExpectedAuthState string `json:"expectedAuthState,omitempty"`
+	ClearAttention    bool   `json:"clearAttention,omitempty"`
+	Checkpoint        string `json:"checkpoint,omitempty"`
+	Mode              string `json:"mode,omitempty"`
+	AttemptID         string `json:"attemptId,omitempty"`
+	LeaseMs           int    `json:"leaseMs,omitempty"`
 }
 
 type collectionMarket struct {
@@ -139,17 +157,18 @@ func normalizeCollectionMarket(marketID string) (string, collectionMarket) {
 }
 
 type collectResultPayload struct {
-	TaskID      string           `json:"taskId"`
-	Platform    string           `json:"platform"`
-	Action      string           `json:"action,omitempty"`
-	PageURL     string           `json:"pageUrl"`
-	Records     []map[string]any `json:"records"`
-	ExtractedAt string           `json:"extractedAt"`
-	Warnings    []string         `json:"warnings"`
-	PageIndex   *int             `json:"pageIndex,omitempty"`
-	ChunkIndex  *int             `json:"chunkIndex,omitempty"`
-	TotalChunks *int             `json:"totalChunks,omitempty"`
-	AuthState   string           `json:"authState,omitempty"`
+	TaskID         string            `json:"taskId"`
+	Platform       string            `json:"platform"`
+	Action         string            `json:"action,omitempty"`
+	PageURL        string            `json:"pageUrl"`
+	Records        []json.RawMessage `json:"records"`
+	ExtractedAt    string            `json:"extractedAt"`
+	Warnings       []string          `json:"warnings"`
+	PageIndex      *int              `json:"pageIndex,omitempty"`
+	ChunkIndex     *int              `json:"chunkIndex,omitempty"`
+	TotalChunks    *int              `json:"totalChunks,omitempty"`
+	AuthState      string            `json:"authState,omitempty"`
+	NextCheckpoint string            `json:"nextCheckpoint,omitempty"`
 }
 
 type collectResultAckPayload struct {
@@ -192,6 +211,40 @@ func NewRunner(opts Options) *Runner {
 	}
 	if r.newID == nil {
 		r.newID = defaultNewID
+	}
+	if r.db != nil {
+		var enqueue ingestion.EnqueueFunc
+		if r.engine != nil {
+			enqueue = func(ctx context.Context, tx *sql.Tx, batch ingestion.EnqueuedBatch) error {
+				_, err := r.engine.InsertTx(ctx, tx, taskengine.CollectionIngestJobArgs{
+					BatchID:     batch.BatchID,
+					TaskID:      batch.TaskID,
+					AttemptID:   batch.AttemptID,
+					ExecutionID: batch.ExecutionID,
+				}, &river.InsertOpts{
+					Queue:       river.QueueDefault,
+					MaxAttempts: 10,
+					ScheduledAt: time.Now().UTC().Add(100 * time.Millisecond),
+				})
+				return err
+			}
+		}
+		validation := ingestion.DefaultValidationOptions()
+		// Session compatibility batches may carry up to 100 records
+		// (packages/contracts SessionCollectPayloadSchema).
+		validation.MaxRecords = 100
+		r.receiver = ingestion.NewReceiver(ingestion.ReceiverOptions{
+			DB:         r.db,
+			Now:        r.now,
+			NewID:      r.newID,
+			EnqueueTx:  enqueue,
+			Validation: validation,
+		})
+		r.processor = ingestion.NewProcessor(ingestion.ProcessorOptions{
+			DB:    r.db,
+			Now:   r.now,
+			NewID: r.newID,
+		})
 	}
 	return r
 }
@@ -297,15 +350,21 @@ func buildCollectTask(
 		return collectTaskPayload{}, fmt.Errorf("collection: %s mode requires a url", action)
 	}
 	return collectTaskPayload{
-		TaskID:           extensionTaskID(taskID, platform),
-		Platform:         platform,
-		Action:           action,
-		Query:            query,
-		URL:              targetURL,
-		MarketID:         marketID,
-		ExpectedCurrency: market.Currency,
-		Mode:             "start",
-		AttemptID:        attemptID,
+		TaskID:            extensionTaskID(taskID, platform),
+		Platform:          platform,
+		Action:            action,
+		Query:             query,
+		URL:               targetURL,
+		MarketID:          marketID,
+		ExpectedCurrency:  market.Currency,
+		MaxItems:          input.Input.MaxItems,
+		MaxPages:          input.Input.MaxPages,
+		ExpectedAuthState: input.Input.ExpectedAuthState,
+		ClearAttention:    input.Input.ClearAttention,
+		Checkpoint:        input.Input.Checkpoint,
+		Mode:              "start",
+		AttemptID:         attemptID,
+		LeaseMs:           input.Input.LeaseMs,
 	}, nil
 }
 
@@ -324,6 +383,78 @@ func newEnvelope(eventType, correlationID string, payload any) (channel.MessageE
 		CorrelationID: correlationID,
 		Data:          data,
 	}, nil
+}
+
+// RefreshListing dispatches one listing detail collection for a tracking task,
+// waits for its terminal event, and returns the extension outcome. Results are
+// persisted through HandleCollectResult or the v2 result.batch receiver.
+func (r *Runner) RefreshListing(ctx context.Context, taskID, platform, listingURL string) error {
+	if r == nil || r.db == nil || r.repo == nil {
+		return errors.New("collection: database is not configured")
+	}
+	platform = strings.ToLower(strings.TrimSpace(platform))
+	listingURL = strings.TrimSpace(listingURL)
+	if platform == "" || listingURL == "" {
+		return errors.New("collection: listing refresh requires platform and url")
+	}
+	if !r.isExtensionConnected() {
+		return ErrExtensionDisconnected
+	}
+	attemptID, err := r.repo.EnsureAttempt(ctx, taskID)
+	if err != nil {
+		return fmt.Errorf("collection: ensure refresh attempt: %w", err)
+	}
+	extTaskID := extensionTaskID(taskID, platform)
+	payload := collectTaskPayload{
+		TaskID: extTaskID, Platform: platform, Action: "listing_detail",
+		URL: listingURL, Mode: "start", AttemptID: attemptID,
+	}
+	transport := r.transportSnapshot()
+	if transport == nil {
+		return ErrExtensionDisconnected
+	}
+	// v2 dispatch envelopes carry an execution id that later result.batch
+	// messages reference. Create a real execution row only on the v2 path so
+	// the v1 collect.task path keeps its existing behavior.
+	executionID := ""
+	if transportSupportsFeature(transport, channel.FeatureTaskExecutionV2) {
+		executionID, err = r.repo.StartExecution(ctx, taskID, attemptID, platform,
+			"collection", payload.Action, "dispatched", r.timestamp())
+		if err != nil {
+			return fmt.Errorf("collection: start refresh execution: %w", err)
+		}
+	}
+	w := r.registerWaiter(extTaskID, 0, 1)
+	defer r.unregisterWaiter(extTaskID)
+	if err := r.sendCollectTask(transport, payload, executionID, ""); err != nil {
+		if executionID != "" {
+			_ = r.repo.FinishExecution(ctx, executionID, "failed", "DISPATCH_FAILED", err.Error(), r.timestamp())
+		}
+		return fmt.Errorf("collection: dispatch refresh: %w", err)
+	}
+	outcome, _ := r.waitForOutcome(ctx, w)
+	if outcome.kind != "completed" {
+		message := outcome.errMsg
+		if message == "" {
+			message = "extension listing refresh failed"
+		}
+		if executionID != "" {
+			code := outcome.errCode
+			if code == "" {
+				code = "EXTENSION_FAILED"
+			}
+			status := "failed"
+			if strings.EqualFold(code, "CANCELLED") {
+				status = "cancelled"
+			}
+			_ = r.repo.FinishExecution(ctx, executionID, status, code, message, r.timestamp())
+		}
+		return errors.New(message)
+	}
+	if executionID != "" {
+		_ = r.repo.FinishExecution(ctx, executionID, "completed", "", "", r.timestamp())
+	}
+	return nil
 }
 
 func (r *Runner) isExtensionConnected() bool {
@@ -366,10 +497,14 @@ func (r *Runner) RunCollection(ctx context.Context, args taskengine.CollectionJo
 		stepByName[steps[i].Name] = &steps[i]
 	}
 
+	attemptID, err := r.repo.EnsureAttempt(ctx, args.TaskID)
+	if err != nil {
+		return fmt.Errorf("collection: ensure task attempt: %w", err)
+	}
+
 	totalUnits := len(platforms) + 2
 	completedUnits := 0
 	totalRecords := 0
-	attemptID := r.newID("attempt")
 
 	for _, platform := range platforms {
 		stepName := collectionStepPrefix + platform
@@ -389,7 +524,16 @@ func (r *Runner) RunCollection(ctx context.Context, args taskengine.CollectionJo
 		if task.AttemptCount > 1 || step.Status == "failed" {
 			collectTask.Mode = "rerun"
 		}
+		executionID, execErr := r.repo.StartExecution(ctx, args.TaskID, attemptID, platform,
+			"collection", collectTask.Action, "dispatched", r.timestamp())
+		if execErr != nil {
+			r.markStepFailed(ctx, step, execErr.Error(), "EXECUTION_FAILED", nil)
+			return fmt.Errorf("collection: start execution for %s: %w", platform, execErr)
+		}
+		step.ExecutionID = executionID
 		if !r.isExtensionConnected() {
+			_ = r.repo.FinishExecution(ctx, executionID, "failed", "EXTENSION_DISCONNECTED",
+				ErrExtensionDisconnected.Error(), r.timestamp())
 			r.markStepFailed(ctx, step, ErrExtensionDisconnected.Error(), "EXTENSION_DISCONNECTED", nil)
 			r.addEvent(ctx, args.TaskID, "error", "failed", ErrExtensionDisconnected.Error(), stepName, "EXTENSION_DISCONNECTED", nil, "", nil)
 			return ErrExtensionDisconnected
@@ -403,20 +547,16 @@ func (r *Runner) RunCollection(ctx context.Context, args taskengine.CollectionJo
 		_ = r.engine.UpdateTaskProgress(ctx, args.TaskID, progress, stepName, "Collecting "+platform)
 
 		w := r.registerWaiter(collectTask.TaskID, float64(completedUnits), 1/float64(totalUnits))
-		envelope, envErr := newEnvelope("collect.task", collectTask.TaskID, collectTask)
-		if envErr != nil {
-			r.unregisterWaiter(collectTask.TaskID)
-			r.markStepFailed(ctx, step, envErr.Error(), "DISPATCH_FAILED", nil)
-			return envErr
-		}
 		transport := r.transportSnapshot()
 		if transport == nil {
 			r.unregisterWaiter(collectTask.TaskID)
+			_ = r.repo.FinishExecution(ctx, executionID, "failed", "EXTENSION_DISCONNECTED", ErrExtensionDisconnected.Error(), r.timestamp())
 			r.markStepFailed(ctx, step, ErrExtensionDisconnected.Error(), "EXTENSION_DISCONNECTED", nil)
 			return ErrExtensionDisconnected
 		}
-		if sendErr := transport.Send(envelope); sendErr != nil {
+		if sendErr := r.sendCollectTask(transport, collectTask, executionID, payload.Input.Goal); sendErr != nil {
 			r.unregisterWaiter(collectTask.TaskID)
+			_ = r.repo.FinishExecution(ctx, executionID, "failed", "DISPATCH_FAILED", sendErr.Error(), r.timestamp())
 			r.markStepFailed(ctx, step, sendErr.Error(), "DISPATCH_FAILED", nil)
 			return fmt.Errorf("collection: dispatch %s: %w", platform, sendErr)
 		}
@@ -432,6 +572,11 @@ func (r *Runner) RunCollection(ctx context.Context, args taskengine.CollectionJo
 			if code == "" {
 				code = "EXTENSION_FAILED"
 			}
+			execStatus := "failed"
+			if strings.EqualFold(code, "CANCELLED") {
+				execStatus = "cancelled"
+			}
+			_ = r.repo.FinishExecution(ctx, executionID, execStatus, code, message, r.timestamp())
 			r.markStepFailed(ctx, step, message, code, outcome.failure)
 			err := fmt.Errorf("collection: %s: %s", platform, message)
 			if permanentExtensionFailure(code) {
@@ -440,6 +585,7 @@ func (r *Runner) RunCollection(ctx context.Context, args taskengine.CollectionJo
 			return err
 		}
 
+		_ = r.repo.FinishExecution(ctx, executionID, "completed", "", "", r.timestamp())
 		r.markStepCompleted(ctx, step, map[string]any{
 			"platform": platform,
 			"records":  stats.records,
@@ -617,16 +763,28 @@ func (r *Runner) addEvent(
 	if message == "" {
 		message = eventType
 	}
+	attemptID, executionID := "", ""
+	if r.repo != nil {
+		platform := ""
+		if strings.HasPrefix(stage, collectionStepPrefix) {
+			platform = strings.TrimPrefix(stage, collectionStepPrefix)
+		}
+		if a, e, err := r.repo.LatestExecution(ctx, taskID, platform); err == nil {
+			attemptID, executionID = a, e
+		}
+	}
 	_, _ = r.engine.AddTaskEvent(ctx, taskengine.AddTaskEventInput{
-		TaskID:    taskID,
-		Level:     level,
-		Type:      eventType,
-		Code:      code,
-		Message:   message,
-		Stage:     stage,
-		PageIndex: pageIndex,
-		URL:       pageURL,
-		Data:      data,
+		TaskID:      taskID,
+		AttemptID:   attemptID,
+		ExecutionID: executionID,
+		Level:       level,
+		Type:        eventType,
+		Code:        code,
+		Message:     message,
+		Stage:       stage,
+		PageIndex:   pageIndex,
+		URL:         pageURL,
+		Data:        data,
 	})
 }
 
@@ -658,9 +816,18 @@ func (r *Runner) HandleCollectResult(ctx context.Context, env channel.MessageEnv
 		chunkIndex = *payload.ChunkIndex
 	}
 
-	ingested, err := r.ingestResult(ctx, payload, pageIndex, chunkIndex)
-	if err != nil {
-		return err
+	ingested, receipt, processErr, receiveErr := r.ingestResult(ctx, payload, ingestParams{
+		pageIndex:  pageIndex,
+		chunkIndex: chunkIndex,
+	})
+	if receiveErr != nil {
+		return receiveErr
+	}
+	batchID := ""
+	duplicate := false
+	if receipt != nil {
+		batchID = receipt.BatchID
+		duplicate = receipt.Duplicate
 	}
 	if transport := r.transportSnapshot(); transport != nil {
 		ack := collectResultAckPayload{
@@ -670,10 +837,33 @@ func (r *Runner) HandleCollectResult(ctx context.Context, env channel.MessageEnv
 			ProcessedAt: r.timestamp(),
 		}
 		if ackEnv, ackErr := newEnvelope("collect.result.ack", payload.TaskID, ack); ackErr == nil {
-			_ = transport.Send(ackEnv)
+			if sendErr := transport.Send(ackEnv); sendErr == nil && batchID != "" {
+				_, _ = r.db.ExecContext(ctx,
+					`UPDATE collection_result_batches SET acked_at = ? WHERE id = ?`, r.timestamp(), batchID)
+			}
 		}
 	}
+	if processErr != nil &&
+		!errors.Is(processErr, ingestion.ErrRetryPending) &&
+		!errors.Is(processErr, ingestion.ErrDeadLetter) &&
+		!errors.Is(processErr, ingestion.ErrBatchLeaseHeld) {
+		return processErr
+	}
+	if !duplicate {
+		r.recordIngestedChunk(ctx, payload, pageIndex, chunkIndex, ingested)
+	}
+	return nil
+}
 
+// recordIngestedChunk updates the waiting task counters and emits the
+// page_committed event for one newly ingested result chunk.
+func (r *Runner) recordIngestedChunk(
+	ctx context.Context,
+	payload collectResultPayload,
+	pageIndex int,
+	chunkIndex int,
+	ingested int,
+) {
 	r.mu.Lock()
 	if w := r.waiters[payload.TaskID]; w != nil {
 		w.records += ingested
@@ -692,7 +882,6 @@ func (r *Runner) HandleCollectResult(ctx context.Context, env channel.MessageEnv
 			"chunkIndex": chunkIndex,
 			"records":    ingested,
 		})
-	return nil
 }
 
 // HandleTaskEvent handles task.accepted/progress/heartbeat/result/completed/
@@ -775,444 +964,132 @@ func (r *Runner) HandleTaskEvent(ctx context.Context, env channel.MessageEnvelop
 	return nil
 }
 
-func stringValue(value any) string {
-	if s, ok := value.(string); ok {
-		return s
+// HandleCollectionIngest is the taskengine collection.ingest worker handler.
+// The processor owns batch state, leases and retries; this handler only maps
+// the terminal dead-letter state to a successful River job completion.
+func (r *Runner) HandleCollectionIngest(ctx context.Context, args taskengine.CollectionIngestJobArgs) error {
+	if r == nil || r.processor == nil {
+		return errors.New("collection: ingestion processor is not configured")
 	}
-	return ""
+	_, err := r.processor.ProcessBatch(ctx, args.BatchID)
+	if errors.Is(err, ingestion.ErrDeadLetter) {
+		return nil
+	}
+	return err
 }
 
-func numberOf(value any) (float64, bool) {
-	switch v := value.(type) {
-	case float64:
-		return v, true
-	case int:
-		return float64(v), true
-	case json.Number:
-		f, err := v.Float64()
-		return f, err == nil
-	case string:
-		f, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
-		return f, err == nil
-	default:
-		return 0, false
+func resultCollectorType(payload collectResultPayload) string {
+	if strings.TrimSpace(payload.Action) != "" {
+		return strings.TrimSpace(payload.Action)
 	}
+	return "extension"
 }
 
-func priceValue(record map[string]any) (*float64, string) {
-	currency := strings.ToUpper(strings.TrimSpace(stringValue(record["currency"])))
-	switch price := record["price"].(type) {
-	case map[string]any:
-		amount, ok := numberOf(price["amount"])
-		if !ok {
-			return nil, currency
-		}
-		if cur := strings.ToUpper(strings.TrimSpace(stringValue(price["currency"]))); cur != "" {
-			currency = cur
-		}
-		return &amount, currency
-	default:
-		if amount, ok := numberOf(record["price"]); ok {
-			return &amount, currency
-		}
-		return nil, currency
+func resultIsFinal(payload collectResultPayload, chunkIndex int) bool {
+	if payload.TotalChunks != nil && *payload.TotalChunks > 0 && chunkIndex >= *payload.TotalChunks-1 {
+		return true
 	}
+	return false
 }
 
-func stringArrayJSON(value any) string {
-	var items []string
-	switch v := value.(type) {
-	case []any:
-		for _, item := range v {
-			if s, ok := item.(string); ok && strings.TrimSpace(s) != "" {
-				items = append(items, s)
-			}
-		}
-	case []string:
-		items = append(items, v...)
-	}
-	if items == nil {
-		items = []string{}
-	}
-	raw, _ := json.Marshal(items)
-	return string(raw)
-}
-
-func objectJSON(value any) string {
-	if m, ok := value.(map[string]any); ok {
-		raw, err := json.Marshal(m)
-		if err == nil {
-			return string(raw)
-		}
-	}
-	return "{}"
+type ingestParams struct {
+	pageIndex      int
+	chunkIndex     int
+	batchID        string
+	researchTaskID string
+	attemptID      string
+	executionID    string
+	collectorType  string
+	schemaVersion  int
+	collectedAt    string
+	totalChunks    *int
+	isFinal        *bool
+	payload        []byte
 }
 
 func (r *Runner) ingestResult(
 	ctx context.Context,
 	payload collectResultPayload,
-	pageIndex int,
-	chunkIndex int,
-) (int, error) {
+	params ingestParams,
+) (int, *ingestion.BatchReceiveResult, error, error) {
 	r.ingestMu.Lock()
 	defer r.ingestMu.Unlock()
-
-	rawPayload, err := json.Marshal(payload)
-	if err != nil {
-		return 0, fmt.Errorf("collection: encode chunk: %w", err)
-	}
-	sum := sha256.Sum256(rawPayload)
-	hash := hex.EncodeToString(sum[:])
-
-	tx, err := r.db.BeginTx(ctx, nil)
-	if err != nil {
-		return 0, fmt.Errorf("collection: begin chunk tx: %w", err)
-	}
-	defer func() { _ = tx.Rollback() }()
-
-	var processedAt sql.NullString
-	err = tx.QueryRowContext(ctx, `SELECT processed_at FROM collection_result_chunks
-		WHERE task_id = ? AND page_index = ? AND chunk_index = ?`,
-		payload.TaskID, pageIndex, chunkIndex).Scan(&processedAt)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return 0, fmt.Errorf("collection: lookup chunk: %w", err)
-	}
-	if err == nil && processedAt.Valid && processedAt.String != "" {
-		return 0, nil
+	if r.receiver == nil || r.processor == nil {
+		return 0, nil, nil, errors.New("collection: ingestion pipeline is not configured")
 	}
 
-	now := r.timestamp()
-	if errors.Is(err, sql.ErrNoRows) {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO collection_result_chunks
-			(id, task_id, page_index, chunk_index, payload, hash, created_at, attempt_count)
-			VALUES (?, ?, ?, ?, ?, ?, ?, 0)`,
-			r.newID("chunk"), payload.TaskID, pageIndex, chunkIndex, string(rawPayload), hash, now); err != nil {
-			return 0, fmt.Errorf("collection: save chunk: %w", err)
-		}
-	} else {
-		if _, err := tx.ExecContext(ctx, `UPDATE collection_result_chunks
-			SET payload = ?, hash = ? WHERE task_id = ? AND page_index = ? AND chunk_index = ?`,
-			string(rawPayload), hash, payload.TaskID, pageIndex, chunkIndex); err != nil {
-			return 0, fmt.Errorf("collection: update chunk: %w", err)
-		}
-	}
-
-	researchTaskID := researchTaskIDOf(payload.TaskID)
-	var marketID string
-	var taskPayloadRaw sql.NullString
-	if err := tx.QueryRowContext(ctx, "SELECT payload_json FROM task_jobs WHERE id = ?", researchTaskID).Scan(&taskPayloadRaw); err == nil && taskPayloadRaw.Valid {
-		var decoded researchTaskPayload
-		if json.Unmarshal([]byte(taskPayloadRaw.String), &decoded) == nil {
-			marketID = strings.TrimSpace(decoded.Input.MarketID)
-		}
-	}
-
-	var ingested int
-	switch payload.Action {
-	case "reviews":
-		ingested, err = r.ingestReviewsTx(ctx, tx, payload, now)
-	case "seller_detail":
-		ingested, err = r.ingestSellersTx(ctx, tx, payload, now)
-	default:
-		ingested, err = r.ingestListingsTx(ctx, tx, payload, marketID, now)
-	}
-	if err != nil {
-		_, _ = r.db.ExecContext(ctx, `UPDATE collection_result_chunks
-			SET attempt_count = attempt_count + 1, last_error = ?
-			WHERE task_id = ? AND page_index = ? AND chunk_index = ?`,
-			err.Error(), payload.TaskID, pageIndex, chunkIndex)
-		return 0, err
-	}
-
-	if _, err := tx.ExecContext(ctx, `UPDATE collection_result_chunks
-		SET processed_at = ?, attempt_count = attempt_count + 1, last_error = NULL
-		WHERE task_id = ? AND page_index = ? AND chunk_index = ?`,
-		now, payload.TaskID, pageIndex, chunkIndex); err != nil {
-		return 0, fmt.Errorf("collection: mark chunk processed: %w", err)
-	}
-	if err := tx.Commit(); err != nil {
-		return 0, fmt.Errorf("collection: commit chunk: %w", err)
-	}
-	return ingested, nil
-}
-
-func (r *Runner) ingestListingsTx(
-	ctx context.Context,
-	tx *sql.Tx,
-	payload collectResultPayload,
-	marketID string,
-	now string,
-) (int, error) {
-	ingested := 0
-	for _, record := range payload.Records {
-		externalID := strings.TrimSpace(stringValue(record["externalId"]))
-		title := strings.TrimSpace(stringValue(record["title"]))
-		if externalID == "" || title == "" {
-			continue
-		}
-		listingURL := strings.TrimSpace(stringValue(record["url"]))
-		if listingURL == "" {
-			listingURL = payload.PageURL
-		}
-		description := stringValue(record["description"])
-		price, currency := priceValue(record)
-		category := stringValue(record["category"])
-		imagesJSON := stringArrayJSON(record["images"])
-		if imagesJSON == "[]" {
-			imagesJSON = stringArrayJSON(record["imageUrls"])
-		}
-		attributesJSON := objectJSON(record["attributes"])
-		var priceArg any
-		if price != nil {
-			priceArg = *price
-		}
-		var currencyArg any
-		if currency != "" {
-			currencyArg = currency
-		}
-		var sellerIDArg any
-		if seller, ok := record["seller"].(map[string]any); ok {
-			sellerID, err := r.upsertSellerTx(ctx, tx, payload.Platform, seller, now)
-			if err != nil {
-				return ingested, err
-			}
-			if sellerID != "" {
-				sellerIDArg = sellerID
-			}
-		}
-		var marketIDArg any
-		if marketID != "" {
-			marketIDArg = marketID
-		}
-
-		var listingID string
-		err := tx.QueryRowContext(ctx, `SELECT id FROM platform_listings
-			WHERE platform_id = ? AND external_id = ?`, payload.Platform, externalID).Scan(&listingID)
-		switch {
-		case errors.Is(err, sql.ErrNoRows):
-			listingID = r.newID("listing")
-			if _, err := tx.ExecContext(ctx, `INSERT INTO platform_listings
-				(id, platform_id, external_id, url, title, description, price, currency, seller_id,
-				 category, image_urls_json, attributes_json, first_seen_at, last_seen_at, market_id)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-				listingID, payload.Platform, externalID, listingURL, title, nullableString(description),
-				priceArg, currencyArg, sellerIDArg, nullableString(category),
-				imagesJSON, attributesJSON, payload.ExtractedAt, payload.ExtractedAt, marketIDArg); err != nil {
-				return ingested, fmt.Errorf("collection: insert listing %s: %w", externalID, err)
-			}
-		case err != nil:
-			return ingested, fmt.Errorf("collection: lookup listing %s: %w", externalID, err)
-		default:
-			if _, err := tx.ExecContext(ctx, `UPDATE platform_listings SET
-				url = ?, title = ?, description = ?, price = ?, currency = ?,
-				seller_id = COALESCE(?, seller_id), category = ?, image_urls_json = ?,
-				attributes_json = ?, last_seen_at = ?,
-				market_id = COALESCE(?, market_id)
-				WHERE id = ?`,
-				listingURL, title, nullableString(description), priceArg, currencyArg, sellerIDArg,
-				nullableString(category), imagesJSON, attributesJSON, payload.ExtractedAt,
-				marketIDArg, listingID); err != nil {
-				return ingested, fmt.Errorf("collection: update listing %s: %w", externalID, err)
-			}
-		}
-
-		observedAt := strings.TrimSpace(payload.ExtractedAt)
-		if observedAt == "" {
-			observedAt = now
-		}
-		var rankArg, ratingArg, reviewCountArg any
-		if pos, ok := numberOf(record["searchPosition"]); ok && pos > 0 {
-			rankArg = int(pos)
-		}
-		if rating, ok := numberOf(record["rating"]); ok {
-			ratingArg = rating
-		}
-		if count, ok := numberOf(record["reviewCount"]); ok {
-			reviewCountArg = int(count)
-		}
-		distributionArg := ratingDistributionJSON(record)
-		if _, err := tx.ExecContext(ctx, `INSERT INTO listing_observations
-			(id, listing_id, observed_at, price, currency, review_count, rating, rank, source_id,
-			 created_at, rating_distribution_json)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			r.newID("obs"), listingID, observedAt, priceArg, currencyArg, reviewCountArg,
-			ratingArg, rankArg, payload.Platform, now, distributionArg); err != nil {
-			return ingested, fmt.Errorf("collection: insert observation: %w", err)
-		}
-		ingested++
-	}
-	return ingested, nil
-}
-
-func nullableString(value string) any {
-	if strings.TrimSpace(value) == "" {
-		return nil
-	}
-	return value
-}
-
-// ratingDistributionJSON validates an optional platform-declared 1-5 star
-// histogram and returns a canonical JSON string, or nil when absent/invalid.
-func ratingDistributionJSON(record map[string]any) any {
-	raw, ok := record["ratingDistribution"].([]any)
-	if !ok || len(raw) == 0 {
-		return nil
-	}
-	byRating := map[int]map[string]any{}
-	for _, item := range raw {
-		bucket, ok := item.(map[string]any)
-		if !ok {
-			continue
-		}
-		ratingValue, ok := numberOf(bucket["rating"])
-		if !ok {
-			continue
-		}
-		rating := int(ratingValue)
-		if float64(rating) != ratingValue || rating < 1 || rating > 5 {
-			continue
-		}
-		if _, duplicate := byRating[rating]; duplicate {
-			continue
-		}
-		entry := map[string]any{"rating": rating}
-		if ratio, ok := numberOf(bucket["ratio"]); ok && ratio >= 0 && ratio <= 1 {
-			entry["ratio"] = ratio
-		}
-		if count, ok := numberOf(bucket["count"]); ok && count >= 0 && count == float64(int(count)) {
-			entry["count"] = int(count)
-		}
-		if _, hasRatio := entry["ratio"]; !hasRatio {
-			if _, hasCount := entry["count"]; !hasCount {
-				continue
-			}
-		}
-		byRating[rating] = entry
-	}
-	if len(byRating) == 0 {
-		return nil
-	}
-	ordered := make([]map[string]any, 0, len(byRating))
-	for rating := 5; rating >= 1; rating-- {
-		if bucket, ok := byRating[rating]; ok {
-			ordered = append(ordered, bucket)
-		}
-	}
-	encoded, err := json.Marshal(ordered)
-	if err != nil {
-		return nil
-	}
-	return string(encoded)
-}
-
-func (r *Runner) upsertSellerTx(
-	ctx context.Context,
-	tx *sql.Tx,
-	platform string,
-	seller map[string]any,
-	now string,
-) (string, error) {
-	externalID := strings.TrimSpace(stringValue(seller["externalId"]))
-	if externalID == "" {
-		return "", nil
-	}
-	name := strings.TrimSpace(stringValue(seller["name"]))
-	var sellerID string
-	err := tx.QueryRowContext(ctx, "SELECT id FROM sellers WHERE platform = ? AND external_id = ?",
-		platform, externalID).Scan(&sellerID)
-	if errors.Is(err, sql.ErrNoRows) {
-		sellerID = r.newID("seller")
-		if _, err := tx.ExecContext(ctx, `INSERT INTO sellers
-			(id, platform, external_id, name, metadata_json, created_at, updated_at)
-			VALUES (?, ?, ?, ?, '{}', ?, ?)`,
-			sellerID, platform, externalID, nullableString(name), now, now); err != nil {
-			return "", fmt.Errorf("collection: insert seller %s: %w", externalID, err)
-		}
-		return sellerID, nil
-	}
-	if err != nil {
-		return "", fmt.Errorf("collection: lookup seller %s: %w", externalID, err)
-	}
-	if name != "" {
-		if _, err := tx.ExecContext(ctx, "UPDATE sellers SET name = ?, updated_at = ? WHERE id = ?",
-			name, now, sellerID); err != nil {
-			return "", fmt.Errorf("collection: update seller %s: %w", externalID, err)
-		}
-	}
-	return sellerID, nil
-}
-
-func (r *Runner) ingestSellersTx(
-	ctx context.Context,
-	tx *sql.Tx,
-	payload collectResultPayload,
-	now string,
-) (int, error) {
-	ingested := 0
-	for _, record := range payload.Records {
-		sellerID, err := r.upsertSellerTx(ctx, tx, payload.Platform, record, now)
+	rawPayload := params.payload
+	if len(rawPayload) == 0 {
+		encoded, err := json.Marshal(payload)
 		if err != nil {
-			return ingested, err
+			return 0, nil, nil, fmt.Errorf("collection: encode chunk: %w", err)
 		}
-		if sellerID != "" {
-			ingested++
+		rawPayload = encoded
+	}
+	researchTaskID := strings.TrimSpace(params.researchTaskID)
+	if researchTaskID == "" {
+		researchTaskID = researchTaskIDOf(payload.TaskID)
+	}
+	attemptID := strings.TrimSpace(params.attemptID)
+	executionID := strings.TrimSpace(params.executionID)
+	if attemptID == "" || executionID == "" {
+		var err error
+		attemptID, executionID, err = r.repo.EnsureCollectionExecution(ctx, researchTaskID, payload.Platform)
+		if err != nil {
+			return 0, nil, nil, fmt.Errorf("collection: ensure execution context: %w", err)
 		}
 	}
-	return ingested, nil
-}
-
-func (r *Runner) ingestReviewsTx(
-	ctx context.Context,
-	tx *sql.Tx,
-	payload collectResultPayload,
-	now string,
-) (int, error) {
+	collectorType := strings.TrimSpace(params.collectorType)
+	if collectorType == "" {
+		collectorType = resultCollectorType(payload)
+	}
+	schemaVersion := params.schemaVersion
+	if schemaVersion <= 0 {
+		schemaVersion = 1
+	}
+	isFinal := resultIsFinal(payload, params.chunkIndex)
+	if params.isFinal != nil {
+		isFinal = *params.isFinal
+	}
+	collectedAt := strings.TrimSpace(params.collectedAt)
+	if collectedAt == "" {
+		collectedAt = payload.ExtractedAt
+	}
+	batch := ingestion.ResultBatch{
+		ID:            strings.TrimSpace(params.batchID),
+		TaskID:        researchTaskID,
+		AttemptID:     attemptID,
+		ExecutionID:   executionID,
+		Platform:      payload.Platform,
+		CollectorType: collectorType,
+		Action:        strings.TrimSpace(payload.Action),
+		PageIndex:     params.pageIndex,
+		ChunkIndex:    params.chunkIndex,
+		SchemaVersion: schemaVersion,
+		Records:       payload.Records,
+		PageURL:       payload.PageURL,
+		ExtractedAt:   payload.ExtractedAt,
+		CollectedAt:   collectedAt,
+		AuthState:     payload.AuthState,
+		Warnings:      payload.Warnings,
+		IsFinal:       isFinal,
+		TotalChunks:   params.totalChunks,
+		Payload:       rawPayload,
+	}
+	receipt, err := r.receiver.Receive(ctx, batch)
+	if err != nil {
+		return 0, nil, nil, err
+	}
+	if receipt.Duplicate {
+		return 0, receipt, nil, nil
+	}
+	result, processErr := r.processor.ProcessBatch(ctx, receipt.BatchID)
 	ingested := 0
-	for _, record := range payload.Records {
-		listingExternalID := strings.TrimSpace(stringValue(record["listingId"]))
-		externalID := strings.TrimSpace(stringValue(record["externalId"]))
-		content := stringValue(record["content"])
-		createdAt := strings.TrimSpace(stringValue(record["createdAt"]))
-		rating, hasRating := numberOf(record["rating"])
-		if listingExternalID == "" || externalID == "" || !hasRating || content == "" || createdAt == "" {
-			return ingested, fmt.Errorf("collection: review record is missing required fields")
-		}
-		var listingID string
-		if err := tx.QueryRowContext(ctx, `SELECT id FROM platform_listings
-			WHERE platform_id = ? AND external_id = ?`,
-			payload.Platform, listingExternalID).Scan(&listingID); err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
-				return ingested, fmt.Errorf("collection: review references unknown listing %s", listingExternalID)
-			}
-			return ingested, fmt.Errorf("collection: lookup review listing: %w", err)
-		}
-		var existingID string
-		err := tx.QueryRowContext(ctx, "SELECT id FROM reviews WHERE listing_id = ? AND external_id = ?",
-			listingID, externalID).Scan(&existingID)
-		if errors.Is(err, sql.ErrNoRows) {
-			if _, err := tx.ExecContext(ctx, `INSERT INTO reviews
-				(id, listing_id, external_id, rating, content, language, country, created_at, collected_at)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-				r.newID("review"), listingID, externalID, rating, content,
-				nullableString(stringValue(record["language"])),
-				nullableString(stringValue(record["country"])),
-				createdAt, now); err != nil {
-				return ingested, fmt.Errorf("collection: insert review: %w", err)
-			}
-		} else if err != nil {
-			return ingested, fmt.Errorf("collection: lookup review: %w", err)
-		} else {
-			if _, err := tx.ExecContext(ctx, `UPDATE reviews
-				SET rating = ?, content = ?, language = ?, country = ?, created_at = ?, collected_at = ?
-				WHERE id = ?`,
-				rating, content,
-				nullableString(stringValue(record["language"])),
-				nullableString(stringValue(record["country"])),
-				createdAt, now, existingID); err != nil {
-				return ingested, fmt.Errorf("collection: update review: %w", err)
-			}
-		}
-		ingested++
+	if result != nil {
+		ingested = result.SuccessCount
 	}
-	return ingested, nil
+	if processErr != nil {
+		return ingested, receipt, processErr, nil
+	}
+	return ingested, receipt, nil, nil
 }

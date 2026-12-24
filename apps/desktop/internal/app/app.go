@@ -60,6 +60,7 @@ type App struct {
 	engine              *taskengine.Engine
 	scheduler           *taskengine.Scheduler
 	channel             *channel.Server
+	collector           *collection.Runner
 	desktopFocusHandler func()
 
 	shutdownOnce sync.Once
@@ -113,22 +114,35 @@ func (a *App) initRuntime() error {
 		statePath := channel.DefaultStatePath(a.cfg.Paths.UserData)
 		state := channel.NewStateStore(statePath)
 		collector := collection.NewRunner(collection.Options{DB: db, Engine: engine})
+		a.collector = collector
+		features := channel.DefaultFeatures()
 		router := channel.NewRouter(channel.RouterDeps{
 			DesktopFocus: channel.MessageHandlerFunc(a.handleDesktopFocus),
 			Collect:      channel.MessageHandlerFunc(collector.HandleCollectResult),
+			Quick:        channel.MessageHandlerFunc(collector.HandleQuick),
+			Session:      channel.MessageHandlerFunc(collector.HandleSession),
+			Social:       channel.MessageHandlerFunc(collector.HandleSocial),
 			TaskEvents:   channel.MessageHandlerFunc(collector.HandleTaskEvent),
+			CommandAck:   channel.MessageHandlerFunc(collector.HandleCommandAck),
+			Business:     channel.BusinessHandlerFunc(collector.HandleBusinessMessage),
 			Events:       a,
+			Features:     features,
 		})
 		server := channel.NewServer(channel.Options{
-			Host:    "127.0.0.1",
-			Port:    port,
-			Version: a.cfg.Version,
-			Events:  a,
-			Router:  router,
-			State:   state,
+			Host:     "127.0.0.1",
+			Port:     port,
+			Version:  a.cfg.Version,
+			Events:   a,
+			Router:   router,
+			State:    state,
+			Features: features,
 		})
 		collector.SetTransport(server)
-		engine.SetHandlers(taskengine.HandlerFuncs{Collection: collector.RunCollection})
+		engine.SetCommandTransport(server)
+		engine.SetHandlers(taskengine.HandlerFuncs{
+			Collection:       collector.RunCollection,
+			CollectionIngest: collector.HandleCollectionIngest,
+		})
 		a.channel = server
 	}
 	a.scheduler = taskengine.NewSchedulerWithOptions(engine, taskengine.SchedulerOptions{
@@ -163,6 +177,9 @@ func (a *App) TaskEngine() *taskengine.Engine { return a.engine }
 
 // Channel returns the extension channel server, if enabled.
 func (a *App) Channel() *channel.Server { return a.channel }
+
+// Collector returns the collection runner used for extension dispatch.
+func (a *App) Collector() *collection.Runner { return a.collector }
 
 // Scheduler returns the tracking refresh scheduler, if runtime wiring is enabled.
 func (a *App) Scheduler() *taskengine.Scheduler { return a.scheduler }

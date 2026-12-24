@@ -1,8 +1,11 @@
 import {
   CollectionEventSchema,
+  ExecutionEnvelopeSchema,
   MessageEnvelopeSchema,
+  ResultBatchSchema,
   SessionCollectPayloadSchema,
   SocialCaptureBatchPayloadSchema,
+  type BusinessEnvelope,
   type MessageEnvelope,
   type SessionCollectPayload,
   type SocialCaptureBatchPayload,
@@ -10,6 +13,7 @@ import {
 import { describe, expect, it } from 'vitest';
 
 import { SocialWireValidationError } from '../src/runtime/social/wire.ts';
+import { deriveExecutionId, deriveResultBatchId } from '../src/runtime/task/execution-model.ts';
 import type { ChannelClient } from './channel-client.ts';
 import { OutboundMessenger } from './outbound.ts';
 
@@ -457,6 +461,229 @@ describe('OutboundMessenger', () => {
         progress: { posts: 3, comments: 1, pages: 1 },
       },
     });
+    expect(MessageEnvelopeSchema.safeParse(sent[0]).success).toBe(true);
+  });
+
+  it('emits a v1 task.pause.ack when the command was v1', () => {
+    const sent: MessageEnvelope[] = [];
+    const client = {
+      send: (envelope: MessageEnvelope) => {
+        sent.push(envelope);
+      },
+    } as unknown as ChannelClient;
+    const messenger = new OutboundMessenger(client, () => TIMESTAMP);
+
+    messenger.commandAck(
+      'task.pause.ack',
+      {
+        commandId: 'cmd-1',
+        commandType: 'pause',
+        status: 'accepted',
+        ackedAt: TIMESTAMP,
+      },
+      { protocolVersion: 1, taskId: 'task-1::etsy' },
+    );
+
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({
+      type: 'task.pause.ack',
+      version: '1',
+      source: 'extension',
+      target: 'desktop',
+      correlationId: 'task-1::etsy',
+      payload: {
+        commandId: 'cmd-1',
+        commandType: 'pause',
+        status: 'accepted',
+        ackedAt: TIMESTAMP,
+      },
+    });
+    expect(MessageEnvelopeSchema.safeParse(sent[0]).success).toBe(true);
+  });
+
+  it('emits a v2 BusinessEnvelope ack when task-execution-v2 was negotiated', () => {
+    const sent: Array<MessageEnvelope | BusinessEnvelope> = [];
+    const client = {
+      status: {
+        status: 'connected',
+        featuresSeen: true,
+        features: ['task-execution-v2', 'result-batch-v2', 'checkpoint-sync-v1'],
+      },
+      send: (envelope: MessageEnvelope | BusinessEnvelope) => {
+        sent.push(envelope);
+      },
+    } as unknown as ChannelClient;
+    const messenger = new OutboundMessenger(client, () => TIMESTAMP);
+
+    messenger.commandAck(
+      'task.pause.ack',
+      {
+        commandId: 'cmd-1',
+        commandType: 'pause',
+        status: 'accepted',
+        ackedAt: TIMESTAMP,
+      },
+      {
+        protocolVersion: 2,
+        taskId: 'task-1',
+        attemptId: 'attempt-1',
+        executionId: 'exec-1',
+      },
+    );
+
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({
+      protocolVersion: 2,
+      messageType: 'task.pause.ack',
+      taskId: 'task-1',
+      attemptId: 'attempt-1',
+      executionId: 'exec-1',
+      timestamp: TIMESTAMP,
+      payload: { commandId: 'cmd-1', status: 'accepted' },
+    });
+  });
+
+  it('falls back to a v1 ack when task-execution-v2 was not negotiated', () => {
+    const sent: MessageEnvelope[] = [];
+    const client = {
+      status: { status: 'connected', featuresSeen: true, features: ['collect.quick'] },
+      send: (envelope: MessageEnvelope) => {
+        sent.push(envelope);
+      },
+    } as unknown as ChannelClient;
+    const messenger = new OutboundMessenger(client, () => TIMESTAMP);
+
+    messenger.commandAck(
+      'task.pause.ack',
+      {
+        commandId: 'cmd-1',
+        commandType: 'pause',
+        status: 'accepted',
+        ackedAt: TIMESTAMP,
+      },
+      {
+        protocolVersion: 2,
+        taskId: 'task-1',
+        attemptId: 'attempt-1',
+        executionId: 'exec-1',
+      },
+    );
+
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({
+      type: 'task.pause.ack',
+      version: '1',
+      payload: { commandId: 'cmd-1', status: 'accepted' },
+    });
+  });
+
+  it('emits a v2 result.batch envelope when result-batch-v2 is negotiated', () => {
+    const sent: Array<MessageEnvelope | BusinessEnvelope> = [];
+    const client = {
+      status: {
+        status: 'connected',
+        featuresSeen: true,
+        features: ['task-execution-v2', 'result-batch-v2', 'checkpoint-sync-v1'],
+      },
+      send: (envelope: MessageEnvelope | BusinessEnvelope) => {
+        sent.push(envelope);
+      },
+    } as unknown as ChannelClient;
+    const messenger = new OutboundMessenger(client, () => TIMESTAMP);
+    const taskId = 'task-v2-batch';
+    const attemptId = 'attempt-v2-batch';
+    const executionId = deriveExecutionId(taskId, attemptId);
+
+    messenger.sendResult(
+      {
+        resultId: `${taskId}:1:0`,
+        taskId,
+        platform: 'etsy',
+        pageUrl: 'https://www.etsy.com/search?q=mug',
+        records: [{ id: 1 }],
+        extractedAt: TIMESTAMP,
+        warnings: ['slow page'],
+        receivedAt: TIMESTAMP,
+        pageIndex: 1,
+        chunkIndex: 0,
+        nextCheckpoint: 'page:2',
+        action: 'search',
+        authState: 'authenticated',
+      },
+      { taskId, attemptId, platform: 'etsy', action: 'search' },
+    );
+
+    expect(sent).toHaveLength(1);
+    const envelope = sent[0];
+    if (envelope === undefined || !('protocolVersion' in envelope)) {
+      throw new Error('expected a v2 BusinessEnvelope');
+    }
+    expect(ExecutionEnvelopeSchema.safeParse(envelope).success).toBe(true);
+    const payload = ResultBatchSchema.parse(envelope.payload);
+    expect(envelope).toMatchObject({
+      protocolVersion: 2,
+      messageType: 'result.batch',
+      taskId,
+      attemptId,
+      executionId,
+      timestamp: TIMESTAMP,
+    });
+    expect(payload).toMatchObject({
+      batchId: deriveResultBatchId(executionId, 1, 0),
+      taskId,
+      attemptId,
+      executionId,
+      platform: 'etsy',
+      collectorType: 'search',
+      action: 'search',
+      pageIndex: 1,
+      chunkIndex: 0,
+      pageUrl: 'https://www.etsy.com/search?q=mug',
+      extractedAt: TIMESTAMP,
+      collectedAt: TIMESTAMP,
+      authState: 'authenticated',
+      warnings: ['slow page'],
+      schemaVersion: 1,
+      recordCount: 1,
+      records: [{ id: 1 }],
+      nextCheckpoint: { cursor: 'page:2' },
+      createdAt: TIMESTAMP,
+    });
+    expect(payload).not.toHaveProperty('legacyResultId');
+  });
+
+  it('falls back to legacy collect.result without result-batch-v2', () => {
+    const sent: MessageEnvelope[] = [];
+    const client = {
+      status: {
+        status: 'connected',
+        featuresSeen: true,
+        features: ['task-execution-v2'],
+      },
+      send: (envelope: MessageEnvelope) => {
+        sent.push(envelope);
+      },
+    } as unknown as ChannelClient;
+    const messenger = new OutboundMessenger(client, () => TIMESTAMP);
+
+    messenger.sendResult(
+      {
+        resultId: 'task-v1-batch:0:0',
+        taskId: 'task-v1-batch',
+        platform: 'etsy',
+        pageUrl: 'https://www.etsy.com/search?q=mug',
+        records: [{ id: 1 }],
+        extractedAt: TIMESTAMP,
+        warnings: [],
+        receivedAt: TIMESTAMP,
+        pageIndex: 0,
+        chunkIndex: 0,
+      },
+      { taskId: 'task-v1-batch', attemptId: 'attempt-1' },
+    );
+
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.type).toBe('collect.result');
     expect(MessageEnvelopeSchema.safeParse(sent[0]).success).toBe(true);
   });
 

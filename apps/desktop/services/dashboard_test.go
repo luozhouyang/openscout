@@ -38,9 +38,9 @@ func TestDashboardServiceGetSummaryCountsAndOrdering(t *testing.T) {
 		mustExecDashboardTest(t, db, `INSERT INTO platforms (id, name, display_name, enabled, created_at) VALUES (?, ?, ?, 1, ?)`, id, id, id, now)
 	}
 	for _, id := range []string{"l1", "l2", "l3"} {
-		mustExecDashboardTest(t, db, `INSERT INTO platform_listings (id, platform_id, external_id, url, title, first_seen_at, last_seen_at) VALUES (?, 'plat-1', ?, ?, ?, ?, ?)`, id, id, "https://example/"+id, id, now, now)
+		mustExecDashboardTest(t, db, `INSERT INTO product_listings (id, platform_id, external_id, url, title, first_seen_at, last_seen_at) VALUES (?, 'plat-1', ?, ?, ?, ?, ?)`, id, id, "https://example/"+id, id, now, now)
 	}
-	mustExecDashboardTest(t, db, `INSERT INTO sellers (id, platform, external_id, created_at, updated_at) VALUES ('s1', 'etsy', 'ext-s1', ?, ?)`, now, now)
+	mustExecDashboardTest(t, db, `INSERT INTO sellers (id, platform_id, external_id, created_at, updated_at) VALUES ('s1', 'plat-1', 'ext-s1', ?, ?)`, now, now)
 	for i := 1; i <= 2; i++ {
 		mustExecDashboardTest(t, db, `INSERT INTO reviews (id, listing_id, external_id, rating, content, created_at, collected_at) VALUES (?, 'l1', ?, 4.5, 'nice', ?, ?)`, "rev-"+string(rune('0'+i)), "ext-r"+string(rune('0'+i)), now, now)
 	}
@@ -62,7 +62,7 @@ func TestDashboardServiceGetSummaryCountsAndOrdering(t *testing.T) {
 	for i := 0; i < 7; i++ {
 		id := "t" + string(rune('0'+i))
 		created := "2026-12-0" + string(rune('1'+i)) + "T00:00:00.000Z"
-		mustExecDashboardTest(t, db, `INSERT INTO task_jobs (id, kind, name, status, payload_json, progress, created_at) VALUES (?, 'research.collection', ?, 'completed', ?, 1, ?)`, id, id, `{"input":{"goal":"`+id+`","platforms":["etsy"]},"platforms":["etsy"]}`, created)
+		mustExecDashboardTest(t, db, `INSERT INTO tasks (id, type, legacy_kind, name, status, input_json, payload_json, progress, created_at, updated_at) VALUES (?, 'collection.product_detail', 'research.collection', ?, 'completed', ?, '{}', 1, ?, ?)`, id, id, `{"goal":"`+id+`","platforms":["etsy"]}`, created, created)
 	}
 	productCreated := "2026-12-01T00:00:00.000Z"
 	mustExecDashboardTest(t, db, `INSERT INTO products (id, canonical_name, product_type, attributes_json, status, decision, created_at, updated_at) VALUES ('p1', 'Mug', 'physical', '{}', 'provisional', 'watch', ?, ?)`, productCreated, productCreated)
@@ -102,6 +102,15 @@ func TestDashboardServiceGetSummaryCountsAndOrdering(t *testing.T) {
 	if summary.RecentTasks[0].Input["goal"] != "t6" || len(summary.RecentTasks[0].Platforms) != 1 {
 		t.Fatalf("task input not decoded: %+v", summary.RecentTasks[0])
 	}
+	if summary.CollectionStatus == nil {
+		t.Fatal("expected collection status")
+	}
+	if summary.CollectionStatus.Connected != nil {
+		t.Fatalf("expected unknown connection without probe, got %v", *summary.CollectionStatus.Connected)
+	}
+	if summary.CollectionStatus.PendingTasks != 0 || summary.CollectionStatus.ActiveTasks != 0 {
+		t.Fatalf("unexpected collection counts: %+v", summary.CollectionStatus)
+	}
 	if len(summary.Warnings) != 2 || !strings.Contains(summary.Warnings[0], "locally persisted data") || !strings.Contains(summary.Warnings[1], "Growing niches") {
 		t.Fatalf("warnings = %v", summary.Warnings)
 	}
@@ -114,7 +123,7 @@ func TestDashboardServiceGetSummaryCountsAndOrdering(t *testing.T) {
 	if err := json.Unmarshal(raw, &decoded); err != nil {
 		t.Fatal(err)
 	}
-	for _, key := range []string{"available", "counts", "recentTasks", "topOpportunities", "newOpportunities", "warnings"} {
+	for _, key := range []string{"available", "counts", "recentTasks", "topOpportunities", "newOpportunities", "collectionStatus", "warnings"} {
 		if _, ok := decoded[key]; !ok {
 			t.Fatalf("missing JSON key %q in %s", key, raw)
 		}
@@ -137,10 +146,67 @@ func TestDashboardServiceGetSummaryCountsAndOrdering(t *testing.T) {
 	}
 	var counts map[string]any
 	counts, _ = decoded["counts"].(map[string]any)
-	for _, key := range []string{"platforms", "listings", "sellers", "reviews", "opportunities", "researchTasks"} {
+	for _, key := range []string{"platforms", "listings", "sellers", "reviews", "opportunities", "researchTasks", "products", "provisionalProducts", "pendingMerges", "watchProducts", "pursueProducts"} {
 		if _, ok := counts[key]; !ok {
 			t.Fatalf("counts missing key %q: %v", key, counts)
 		}
+	}
+}
+
+func TestDashboardServiceCollectionStatusPendingActiveAndProbe(t *testing.T) {
+	db := openDashboardServiceTestDB(t)
+	now := "2026-12-01T00:00:00.000Z"
+	statuses := []string{"pending", "queued", "retry_scheduled", "running", "waiting_for_browser", "paused", "completed", "failed"}
+	for _, status := range statuses {
+		id := "t-" + status
+		mustExecDashboardTest(t, db, `INSERT INTO tasks (id, type, legacy_kind, name, status, input_json, payload_json, progress, created_at, updated_at) VALUES (?, 'collection.search_products', 'collection', ?, ?, '{}', '{}', 0, ?, ?)`,
+			id, id, status, now, now)
+	}
+	mustExecDashboardTest(t, db, `INSERT INTO tasks (id, type, legacy_kind, name, status, input_json, payload_json, progress, created_at, updated_at) VALUES ('analysis-1', 'review.analysis', 'analysis', 'Analysis', 'pending', '{}', '{}', 0, ?, ?)`, now, now)
+
+	svc := NewDashboardService(db)
+	summary, err := svc.GetSummary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if summary.CollectionStatus == nil {
+		t.Fatal("expected collection status")
+	}
+	if summary.CollectionStatus.PendingTasks != 3 || summary.CollectionStatus.ActiveTasks != 2 {
+		t.Fatalf("collection counts = %+v", summary.CollectionStatus)
+	}
+	if summary.CollectionStatus.Connected != nil {
+		t.Fatalf("expected unknown connection, got %v", *summary.CollectionStatus.Connected)
+	}
+	raw, err := json.Marshal(summary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), `"connected"`) {
+		t.Fatalf("unknown connection must be omitted: %s", raw)
+	}
+
+	connected := true
+	svc = NewDashboardServiceWithOptions(db, DashboardServiceOptions{
+		CollectionConnected: func() bool { return connected },
+	})
+	summary, err = svc.GetSummary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if summary.CollectionStatus == nil || summary.CollectionStatus.Connected == nil || !*summary.CollectionStatus.Connected {
+		t.Fatalf("expected connected status: %+v", summary.CollectionStatus)
+	}
+	connected = false
+	summary, err = svc.GetSummary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if summary.CollectionStatus == nil || summary.CollectionStatus.Connected == nil || *summary.CollectionStatus.Connected {
+		t.Fatalf("expected disconnected status: %+v", summary.CollectionStatus)
+	}
+	if summary.CollectionStatus.PendingTasks != 3 || summary.CollectionStatus.ActiveTasks != 2 {
+		t.Fatalf("collection counts changed = %+v", summary.CollectionStatus)
 	}
 }
 
@@ -163,5 +229,13 @@ func TestDashboardServiceEmptyDatabaseUsesEmptyArrays(t *testing.T) {
 	}
 	if strings.Contains(string(raw), "null") {
 		t.Fatalf("dashboard arrays must not be null: %s", raw)
+	}
+	for _, key := range []string{`"products":0`, `"provisionalProducts":0`, `"pendingMerges":0`, `"watchProducts":0`, `"pursueProducts":0`} {
+		if !strings.Contains(string(raw), key) {
+			t.Fatalf("expected zero count %s in %s", key, raw)
+		}
+	}
+	if summary.CollectionStatus == nil || summary.CollectionStatus.PendingTasks != 0 || summary.CollectionStatus.ActiveTasks != 0 {
+		t.Fatalf("unexpected empty collection status: %+v", summary.CollectionStatus)
 	}
 }

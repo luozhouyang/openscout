@@ -67,55 +67,108 @@ func setupDB(t *testing.T) *sql.DB {
 	t.Cleanup(func() { _ = db.Close() })
 
 	schema := []string{
-		`CREATE TABLE task_jobs (
+		`CREATE TABLE tasks (
 			id TEXT PRIMARY KEY NOT NULL,
-			kind TEXT NOT NULL,
+			legacy_task_id TEXT,
+			type TEXT NOT NULL,
+			legacy_kind TEXT,
 			name TEXT NOT NULL,
 			status TEXT NOT NULL,
-			payload_json TEXT DEFAULT '{}' NOT NULL,
-			progress REAL DEFAULT 0 NOT NULL,
-			started_at TEXT,
-			completed_at TEXT,
-			last_failure_json TEXT,
+			priority INTEGER NOT NULL DEFAULT 0,
+			input_json TEXT NOT NULL DEFAULT '{}',
+			config_json TEXT NOT NULL DEFAULT '{}',
+			payload_json TEXT NOT NULL DEFAULT '{}',
+			progress REAL NOT NULL DEFAULT 0,
 			last_stage TEXT,
 			last_progress_message TEXT,
-			last_activity_at TEXT,
-			next_attempt_at TEXT,
-			attempt_count INTEGER DEFAULT 0 NOT NULL,
+			last_failure_json TEXT,
+			error_code TEXT,
+			error_message TEXT,
+			attempt_count INTEGER NOT NULL DEFAULT 0,
 			lease_owner TEXT,
 			lease_expires_at TEXT,
 			heartbeat_at TEXT,
+			next_attempt_at TEXT,
+			last_activity_at TEXT,
 			created_at TEXT NOT NULL,
-			river_job_id INTEGER
-		)`,
-		`CREATE TABLE task_job_steps (
-			id TEXT PRIMARY KEY NOT NULL,
-			job_id TEXT NOT NULL,
-			name TEXT NOT NULL,
-			status TEXT NOT NULL,
-			input_json TEXT,
-			output_json TEXT,
+			updated_at TEXT NOT NULL,
 			started_at TEXT,
 			completed_at TEXT,
-			error TEXT,
+			cancelled_at TEXT
+		)`,
+		`CREATE TABLE task_attempts (
+			id TEXT PRIMARY KEY NOT NULL,
+			task_id TEXT NOT NULL REFERENCES tasks (id) ON DELETE CASCADE,
+			attempt_number INTEGER NOT NULL,
+			status TEXT NOT NULL,
+			river_job_id INTEGER,
 			error_code TEXT,
-			failure_json TEXT,
-			retry_count INTEGER DEFAULT 0 NOT NULL,
+			error_message TEXT,
+			created_at TEXT NOT NULL,
+			started_at TEXT,
+			completed_at TEXT,
+			UNIQUE (task_id, attempt_number)
+		)`,
+		`CREATE TABLE task_executions (
+			id TEXT PRIMARY KEY NOT NULL,
+			task_id TEXT NOT NULL REFERENCES tasks (id) ON DELETE CASCADE,
+			attempt_id TEXT NOT NULL REFERENCES task_attempts (id) ON DELETE CASCADE,
+			execution_type TEXT NOT NULL,
+			platform TEXT NOT NULL,
+			collector_type TEXT,
+			status TEXT NOT NULL,
+			executor_id TEXT,
+			session_id TEXT,
+			tab_id INTEGER,
+			checkpoint_version INTEGER NOT NULL DEFAULT 0,
+			checkpoint_json TEXT,
+			error_code TEXT,
+			error_message TEXT,
+			created_at TEXT NOT NULL,
+			updated_at TEXT NOT NULL,
+			started_at TEXT,
+			completed_at TEXT,
+			last_heartbeat_at TEXT
+		)`,
+		`CREATE TABLE task_execution_events (
+			id TEXT PRIMARY KEY NOT NULL,
+			task_id TEXT NOT NULL REFERENCES tasks (id) ON DELETE CASCADE,
+			attempt_id TEXT NOT NULL REFERENCES task_attempts (id) ON DELETE CASCADE,
+			execution_id TEXT NOT NULL REFERENCES task_executions (id) ON DELETE CASCADE,
+			event_type TEXT NOT NULL,
+			payload_json TEXT NOT NULL DEFAULT '{}',
 			created_at TEXT NOT NULL
 		)`,
-		`CREATE TABLE task_job_events (
+		`CREATE TABLE task_execution_commands (
 			id TEXT PRIMARY KEY NOT NULL,
-			job_id TEXT NOT NULL,
-			attempt_id TEXT,
-			at TEXT NOT NULL,
-			level TEXT NOT NULL,
-			type TEXT NOT NULL,
-			code TEXT,
-			message TEXT,
-			stage TEXT,
-			page_index INTEGER,
-			url TEXT,
-			data_json TEXT DEFAULT '{}' NOT NULL
+			task_id TEXT NOT NULL REFERENCES tasks (id) ON DELETE CASCADE,
+			attempt_id TEXT NOT NULL REFERENCES task_attempts (id) ON DELETE CASCADE,
+			execution_id TEXT NOT NULL REFERENCES task_executions (id) ON DELETE CASCADE,
+			command_type TEXT NOT NULL,
+			payload_json TEXT NOT NULL DEFAULT '{}',
+			state TEXT NOT NULL,
+			created_at TEXT NOT NULL,
+			sent_at TEXT,
+			acked_at TEXT,
+			expires_at TEXT
+		)`,
+		`CREATE TABLE collection_result_batches (
+			id TEXT PRIMARY KEY NOT NULL,
+			task_id TEXT NOT NULL REFERENCES tasks (id) ON DELETE CASCADE,
+			attempt_id TEXT NOT NULL REFERENCES task_attempts (id) ON DELETE CASCADE,
+			execution_id TEXT NOT NULL REFERENCES task_executions (id) ON DELETE CASCADE,
+			platform TEXT NOT NULL,
+			collector_type TEXT NOT NULL,
+			action TEXT,
+			page_index INTEGER NOT NULL DEFAULT 0,
+			chunk_index INTEGER NOT NULL,
+			schema_version INTEGER NOT NULL,
+			status TEXT NOT NULL,
+			error_code TEXT,
+			error_message TEXT,
+			received_at TEXT NOT NULL,
+			processed_at TEXT,
+			acked_at TEXT
 		)`,
 	}
 	for _, stmt := range schema {
@@ -236,11 +289,27 @@ func TestCreateTaskAtomicSuccess(t *testing.T) {
 		t.Fatalf("unexpected river job: kind=%s state=%s", job.Kind, job.State)
 	}
 	var count int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM task_jobs WHERE id = 'task-ok'`).Scan(&count); err != nil {
+	if err := db.QueryRow(`SELECT COUNT(*) FROM tasks WHERE id = 'task-ok'`).Scan(&count); err != nil {
 		t.Fatal(err)
 	}
 	if count != 1 {
-		t.Fatalf("task_jobs count = %d, want 1", count)
+		t.Fatalf("tasks count = %d, want 1", count)
+	}
+	var attemptNumber, attemptCount int
+	var attemptStatus string
+	var attemptRiverJobID sql.NullInt64
+	if err := db.QueryRow(`SELECT attempt_number, status, river_job_id FROM task_attempts WHERE task_id = 'task-ok'`).
+		Scan(&attemptNumber, &attemptStatus, &attemptRiverJobID); err != nil {
+		t.Fatal(err)
+	}
+	if attemptNumber != 1 || attemptStatus != "pending" || !attemptRiverJobID.Valid || attemptRiverJobID.Int64 != *task.RiverJobID {
+		t.Fatalf("unexpected initial attempt: number=%d status=%s river=%v", attemptNumber, attemptStatus, attemptRiverJobID)
+	}
+	if err := db.QueryRow(`SELECT COUNT(*) FROM task_attempts WHERE task_id = 'task-ok'`).Scan(&attemptCount); err != nil {
+		t.Fatal(err)
+	}
+	if attemptCount != 1 {
+		t.Fatalf("attempt count = %d, want 1", attemptCount)
 	}
 }
 
@@ -260,15 +329,18 @@ func TestCreateTaskRollbackOnJobInsertError(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected CreateTask to fail for unknown job kind")
 	}
-	var tasks, jobs int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM task_jobs WHERE id = 'task-rollback'`).Scan(&tasks); err != nil {
+	var tasks, attempts, jobs int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM tasks WHERE id = 'task-rollback'`).Scan(&tasks); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(`SELECT COUNT(*) FROM task_attempts WHERE task_id = 'task-rollback'`).Scan(&attempts); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.QueryRow(`SELECT COUNT(*) FROM river_job`).Scan(&jobs); err != nil {
 		t.Fatal(err)
 	}
-	if tasks != 0 || jobs != 0 {
-		t.Fatalf("expected rollback with no rows, got tasks=%d river_jobs=%d", tasks, jobs)
+	if tasks != 0 || attempts != 0 || jobs != 0 {
+		t.Fatalf("expected rollback with no rows, got tasks=%d attempts=%d river_jobs=%d", tasks, attempts, jobs)
 	}
 }
 
@@ -396,7 +468,7 @@ func TestProgressStepsEvents(t *testing.T) {
 		t.Fatalf("AddTaskEvent: %v", err)
 	}
 	var eventCount int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM task_job_events WHERE job_id = 'task-p'`).Scan(&eventCount); err != nil {
+	if err := db.QueryRow(`SELECT COUNT(*) FROM task_execution_events WHERE task_id = 'task-p' AND event_type = 'collection.page_retry'`).Scan(&eventCount); err != nil {
 		t.Fatal(err)
 	}
 	if eventCount != 1 || ev.Type != "collection.page_retry" || ev.Level != "warn" {
@@ -461,6 +533,13 @@ func TestCancelTask(t *testing.T) {
 	}
 	if cancelled.Status != StatusCancelled || cancelled.CompletedAt == nil {
 		t.Fatalf("unexpected cancelled task: %+v", cancelled)
+	}
+	var cancelledAttempts int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM task_attempts WHERE task_id = 'task-cancel' AND status = 'cancelled'`).Scan(&cancelledAttempts); err != nil {
+		t.Fatal(err)
+	}
+	if cancelledAttempts != 1 {
+		t.Fatalf("cancelled attempts = %d, want 1", cancelledAttempts)
 	}
 	job, err := eng.JobGet(ctx, *task.RiverJobID)
 	if err != nil {
@@ -548,6 +627,13 @@ func TestRetryFirstAttemptErrorThenSuccess(t *testing.T) {
 	}
 	if task.AttemptCount != 2 || task.Progress != 1 || task.CompletedAt == nil {
 		t.Fatalf("unexpected final task: %+v", task)
+	}
+	var businessAttempts int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM task_attempts WHERE task_id = 'task-retry'`).Scan(&businessAttempts); err != nil {
+		t.Fatal(err)
+	}
+	if businessAttempts != 1 {
+		t.Fatalf("river retry created %d business attempts, want 1", businessAttempts)
 	}
 	if task.LastFailure == nil || !strings.Contains(string(task.LastFailure), "boom") {
 		t.Fatalf("expected last failure recorded, got %v", task.LastFailure)
@@ -697,3 +783,266 @@ func TestTaskFailsAfterMaxAttempts(t *testing.T) {
 }
 
 var _ events.Sink = (*captureSink)(nil)
+
+func TestCollectionHandlerSuccessUsesBatchConvergence(t *testing.T) {
+	cases := []struct {
+		name          string
+		batchStatus   string
+		wantTask      string
+		wantErrorCode string
+	}{
+		{name: "processed batch completes", batchStatus: "processed", wantTask: StatusCompleted},
+		{name: "failed batch fails task", batchStatus: "failed", wantTask: StatusFailed, wantErrorCode: "invalid_record"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			db := setupDB(t)
+			ctx := context.Background()
+			eng, err := NewWithOptions(ctx, db, &captureSink{}, Options{
+				FetchCooldown:     5 * time.Millisecond,
+				FetchPollInterval: 10 * time.Millisecond,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			task, err := eng.CreateTask(ctx, CreateTaskInput{
+				ID:      "task-conv",
+				Name:    "Converge",
+				JobArgs: CollectionJobArgs{TaskID: "task-conv"},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			attemptID := latestAttemptID(t, db, task.ID)
+			seedTaskExecution(t, db, "exec-conv", task.ID, attemptID, "etsy", "completed",
+				time.Now().UTC().Format(isoLayout))
+			eng.SetHandlers(HandlerFuncs{
+				Collection: func(ctx context.Context, args CollectionJobArgs) error {
+					errorCode := ""
+					errorMessage := ""
+					if tc.batchStatus == "failed" {
+						errorCode = "invalid_record"
+						errorMessage = "missing externalId"
+					}
+					_, insertErr := db.ExecContext(ctx, `
+						INSERT INTO collection_result_batches (
+							id, task_id, attempt_id, execution_id, platform, collector_type,
+							chunk_index, schema_version, status, error_code, error_message, received_at
+						) VALUES (?, ?, ?, ?, 'etsy', 'search', 0, 1, ?, NULLIF(?, ''), NULLIF(?, ''), ?)`,
+						"batch-conv", args.TaskID, attemptID, "exec-conv", tc.batchStatus,
+						errorCode, errorMessage, time.Now().UTC().Format(isoLayout))
+					return insertErr
+				},
+			})
+			if err := eng.Start(ctx); err != nil {
+				t.Fatal(err)
+			}
+			defer stopEngine(t, eng)
+
+			var final *TaskRecord
+			waitFor(t, 5*time.Second, "converged task status", func() bool {
+				var getErr error
+				final, getErr = eng.GetTask(ctx, task.ID)
+				return getErr == nil && final.Status == tc.wantTask
+			})
+			if final.CompletedAt == nil {
+				t.Fatalf("converged task missing completedAt: %+v", final)
+			}
+			if tc.wantErrorCode != "" && (final.LastFailure != nil || final.CompletedAt == nil) {
+				t.Fatalf("unexpected failed task state: %+v", final)
+			}
+			var attemptStatus string
+			var errorCode sql.NullString
+			if err := db.QueryRow(`SELECT status, error_code FROM task_attempts WHERE id = ?`, attemptID).
+				Scan(&attemptStatus, &errorCode); err != nil {
+				t.Fatal(err)
+			}
+			if attemptStatus != tc.wantTask {
+				t.Fatalf("attempt status = %q, want %q", attemptStatus, tc.wantTask)
+			}
+			if tc.wantErrorCode != "" && errorCode.String != tc.wantErrorCode {
+				t.Fatalf("attempt error_code = %q, want %q", errorCode.String, tc.wantErrorCode)
+			}
+		})
+	}
+}
+
+func TestRunTaskJobDoesNotOverwriteCancelRequestedAtStart(t *testing.T) {
+	db := setupDB(t)
+	ctx := context.Background()
+	var ran atomic.Int32
+	eng, err := NewWithOptions(ctx, db, &captureSink{}, Options{
+		FetchCooldown:     5 * time.Millisecond,
+		FetchPollInterval: 10 * time.Millisecond,
+		Handlers: HandlerFuncs{
+			SocialCapture: func(ctx context.Context, args SocialCaptureJobArgs) error {
+				ran.Add(1)
+				return nil
+			},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task, err := eng.CreateTask(ctx, CreateTaskInput{
+		ID:      "task-cancel-start",
+		Name:    "Cancel at start",
+		JobArgs: SocialCaptureJobArgs{TaskID: "task-cancel-start", RunID: "run-1"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE tasks SET status = ? WHERE id = ?`, StatusCancelRequested, task.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := eng.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer stopEngine(t, eng)
+
+	waitFor(t, 5*time.Second, "river job cancelled at start", func() bool {
+		job, getErr := eng.JobGet(ctx, *task.RiverJobID)
+		return getErr == nil && job.State == rivertype.JobStateCancelled
+	})
+	if ran.Load() != 0 {
+		t.Fatalf("handler ran %d times for cancel_requested task", ran.Load())
+	}
+	current, err := eng.GetTask(ctx, task.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if current.Status != StatusCancelRequested {
+		t.Fatalf("task status = %q, want cancel_requested", current.Status)
+	}
+}
+
+func TestRunTaskJobPreservesCancelRequestedOnHandlerError(t *testing.T) {
+	db := setupDB(t)
+	ctx := context.Background()
+	transport := &fakeCommandTransport{}
+	started := make(chan struct{})
+	release := make(chan struct{})
+	eng, err := NewWithOptions(ctx, db, &captureSink{}, Options{
+		CommandTransport:  transport,
+		CommandTimeout:    time.Minute,
+		FetchCooldown:     5 * time.Millisecond,
+		FetchPollInterval: 10 * time.Millisecond,
+		Handlers: HandlerFuncs{
+			SocialCapture: func(ctx context.Context, args SocialCaptureJobArgs) error {
+				close(started)
+				<-release
+				return errors.New("handler failed")
+			},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task, err := eng.CreateTask(ctx, CreateTaskInput{
+		ID:      "task-cancel-run",
+		Name:    "Cancel while running",
+		JobArgs: SocialCaptureJobArgs{TaskID: "task-cancel-run", RunID: "run-2"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	attemptID := latestAttemptID(t, db, task.ID)
+	seedTaskExecution(t, db, "exec-cancel-run", task.ID, attemptID, "etsy", "running",
+		time.Now().UTC().Format(isoLayout))
+	if err := eng.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer stopEngine(t, eng)
+
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for handler to start")
+	}
+	cancelling, err := eng.CancelTask(ctx, task.ID)
+	if err != nil {
+		t.Fatalf("CancelTask: %v", err)
+	}
+	if cancelling.Status != StatusCancelRequested {
+		t.Fatalf("task status after cancel = %q, want cancel_requested", cancelling.Status)
+	}
+	close(release)
+	waitFor(t, 5*time.Second, "river job cancelled after handler error", func() bool {
+		job, getErr := eng.JobGet(ctx, *task.RiverJobID)
+		return getErr == nil && job.State == rivertype.JobStateCancelled
+	})
+	waitFor(t, 5*time.Second, "attempt cancelled", func() bool {
+		var status string
+		if err := db.QueryRow(`SELECT status FROM task_attempts WHERE id = ?`, attemptID).Scan(&status); err != nil {
+			return false
+		}
+		return status == StatusCancelled
+	})
+	current, err := eng.GetTask(ctx, task.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if current.Status != StatusCancelRequested {
+		t.Fatalf("cancel_requested task overwritten to %q", current.Status)
+	}
+}
+
+func TestEngineAutoReconcileConvergesCancelRequested(t *testing.T) {
+	db := setupDB(t)
+	ctx := context.Background()
+	transport := &fakeCommandTransport{}
+	eng, err := NewWithOptions(ctx, db, &captureSink{}, Options{
+		CommandTransport:          transport,
+		CommandTimeout:            40 * time.Millisecond,
+		ReconcileInterval:         10 * time.Millisecond,
+		ExecutionHeartbeatTimeout: 30 * time.Millisecond,
+		FetchCooldown:             5 * time.Millisecond,
+		FetchPollInterval:         10 * time.Millisecond,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task, err := eng.CreateTask(ctx, CreateTaskInput{
+		ID:         "task-auto-reconcile",
+		Name:       "Auto reconcile",
+		JobArgs:    DemoJobArgs{Message: "scheduled later"},
+		InsertOpts: &river.InsertOpts{ScheduledAt: time.Now().Add(time.Hour)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	attemptID := latestAttemptID(t, db, task.ID)
+	seedTaskExecution(t, db, "exec-auto-reconcile", task.ID, attemptID, "etsy", "running",
+		time.Now().Add(-time.Minute).UTC().Format(isoLayout))
+	if err := eng.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer stopEngine(t, eng)
+
+	cancelling, err := eng.CancelTask(ctx, task.ID)
+	if err != nil {
+		t.Fatalf("CancelTask: %v", err)
+	}
+	if cancelling.Status != StatusCancelRequested {
+		t.Fatalf("task status after cancel = %q, want cancel_requested", cancelling.Status)
+	}
+
+	waitFor(t, 5*time.Second, "periodic reconciliation converges cancelled task", func() bool {
+		current, getErr := eng.GetTask(ctx, task.ID)
+		return getErr == nil && current.Status == StatusCancelled
+	})
+	var execStatus string
+	if err := db.QueryRow(`SELECT status FROM task_executions WHERE id = 'exec-auto-reconcile'`).Scan(&execStatus); err != nil {
+		t.Fatal(err)
+	}
+	if execStatus != "lost" {
+		t.Fatalf("execution status = %q, want lost from periodic reconciliation", execStatus)
+	}
+	commands, err := eng.ListTaskCommands(ctx, task.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(commands) != 1 || (commands[0].State != CommandStateFailed && commands[0].State != CommandStateExpired) {
+		t.Fatalf("commands = %+v, want one terminal cancel command", commands)
+	}
+}

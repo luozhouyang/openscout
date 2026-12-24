@@ -3,44 +3,71 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wailsio/runtime";
+import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Create } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as $models from "./models.js";
 
 export function ClearIntegrationCache(input: $models.IntegrationCacheClearInput): $CancellablePromise<$models.IntegrationClearCacheOutput> {
-    return $Call.ByID(1817909780, input);
+    return $Call.ByID(1817909780, input).then(($result: any) => {
+        return $$createType0($result);
+    });
 }
 
 export function DeleteIntegrationConnection(input: $models.IntegrationIDInput): $CancellablePromise<$models.IntegrationDeleteOutput> {
-    return $Call.ByID(779812302, input);
+    return $Call.ByID(779812302, input).then(($result: any) => {
+        return $$createType1($result);
+    });
 }
 
 export function GetIntegrationCacheStats(input: $models.IntegrationCacheStatsInput): $CancellablePromise<$models.IntegrationCacheStats> {
-    return $Call.ByID(2372941188, input);
+    return $Call.ByID(2372941188, input).then(($result: any) => {
+        return $$createType2($result);
+    });
 }
 
 export function ListIntegrationCatalog(): $CancellablePromise<$models.IntegrationCatalog> {
-    return $Call.ByID(1431720590);
+    return $Call.ByID(1431720590).then(($result: any) => {
+        return $$createType3($result);
+    });
 }
 
-export function ListIntegrationConnections(): $CancellablePromise<$models.IntegrationConnection[] | null> {
-    return $Call.ByID(2234507744);
+export function ListIntegrationConnections(): $CancellablePromise<$models.IntegrationConnection[]> {
+    return $Call.ByID(2234507744).then(($result: any) => {
+        return $$createType5($result);
+    });
 }
 
 export function SaveIntegrationConnection(input: $models.IntegrationSaveConnectionInput): $CancellablePromise<$models.IntegrationConnection> {
-    return $Call.ByID(528108000, input);
+    return $Call.ByID(528108000, input).then(($result: any) => {
+        return $$createType4($result);
+    });
 }
 
 export function SetIntegrationCacheEnabled(input: $models.IntegrationToggleInput): $CancellablePromise<$models.IntegrationConnection> {
-    return $Call.ByID(212226938, input);
+    return $Call.ByID(212226938, input).then(($result: any) => {
+        return $$createType4($result);
+    });
 }
 
 export function SetIntegrationConnectionEnabled(input: $models.IntegrationToggleInput): $CancellablePromise<$models.IntegrationConnection> {
-    return $Call.ByID(2758146982, input);
+    return $Call.ByID(2758146982, input).then(($result: any) => {
+        return $$createType4($result);
+    });
 }
 
 export function TestIntegrationConnection(input: $models.IntegrationTestConnectionInput): $CancellablePromise<$models.IntegrationTestConnectionResult> {
-    return $Call.ByID(4059156039, input);
+    return $Call.ByID(4059156039, input).then(($result: any) => {
+        return $$createType6($result);
+    });
 }
+
+// Private type creation functions
+const $$createType0 = $models.IntegrationClearCacheOutput.createFrom;
+const $$createType1 = $models.IntegrationDeleteOutput.createFrom;
+const $$createType2 = $models.IntegrationCacheStats.createFrom;
+const $$createType3 = $models.IntegrationCatalog.createFrom;
+const $$createType4 = $models.IntegrationConnection.createFrom;
+const $$createType5 = $Create.Array($$createType4);
+const $$createType6 = $models.IntegrationTestConnectionResult.createFrom;

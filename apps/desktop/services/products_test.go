@@ -56,7 +56,7 @@ func seedProductsServiceGraph(t *testing.T, db *sql.DB) {
 			AttributesJSON: `{"color":"blue"}`, Status: "provisional", Decision: "undecided",
 			CreatedAt: now, UpdatedAt: "2026-01-05T00:00:00.000Z"},
 		{ID: "p2", CanonicalName: "Beta Lamp", ProductType: "unknown", AttributesJSON: "{}",
-			Status: "confirmed", Decision: "watch",
+			Status: "provisional", Decision: "watch",
 			CreatedAt: now, UpdatedAt: "2026-01-04T00:00:00.000Z"},
 		{ID: "p3", CanonicalName: "Archived Box", ProductType: "unknown", AttributesJSON: "{}",
 			Status: "archived", Decision: "reject",
@@ -73,22 +73,27 @@ func seedProductsServiceGraph(t *testing.T, db *sql.DB) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	mustExecProductsTest(t, db, `INSERT INTO platform_listings (
+	mustExecProductsTest(t, db, `INSERT INTO markets (id, country_code, name, currency, language, created_at)
+		VALUES (?, ?, ?, ?, ?, ?)`, "US", "US", "United States", "USD", "en", now)
+	mustExecProductsTest(t, db, `INSERT INTO product_listings (
 		id, product_id, platform_id, external_id, url, title, price, currency, image_urls_json,
 		attributes_json, first_seen_at, last_seen_at
 	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		"l1", "p1", "platform-etsy", "ext-l1", "https://example/l1", "Alpha Mug Listing", 20.0, "USD",
 		`["https://img.example/1.jpg"]`, `{}`, now, "2026-01-05T00:00:00.000Z")
-	mustExecProductsTest(t, db, `INSERT INTO platform_listings (
+	mustExecProductsTest(t, db, `INSERT INTO product_listings (
 		id, product_id, platform_id, external_id, url, title, image_urls_json,
 		attributes_json, first_seen_at, last_seen_at
 	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		"l2", "p2", "platform-etsy", "ext-l2", "https://example/l2", "Beta Lamp Listing", `[]`, `{}`,
 		now, "2026-01-04T00:00:00.000Z")
-	mustExecProductsTest(t, db, `INSERT INTO listing_observations (id, listing_id, observed_at, review_count, rating, source_id, evidence_id, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, "o1", "l1", now, 12, 4.5, "src", "ev1", now)
-	mustExecProductsTest(t, db, `INSERT INTO evidence (id, source_type, source_id, collected_at, metadata_json)
-		VALUES (?, ?, ?, ?, ?)`, "ev1", "listing", "l1", now, `{"field":"rating"}`)
+	mustExecProductsTest(t, db, `UPDATE products SET status = 'confirmed' WHERE id = 'p2'`)
+	mustExecProductsTest(t, db, `INSERT INTO product_listing_observations (id, listing_id, observed_at, review_count, rating, source_id, observation_key, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, "o1", "l1", now, 12, 4.5, "src", "obs-l1", now)
+	mustExecProductsTest(t, db, `INSERT INTO evidence (id, source_type, source_id, collected_at, metadata_json, platform, execution_id, batch_id, raw_record_id, collector_version, schema_version, evidence_key, created_at)
+		VALUES (?, ?, ?, ?, ?, 'etsy', 'exec-1', 'batch-1', 'raw-1', 'collector-1', '1', ?, ?)`, "ev1", "marketplace", "l1", now, `{"field":"rating"}`, "ev1", now)
+	mustExecProductsTest(t, db, `INSERT INTO product_listing_observation_evidence (observation_id, evidence_id, field_path, created_at)
+		VALUES (?, ?, ?, ?)`, "o1", "ev1", "rating", now)
 	mustExecProductsTest(t, db, `INSERT INTO keywords (id, term, normalized_term, market_id, created_at)
 		VALUES (?, ?, ?, ?, ?)`, "k1", "ceramic mug", "ceramic mug", "US", now)
 	mustExecProductsTest(t, db, `INSERT INTO product_keywords (product_id, keyword_id, origin, status, source_kind, confidence, created_at)
@@ -213,7 +218,7 @@ func TestProductsServiceGetDetailUpdateNullableAndDelete(t *testing.T) {
 	if detail.Product.ID != "p1" || detail.Product.CanonicalName != "Alpha Mug" || detail.Product.Attributes["color"] != "blue" {
 		t.Fatalf("detail product = %+v", detail.Product)
 	}
-	if len(detail.Listings) != 1 || detail.Listings[0].ID != "l1" || detail.Listings[0].Platform != "platform-etsy" {
+	if len(detail.Listings) != 1 || detail.Listings[0].ID != "l1" || detail.Listings[0].PlatformID != "platform-etsy" {
 		t.Fatalf("detail listings = %+v", detail.Listings)
 	}
 	if len(detail.Keywords) != 1 || len(detail.Opportunities) != 0 || len(detail.Competitors) != 0 {
@@ -431,6 +436,15 @@ func TestProductsServiceLinksMatchesMergeSplitEvidence(t *testing.T) {
 	if len(evidence) != 1 || evidence[0].ID != "ev1" || evidence[0].Metadata["field"] != "rating" {
 		t.Fatalf("evidence = %+v", evidence)
 	}
+	if evidence[0].Platform == nil || *evidence[0].Platform != "etsy" ||
+		evidence[0].ExecutionID == nil || *evidence[0].ExecutionID != "exec-1" ||
+		evidence[0].BatchID == nil || *evidence[0].BatchID != "batch-1" ||
+		evidence[0].RawRecordID == nil || *evidence[0].RawRecordID != "raw-1" ||
+		evidence[0].CollectorVersion == nil || *evidence[0].CollectorVersion != "collector-1" ||
+		evidence[0].SchemaVersion == nil || *evidence[0].SchemaVersion != "1" ||
+		evidence[0].EvidenceKey != "ev1" || evidence[0].CreatedAt != "2026-01-01T00:00:00.000Z" {
+		t.Fatalf("evidence provenance = %+v", evidence[0])
+	}
 	_, err = svc.GetProductEvidence(GetProductEvidenceInput{ProductID: "missing"})
 	requireProductsAppErrCode(t, err, apperr.CodeNotFound)
 
@@ -496,7 +510,7 @@ func TestProductsServiceLinksMatchesMergeSplitEvidence(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, listing := range []struct{ id, title string }{{"ls1", "First Split Listing"}, {"ls2", "Second Split Listing"}} {
-		mustExecProductsTest(t, db, `INSERT INTO platform_listings (
+		mustExecProductsTest(t, db, `INSERT INTO product_listings (
 			id, product_id, platform_id, external_id, url, title, image_urls_json,
 			attributes_json, first_seen_at, last_seen_at
 		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,

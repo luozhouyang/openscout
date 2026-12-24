@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"embed"
+	"errors"
 	"fmt"
 	"io/fs"
 	"path/filepath"
@@ -17,26 +18,27 @@ import (
 //go:embed migrations/*.sql
 var migrationsFS embed.FS
 
-const gooseVersionTable = "goose_db_version"
+const (
+	gooseVersionTable = "goose_db_version"
+	schemaMetaTable   = "schema_meta"
+	schemaEpochKey    = "schema_epoch"
+	schemaEpochValue  = "2"
+)
 
-// Migrate applies embedded goose migrations to db. If db is an existing
-// Drizzle-managed database (has __drizzle_migrations and no goose version
-// history), it validates the legacy schema and baselines goose to the number of
-// Drizzle migrations already applied so existing data is preserved.
+// Migrate applies the embedded clean-slate goose migrations to db.
+//
+// Before running migrations it verifies that db is not an older pre-clean-
+// baseline database. Databases created before the clean baseline (or with
+// goose history newer than the embedded baseline) are rejected with an
+// explicit error instead of being modified or having data deleted.
 func Migrate(db *sql.DB) error {
 	if db == nil {
 		return fmt.Errorf("database.Migrate: db is nil")
 	}
 	ctx := context.Background()
 
-	legacy, err := hasDrizzleHistory(ctx, db)
-	if err != nil {
-		return fmt.Errorf("detect legacy database: %w", err)
-	}
-	if legacy {
-		if err := baselineLegacyDB(ctx, db); err != nil {
-			return err
-		}
+	if err := checkSchemaEpoch(ctx, db); err != nil {
+		return err
 	}
 
 	subFS, err := fs.Sub(migrationsFS, "migrations")
@@ -59,154 +61,88 @@ func Migrate(db *sql.DB) error {
 	return nil
 }
 
-func hasDrizzleHistory(ctx context.Context, db *sql.DB) (bool, error) {
+// checkSchemaEpoch guards clean-slate migrations against legacy databases.
+// A database stamped with the current schema epoch is always accepted (and
+// remains idempotent). A database without the stamp is rejected if it contains
+// legacy tables or a goose history beyond the embedded baseline.
+func checkSchemaEpoch(ctx context.Context, db *sql.DB) error {
+	hasMeta, err := tableExists(ctx, db, schemaMetaTable)
+	if err != nil {
+		return fmt.Errorf("inspect %s: %w", schemaMetaTable, err)
+	}
+	if hasMeta {
+		var epoch string
+		err := db.QueryRowContext(ctx,
+			`SELECT value FROM `+schemaMetaTable+` WHERE key = ?`,
+			schemaEpochKey,
+		).Scan(&epoch)
+		switch {
+		case err == nil:
+			if epoch == schemaEpochValue {
+				return nil
+			}
+			return legacySchemaError(fmt.Sprintf("database records schema_epoch=%q but this build requires %q", epoch, schemaEpochValue))
+		case !errors.Is(err, sql.ErrNoRows):
+			return fmt.Errorf("read schema epoch: %w", err)
+		}
+	}
+
+	maxVersion, err := embeddedMigrationCount()
+	if err != nil {
+		return err
+	}
+
+	legacyTables := []string{
+		"platform_listings",
+		"listing_fts",
+		"task_jobs",
+		"research_runs",
+		"agent_sessions",
+		"__drizzle_migrations",
+	}
+	for _, table := range legacyTables {
+		exists, err := tableExists(ctx, db, table)
+		if err != nil {
+			return fmt.Errorf("inspect legacy table %s: %w", table, err)
+		}
+		if exists {
+			return legacySchemaError(fmt.Sprintf("legacy table %q is present without %s=%s", table, schemaEpochKey, schemaEpochValue))
+		}
+	}
+
+	hasGoose, err := tableExists(ctx, db, gooseVersionTable)
+	if err != nil {
+		return fmt.Errorf("inspect %s: %w", gooseVersionTable, err)
+	}
+	if hasGoose {
+		var version int
+		if err := db.QueryRowContext(ctx,
+			`SELECT COALESCE(MAX(version_id), 0) FROM `+gooseVersionTable,
+		).Scan(&version); err != nil {
+			return fmt.Errorf("read goose version: %w", err)
+		}
+		if version > maxVersion {
+			return legacySchemaError(fmt.Sprintf(
+				"goose schema version %d is newer than the clean baseline version %d and %s=%s is missing",
+				version, maxVersion, schemaEpochKey, schemaEpochValue,
+			))
+		}
+	}
+	return nil
+}
+
+func legacySchemaError(reason string) error {
+	return fmt.Errorf(
+		"database.Migrate: legacy or incompatible database rejected (%s): this build requires clean-slate schema_epoch=%s. "+
+			"Back up the existing database (for example with VACUUM INTO) and recreate the local database file; "+
+			"migration was aborted without modifying data",
+		reason, schemaEpochValue,
+	)
+}
+
+func tableExists(ctx context.Context, db *sql.DB, table string) (bool, error) {
 	var n int
 	err := db.QueryRowContext(ctx,
-		`SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = '__drizzle_migrations'`,
-	).Scan(&n)
-	if err != nil {
-		return false, err
-	}
-	return n > 0, nil
-}
-
-// baselineLegacyDB records the already-applied Drizzle migrations in goose's
-// version table after validating that the legacy schema is present. It is a
-// no-op if goose version history already exists with a non-zero version, which
-// keeps repeated Migrate calls idempotent.
-func baselineLegacyDB(ctx context.Context, db *sql.DB) error {
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("baseline legacy db: begin: %w", err)
-	}
-	defer func() { _ = tx.Rollback() }()
-
-	if err := validateLegacySchema(ctx, tx); err != nil {
-		return fmt.Errorf("baseline legacy db: %w", err)
-	}
-
-	var drizzleCount int
-	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM "__drizzle_migrations"`).Scan(&drizzleCount); err != nil {
-		return fmt.Errorf("baseline legacy db: read __drizzle_migrations: %w", err)
-	}
-	if drizzleCount <= 0 {
-		return fmt.Errorf("baseline legacy db: __drizzle_migrations is empty")
-	}
-
-	migrationCount, err := embeddedMigrationCount()
-	if err != nil {
-		return fmt.Errorf("baseline legacy db: %w", err)
-	}
-	if drizzleCount > migrationCount {
-		return fmt.Errorf("baseline legacy db: database records %d Drizzle migrations but only %d goose migrations exist", drizzleCount, migrationCount)
-	}
-
-	exists, err := tableExists(ctx, tx, gooseVersionTable)
-	if err != nil {
-		return fmt.Errorf("baseline legacy db: inspect %s: %w", gooseVersionTable, err)
-	}
-	if !exists {
-		if _, err := tx.ExecContext(ctx, `CREATE TABLE goose_db_version (
-			id INTEGER PRIMARY KEY AUTOINCREMENT,
-			version_id INTEGER NOT NULL,
-			is_applied INTEGER NOT NULL,
-			tstamp TIMESTAMP DEFAULT (datetime('now'))
-		)`); err != nil {
-			return fmt.Errorf("baseline legacy db: create %s: %w", gooseVersionTable, err)
-		}
-	} else {
-		var current int
-		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(version_id), 0) FROM goose_db_version`).Scan(&current); err != nil {
-			return fmt.Errorf("baseline legacy db: read %s: %w", gooseVersionTable, err)
-		}
-		if current > 0 {
-			return tx.Commit()
-		}
-	}
-
-	// goose's SQLite store probes for its version table by reading version 0,
-	// so seed a zero-version record in addition to the baseline marker. This
-	// lets the provider detect the table and skip creating it.
-	var versionZero int
-	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM goose_db_version WHERE version_id = 0`).Scan(&versionZero); err != nil {
-		return fmt.Errorf("baseline legacy db: inspect version zero: %w", err)
-	}
-	if versionZero == 0 {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO goose_db_version (version_id, is_applied) VALUES (0, 1)`); err != nil {
-			return fmt.Errorf("baseline legacy db: seed version zero: %w", err)
-		}
-	}
-
-	// Record every Drizzle migration as applied so goose sees a complete,
-	// ordered history rather than an out-of-order gap below the baseline.
-	for version := 1; version <= drizzleCount; version++ {
-		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO goose_db_version (version_id, is_applied) VALUES (?, 1)`,
-			version,
-		); err != nil {
-			return fmt.Errorf("baseline legacy db: record version %d: %w", version, err)
-		}
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("baseline legacy db: commit: %w", err)
-	}
-	return nil
-}
-
-type queryer interface {
-	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
-	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
-}
-
-func validateLegacySchema(ctx context.Context, q queryer) error {
-	requiredTables := []string{
-		"platforms",
-		"products",
-		"platform_listings",
-		"reviews",
-		"task_jobs",
-		"listing_fts",
-		"review_fts",
-	}
-	for _, table := range requiredTables {
-		ok, err := tableExists(ctx, q, table)
-		if err != nil {
-			return fmt.Errorf("inspect table %s: %w", table, err)
-		}
-		if !ok {
-			return fmt.Errorf("legacy schema mismatch: missing table %s", table)
-		}
-	}
-
-	requiredColumns := map[string][]string{
-		"products":          {"id", "canonical_name", "status", "decision", "updated_at"},
-		"platforms":         {"id", "name", "display_name", "enabled"},
-		"platform_listings": {"id", "platform_id", "external_id", "title", "description"},
-		"reviews":           {"id", "listing_id", "content"},
-		"task_jobs":         {"id", "kind", "name", "status"},
-	}
-	tableNames := make([]string, 0, len(requiredColumns))
-	for table := range requiredColumns {
-		tableNames = append(tableNames, table)
-	}
-	sort.Strings(tableNames)
-	for _, table := range tableNames {
-		for _, column := range requiredColumns[table] {
-			ok, err := tableHasColumn(ctx, q, table, column)
-			if err != nil {
-				return fmt.Errorf("inspect column %s.%s: %w", table, column, err)
-			}
-			if !ok {
-				return fmt.Errorf("legacy schema mismatch: missing column %s.%s", table, column)
-			}
-		}
-	}
-	return nil
-}
-
-func tableExists(ctx context.Context, q queryer, table string) (bool, error) {
-	var n int
-	err := q.QueryRowContext(ctx,
 		`SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = ?`,
 		table,
 	).Scan(&n)
@@ -214,34 +150,6 @@ func tableExists(ctx context.Context, q queryer, table string) (bool, error) {
 		return false, err
 	}
 	return n > 0, nil
-}
-
-func tableHasColumn(ctx context.Context, q queryer, table, column string) (bool, error) {
-	if strings.ContainsAny(table, "'\"") {
-		return false, fmt.Errorf("invalid table name %q", table)
-	}
-	rows, err := q.QueryContext(ctx, fmt.Sprintf("PRAGMA table_info('%s')", table))
-	if err != nil {
-		return false, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var (
-			cid       int
-			name      string
-			colType   string
-			notNull   int
-			dfltValue sql.NullString
-			pk        int
-		)
-		if err := rows.Scan(&cid, &name, &colType, &notNull, &dfltValue, &pk); err != nil {
-			return false, err
-		}
-		if name == column {
-			return true, nil
-		}
-	}
-	return false, rows.Err()
 }
 
 func embeddedMigrationCount() (int, error) {

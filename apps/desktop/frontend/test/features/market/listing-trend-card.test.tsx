@@ -20,7 +20,7 @@ const INSUFFICIENT: TrendListingViewResult = {
   listings: [
     {
       status: 'insufficient_data',
-      listing: { id: 'l1', platform: 'etsy', externalId: '123', title: 'Ceramic Mug' },
+      listing: { id: 'l1', platformId: 'etsy', externalId: '123', title: 'Ceramic Mug' },
       series: [
         {
           metric: 'price',
@@ -48,7 +48,7 @@ const POPULATED: TrendListingViewResult = {
   listings: [
     {
       status: 'ok',
-      listing: { id: 'l1', platform: 'etsy', externalId: '123', title: 'Ceramic Mug' },
+      listing: { id: 'l1', platformId: 'etsy', externalId: '123', title: 'Ceramic Mug' },
       series: [
         {
           metric: 'price',

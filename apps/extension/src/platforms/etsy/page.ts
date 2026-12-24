@@ -1286,7 +1286,7 @@ export class EtsyAdapter implements PlatformAdapter {
 
     const detail: ListingDetail = {
       id: buildEntityId(PLATFORM, 'listing', externalId),
-      platform: PLATFORM,
+      platformId: PLATFORM,
       externalId,
       url,
       title,
@@ -1391,7 +1391,7 @@ export class EtsyAdapter implements PlatformAdapter {
     const total = tally([name, externalId, shopUrl]);
     const detail: SellerDetail = {
       id: buildEntityId(PLATFORM, 'seller', externalId),
-      platform: PLATFORM,
+      platformId: PLATFORM,
       externalId,
       ...(name === undefined ? {} : { name }),
       ...(country === undefined ? {} : { country }),

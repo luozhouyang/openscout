@@ -11,6 +11,11 @@ func TestOpportunitiesRepositoryDetailAndSnapshot(t *testing.T) {
 	db := openTestDB(t)
 	ctx := context.Background()
 	now := "2026-12-15T10:00:00.000Z"
+	gdsoEnsureNiche(t, db, "n1", now)
+	gdsoEnsureEvidence(t, db, "ev-a")
+	gdsoEnsureEvidence(t, db, "ev-b")
+	gdsoEnsureProduct(t, db, "p1", "provisional", "undecided")
+	gdsoEnsureProduct(t, db, "p2", "provisional", "undecided")
 	if _, err := db.Exec(`INSERT INTO opportunities (id, niche_id, name, description, target_markets_json, platforms_json, status, confidence, created_at) VALUES ('o1', 'n1', 'Opp', 'desc', '["US"]', '["etsy"]', 'candidate', 0.7, ?)`, now); err != nil {
 		t.Fatal(err)
 	}

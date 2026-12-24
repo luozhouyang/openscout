@@ -153,7 +153,7 @@ describe('probeCurrentPage', () => {
         data: [
           {
             id: 'listing-123',
-            platform: 'etsy',
+            platformId: 'etsy',
             externalId: '123',
             title: 'Handmade Mug',
             url: ETSY_LISTING_URL,

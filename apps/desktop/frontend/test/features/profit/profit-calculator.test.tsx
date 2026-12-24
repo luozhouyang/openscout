@@ -69,8 +69,8 @@ const INPUT: ProfitCalculationInput = {
     currency: 'USD',
   },
   feeRule: {
-    platform: 'etsy',
-    market: 'US',
+    platformId: 'etsy',
+    marketId: 'US',
     effectiveFrom: '2026-01-01T00:00:00.000Z',
   },
 };
@@ -249,8 +249,8 @@ describe('ProfitCalculator', () => {
             currency: 'USD',
           }),
           feeRule: expect.objectContaining({
-            platform: 'etsy',
-            market: 'US',
+            platformId: 'etsy',
+            marketId: 'US',
             effectiveFrom: expect.stringMatching(/T00:00:00\.000Z$/),
             transactionFeeRate: 0.065,
           }),

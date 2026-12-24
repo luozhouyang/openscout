@@ -245,18 +245,18 @@ type ProductKeywordFacet struct {
 
 // ListingSellerSummary mirrors ListingSellerSummarySchema.
 type ListingSellerSummary struct {
-	ID       string  `json:"id"`
-	Platform *string `json:"platform,omitempty"`
-	Name     *string `json:"name,omitempty"`
-	ShopURL  *string `json:"shopUrl,omitempty"`
-	LogoURL  *string `json:"logoUrl,omitempty"`
+	ID         string  `json:"id"`
+	PlatformID *string `json:"platformId,omitempty"`
+	Name       *string `json:"name,omitempty"`
+	ShopURL    *string `json:"shopUrl,omitempty"`
+	LogoURL    *string `json:"logoUrl,omitempty"`
 }
 
-// PlatformListing mirrors PlatformListingSchema.
-type PlatformListing struct {
+// ProductListing mirrors ProductListingSchema.
+type ProductListing struct {
 	ID          string                `json:"id"`
 	ProductID   *string               `json:"productId,omitempty"`
-	Platform    string                `json:"platform"`
+	PlatformID  string                `json:"platformId"`
 	MarketID    *string               `json:"marketId,omitempty"`
 	ExternalID  string                `json:"externalId"`
 	URL         string                `json:"url"`
@@ -289,7 +289,7 @@ type ProductCompetitorLink struct {
 	ProductID  string   `json:"productId"`
 	ListingID  string   `json:"listingId"`
 	Title      string   `json:"title"`
-	Platform   string   `json:"platform"`
+	PlatformID string   `json:"platformId"`
 	URL        string   `json:"url"`
 	Origin     string   `json:"origin"`
 	Status     string   `json:"status"`
@@ -320,7 +320,7 @@ type ProductMatch struct {
 // ProductDetail mirrors ProductDetailSchema.
 type ProductDetail struct {
 	Product        ProductRecord            `json:"product"`
-	Listings       []PlatformListing        `json:"listings"`
+	Listings       []ProductListing         `json:"listings"`
 	Keywords       []ProductKeywordLink     `json:"keywords"`
 	Competitors    []ProductCompetitorLink  `json:"competitors"`
 	Opportunities  []ProductOpportunityLink `json:"opportunities"`
@@ -356,18 +356,26 @@ type ProductMatchListResult struct {
 
 // ProductEvidence mirrors EvidenceSchema.
 type ProductEvidence struct {
-	ID              string         `json:"id"`
-	SourceType      string         `json:"sourceType"`
-	SourceID        *string        `json:"sourceId,omitempty"`
-	SourceURL       *string        `json:"sourceUrl,omitempty"`
-	ObservedAt      *string        `json:"observedAt,omitempty"`
-	CollectedAt     string         `json:"collectedAt"`
-	FieldPath       *string        `json:"fieldPath,omitempty"`
-	RawValue        *string        `json:"rawValue,omitempty"`
-	NormalizedValue *string        `json:"normalizedValue,omitempty"`
-	Methodology     *string        `json:"methodology,omitempty"`
-	Confidence      *float64       `json:"confidence,omitempty"`
-	Metadata        map[string]any `json:"metadata"`
+	ID               string         `json:"id"`
+	SourceType       string         `json:"sourceType"`
+	SourceID         *string        `json:"sourceId,omitempty"`
+	SourceURL        *string        `json:"sourceUrl,omitempty"`
+	ObservedAt       *string        `json:"observedAt,omitempty"`
+	CollectedAt      string         `json:"collectedAt"`
+	FieldPath        *string        `json:"fieldPath,omitempty"`
+	RawValue         *string        `json:"rawValue,omitempty"`
+	NormalizedValue  *string        `json:"normalizedValue,omitempty"`
+	Methodology      *string        `json:"methodology,omitempty"`
+	Confidence       *float64       `json:"confidence,omitempty"`
+	Metadata         map[string]any `json:"metadata"`
+	Platform         *string        `json:"platform,omitempty"`
+	ExecutionID      *string        `json:"executionId,omitempty"`
+	BatchID          *string        `json:"batchId,omitempty"`
+	RawRecordID      *string        `json:"rawRecordId,omitempty"`
+	CollectorVersion *string        `json:"collectorVersion,omitempty"`
+	SchemaVersion    *string        `json:"schemaVersion,omitempty"`
+	EvidenceKey      string         `json:"evidenceKey,omitempty"`
+	CreatedAt        string         `json:"createdAt,omitempty"`
 }
 
 // ---------------------------------------------------------------------------
@@ -477,7 +485,7 @@ func toProductSummary(row repositories.ProductListRow) ProductSummary {
 	}
 }
 
-func toPlatformListing(l repositories.ProductListingRecord) PlatformListing {
+func toProductListing(l repositories.ProductListingRecord) ProductListing {
 	imageURLs := l.ImageURLs
 	if imageURLs == nil {
 		imageURLs = make([]string, 0)
@@ -489,17 +497,17 @@ func toPlatformListing(l repositories.ProductListingRecord) PlatformListing {
 	var seller *ListingSellerSummary
 	if l.Seller != nil {
 		seller = &ListingSellerSummary{
-			ID:       l.Seller.ID,
-			Platform: l.Seller.Platform,
-			Name:     l.Seller.Name,
-			ShopURL:  l.Seller.ShopURL,
-			LogoURL:  l.Seller.LogoURL,
+			ID:         l.Seller.ID,
+			PlatformID: l.Seller.PlatformID,
+			Name:       l.Seller.Name,
+			ShopURL:    l.Seller.ShopURL,
+			LogoURL:    l.Seller.LogoURL,
 		}
 	}
-	return PlatformListing{
+	return ProductListing{
 		ID:          l.ID,
 		ProductID:   l.ProductID,
-		Platform:    l.Platform,
+		PlatformID:  l.PlatformID,
 		MarketID:    l.MarketID,
 		ExternalID:  l.ExternalID,
 		URL:         l.URL,
@@ -538,7 +546,7 @@ func toCompetitorLinks(records []repositories.ProductCompetitorLinkRecord) []Pro
 	for _, l := range records {
 		out = append(out, ProductCompetitorLink{
 			ProductID: l.ProductID, ListingID: l.ListingID, Title: l.Title,
-			Platform: l.Platform, URL: l.URL, Origin: l.Origin, Status: l.Status,
+			PlatformID: l.PlatformID, URL: l.URL, Origin: l.Origin, Status: l.Status,
 			Confidence: l.Confidence,
 		})
 	}
@@ -628,9 +636,9 @@ func (s *ProductsService) GetProduct(input ProductIDInput) (ProductDetail, error
 	if err != nil {
 		return ProductDetail{}, internalError(err)
 	}
-	listings := make([]PlatformListing, 0, len(listingRecords))
+	listings := make([]ProductListing, 0, len(listingRecords))
 	for _, l := range listingRecords {
-		listings = append(listings, toPlatformListing(l))
+		listings = append(listings, toProductListing(l))
 	}
 	warnings := make([]string, 0)
 	keywordRecords, keywordWarnings, err := s.products.KeywordLinks(ctx, id)
@@ -752,6 +760,9 @@ func (s *ProductsService) UpdateProduct(input ProductUpdateInput) (ProductRecord
 	now := s.now()
 	updated, err := s.products.Update(ctx, id, patch, now)
 	if err != nil {
+		if errors.Is(err, repositories.ErrProductConfirmedWithoutListing) {
+			return ProductRecord{}, invalidInput(fmt.Sprintf("PRODUCT_CONFIRM_EMPTY: product %s needs a listing before it can be confirmed", id))
+		}
 		return ProductRecord{}, wrapRepoError(err, "product not found", map[string]any{"id": id})
 	}
 	if patch.Decision != nil && *patch.Decision != product.Decision {
@@ -1433,6 +1444,9 @@ func (s *ProductsService) GetProductEvidence(input GetProductEvidenceInput) ([]P
 			ObservedAt: e.ObservedAt, CollectedAt: e.CollectedAt, FieldPath: e.FieldPath,
 			RawValue: e.RawValue, NormalizedValue: e.NormalizedValue, Methodology: e.Methodology,
 			Confidence: e.Confidence, Metadata: metadata,
+			Platform: e.Platform, ExecutionID: e.ExecutionID, BatchID: e.BatchID,
+			RawRecordID: e.RawRecordID, CollectorVersion: e.CollectorVersion,
+			SchemaVersion: e.SchemaVersion, EvidenceKey: e.EvidenceKey, CreatedAt: e.CreatedAt,
 		})
 	}
 	return out, nil

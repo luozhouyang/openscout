@@ -1,9 +1,7 @@
 import { z } from 'zod';
 
-import { AgentMessageSchema, AgentPlanSchema, AgentSessionSchema } from '../domain/agent.ts';
 import { AnalysisScopeSchema, MetricDefinitionsSchema } from '../domain/analysis.ts';
 import { CollectionTaskEventSchema } from '../domain/collection-failure.ts';
-import { ReasoningEffortSchema } from '../domain/ai.ts';
 import { EvidenceSchema } from '../domain/evidence.ts';
 import {
   KeywordDetailSchema,
@@ -23,13 +21,7 @@ import {
   OpportunitySchema,
   OpportunityScoreSchema,
 } from '../domain/opportunity.ts';
-import {
-  McpImportResultSchema,
-  McpServerSummarySchema,
-  McpServerUpsertSchema,
-  McpTestResultSchema,
-  McpToolSchema,
-} from '../domain/mcp.ts';
+
 import {
   DiscoveryRunInputSchema,
   DiscoveryRunResultSchema,
@@ -48,10 +40,10 @@ import {
   ResearchTaskInputSchema,
   ResearchTaskSchema,
   ResearchTaskStepSchema,
-  TaskStatusSchema,
 } from '../domain/research.ts';
+import { TaskStatusSchema } from '../domain/task-execution.ts';
 import { CountryDistributionEntrySchema } from '../domain/customer.ts';
-import { PlatformListingSchema } from '../domain/product.ts';
+import { ProductListingSchema } from '../domain/product.ts';
 import { SellerDetailSchema } from '../domain/seller.ts';
 import {
   CustomerAnalysisSegmentSchema,
@@ -82,8 +74,7 @@ import {
   ProductUpdateKeywordsInputSchema,
   ProductUpdateOpportunitiesInputSchema,
 } from '../domain/product-workspace.ts';
-import { ResearchContextSchema, ResearchRunSchema } from '../domain/research-run.ts';
-import { ReportFormatSchema, ResearchReportSchema } from '../domain/report.ts';
+
 import {
   SocialCaptureRunStatusSchema,
   SocialCaptureRunSummarySchema,
@@ -141,7 +132,7 @@ export const ListingsListInputSchema = PaginationSchema.extend({
 export type ListingsListInput = z.infer<typeof ListingsListInputSchema>;
 
 export const ListingsListResultSchema = z.object({
-  items: z.array(PlatformListingSchema),
+  items: z.array(ProductListingSchema),
   /** Matching rows before pagination. */
   total: NonNegativeIntSchema,
 });
@@ -172,7 +163,7 @@ export type ListingsDeleteResult = z.infer<typeof ListingsDeleteResultSchema>;
 /** Recent social posts, rendered in the social page's feed. */
 export const SocialPostSummarySchema = z.object({
   id: IdSchema,
-  platform: SocialPlatformSchema,
+  platformId: SocialPlatformSchema,
   externalId: z.string().min(1),
   kind: SocialContentKindSchema,
   url: UrlSchema,
@@ -368,8 +359,10 @@ export const DashboardNamedItemSchema = z.object({
 export type DashboardNamedItem = z.infer<typeof DashboardNamedItemSchema>;
 
 export const DashboardCollectionStatusSchema = z.object({
-  connected: z.boolean(),
+  /** Extension channel connection; omitted when the desktop cannot observe it. */
+  connected: z.boolean().optional(),
   pendingTasks: NonNegativeIntSchema,
+  activeTasks: NonNegativeIntSchema.optional(),
 });
 
 export const DashboardSummarySchema = z.object({
@@ -623,37 +616,6 @@ export const SupplierQuoteUpsertSchema = SupplierQuoteSchema.extend({
 
 export type SupplierQuoteUpsert = z.infer<typeof SupplierQuoteUpsertSchema>;
 
-export const ReportsListInputSchema = PaginationSchema.extend({
-  taskId: IdSchema.optional(),
-  opportunityId: IdSchema.optional(),
-  productId: IdSchema.optional(),
-  format: ReportFormatSchema.optional(),
-});
-
-export type ReportsListInput = z.infer<typeof ReportsListInputSchema>;
-
-export const ReportsExportInputSchema = z.object({
-  reportId: IdSchema,
-  productIds: z.array(IdSchema).optional(),
-  format: ReportFormatSchema,
-});
-
-export type ReportsExportInput = z.infer<typeof ReportsExportInputSchema>;
-
-export const ReportsIdInputSchema = z.object({
-  reportId: IdSchema,
-});
-
-export type ReportsIdInput = z.infer<typeof ReportsIdInputSchema>;
-
-export const ReportsGenerateForProductInputSchema = z.object({
-  productId: IdSchema,
-  marketId: IdSchema,
-  format: ReportFormatSchema,
-});
-
-export type ReportsGenerateForProductInput = z.infer<typeof ReportsGenerateForProductInputSchema>;
-
 export const AiProviderKindSchema = z.enum([
   'openai',
   'anthropic',
@@ -735,89 +697,3 @@ export const AiChatResultSchema = z.object({
 });
 
 export type AiChatResult = z.infer<typeof AiChatResultSchema>;
-
-export const SkillSchema = z.object({
-  /** Stable id used by `skills.setEnabled`; `<source>:<root>:<name>`. */
-  id: z.string().min(1).optional(),
-  name: z.string().min(1),
-  description: z.string().min(1),
-  /** Optional in the Agent Skills spec; the loader fills a default. */
-  version: z.string().min(1).default('1'),
-  tools: z.array(z.string().min(1)).default([]),
-  content: z.string().optional(),
-  source: z.enum(['builtin', 'global']).default('builtin'),
-  enabled: z.boolean().default(true),
-  path: z.string().optional(),
-  warnings: z.array(z.string()).default([]),
-  shadowedBy: z.string().optional(),
-  editable: z.literal(false).default(false),
-});
-
-export type Skill = z.infer<typeof SkillSchema>;
-
-export const AgentSessionIdInputSchema = z.object({
-  sessionId: IdSchema,
-});
-
-export type AgentSessionIdInput = z.infer<typeof AgentSessionIdInputSchema>;
-
-export const AgentSessionUpdateInputSchema = z.object({
-  sessionId: IdSchema,
-  goal: z.string().min(1),
-});
-
-export type AgentSessionUpdateInput = z.infer<typeof AgentSessionUpdateInputSchema>;
-
-/** A single AI SDK `UIMessage`, kept loosely typed until the runtime validates it. */
-export const AgentChatMessageSchema = z.record(z.string(), z.unknown());
-
-export const AgentChatStartInputSchema = z.object({
-  sessionId: IdSchema,
-  runId: IdSchema.optional(),
-  messages: z.array(AgentChatMessageSchema).min(1),
-  trigger: z.enum(['submit-message', 'regenerate-message']),
-  messageId: IdSchema.optional(),
-  /** Force-enable these skills for this run (by name). */
-  skillNames: z.array(z.string().min(1)).optional(),
-  /** Force-disable these skills for this run (by name). */
-  disabledSkillNames: z.array(z.string().min(1)).optional(),
-  /** Enabled provider to run this turn with; defaults to the first one. */
-  providerId: IdSchema.optional(),
-  /** Portable AI SDK reasoning level; omitted means provider default. */
-  reasoning: ReasoningEffortSchema.optional(),
-});
-
-export type AgentChatStartInput = z.infer<typeof AgentChatStartInputSchema>;
-
-export const AgentChatCancelInputSchema = z.object({
-  sessionId: IdSchema,
-  runId: IdSchema,
-});
-
-export type AgentChatCancelInput = z.infer<typeof AgentChatCancelInputSchema>;
-
-export const AgentChatReconnectInputSchema = z.object({ sessionId: IdSchema });
-
-export type AgentChatReconnectInput = z.infer<typeof AgentChatReconnectInputSchema>;
-
-export const AgentStreamEventSchema = z.object({
-  runId: IdSchema,
-  seq: NonNegativeIntSchema,
-  chunk: z.record(z.string(), z.unknown()),
-});
-
-export type AgentStreamEvent = z.infer<typeof AgentStreamEventSchema>;
-
-export const AgentGetSessionOutputSchema = z.object({
-  session: AgentSessionSchema,
-  messages: z.array(AgentMessageSchema),
-});
-
-export type AgentGetSessionOutput = z.infer<typeof AgentGetSessionOutputSchema>;
-
-export const AgentChatReconnectOutputSchema = z.object({
-  runId: IdSchema.optional(),
-  chunks: z.array(AgentChatMessageSchema),
-});
-
-export type AgentChatReconnectOutput = z.infer<typeof AgentChatReconnectOutputSchema>;

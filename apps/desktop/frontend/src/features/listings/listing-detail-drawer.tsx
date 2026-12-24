@@ -1,4 +1,4 @@
-import type { PlatformListing } from '@openscout/contracts';
+import type { ProductListing } from '@openscout/contracts';
 import { Badge } from '@openscout/ui/components/badge';
 import { Button } from '@openscout/ui/components/button';
 import {
@@ -75,7 +75,7 @@ function ListingDetailBody({
   listing,
   platformName,
 }: {
-  listing: PlatformListing;
+  listing: ProductListing;
   platformName: string;
 }) {
   const t = useT();
@@ -175,7 +175,7 @@ function ListingDetailBody({
 }
 
 export interface ListingDetailDrawerProps {
-  listing: PlatformListing | null;
+  listing: ProductListing | null;
   platformName: string;
   onClose: () => void;
 }

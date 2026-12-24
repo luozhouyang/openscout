@@ -8,43 +8,72 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wailsio/runtime";
+import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Create } from "@wailsio/runtime";
+
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as taskengine$0 from "../internal/taskengine/models.js";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as $models from "./models.js";
 
 /**
+ * HandleRefreshTask is the task engine handler for tracking_refresh jobs. It
+ * executes one real listing refresh through the configured collector and
+ * records the outcome on product_tracking_settings. Without a paired extension
+ * or configured collector it fails explicitly instead of reporting success.
+ */
+export function HandleRefreshTask(args: taskengine$0.TrackingRefreshJobArgs): $CancellablePromise<void> {
+    return $Call.ByID(1913727115, args);
+}
+
+/**
  * List returns tracked products for the requested stage with tab counts.
  */
 export function List(input: $models.TrackingListInput): $CancellablePromise<$models.TrackingListResult> {
-    return $Call.ByID(3548060001, input);
+    return $Call.ByID(3548060001, input).then(($result: any) => {
+        return $$createType0($result);
+    });
 }
 
 /**
  * ListTrackedProducts is an alias for List.
  */
 export function ListTrackedProducts(input: $models.TrackingListInput): $CancellablePromise<$models.TrackingListResult> {
-    return $Call.ByID(3407885089, input);
+    return $Call.ByID(3407885089, input).then(($result: any) => {
+        return $$createType0($result);
+    });
 }
 
 /**
  * Refresh reconciles stale state and requests a tracking refresh task.
  */
 export function Refresh(input: $models.TrackingRefreshInput): $CancellablePromise<$models.TrackingRefreshResult> {
-    return $Call.ByID(663205268, input);
+    return $Call.ByID(663205268, input).then(($result: any) => {
+        return $$createType1($result);
+    });
 }
 
 /**
  * UpdateSettings changes a tracked product's cadence and returns the row.
  */
 export function UpdateSettings(input: $models.TrackingUpdateSettingsInput): $CancellablePromise<$models.TrackedProduct> {
-    return $Call.ByID(3436614969, input);
+    return $Call.ByID(3436614969, input).then(($result: any) => {
+        return $$createType2($result);
+    });
 }
 
 /**
  * UpdateTrackingSettings is an alias for UpdateSettings.
  */
 export function UpdateTrackingSettings(input: $models.TrackingUpdateSettingsInput): $CancellablePromise<$models.TrackedProduct> {
-    return $Call.ByID(2786593776, input);
+    return $Call.ByID(2786593776, input).then(($result: any) => {
+        return $$createType2($result);
+    });
 }
+
+// Private type creation functions
+const $$createType0 = $models.TrackingListResult.createFrom;
+const $$createType1 = $models.TrackingRefreshResult.createFrom;
+const $$createType2 = $models.TrackedProduct.createFrom;

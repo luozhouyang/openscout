@@ -21,7 +21,7 @@ vi.mock('../../../src/lib/bindings', async () => {
 
 const RUN: SocialCaptureRunSummary = {
   id: 'run-9',
-  platform: 'youtube',
+  platformId: 'youtube',
   mode: 'task',
   status: 'pending',
   query: 'ceramic mug',

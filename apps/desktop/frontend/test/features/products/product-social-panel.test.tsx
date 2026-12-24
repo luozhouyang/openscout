@@ -19,7 +19,7 @@ vi.mock('../../../src/hooks/use-binding-query', () => ({
 
 const POST: SocialPostSummary = {
   id: 'post-1',
-  platform: 'reddit',
+  platformId: 'reddit',
   externalId: 'reddit-1',
   kind: 'post',
   url: 'https://www.reddit.com/r/example/comments/1',
@@ -33,7 +33,7 @@ const POST: SocialPostSummary = {
 const COMMENT: SocialCommentSummary = {
   id: 'comment-1',
   postId: 'post-1',
-  platform: 'reddit',
+  platformId: 'reddit',
   externalId: 'comment-ext-1',
   text: 'The handle broke after a week.',
   authorHandle: 'buyer',

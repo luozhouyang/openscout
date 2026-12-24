@@ -13,7 +13,7 @@ import (
 	"github.com/luozhouyang/openscout/apps/desktop/internal/domains/opportunity"
 )
 
-const opportunityScoreVersion = "latest-per-dimension"
+const opportunityScoreVersion = opportunity.ScoreVersion
 
 // Opportunity mirrors OpportunitySchema.
 type Opportunity struct {

@@ -2,11 +2,17 @@ import { newId } from '@openscout/shared';
 import {
   QUICK_CAPTURE_REQUEST_ENVELOPE_TYPE,
   QUICK_COLLECT_ENVELOPE_TYPE,
+  RESULT_BATCH_MESSAGE_TYPE,
+  ResultBatchSchema,
   SESSION_COLLECT_ENVELOPE_TYPE,
+  supportsResultBatchV2,
+  supportsTaskExecutionV2,
+  type BusinessEnvelope,
   type CollectionTaskHeartbeatPhase,
   type MessageEnvelope,
   type QuickCaptureRequest,
   type QuickCollectPayload,
+  type ResultBatchPayload,
   type SessionCollectPayload,
   type SocialCaptureBatchPayload,
   type SocialCaptureStatus,
@@ -14,11 +20,116 @@ import {
 
 import { socialBatchEnvelope, socialStatusEnvelope } from '../src/runtime/social/wire.ts';
 import type { ResultRecord } from '../src/host/storage/db.ts';
+import {
+  DEFAULT_ATTEMPT_ID,
+  DEFAULT_RESULT_BATCH_SCHEMA_VERSION,
+  deriveExecutionId,
+  deriveResultBatchId,
+  normalizeChunkIndex,
+  type ResultBatchRecord,
+} from '../src/runtime/task/execution-model.ts';
 import type { TaskRecord } from '../src/runtime/task/model.ts';
+import type { ChannelClient } from './channel-client';
 
 type TaskEnvelopeInput = Partial<TaskRecord> &
   Pick<TaskRecord, 'taskId' | 'status' | 'recordsCollected' | 'updatedAt'>;
-import type { ChannelClient } from './channel-client';
+
+/** Task fields needed to address a v2 ResultBatch for one persisted result. */
+export type ResultBatchTask = Partial<
+  Pick<TaskRecord, 'taskId' | 'attemptId' | 'executionId' | 'action' | 'platform' | 'kind'>
+>;
+
+function resultBatchPayloadFromRecord(batch: ResultBatchRecord): ResultBatchPayload {
+  const nextCheckpoint =
+    batch.nextCheckpoint === undefined
+      ? undefined
+      : ResultBatchSchema.shape.nextCheckpoint.safeParse(batch.nextCheckpoint);
+  return {
+    batchId: batch.batchId,
+    taskId: batch.taskId,
+    attemptId: batch.attemptId,
+    executionId: batch.executionId,
+    platform: batch.platform,
+    collectorType: batch.collectorType,
+    ...(batch.action === undefined ? {} : { action: batch.action }),
+    pageIndex: normalizeChunkIndex(batch.pageIndex),
+    chunkIndex: normalizeChunkIndex(batch.chunkIndex),
+    ...(batch.totalChunks === undefined ? {} : { totalChunks: batch.totalChunks }),
+    ...(batch.isFinal === undefined ? {} : { isFinal: batch.isFinal }),
+    ...(batch.pageUrl === undefined ? {} : { pageUrl: batch.pageUrl }),
+    ...(batch.extractedAt === undefined ? {} : { extractedAt: batch.extractedAt }),
+    ...(batch.collectedAt === undefined ? {} : { collectedAt: batch.collectedAt }),
+    ...(batch.authState === undefined ? {} : { authState: batch.authState }),
+    ...(batch.warnings === undefined ? {} : { warnings: [...batch.warnings] }),
+    schemaVersion: batch.schemaVersion,
+    recordCount: batch.recordCount,
+    ...(batch.payloadBytes === undefined ? {} : { payloadBytes: batch.payloadBytes }),
+    records: [...batch.records],
+    ...(nextCheckpoint?.success === true && nextCheckpoint.data !== undefined
+      ? { nextCheckpoint: nextCheckpoint.data }
+      : {}),
+    createdAt: batch.createdAt,
+  };
+}
+
+function resultBatchPayloadFromResult(
+  result: ResultRecord,
+  task?: ResultBatchTask,
+): ResultBatchPayload {
+  const pageIndex = normalizeChunkIndex(result.pageIndex);
+  const chunkIndex = normalizeChunkIndex(result.chunkIndex);
+  const attemptId = task?.attemptId ?? DEFAULT_ATTEMPT_ID;
+  const executionId = task?.executionId ?? deriveExecutionId(result.taskId, attemptId);
+  const batchId = deriveResultBatchId(executionId, pageIndex, chunkIndex);
+  const collectorType =
+    result.action ??
+    task?.action ??
+    (task?.kind === undefined || task.kind === 'task' ? 'collection' : task.kind);
+  return {
+    batchId,
+    taskId: result.taskId,
+    attemptId,
+    executionId,
+    platform: result.platform,
+    collectorType,
+    ...(result.action === undefined ? {} : { action: result.action }),
+    pageIndex,
+    chunkIndex,
+    ...(result.totalChunks === undefined ? {} : { totalChunks: result.totalChunks }),
+    pageUrl: result.pageUrl,
+    extractedAt: result.extractedAt,
+    collectedAt: result.receivedAt,
+    ...(result.authState === undefined ? {} : { authState: result.authState }),
+    warnings: [...result.warnings],
+    schemaVersion: DEFAULT_RESULT_BATCH_SCHEMA_VERSION,
+    recordCount: result.records.length,
+    records: [...result.records],
+    ...(result.nextCheckpoint === undefined
+      ? {}
+      : { nextCheckpoint: { cursor: result.nextCheckpoint } }),
+    createdAt: result.receivedAt,
+  };
+}
+
+export type CommandAckEnvelopeType = 'task.pause.ack' | 'task.resume.ack' | 'task.cancel.ack';
+
+export interface CommandAckContext {
+  /** Reply with a v2 BusinessEnvelope when the incoming command was v2. */
+  protocolVersion?: 1 | 2;
+  taskId?: string;
+  attemptId?: string;
+  executionId?: string;
+}
+
+/** Wire payload matching packages/contracts CommandAckSchema. */
+export interface CommandAckPayload {
+  commandId: string;
+  commandType?: 'cancel' | 'pause' | 'resume' | 'retry';
+  status: 'accepted' | 'already_received' | 'rejected';
+  ackedAt?: string;
+  errorCode?: string;
+  errorMessage?: string;
+}
 
 /**
  * Builds and sends extension → desktop envelopes after state is persisted.
@@ -111,6 +222,45 @@ export class OutboundMessenger {
     );
   }
 
+  /**
+   * Emits a persisted result using v2 `result.batch` when `result-batch-v2`
+   * was negotiated, otherwise falls back to the legacy `collect.result`.
+   */
+  sendResult(result: ResultRecord, task?: ResultBatchTask, storedBatch?: ResultBatchRecord): void {
+    if (!this.supportsResultBatchV2()) {
+      this.collectResult(result);
+      return;
+    }
+    if (storedBatch !== undefined) {
+      this.resultBatchRecord(storedBatch);
+      return;
+    }
+    this.resultBatch(result, task);
+  }
+
+  /** Builds a v2 `result.batch` envelope from a persisted legacy result row. */
+  resultBatch(result: ResultRecord, task?: ResultBatchTask): void {
+    const payload = resultBatchPayloadFromResult(result, task);
+    this.sendBusiness(
+      RESULT_BATCH_MESSAGE_TYPE,
+      payload,
+      result.taskId,
+      payload.attemptId,
+      payload.executionId,
+    );
+  }
+
+  /** Re-emits a stored v2 ResultBatch record without changing its identity. */
+  resultBatchRecord(batch: ResultBatchRecord): void {
+    this.sendBusiness(
+      RESULT_BATCH_MESSAGE_TYPE,
+      resultBatchPayloadFromRecord(batch),
+      batch.taskId,
+      batch.attemptId,
+      batch.executionId,
+    );
+  }
+
   /** Asks the desktop to schedule a Quick Add collection task. */
   quickCaptureRequest(request: QuickCaptureRequest): void {
     this.send(QUICK_CAPTURE_REQUEST_ENVELOPE_TYPE, { ...request }, request.quickId);
@@ -134,6 +284,71 @@ export class OutboundMessenger {
   /** Sends one social capture task status transition to the desktop. */
   socialStatus(status: SocialCaptureStatus): void {
     this.client.send(socialStatusEnvelope(status));
+  }
+
+  /**
+   * Sends a command acknowledgement. A v2 command is answered with a v2
+   * BusinessEnvelope when `task-execution-v2` was negotiated; otherwise (and
+   * for every v1 command) the compatible v1 `task.*.ack` envelope is used.
+   */
+  commandAck(
+    type: CommandAckEnvelopeType,
+    ack: CommandAckPayload,
+    context: CommandAckContext = {},
+  ): void {
+    const { taskId, attemptId, executionId } = context;
+    if (
+      context.protocolVersion === 2 &&
+      taskId !== undefined &&
+      attemptId !== undefined &&
+      executionId !== undefined &&
+      this.supportsTaskExecutionV2()
+    ) {
+      const envelope: BusinessEnvelope = {
+        protocolVersion: 2,
+        messageId: newId(),
+        messageType: type,
+        taskId,
+        attemptId,
+        executionId,
+        timestamp: this.now(),
+        payload: { ...ack },
+      };
+      this.client.send(envelope);
+      return;
+    }
+    this.send(type, { ...ack }, taskId ?? ack.commandId);
+  }
+
+  private supportsTaskExecutionV2(): boolean {
+    const status = this.client.status;
+    return status?.featuresSeen === true && supportsTaskExecutionV2(status.features);
+  }
+
+  /** True only after a ready/paired handshake advertised `result-batch-v2`. */
+  supportsResultBatchV2(): boolean {
+    const status = this.client.status;
+    return status?.featuresSeen === true && supportsResultBatchV2(status.features);
+  }
+
+  private sendBusiness(
+    messageType: string,
+    payload: Record<string, unknown>,
+    taskId: string,
+    attemptId: string,
+    executionId: string,
+  ): void {
+    const envelope: BusinessEnvelope = {
+      protocolVersion: 2,
+      messageId: newId(),
+      messageType,
+      taskId,
+      attemptId,
+      executionId,
+      timestamp: this.now(),
+      payload,
+    };
+    this.client.send(envelope);
   }
 
   taskFailed(task: TaskEnvelopeInput, error: string): void {

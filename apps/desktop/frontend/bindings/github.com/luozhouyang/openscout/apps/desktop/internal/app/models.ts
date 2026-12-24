@@ -3,22 +3,52 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import { Create as $Create } from "@wailsio/runtime";
+
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as system$0 from "../system/models.js";
 
 /**
  * ExtensionPairingRequest mirrors ExtensionPairingRequestSchema.
  */
-export interface ExtensionPairingRequest {
+export class ExtensionPairingRequest {
     "requestId": string;
     "extensionId": string;
     "extensionVersion": string;
     "requestedAt": string;
+
+    /** Creates a new ExtensionPairingRequest instance. */
+    constructor($$source: Partial<ExtensionPairingRequest> = {}) {
+        if (!("requestId" in $$source)) {
+            this["requestId"] = "";
+        }
+        if (!("extensionId" in $$source)) {
+            this["extensionId"] = "";
+        }
+        if (!("extensionVersion" in $$source)) {
+            this["extensionVersion"] = "";
+        }
+        if (!("requestedAt" in $$source)) {
+            this["requestedAt"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ExtensionPairingRequest instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ExtensionPairingRequest {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new ExtensionPairingRequest($$parsedSource as Partial<ExtensionPairingRequest>);
+    }
 }
 
 /**
  * ExtensionStatus mirrors ExtensionStatusSchema.
  */
-export interface ExtensionStatus {
+export class ExtensionStatus {
     "installed": boolean;
     "connected": boolean;
     "extensionId"?: string;
@@ -30,63 +60,148 @@ export interface ExtensionStatus {
     "recommendedVersion"?: string;
     "storeUrl"?: string;
     "updateRecommended"?: boolean;
+
+    /** Creates a new ExtensionStatus instance. */
+    constructor($$source: Partial<ExtensionStatus> = {}) {
+        if (!("installed" in $$source)) {
+            this["installed"] = false;
+        }
+        if (!("connected" in $$source)) {
+            this["connected"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ExtensionStatus instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ExtensionStatus {
+        const $$createField7_0 = $$createType1;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("pendingRequest" in $$parsedSource) {
+            $$parsedSource["pendingRequest"] = $$createField7_0($$parsedSource["pendingRequest"]);
+        }
+        return new ExtensionStatus($$parsedSource as Partial<ExtensionStatus>);
+    }
 }
 
 /**
  * PendingPairingRequest mirrors PendingPairingRequestSchema.
  */
-export interface PendingPairingRequest {
+export class PendingPairingRequest {
     "requestId": string;
     "extensionId": string;
     "extensionVersion": string;
     "requestedAt": string;
+
+    /** Creates a new PendingPairingRequest instance. */
+    constructor($$source: Partial<PendingPairingRequest> = {}) {
+        if (!("requestId" in $$source)) {
+            this["requestId"] = "";
+        }
+        if (!("extensionId" in $$source)) {
+            this["extensionId"] = "";
+        }
+        if (!("extensionVersion" in $$source)) {
+            this["extensionVersion"] = "";
+        }
+        if (!("requestedAt" in $$source)) {
+            this["requestedAt"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new PendingPairingRequest instance from a string or object.
+     */
+    static createFrom($$source: any = {}): PendingPairingRequest {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new PendingPairingRequest($$parsedSource as Partial<PendingPairingRequest>);
+    }
 }
 
 /**
  * ProductReviewAnalysisUpdated mirrors ProductReviewAnalysisUpdatedEventSchema.
  */
-export interface ProductReviewAnalysisUpdated {
-    "listingIds": string[] | null;
+export class ProductReviewAnalysisUpdated {
+    "listingIds": string[];
     "status": string;
     "updatedAt": string;
-}
 
-/**
- * ResearchRunUpdated mirrors the ResearchRun contract JSON fields.
- */
-export interface ResearchRunUpdated {
-    "id": string;
-    "sessionId"?: string;
-    "objective"?: string;
-    "markets"?: string[] | null;
-    "platforms"?: string[] | null;
-    "constraints"?: { [_ in string]?: any } | null;
-    "status"?: string;
-    "createdAt"?: string;
-    "updatedAt"?: string;
+    /** Creates a new ProductReviewAnalysisUpdated instance. */
+    constructor($$source: Partial<ProductReviewAnalysisUpdated> = {}) {
+        if (!("listingIds" in $$source)) {
+            this["listingIds"] = [];
+        }
+        if (!("status" in $$source)) {
+            this["status"] = "";
+        }
+        if (!("updatedAt" in $$source)) {
+            this["updatedAt"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ProductReviewAnalysisUpdated instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ProductReviewAnalysisUpdated {
+        const $$createField0_0 = $$createType2;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("listingIds" in $$parsedSource) {
+            $$parsedSource["listingIds"] = $$createField0_0($$parsedSource["listingIds"]);
+        }
+        return new ProductReviewAnalysisUpdated($$parsedSource as Partial<ProductReviewAnalysisUpdated>);
+    }
 }
 
 /**
  * ResearchTaskProgress mirrors ResearchTaskProgressEventSchema.
  */
-export interface ResearchTaskProgress {
+export class ResearchTaskProgress {
     "taskId": string;
     "status": string;
     "progress": number;
     "stepId"?: string;
     "message"?: string;
+
+    /** Creates a new ResearchTaskProgress instance. */
+    constructor($$source: Partial<ResearchTaskProgress> = {}) {
+        if (!("taskId" in $$source)) {
+            this["taskId"] = "";
+        }
+        if (!("status" in $$source)) {
+            this["status"] = "";
+        }
+        if (!("progress" in $$source)) {
+            this["progress"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ResearchTaskProgress instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ResearchTaskProgress {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new ResearchTaskProgress($$parsedSource as Partial<ResearchTaskProgress>);
+    }
 }
 
 /**
  * ResearchTaskUpdated mirrors the ResearchTask contract JSON fields.
  */
-export interface ResearchTaskUpdated {
+export class ResearchTaskUpdated {
     "id": string;
     "name"?: string;
     "status"?: string;
     "progress"?: number;
-    "input"?: { [_ in string]?: any } | null;
-    "platforms"?: string[] | null;
+    "input"?: { [_ in string]?: any };
+    "platforms"?: string[];
     "startedAt"?: string;
     "completedAt"?: string;
     "createdAt"?: string;
@@ -95,38 +210,153 @@ export interface ResearchTaskUpdated {
     "lastActivityAt"?: string;
     "nextAttemptAt"?: string;
     "attemptCount"?: number;
+
+    /** Creates a new ResearchTaskUpdated instance. */
+    constructor($$source: Partial<ResearchTaskUpdated> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ResearchTaskUpdated instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ResearchTaskUpdated {
+        const $$createField4_0 = $$createType3;
+        const $$createField5_0 = $$createType2;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("input" in $$parsedSource) {
+            $$parsedSource["input"] = $$createField4_0($$parsedSource["input"]);
+        }
+        if ("platforms" in $$parsedSource) {
+            $$parsedSource["platforms"] = $$createField5_0($$parsedSource["platforms"]);
+        }
+        return new ResearchTaskUpdated($$parsedSource as Partial<ResearchTaskUpdated>);
+    }
 }
 
 /**
  * SocialCaptureError describes one capture error entry.
  */
-export interface SocialCaptureError {
+export class SocialCaptureError {
     "code": string;
     "message": string;
+
+    /** Creates a new SocialCaptureError instance. */
+    constructor($$source: Partial<SocialCaptureError> = {}) {
+        if (!("code" in $$source)) {
+            this["code"] = "";
+        }
+        if (!("message" in $$source)) {
+            this["message"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new SocialCaptureError instance from a string or object.
+     */
+    static createFrom($$source: any = {}): SocialCaptureError {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new SocialCaptureError($$parsedSource as Partial<SocialCaptureError>);
+    }
 }
 
 /**
  * SocialCaptureUpdated mirrors SocialCaptureRunSummarySchema.
  */
-export interface SocialCaptureUpdated {
+export class SocialCaptureUpdated {
     "id": string;
     "platform": string;
     "mode": string;
     "status": string;
     "query"?: string;
-    "subject"?: { [_ in string]?: any } | null;
+    "subject"?: { [_ in string]?: any };
     "postCount": number;
     "commentCount": number;
     "errorCount": number;
-    "warnings": string[] | null;
-    "errors": SocialCaptureError[] | null;
+    "warnings": string[];
+    "errors": SocialCaptureError[];
     "startedAt"?: string;
     "completedAt"?: string;
     "createdAt": string;
+
+    /** Creates a new SocialCaptureUpdated instance. */
+    constructor($$source: Partial<SocialCaptureUpdated> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("platform" in $$source)) {
+            this["platform"] = "";
+        }
+        if (!("mode" in $$source)) {
+            this["mode"] = "";
+        }
+        if (!("status" in $$source)) {
+            this["status"] = "";
+        }
+        if (!("postCount" in $$source)) {
+            this["postCount"] = 0;
+        }
+        if (!("commentCount" in $$source)) {
+            this["commentCount"] = 0;
+        }
+        if (!("errorCount" in $$source)) {
+            this["errorCount"] = 0;
+        }
+        if (!("warnings" in $$source)) {
+            this["warnings"] = [];
+        }
+        if (!("errors" in $$source)) {
+            this["errors"] = [];
+        }
+        if (!("createdAt" in $$source)) {
+            this["createdAt"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new SocialCaptureUpdated instance from a string or object.
+     */
+    static createFrom($$source: any = {}): SocialCaptureUpdated {
+        const $$createField5_0 = $$createType3;
+        const $$createField9_0 = $$createType2;
+        const $$createField10_0 = $$createType5;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("subject" in $$parsedSource) {
+            $$parsedSource["subject"] = $$createField5_0($$parsedSource["subject"]);
+        }
+        if ("warnings" in $$parsedSource) {
+            $$parsedSource["warnings"] = $$createField9_0($$parsedSource["warnings"]);
+        }
+        if ("errors" in $$parsedSource) {
+            $$parsedSource["errors"] = $$createField10_0($$parsedSource["errors"]);
+        }
+        return new SocialCaptureUpdated($$parsedSource as Partial<SocialCaptureUpdated>);
+    }
 }
 
 /**
  * UpdateStatusChangedEvent is re-exported so typed registration in the main
  * package can reference the update event payload without extra imports.
  */
+export const UpdateStatusChangedEvent = system$0.UpdateStatus;
+
+/**
+ * UpdateStatusChangedEvent is re-exported so typed registration in the main
+ * package can reference the update event payload without extra imports.
+ */
 export type UpdateStatusChangedEvent = system$0.UpdateStatus;
+
+// Private type creation functions
+const $$createType0 = PendingPairingRequest.createFrom;
+const $$createType1 = $Create.Nullable($$createType0);
+const $$createType2 = $Create.Array($Create.Any);
+const $$createType3 = $Create.Map($Create.Any, $Create.Any);
+const $$createType4 = SocialCaptureError.createFrom;
+const $$createType5 = $Create.Array($$createType4);

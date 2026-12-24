@@ -37,8 +37,9 @@ type TrackingSettingsUpsert struct {
 	LastRefreshTaskID StringPatch
 }
 
-// ListingObservation mirrors the columns used from listing_observations.
-type ListingObservation struct {
+// ProductListingObservation mirrors the columns used from
+// product_listing_observations.
+type ProductListingObservation struct {
 	ID          string
 	ListingID   string
 	ObservedAt  string
@@ -181,23 +182,23 @@ func (r *Tracking) ListRunningSettings(ctx context.Context) ([]TrackingSettings,
 }
 
 // ListListingObservations returns observations for one listing oldest first.
-func (r *Tracking) ListListingObservations(ctx context.Context, listingID string) ([]ListingObservation, error) {
+func (r *Tracking) ListListingObservations(ctx context.Context, listingID string) ([]ProductListingObservation, error) {
 	if r == nil || r.db == nil {
 		return nil, fmt.Errorf("tracking repository: database is nil")
 	}
 	rows, err := r.db.QueryContext(ctx, `
 		SELECT id, listing_id, observed_at, price, currency, rating, review_count, stock_status
-		  FROM listing_observations
+		  FROM product_listing_observations
 		 WHERE listing_id = ?
 		 ORDER BY observed_at ASC, id ASC`, listingID)
 	if err != nil {
 		return nil, fmt.Errorf("list observations for listing %q: %w", listingID, err)
 	}
 	defer rows.Close()
-	out := make([]ListingObservation, 0)
+	out := make([]ProductListingObservation, 0)
 	for rows.Next() {
 		var (
-			o           ListingObservation
+			o           ProductListingObservation
 			price       sql.NullFloat64
 			currency    sql.NullString
 			rating      sql.NullFloat64

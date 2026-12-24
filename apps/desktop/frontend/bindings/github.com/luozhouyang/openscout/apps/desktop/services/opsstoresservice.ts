@@ -8,7 +8,7 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wailsio/runtime";
+import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Create } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -25,7 +25,9 @@ export function CancelConnect(input: $models.OpsConnectSessionInput): $Cancellab
  * ContinueConnect advances a pending connection flow.
  */
 export function ContinueConnect(input: $models.OpsContinueConnectInput): $CancellablePromise<$models.OpsConnectStep> {
-    return $Call.ByID(2154024989, input);
+    return $Call.ByID(2154024989, input).then(($result: any) => {
+        return $$createType0($result);
+    });
 }
 
 /**
@@ -39,42 +41,54 @@ export function DeleteConnection(input: $models.OpsConnectionIDInput): $Cancella
  * GetConnectSession returns the current state of a connection flow.
  */
 export function GetConnectSession(input: $models.OpsConnectSessionInput): $CancellablePromise<$models.OpsConnectStep> {
-    return $Call.ByID(3919281310, input);
+    return $Call.ByID(3919281310, input).then(($result: any) => {
+        return $$createType0($result);
+    });
 }
 
 /**
  * GetPlatformCatalog returns connection descriptors for configured platforms.
  */
-export function GetPlatformCatalog(): $CancellablePromise<$models.OpsPlatformDescriptor[] | null> {
-    return $Call.ByID(3338140458);
+export function GetPlatformCatalog(): $CancellablePromise<$models.OpsPlatformDescriptor[]> {
+    return $Call.ByID(3338140458).then(($result: any) => {
+        return $$createType2($result);
+    });
 }
 
 /**
  * ListConnections lists stored connections without exposing secrets.
  */
 export function ListConnections(input: $models.OpsStoreListInput): $CancellablePromise<$models.OpsConnectionListResult> {
-    return $Call.ByID(2088076241, input);
+    return $Call.ByID(2088076241, input).then(($result: any) => {
+        return $$createType3($result);
+    });
 }
 
 /**
  * ReauthorizeConnection starts an OAuth reauthorization flow for a connection.
  */
 export function ReauthorizeConnection(input: $models.OpsConnectionIDInput): $CancellablePromise<$models.OpsConnectStep> {
-    return $Call.ByID(837697588, input);
+    return $Call.ByID(837697588, input).then(($result: any) => {
+        return $$createType0($result);
+    });
 }
 
 /**
  * StartConnect starts a connection flow.
  */
 export function StartConnect(input: $models.OpsStartConnectInput): $CancellablePromise<$models.OpsConnectStep> {
-    return $Call.ByID(971837082, input);
+    return $Call.ByID(971837082, input).then(($result: any) => {
+        return $$createType0($result);
+    });
 }
 
 /**
  * UpdateConnection updates only the non-sensitive display name.
  */
 export function UpdateConnection(input: $models.OpsUpdateConnectionInput): $CancellablePromise<$models.OpsConnection> {
-    return $Call.ByID(778437045, input);
+    return $Call.ByID(778437045, input).then(($result: any) => {
+        return $$createType4($result);
+    });
 }
 
 /**
@@ -82,12 +96,23 @@ export function UpdateConnection(input: $models.OpsUpdateConnectionInput): $Canc
  * connection in place after verifying them with the platform adapter.
  */
 export function UpdateConnectionCredentials(input: $models.OpsUpdateConnectionCredentialsInput): $CancellablePromise<$models.OpsConnection> {
-    return $Call.ByID(2239213665, input);
+    return $Call.ByID(2239213665, input).then(($result: any) => {
+        return $$createType4($result);
+    });
 }
 
 /**
  * VerifyConnection verifies a connection against the platform.
  */
 export function VerifyConnection(input: $models.OpsConnectionIDInput): $CancellablePromise<$models.OpsConnection> {
-    return $Call.ByID(3829461609, input);
+    return $Call.ByID(3829461609, input).then(($result: any) => {
+        return $$createType4($result);
+    });
 }
+
+// Private type creation functions
+const $$createType0 = $models.OpsConnectStep.createFrom;
+const $$createType1 = $models.OpsPlatformDescriptor.createFrom;
+const $$createType2 = $Create.Array($$createType1);
+const $$createType3 = $models.OpsConnectionListResult.createFrom;
+const $$createType4 = $models.OpsConnection.createFrom;

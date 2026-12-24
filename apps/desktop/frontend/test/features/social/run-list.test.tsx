@@ -31,7 +31,7 @@ vi.mock('../../../src/lib/bindings', async () => {
 
 const RUNNING: SocialCaptureRunSummary = {
   id: 'run-1',
-  platform: 'reddit',
+  platformId: 'reddit',
   mode: 'task',
   status: 'running',
   query: 'ceramic mug',
@@ -47,7 +47,7 @@ const RUNNING: SocialCaptureRunSummary = {
 
 const FAILED: SocialCaptureRunSummary = {
   id: 'run-2',
-  platform: 'youtube',
+  platformId: 'youtube',
   mode: 'task',
   status: 'failed',
   postCount: 0,

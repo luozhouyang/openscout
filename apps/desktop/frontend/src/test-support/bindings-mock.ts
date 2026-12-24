@@ -1,5 +1,6 @@
 const serviceNames = [
   'AIProviderService',
+  'ComparisonService',
   'DashboardService',
   'DatabaseService',
   'DiscoveryService',
@@ -13,8 +14,9 @@ const serviceNames = [
   'PlatformsService',
   'ProductsService',
   'ProfitService',
-  'ReportsService',
   'ResearchService',
+  'TaskService',
+  'TaskCommandService',
   'SellersService',
   'SettingsService',
   'SocialService',

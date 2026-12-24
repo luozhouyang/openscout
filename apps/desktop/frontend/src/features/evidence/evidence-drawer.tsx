@@ -62,6 +62,13 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
+function OptionalCode({ value }: { value: string | undefined }) {
+  if (value === undefined || value === '') {
+    return <span className="text-muted-foreground">{MISSING}</span>;
+  }
+  return <code className="break-all font-mono text-xs">{value}</code>;
+}
+
 function EvidenceDetails({ evidence }: { evidence: Evidence }) {
   const t = useT();
   return (
@@ -70,6 +77,12 @@ function EvidenceDetails({ evidence }: { evidence: Evidence }) {
         <dl className="grid grid-cols-1 gap-3" aria-label={t('discovery.evidence.details.aria')}>
           <Field label={t('discovery.evidence.sourceType')}>
             <Badge variant="outline">{evidence.sourceType}</Badge>
+          </Field>
+          <Field label={t('discovery.evidence.platform')}>
+            <OptionalCode value={evidence.platform} />
+          </Field>
+          <Field label={t('discovery.evidence.sourceId')}>
+            <OptionalCode value={evidence.sourceId} />
           </Field>
           <Field label={t('discovery.evidence.sourceUrl')}>
             {evidence.sourceUrl === undefined ? (
@@ -85,6 +98,9 @@ function EvidenceDetails({ evidence }: { evidence: Evidence }) {
               </a>
             )}
           </Field>
+          <Field label={t('discovery.evidence.fieldPath')}>
+            <OptionalCode value={evidence.fieldPath} />
+          </Field>
           <Field label={t('discovery.evidence.observedAt')}>
             {evidence.observedAt === undefined ? (
               <span className="text-muted-foreground">{MISSING}</span>
@@ -94,6 +110,13 @@ function EvidenceDetails({ evidence }: { evidence: Evidence }) {
           </Field>
           <Field label={t('discovery.evidence.collectedAt')}>
             <time dateTime={evidence.collectedAt}>{formatEvidenceTime(evidence.collectedAt)}</time>
+          </Field>
+          <Field label={t('discovery.evidence.createdAt')}>
+            {evidence.createdAt === undefined ? (
+              <span className="text-muted-foreground">{MISSING}</span>
+            ) : (
+              <time dateTime={evidence.createdAt}>{formatEvidenceTime(evidence.createdAt)}</time>
+            )}
           </Field>
           <Field label={t('discovery.evidence.rawValue')}>
             {evidence.rawValue === undefined ? (
@@ -125,8 +148,26 @@ function EvidenceDetails({ evidence }: { evidence: Evidence }) {
               {formatEvidenceConfidence(evidence.confidence, t('discovery.evidence.notReported'))}
             </Badge>
           </Field>
+          <Field label={t('discovery.evidence.executionId')}>
+            <OptionalCode value={evidence.executionId} />
+          </Field>
+          <Field label={t('discovery.evidence.batchId')}>
+            <OptionalCode value={evidence.batchId} />
+          </Field>
+          <Field label={t('discovery.evidence.rawRecordId')}>
+            <OptionalCode value={evidence.rawRecordId} />
+          </Field>
+          <Field label={t('discovery.evidence.collectorVersion')}>
+            <OptionalCode value={evidence.collectorVersion} />
+          </Field>
+          <Field label={t('discovery.evidence.schemaVersion')}>
+            <OptionalCode value={evidence.schemaVersion} />
+          </Field>
+          <Field label={t('discovery.evidence.evidenceKey')}>
+            <OptionalCode value={evidence.evidenceKey} />
+          </Field>
           <Field label={t('discovery.evidence.id')}>
-            <code className="break-all font-mono text-xs">{evidence.id}</code>
+            <OptionalCode value={evidence.id} />
           </Field>
         </dl>
       </CardContent>

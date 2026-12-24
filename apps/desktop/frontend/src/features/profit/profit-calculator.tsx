@@ -184,8 +184,8 @@ function formFromInput(input: ProfitCalculationInput): FormState {
     sellingPrice: String(input.sellingPrice),
     quantity: String(input.quantity),
     currency: costs.currency,
-    platform: normalizePlatform(feeRule.platform),
-    market: normalizeMarket(feeRule.market),
+    platform: normalizePlatform(feeRule.platformId),
+    market: normalizeMarket(feeRule.marketId),
     effectiveFrom: dateInput(feeRule.effectiveFrom),
     effectiveTo: dateInput(feeRule.effectiveTo),
     transactionFeeRate: percentInput(feeRule.transactionFeeRate),
@@ -479,8 +479,8 @@ function buildInput(form: FormState, t: TranslateFunction): BuildResult {
   };
 
   const feeRule: PlatformFeeRule = {
-    platform,
-    market,
+    platformId: platform,
+    marketId: market,
     effectiveFrom,
     ...(effectiveTo === undefined ? {} : { effectiveTo }),
     ...(transactionFeeRate.value === undefined

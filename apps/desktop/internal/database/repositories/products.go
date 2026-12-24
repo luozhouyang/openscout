@@ -23,6 +23,24 @@ type Product struct {
 	UpdatedAt      string
 }
 
+// ErrProductConfirmedWithoutListing is returned when a product is created or
+// transitioned to confirmed without an owned product listing.
+var ErrProductConfirmedWithoutListing = errors.New("confirmed product requires at least one product listing")
+
+type productRowQueryer interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+func productHasListingTx(ctx context.Context, q productRowQueryer, productID string) (bool, error) {
+	var count int
+	if err := q.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM product_listings WHERE product_id = ?`, productID,
+	).Scan(&count); err != nil {
+		return false, err
+	}
+	return count > 0, nil
+}
+
 // Products provides basic SQL access to the products table.
 type Products struct {
 	db *sql.DB
@@ -125,7 +143,12 @@ func (r *Products) Create(ctx context.Context, p Product) error {
 	if p.Decision == "" {
 		p.Decision = "undecided"
 	}
-	_, err := r.db.ExecContext(ctx,
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("create product %q: begin: %w", p.ID, err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx,
 		`INSERT INTO products (
 			id, canonical_name, description, category_id, product_type,
 			attributes_json, status, decision, merged_into_id, notes,
@@ -135,9 +158,20 @@ func (r *Products) Create(ctx context.Context, p Product) error {
 		p.ProductType, p.AttributesJSON, p.Status, p.Decision,
 		nullStringValue(p.MergedIntoID), nullStringValue(p.Notes),
 		p.CreatedAt, p.UpdatedAt,
-	)
-	if err != nil {
+	); err != nil {
 		return fmt.Errorf("create product %q: %w", p.ID, err)
+	}
+	if p.Status == "confirmed" {
+		hasListing, err := productHasListingTx(ctx, tx, p.ID)
+		if err != nil {
+			return fmt.Errorf("create product %q: verify listing: %w", p.ID, err)
+		}
+		if !hasListing {
+			return fmt.Errorf("create product %q: %w", p.ID, ErrProductConfirmedWithoutListing)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("create product %q: commit: %w", p.ID, err)
 	}
 	return nil
 }

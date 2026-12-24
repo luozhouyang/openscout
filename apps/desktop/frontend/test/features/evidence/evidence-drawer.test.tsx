@@ -36,6 +36,14 @@ const EVIDENCE: Evidence = {
   methodology: 'Listing price read from the product page.',
   confidence: 0.72,
   metadata: {},
+  platform: 'etsy',
+  executionId: 'exec-1',
+  batchId: 'batch-1',
+  rawRecordId: 'raw-1',
+  collectorVersion: 'collector-1',
+  schemaVersion: 'schema-v1',
+  evidenceKey: 'evidence-key-1',
+  createdAt: '2026-12-01T09:00:00.000Z',
 };
 
 function mockQuery(
@@ -72,6 +80,49 @@ describe('EvidenceDrawer', () => {
     expect(screen.getAllByText('ev-1').length).toBeGreaterThan(0);
     expect(screen.getByText('Observed at')).toBeInTheDocument();
     expect(screen.getByText('Collected at')).toBeInTheDocument();
+    for (const label of [
+      'Platform',
+      'Source ID',
+      'Field path',
+      'Created at',
+      'Execution ID',
+      'Batch ID',
+      'Raw record ID',
+      'Collector version',
+      'Schema version',
+      'Evidence key',
+    ]) {
+      expect(screen.getByText(label)).toBeInTheDocument();
+    }
+    for (const value of [
+      'etsy',
+      'listing-1',
+      'listing.price',
+      'exec-1',
+      'batch-1',
+      'raw-1',
+      'collector-1',
+      'schema-v1',
+      'evidence-key-1',
+    ]) {
+      expect(screen.getByText(value)).toBeInTheDocument();
+    }
+  });
+
+  it('shows missing markers for absent provenance fields', () => {
+    mockQuery({
+      id: 'ev-min',
+      sourceType: 'user_provided',
+      collectedAt: '2026-12-02T11:00:00.000Z',
+      metadata: {},
+    });
+
+    renderEn(<EvidenceDrawer open evidenceId="ev-min" onOpenChange={vi.fn()} />);
+
+    for (const label of ['Platform', 'Source ID', 'Field path', 'Evidence key', 'Execution ID']) {
+      expect(screen.getByText(label)).toBeInTheDocument();
+    }
+    expect(screen.getAllByText('—').length).toBeGreaterThan(4);
   });
 
   it('does not query while the drawer is closed', () => {

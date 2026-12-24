@@ -1,7 +1,7 @@
-import type { PlatformListing } from '@openscout/contracts';
+import type { ProductListing } from '@openscout/contracts';
 
 /** Format a persisted listing price with its optional currency. */
-export function formatListingPrice(listing: PlatformListing, fallback: string): string {
+export function formatListingPrice(listing: ProductListing, fallback: string): string {
   if (listing.price === undefined) {
     return fallback;
   }

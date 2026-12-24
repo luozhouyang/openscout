@@ -35,6 +35,7 @@ type MarketTrendRecord struct {
 	Value       float64
 	SourceID    string
 	EvidenceID  *string
+	EvidenceIDs []string
 }
 
 // MarketReviewRecord mirrors a persisted review row.
@@ -48,6 +49,7 @@ type MarketReviewRecord struct {
 	CreatedAt   string
 	CollectedAt string
 	EvidenceID  *string
+	EvidenceIDs []string
 }
 
 // MarketRow is a row from the markets table.
@@ -113,7 +115,7 @@ func (r *Market) ListListings(ctx context.Context) ([]MarketListingRecord, error
 	}
 	rows, err := r.db.QueryContext(ctx, `
 		SELECT id, price, currency, seller_id, market_id, platform_id
-		  FROM platform_listings
+		  FROM product_listings
 		 ORDER BY id ASC`)
 	if err != nil {
 		return nil, fmt.Errorf("list market listings: %w", err)
@@ -214,10 +216,13 @@ func (r *Market) ListTrends(ctx context.Context, keywordIDs []string, limit *int
 	}
 	placeholders, args := stringPlaceholders(keywordIDs)
 	query := `
-		SELECT id, keyword_id, period_start, period_end, value, source_id, evidence_id
-		  FROM trend_observations
-		 WHERE keyword_id IN (` + placeholders + `)
-		 ORDER BY period_start DESC, id ASC`
+		SELECT t.id, t.keyword_id, t.period_start, t.period_end, t.value, t.source_id,
+		       (SELECT GROUP_CONCAT(DISTINCT e.evidence_id)
+		          FROM trend_observation_evidence e
+		         WHERE e.trend_observation_id = t.id) AS evidence_ids
+		  FROM trend_observations t
+		 WHERE t.keyword_id IN (` + placeholders + `)
+		 ORDER BY t.period_start DESC, t.id ASC`
 	if limit != nil && *limit > 0 {
 		query += ` LIMIT ?`
 		args = append(args, *limit)
@@ -231,16 +236,17 @@ func (r *Market) ListTrends(ctx context.Context, keywordIDs []string, limit *int
 	trends := make([]MarketTrendRecord, 0)
 	for rows.Next() {
 		var (
-			record     MarketTrendRecord
-			evidenceID sql.NullString
+			record      MarketTrendRecord
+			evidenceIDs sql.NullString
 		)
 		if err := rows.Scan(
 			&record.ID, &record.KeywordID, &record.PeriodStart, &record.PeriodEnd,
-			&record.Value, &record.SourceID, &evidenceID,
+			&record.Value, &record.SourceID, &evidenceIDs,
 		); err != nil {
 			return nil, fmt.Errorf("scan market trend: %w", err)
 		}
-		record.EvidenceID = nullStringPtr(evidenceID)
+		record.EvidenceIDs = parseEvidenceLinkIDs(evidenceIDs.String)
+		record.EvidenceID = primaryEvidenceLinkID(record.EvidenceIDs)
 		trends = append(trends, record)
 	}
 	if err := rows.Err(); err != nil {
@@ -270,10 +276,13 @@ func (r *Market) ListReviews(ctx context.Context, limit int) ([]MarketReviewReco
 		limit = 500
 	}
 	rows, err := r.db.QueryContext(ctx, `
-		SELECT id, listing_id, rating, content, language, country,
-		       created_at, collected_at, evidence_id
-		  FROM reviews
-		 ORDER BY created_at DESC, id ASC
+		SELECT r.id, r.listing_id, r.rating, r.content, r.language, r.country,
+		       r.created_at, r.collected_at,
+		       (SELECT GROUP_CONCAT(DISTINCT e.evidence_id)
+		          FROM review_evidence e
+		         WHERE e.review_id = r.id) AS evidence_ids
+		  FROM reviews r
+		 ORDER BY r.created_at DESC, r.id ASC
 		 LIMIT ?`, limit)
 	if err != nil {
 		return nil, fmt.Errorf("list reviews: %w", err)
@@ -283,18 +292,20 @@ func (r *Market) ListReviews(ctx context.Context, limit int) ([]MarketReviewReco
 	reviews := make([]MarketReviewRecord, 0)
 	for rows.Next() {
 		var (
-			record                      MarketReviewRecord
-			language, country, evidence sql.NullString
+			record            MarketReviewRecord
+			language, country sql.NullString
+			evidenceIDs       sql.NullString
 		)
 		if err := rows.Scan(
 			&record.ID, &record.ListingID, &record.Rating, &record.Content,
-			&language, &country, &record.CreatedAt, &record.CollectedAt, &evidence,
+			&language, &country, &record.CreatedAt, &record.CollectedAt, &evidenceIDs,
 		); err != nil {
 			return nil, fmt.Errorf("scan review: %w", err)
 		}
 		record.Language = nullStringPtr(language)
 		record.Country = nullStringPtr(country)
-		record.EvidenceID = nullStringPtr(evidence)
+		record.EvidenceIDs = parseEvidenceLinkIDs(evidenceIDs.String)
+		record.EvidenceID = primaryEvidenceLinkID(record.EvidenceIDs)
 		reviews = append(reviews, record)
 	}
 	if err := rows.Err(); err != nil {

@@ -32,8 +32,8 @@ func baseCosts() profit.ProductCostProfile {
 
 func etsyRule() profit.PlatformFeeRule {
 	return profit.PlatformFeeRule{
-		Platform:           "etsy",
-		Market:             "US",
+		PlatformID:         "etsy",
+		MarketID:           "US",
 		EffectiveFrom:      "2026-01-01T00:00:00.000Z",
 		TransactionFeeRate: decPtr("0.065"),
 		PaymentFeeRate:     decPtr("0.03"),
@@ -63,7 +63,7 @@ func TestCalculateProfitUsesDecimal(t *testing.T) {
 			Currency:     "USD",
 		},
 		FeeRule: profit.PlatformFeeRule{
-			Platform: "etsy", Market: "US", EffectiveFrom: "2026-01-01T00:00:00.000Z",
+			PlatformID: "etsy", MarketID: "US", EffectiveFrom: "2026-01-01T00:00:00.000Z",
 			TransactionFeeRate: decPtr("0.065"),
 			PaymentFeeRate:     decPtr("0.03"),
 			FixedPaymentFee:    decPtr("0.25"),
@@ -272,7 +272,7 @@ func TestResolveFeeRule(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if temu.Platform != "temu" || strings.Contains(temu.SourceURL, "etsy.com") {
+	if temu.PlatformID != "temu" || strings.Contains(temu.SourceURL, "etsy.com") {
 		t.Fatalf("unexpected temu rule: %+v", temu)
 	}
 
@@ -319,8 +319,8 @@ func TestResolveFeeRule(t *testing.T) {
 
 func TestResolveFeeRuleCustomCatalogAndDetails(t *testing.T) {
 	dbRule := profit.PlatformFeeRule{
-		Platform:        "temu",
-		Market:          "US",
+		PlatformID:      "temu",
+		MarketID:        "US",
 		EffectiveFrom:   "2026-01-01T00:00:00.000Z",
 		ReferralFeeRate: decPtr("0.1"),
 		SourceURL:       "https://example.com/temu-fees",

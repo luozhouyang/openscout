@@ -27,11 +27,11 @@ type DashboardCounts struct {
 	Reviews             int `json:"reviews"`
 	Opportunities       int `json:"opportunities"`
 	ResearchTasks       int `json:"researchTasks"`
-	Products            int `json:"products,omitempty"`
-	ProvisionalProducts int `json:"provisionalProducts,omitempty"`
-	PendingMerges       int `json:"pendingMerges,omitempty"`
-	WatchProducts       int `json:"watchProducts,omitempty"`
-	PursueProducts      int `json:"pursueProducts,omitempty"`
+	Products            int `json:"products"`
+	ProvisionalProducts int `json:"provisionalProducts"`
+	PendingMerges       int `json:"pendingMerges"`
+	WatchProducts       int `json:"watchProducts"`
+	PursueProducts      int `json:"pursueProducts"`
 }
 
 // DashboardNamedItem mirrors DashboardNamedItemSchema.
@@ -42,9 +42,11 @@ type DashboardNamedItem struct {
 }
 
 // DashboardCollectionStatus mirrors DashboardCollectionStatusSchema.
+// Connected is nil when no connection probe is configured.
 type DashboardCollectionStatus struct {
-	Connected    bool `json:"connected"`
-	PendingTasks int  `json:"pendingTasks"`
+	Connected    *bool `json:"connected,omitempty"`
+	PendingTasks int   `json:"pendingTasks"`
+	ActiveTasks  int   `json:"activeTasks"`
 }
 
 // DashboardSummary mirrors DashboardSummarySchema.
@@ -61,19 +63,34 @@ type DashboardSummary struct {
 	Warnings                []string                             `json:"warnings"`
 }
 
+// DashboardServiceOptions injects optional cross-domain collaborators.
+type DashboardServiceOptions struct {
+	// CollectionConnected reports whether the browser extension channel is
+	// connected. When nil, the summary exposes task counts without guessing
+	// the connection state.
+	CollectionConnected func() bool
+}
+
 // DashboardService exposes dashboard aggregation bindings to the frontend.
 type DashboardService struct {
 	db            *sql.DB
 	dashboard     *repositories.Dashboard
 	opportunities *repositories.Opportunities
+	connected     func() bool
 }
 
 // NewDashboardService creates a DashboardService backed by db.
 func NewDashboardService(db *sql.DB) *DashboardService {
+	return NewDashboardServiceWithOptions(db, DashboardServiceOptions{})
+}
+
+// NewDashboardServiceWithOptions creates a DashboardService with injected collaborators.
+func NewDashboardServiceWithOptions(db *sql.DB, opts DashboardServiceOptions) *DashboardService {
 	return &DashboardService{
 		db:            db,
 		dashboard:     repositories.NewDashboard(db),
 		opportunities: repositories.NewOpportunities(db),
+		connected:     opts.CollectionConnected,
 	}
 }
 
@@ -124,6 +141,10 @@ func (s *DashboardService) GetSummary() (DashboardSummary, error) {
 		return DashboardSummary{}, internalError(err)
 	}
 	tasks, err := s.dashboard.RecentTasks(ctx, dashboardScanLimit)
+	if err != nil {
+		return DashboardSummary{}, internalError(err)
+	}
+	collectionCounts, err := s.dashboard.CollectionCounts(ctx)
 	if err != nil {
 		return DashboardSummary{}, internalError(err)
 	}
@@ -180,6 +201,15 @@ func (s *DashboardService) GetSummary() (DashboardSummary, error) {
 		}
 	}
 
+	collectionStatus := &DashboardCollectionStatus{
+		PendingTasks: collectionCounts.PendingTasks,
+		ActiveTasks:  collectionCounts.ActiveTasks,
+	}
+	if s.connected != nil {
+		connected := s.connected()
+		collectionStatus.Connected = &connected
+	}
+
 	warnings := append([]string(nil), dashboardWarnings...)
 	return DashboardSummary{
 		Available: true,
@@ -199,6 +229,7 @@ func (s *DashboardService) GetSummary() (DashboardSummary, error) {
 		RecentTasks:      filteredTasks,
 		TopOpportunities: top,
 		NewOpportunities: newOpps,
+		CollectionStatus: collectionStatus,
 		Warnings:         warnings,
 	}, nil
 }

@@ -6,4 +6,34 @@
 // @ts-ignore: Unused imports
 import { Create as $Create } from "@wailsio/runtime";
 
-Object.freeze($Create.Events);
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as app$0 from "../../../../luozhouyang/openscout/apps/desktop/internal/app/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as system$0 from "../../../../luozhouyang/openscout/apps/desktop/internal/system/models.js";
+
+function configure() {
+    Object.freeze(Object.assign($Create.Events, {
+        "extension.pairingRequest": $$createType0,
+        "extension.statusChanged": $$createType1,
+        "products.reviewAnalysis.updated": $$createType2,
+        "research.task.progress": $$createType3,
+        "research.task.updated": $$createType4,
+        "social.capture.updated": $$createType5,
+        "task.progress": $$createType3,
+        "task.updated": $$createType4,
+        "update.statusChanged": $$createType6,
+    }));
+}
+
+// Private type creation functions
+const $$createType0 = app$0.ExtensionPairingRequest.createFrom;
+const $$createType1 = app$0.ExtensionStatus.createFrom;
+const $$createType2 = app$0.ProductReviewAnalysisUpdated.createFrom;
+const $$createType3 = app$0.ResearchTaskProgress.createFrom;
+const $$createType4 = app$0.ResearchTaskUpdated.createFrom;
+const $$createType5 = app$0.SocialCaptureUpdated.createFrom;
+const $$createType6 = system$0.UpdateStatus.createFrom;
+
+configure();

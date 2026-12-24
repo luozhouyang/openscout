@@ -18,7 +18,7 @@ describe('ProductListingsTable seller button', () => {
             {
               id: 'l1',
               productId: 'p1',
-              platform: 'etsy',
+              platformId: 'etsy',
               externalId: 'e1',
               url: 'https://www.etsy.com/listing/1',
               title: 'Ceramic mug',

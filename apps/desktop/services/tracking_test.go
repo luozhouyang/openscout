@@ -71,7 +71,7 @@ func seedTrackingListing(t *testing.T, db *sql.DB, id, productID, platformID, ti
 	if imageURL != "" {
 		images = fmt.Sprintf(`[%q]`, imageURL)
 	}
-	if _, err := db.Exec(`INSERT INTO platform_listings (
+	if _, err := db.Exec(`INSERT INTO product_listings (
 		id, product_id, platform_id, market_id, external_id, url, title,
 		image_urls_json, attributes_json, first_seen_at, last_seen_at
 	) VALUES (?, ?, ?, NULL, ?, ?, ?, ?, '{}', ?, ?)`,
@@ -83,10 +83,10 @@ func seedTrackingListing(t *testing.T, db *sql.DB, id, productID, platformID, ti
 
 func seedTrackingObservation(t *testing.T, db *sql.DB, id, listingID, observedAt string, price *float64, currency *string, rating *float64, reviewCount *int, stockStatus *string) {
 	t.Helper()
-	if _, err := db.Exec(`INSERT INTO listing_observations (
-		id, listing_id, observed_at, price, currency, review_count, rating, stock_status, source_id, created_at
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'test-source', ?)`,
-		id, listingID, observedAt, price, currency, reviewCount, rating, stockStatus, observedAt,
+	if _, err := db.Exec(`INSERT INTO product_listing_observations (
+		id, listing_id, observed_at, price, currency, review_count, rating, stock_status, source_id, observation_key, created_at
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'test-source', ?, ?)`,
+		id, listingID, observedAt, price, currency, reviewCount, rating, stockStatus, "key-"+id, observedAt,
 	); err != nil {
 		t.Fatalf("seed observation %s: %v", id, err)
 	}
@@ -403,6 +403,7 @@ func TestTrackingServiceRefreshEnqueueWaitingFailureAndReconcile(t *testing.T) {
 	seedTrackingListing(t, db, "l3", "p3", "1688", "Gamma Box Listing", "https://example.com/l3",
 		"2026-01-01T00:00:00.000Z", "2026-01-02T00:00:00.000Z", "")
 
+	gdsoEnsureTask(t, db, "task-1", "tracking.refresh", "Refresh", "queued", "2026-04-01T00:00:00.000Z")
 	now := time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC)
 	fake := newTrackingFakeEnqueuer()
 	svc := NewTrackingServiceWithOptions(TrackingServiceOptions{
@@ -555,6 +556,7 @@ func TestTrackingServiceReconcilesRunningTasks(t *testing.T) {
 	tasks := map[string]string{"p1": "t-done", "p2": "t-missing", "p3": "t-failed", "p4": "t-wait"}
 	cadences := map[string]*string{"p1": &daily, "p2": &manual, "p3": &daily, "p4": &weekly}
 	for _, id := range []string{"p1", "p2", "p3", "p4"} {
+		gdsoEnsureTask(t, db, tasks[id], "tracking.refresh", "Refresh "+tasks[id], "queued", "2026-03-31T00:00:00.000Z")
 		taskID := tasks[id]
 		if _, err := repo.UpsertSettings(ctx, repositories.TrackingSettingsUpsert{
 			ProductID:         id,
@@ -629,5 +631,259 @@ func TestTrackingServiceReconcilesRunningTasks(t *testing.T) {
 	}
 	if !foundCompleted {
 		t.Fatalf("list item did not include reconciled completed state: %+v", result.Items)
+	}
+}
+
+type trackingFakeRefresher struct {
+	mu     sync.Mutex
+	inputs []TrackingListingRefreshInput
+	err    error
+}
+
+func (f *trackingFakeRefresher) RefreshListing(_ context.Context, input TrackingListingRefreshInput) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.inputs = append(f.inputs, input)
+	return f.err
+}
+
+func (f *trackingFakeRefresher) snapshot() []TrackingListingRefreshInput {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := make([]TrackingListingRefreshInput, len(f.inputs))
+	copy(out, f.inputs)
+	return out
+}
+
+func startTrackingTestEngine(t *testing.T, db *sql.DB) *taskengine.Engine {
+	t.Helper()
+	eng, err := taskengine.NewWithOptions(context.Background(), db, nil, taskengine.Options{
+		FetchCooldown:     5 * time.Millisecond,
+		FetchPollInterval: 10 * time.Millisecond,
+	})
+	if err != nil {
+		t.Fatalf("taskengine.NewWithOptions: %v", err)
+	}
+	if err := eng.Start(context.Background()); err != nil {
+		t.Fatalf("engine.Start: %v", err)
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := eng.Stop(ctx); err != nil {
+			t.Errorf("engine.Stop: %v", err)
+		}
+	})
+	return eng
+}
+
+func waitTrackingTask(t *testing.T, eng *taskengine.Engine, taskID string, cond func(*taskengine.TaskRecord) bool) *taskengine.TaskRecord {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		task, err := eng.GetTask(context.Background(), taskID)
+		if err == nil && cond(task) {
+			return task
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for tracking task %s (last=%+v err=%v)", taskID, task, err)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func TestTrackingRefreshHandlerCompletesTaskAndUpdatesSettings(t *testing.T) {
+	db := openTrackingServiceTestDB(t)
+	seedTrackingProduct(t, db, "p1", "Alpha Mug", "watch", "provisional")
+	seedTrackingListing(t, db, "l1", "p1", "1688", "Alpha Mug Listing", "https://example.com/l1",
+		"2026-01-01T00:00:00.000Z", "2026-01-02T00:00:00.000Z", "")
+	now := time.Date(2026, 4, 1, 12, 0, 0, 0, time.UTC)
+	daily := "daily"
+	listingID := "l1"
+	taskID := "task-refresh-ok"
+	if _, err := repositories.NewTracking(db).UpsertSettings(context.Background(), repositories.TrackingSettingsUpsert{
+		ProductID:         "p1",
+		Cadence:           &daily,
+		PrimaryListingID:  repositories.StringPatch{Set: true, Value: &listingID},
+		LastRefreshStatus: repositories.StringPatch{Set: true, Value: strPtrTrackingTest("running")},
+	}, trackingISO(now.Add(-time.Hour))); err != nil {
+		t.Fatalf("seed settings: %v", err)
+	}
+
+	eng := startTrackingTestEngine(t, db)
+	refresher := &trackingFakeRefresher{}
+	svc := NewTrackingServiceWithOptions(TrackingServiceOptions{
+		DB: db, Enqueuer: eng, Refresher: refresher,
+		Connected: func() bool { return true }, Now: func() time.Time { return now },
+	})
+	eng.SetHandlers(taskengine.HandlerFuncs{TrackingRefresh: svc.HandleRefreshTask})
+	if _, err := eng.CreateTask(context.Background(), taskengine.CreateTaskInput{
+		ID:   taskID,
+		Kind: taskengine.KindTrackingRefresh,
+		Name: "Tracking refresh: p1",
+		Payload: map[string]any{
+			"productId": "p1", "listingId": "l1", "cadence": daily,
+		},
+		JobArgs: taskengine.TrackingRefreshJobArgs{
+			TaskID: taskID, ProductID: "p1", ListingID: "l1",
+		},
+	}); err != nil {
+		t.Fatalf("CreateTask: %v", err)
+	}
+
+	task := waitTrackingTask(t, eng, taskID, func(rec *taskengine.TaskRecord) bool {
+		return rec.Status == taskengine.StatusCompleted
+	})
+	if task.CompletedAt == nil {
+		t.Fatalf("completed tracking task missing completedAt: %+v", task)
+	}
+	inputs := refresher.snapshot()
+	if len(inputs) != 1 {
+		t.Fatalf("refresh calls = %d, want 1", len(inputs))
+	}
+	if inputs[0].TaskID != taskID || inputs[0].ProductID != "p1" ||
+		inputs[0].ListingID != "l1" || inputs[0].PlatformID != "1688" ||
+		inputs[0].URL != "https://example.com/l1" {
+		t.Fatalf("unexpected refresh input: %+v", inputs[0])
+	}
+
+	stored, err := repositories.NewTracking(db).GetSettings(context.Background(), "p1")
+	if err != nil {
+		t.Fatalf("get settings: %v", err)
+	}
+	if stored.LastRefreshStatus == nil || *stored.LastRefreshStatus != "completed" ||
+		stored.LastRefreshAt == nil || *stored.LastRefreshAt != trackingISO(now) ||
+		stored.LastRefreshError != nil ||
+		stored.LastRefreshTaskID == nil || *stored.LastRefreshTaskID != taskID ||
+		stored.NextRefreshAt == nil || *stored.NextRefreshAt != trackingISO(now.Add(24*time.Hour)) {
+		t.Fatalf("settings after successful refresh = %+v", stored)
+	}
+	var attemptStatus string
+	if err := db.QueryRow(`SELECT status FROM task_attempts WHERE task_id = ? ORDER BY attempt_number DESC LIMIT 1`, taskID).
+		Scan(&attemptStatus); err != nil {
+		t.Fatal(err)
+	}
+	if attemptStatus != taskengine.StatusCompleted {
+		t.Fatalf("attempt status = %q, want completed", attemptStatus)
+	}
+}
+
+func TestTrackingRefreshHandlerFailsWithoutExtensionAndRecordsSettings(t *testing.T) {
+	db := openTrackingServiceTestDB(t)
+	seedTrackingProduct(t, db, "p2", "Beta Lamp", "watch", "provisional")
+	seedTrackingListing(t, db, "l2", "p2", "etsy", "Beta Lamp Listing", "https://example.com/l2",
+		"2026-01-01T00:00:00.000Z", "2026-01-02T00:00:00.000Z", "")
+	now := time.Date(2026, 4, 1, 12, 0, 0, 0, time.UTC)
+	daily := "daily"
+	listingID := "l2"
+	taskID := "task-refresh-offline"
+	if _, err := repositories.NewTracking(db).UpsertSettings(context.Background(), repositories.TrackingSettingsUpsert{
+		ProductID:         "p2",
+		Cadence:           &daily,
+		PrimaryListingID:  repositories.StringPatch{Set: true, Value: &listingID},
+		LastRefreshStatus: repositories.StringPatch{Set: true, Value: strPtrTrackingTest("running")},
+	}, trackingISO(now.Add(-time.Hour))); err != nil {
+		t.Fatalf("seed settings: %v", err)
+	}
+
+	eng := startTrackingTestEngine(t, db)
+	refresher := &trackingFakeRefresher{}
+	svc := NewTrackingServiceWithOptions(TrackingServiceOptions{
+		DB: db, Enqueuer: eng, Refresher: refresher,
+		Connected: func() bool { return false }, Now: func() time.Time { return now },
+	})
+	eng.SetHandlers(taskengine.HandlerFuncs{TrackingRefresh: svc.HandleRefreshTask})
+	if _, err := eng.CreateTask(context.Background(), taskengine.CreateTaskInput{
+		ID:   taskID,
+		Kind: taskengine.KindTrackingRefresh,
+		Name: "Tracking refresh: p2",
+		Payload: map[string]any{
+			"productId": "p2", "listingId": "l2", "cadence": daily,
+		},
+		JobArgs: taskengine.TrackingRefreshJobArgs{
+			TaskID: taskID, ProductID: "p2", ListingID: "l2",
+		},
+	}); err != nil {
+		t.Fatalf("CreateTask: %v", err)
+	}
+
+	task := waitTrackingTask(t, eng, taskID, func(rec *taskengine.TaskRecord) bool {
+		return rec.Status == taskengine.StatusFailed
+	})
+	if task.CompletedAt == nil {
+		t.Fatalf("failed tracking task missing completedAt: %+v", task)
+	}
+	if got := len(refresher.snapshot()); got != 0 {
+		t.Fatalf("refresher called %d times while disconnected", got)
+	}
+	stored, err := repositories.NewTracking(db).GetSettings(context.Background(), "p2")
+	if err != nil {
+		t.Fatalf("get settings: %v", err)
+	}
+	if stored.LastRefreshStatus == nil || *stored.LastRefreshStatus != "failed" ||
+		stored.LastRefreshError == nil || *stored.LastRefreshError != trackingErrorExtensionDisconnected ||
+		stored.LastRefreshTaskID == nil || *stored.LastRefreshTaskID != taskID ||
+		stored.NextRefreshAt == nil || *stored.NextRefreshAt != trackingISO(now.Add(15*time.Minute)) {
+		t.Fatalf("settings after disconnected refresh = %+v", stored)
+	}
+}
+
+func TestTrackingRefreshHandlerRecordsCollectorError(t *testing.T) {
+	db := openTrackingServiceTestDB(t)
+	seedTrackingProduct(t, db, "p3", "Gamma Box", "watch", "provisional")
+	seedTrackingListing(t, db, "l3", "p3", "1688", "Gamma Box Listing", "https://example.com/l3",
+		"2026-01-01T00:00:00.000Z", "2026-01-02T00:00:00.000Z", "")
+	now := time.Date(2026, 4, 1, 12, 0, 0, 0, time.UTC)
+	daily := "daily"
+	listingID := "l3"
+	taskID := "task-refresh-fail"
+	if _, err := repositories.NewTracking(db).UpsertSettings(context.Background(), repositories.TrackingSettingsUpsert{
+		ProductID:         "p3",
+		Cadence:           &daily,
+		PrimaryListingID:  repositories.StringPatch{Set: true, Value: &listingID},
+		LastRefreshStatus: repositories.StringPatch{Set: true, Value: strPtrTrackingTest("running")},
+	}, trackingISO(now.Add(-time.Hour))); err != nil {
+		t.Fatalf("seed settings: %v", err)
+	}
+
+	eng := startTrackingTestEngine(t, db)
+	refresher := &trackingFakeRefresher{err: errors.New("browser collector crashed")}
+	svc := NewTrackingServiceWithOptions(TrackingServiceOptions{
+		DB: db, Enqueuer: eng, Refresher: refresher,
+		Connected: func() bool { return true }, Now: func() time.Time { return now },
+	})
+	eng.SetHandlers(taskengine.HandlerFuncs{TrackingRefresh: svc.HandleRefreshTask})
+	if _, err := eng.CreateTask(context.Background(), taskengine.CreateTaskInput{
+		ID:   taskID,
+		Kind: taskengine.KindTrackingRefresh,
+		Name: "Tracking refresh: p3",
+		Payload: map[string]any{
+			"productId": "p3", "listingId": "l3", "cadence": daily,
+		},
+		JobArgs: taskengine.TrackingRefreshJobArgs{
+			TaskID: taskID, ProductID: "p3", ListingID: "l3",
+		},
+	}); err != nil {
+		t.Fatalf("CreateTask: %v", err)
+	}
+
+	task := waitTrackingTask(t, eng, taskID, func(rec *taskengine.TaskRecord) bool {
+		return rec.Status == taskengine.StatusFailed
+	})
+	if task.CompletedAt == nil {
+		t.Fatalf("failed tracking task missing completedAt: %+v", task)
+	}
+	if got := len(refresher.snapshot()); got != 1 {
+		t.Fatalf("refresher calls = %d, want 1", got)
+	}
+	stored, err := repositories.NewTracking(db).GetSettings(context.Background(), "p3")
+	if err != nil {
+		t.Fatalf("get settings: %v", err)
+	}
+	if stored.LastRefreshStatus == nil || *stored.LastRefreshStatus != "failed" ||
+		stored.LastRefreshError == nil || *stored.LastRefreshError != trackingErrorRefreshFailed ||
+		stored.LastRefreshTaskID == nil || *stored.LastRefreshTaskID != taskID ||
+		stored.NextRefreshAt == nil || *stored.NextRefreshAt != trackingISO(now.Add(30*time.Minute)) {
+		t.Fatalf("settings after collector error = %+v", stored)
 	}
 }

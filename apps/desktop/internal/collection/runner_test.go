@@ -18,25 +18,53 @@ import (
 )
 
 type fakeTransport struct {
-	mu        sync.Mutex
-	connected bool
-	sent      []channel.MessageEnvelope
-	onSend    func(channel.MessageEnvelope)
+	mu             sync.Mutex
+	connected      bool
+	features       map[string]bool
+	sent           []channel.MessageEnvelope
+	sentBusiness   []channel.BusinessEnvelope
+	onSend         func(channel.MessageEnvelope)
+	onSendBusiness func(channel.BusinessEnvelope)
+}
+
+func (f *fakeTransport) SupportsFeature(feature string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.features[feature]
+}
+
+func (f *fakeTransport) enableV2() {
+	f.mu.Lock()
+	f.features = map[string]bool{
+		channel.FeatureTaskExecutionV2: true,
+		channel.FeatureResultBatchV2:   true,
+	}
+	f.mu.Unlock()
 }
 
 func (f *fakeTransport) Send(v any) error {
-	env, ok := v.(channel.MessageEnvelope)
-	if !ok {
-		return errors.New("fakeTransport: expected channel.MessageEnvelope")
+	switch env := v.(type) {
+	case channel.MessageEnvelope:
+		f.mu.Lock()
+		f.sent = append(f.sent, env)
+		handler := f.onSend
+		f.mu.Unlock()
+		if handler != nil {
+			handler(env)
+		}
+		return nil
+	case channel.BusinessEnvelope:
+		f.mu.Lock()
+		f.sentBusiness = append(f.sentBusiness, env)
+		handler := f.onSendBusiness
+		f.mu.Unlock()
+		if handler != nil {
+			handler(env)
+		}
+		return nil
+	default:
+		return errors.New("fakeTransport: expected channel.MessageEnvelope or channel.BusinessEnvelope")
 	}
-	f.mu.Lock()
-	f.sent = append(f.sent, env)
-	handler := f.onSend
-	f.mu.Unlock()
-	if handler != nil {
-		handler(env)
-	}
-	return nil
 }
 
 func (f *fakeTransport) Status() channel.ExtensionStatus {
@@ -59,6 +87,18 @@ func (f *fakeTransport) envelopesOfType(eventType string) []channel.MessageEnvel
 	var out []channel.MessageEnvelope
 	for _, env := range f.sent {
 		if env.Type == eventType {
+			out = append(out, env)
+		}
+	}
+	return out
+}
+
+func (f *fakeTransport) businessEnvelopesOfType(messageType string) []channel.BusinessEnvelope {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []channel.BusinessEnvelope
+	for _, env := range f.sentBusiness {
+		if env.MessageType == messageType {
 			out = append(out, env)
 		}
 	}
@@ -222,7 +262,7 @@ func TestRunCollectionDispatchesAndPersistsResults(t *testing.T) {
 
 	var title, currency string
 	var price float64
-	if err := db.QueryRow("SELECT title, price, currency FROM platform_listings WHERE platform_id='etsy' AND external_id='123456789'").
+	if err := db.QueryRow("SELECT title, price, currency FROM product_listings WHERE platform_id='etsy' AND external_id='123456789'").
 		Scan(&title, &price, &currency); err != nil {
 		t.Fatalf("query persisted listing: %v", err)
 	}
@@ -230,11 +270,11 @@ func TestRunCollectionDispatchesAndPersistsResults(t *testing.T) {
 		t.Fatalf("unexpected listing row: title=%q price=%v currency=%q", title, price, currency)
 	}
 	var observations int
-	if err := db.QueryRow("SELECT COUNT(*) FROM listing_observations").Scan(&observations); err != nil || observations != 1 {
+	if err := db.QueryRow("SELECT COUNT(*) FROM product_listing_observations").Scan(&observations); err != nil || observations != 1 {
 		t.Fatalf("listing observations = %d, err = %v", observations, err)
 	}
 	var distributionJSON sql.NullString
-	if err := db.QueryRow("SELECT rating_distribution_json FROM listing_observations").Scan(&distributionJSON); err != nil {
+	if err := db.QueryRow("SELECT rating_distribution_json FROM product_listing_observations").Scan(&distributionJSON); err != nil {
 		t.Fatalf("query rating distribution: %v", err)
 	}
 	if !distributionJSON.Valid {
@@ -249,25 +289,31 @@ func TestRunCollectionDispatchesAndPersistsResults(t *testing.T) {
 		buckets[1]["ratio"] != 0.2 {
 		t.Fatalf("persisted rating distribution = %#v", buckets)
 	}
-	var processed int
-	if err := db.QueryRow("SELECT COUNT(*) FROM collection_result_chunks WHERE processed_at IS NOT NULL").Scan(&processed); err != nil || processed != 1 {
-		t.Fatalf("processed chunks = %d, err = %v", processed, err)
+	var processed, rawRecords, acked int
+	if err := db.QueryRow("SELECT COUNT(*) FROM collection_result_batches WHERE status='processed' AND processed_at IS NOT NULL").Scan(&processed); err != nil || processed != 1 {
+		t.Fatalf("processed batches = %d, err = %v", processed, err)
+	}
+	if err := db.QueryRow("SELECT COUNT(*) FROM collection_raw_records").Scan(&rawRecords); err != nil || rawRecords != 1 {
+		t.Fatalf("raw records = %d, err = %v", rawRecords, err)
+	}
+	if err := db.QueryRow("SELECT COUNT(*) FROM collection_result_batches WHERE acked_at IS NOT NULL").Scan(&acked); err != nil || acked != 1 {
+		t.Fatalf("acked batches = %d, err = %v", acked, err)
 	}
 	var eventCount int
-	if err := db.QueryRow("SELECT COUNT(*) FROM task_job_events WHERE job_id=? AND type='page_committed'", taskID).Scan(&eventCount); err != nil || eventCount != 1 {
+	if err := db.QueryRow("SELECT COUNT(*) FROM task_execution_events WHERE task_id=? AND event_type='page_committed'", taskID).Scan(&eventCount); err != nil || eventCount != 1 {
 		t.Fatalf("page_committed events = %d, err = %v", eventCount, err)
+	}
+	var completedExecutions int
+	if err := db.QueryRow("SELECT COUNT(*) FROM task_executions WHERE task_id=? AND platform='etsy' AND status='completed'", taskID).Scan(&completedExecutions); err != nil || completedExecutions != 1 {
+		t.Fatalf("completed executions = %d, err = %v", completedExecutions, err)
 	}
 }
 
 func TestBuildCollectTaskUsesMarketStorefront(t *testing.T) {
 	payload := researchTaskPayload{
-		Input: struct {
-			Goal      string   `json:"goal"`
-			Platforms []string `json:"platforms"`
-			Mode      string   `json:"mode"`
-			URL       string   `json:"url"`
-			MarketID  string   `json:"marketId"`
-		}{Goal: "ceramic mug", Platforms: []string{"amazon"}, Mode: "search", MarketID: "UK"},
+		Input: researchTaskInput{
+			Goal: "ceramic mug", Platforms: []string{"amazon"}, Mode: "search", MarketID: "UK",
+		},
 	}
 	task, err := buildCollectTask("task-1", "amazon", payload, "attempt-1")
 	if err != nil {
@@ -317,7 +363,7 @@ func TestRunCollectionMarksStepFailedOnExtensionFailure(t *testing.T) {
 		t.Fatalf("unexpected failed step: %#v", steps[0])
 	}
 	var listings int
-	if err := db.QueryRow("SELECT COUNT(*) FROM platform_listings").Scan(&listings); err != nil || listings != 0 {
+	if err := db.QueryRow("SELECT COUNT(*) FROM product_listings").Scan(&listings); err != nil || listings != 0 {
 		t.Fatalf("listings = %d, err = %v", listings, err)
 	}
 }
@@ -366,20 +412,314 @@ func TestHandleCollectResultIsIdempotentForSameChunk(t *testing.T) {
 	if err := runner.HandleCollectResult(context.Background(), result); err != nil {
 		t.Fatal(err)
 	}
-	var listings, observations, chunks int
-	if err := db.QueryRow("SELECT COUNT(*) FROM platform_listings").Scan(&listings); err != nil {
+	var listings, observations, batches, rawRecords int
+	if err := db.QueryRow("SELECT COUNT(*) FROM product_listings").Scan(&listings); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.QueryRow("SELECT COUNT(*) FROM listing_observations").Scan(&observations); err != nil {
+	if err := db.QueryRow("SELECT COUNT(*) FROM product_listing_observations").Scan(&observations); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.QueryRow("SELECT COUNT(*) FROM collection_result_chunks").Scan(&chunks); err != nil {
+	if err := db.QueryRow("SELECT COUNT(*) FROM collection_result_batches").Scan(&batches); err != nil {
 		t.Fatal(err)
 	}
-	if listings != 1 || observations != 1 || chunks != 1 {
-		t.Fatalf("listings=%d observations=%d chunks=%d", listings, observations, chunks)
+	if err := db.QueryRow("SELECT COUNT(*) FROM collection_raw_records").Scan(&rawRecords); err != nil {
+		t.Fatal(err)
+	}
+	if listings != 1 || observations != 1 || batches != 1 || rawRecords != 1 {
+		t.Fatalf("listings=%d observations=%d batches=%d rawRecords=%d", listings, observations, batches, rawRecords)
 	}
 	if len(transport.envelopesOfType("collect.result.ack")) != 2 {
 		t.Fatalf("expected ack for both duplicate deliveries")
+	}
+}
+
+func businessEnvelope(
+	messageType, taskID, attemptID, executionID string,
+	payload any,
+) channel.BusinessEnvelope {
+	data, err := json.Marshal(payload)
+	if err != nil {
+		panic(err)
+	}
+	return channel.BusinessEnvelope{
+		ProtocolVersion: channel.BusinessProtocolVersion,
+		MessageID:       "msg-" + messageType,
+		MessageType:     messageType,
+		TaskID:          taskID,
+		AttemptID:       attemptID,
+		ExecutionID:     executionID,
+		Timestamp:       "2026-12-18T00:00:00Z",
+		Payload:         data,
+	}
+}
+
+func TestRunCollectionDispatchesV2ExecutionAndAcknowledgesBatch(t *testing.T) {
+	runner, repo, db, transport, taskID := setupCollectionTask(t)
+	transport.enableV2()
+
+	var dispatched channel.BusinessEnvelope
+	var dispatchPayload executionDispatchPayload
+	var dispatchErr error
+	transport.onSendBusiness = func(env channel.BusinessEnvelope) {
+		if env.MessageType != "execution.dispatch" {
+			return
+		}
+		dispatched = env
+		if err := json.Unmarshal(env.Payload, &dispatchPayload); err != nil {
+			dispatchErr = err
+			return
+		}
+		go func() {
+			ctx := context.Background()
+			_ = runner.HandleTaskEvent(ctx, envelope("task.accepted", map[string]any{
+				"taskId":     env.TaskID,
+				"acceptedAt": "2026-12-18T00:00:01.000Z",
+			}))
+			batch := map[string]any{
+				"batchId":       "batch-v2-1",
+				"taskId":        env.TaskID,
+				"attemptId":     env.AttemptID,
+				"executionId":   env.ExecutionID,
+				"platform":      "etsy",
+				"collectorType": "search",
+				"action":        "search",
+				"pageIndex":     0,
+				"chunkIndex":    0,
+				"totalChunks":   1,
+				"isFinal":       true,
+				"pageUrl":       "https://www.etsy.com/us-en/search?q=ceramic+mug",
+				"extractedAt":   "2026-12-18T00:00:02.000Z",
+				"warnings":      []any{},
+				"schemaVersion": 1,
+				"nextCheckpoint": map[string]any{
+					"cursor": "page:1",
+				},
+				"createdAt": "2026-12-18T00:00:02.000Z",
+				"records": []any{
+					map[string]any{
+						"externalId": "v2-mug-1",
+						"title":      "Handmade Ceramic Mug",
+						"url":        "https://www.etsy.com/listing/v2-mug-1/handmade-ceramic-mug",
+						"price":      map[string]any{"amount": 24.5, "currency": "USD"},
+						"images":     []any{"https://i.etsystatic.com/mug.jpg"},
+					},
+				},
+			}
+			msg := businessEnvelope("result.batch", env.TaskID, env.AttemptID, env.ExecutionID, batch)
+			for i := 0; i < 2; i++ {
+				if err := runner.HandleBusinessMessage(ctx, msg); err != nil {
+					t.Errorf("HandleBusinessMessage result.batch: %v", err)
+				}
+			}
+			_ = runner.HandleTaskEvent(ctx, envelope("task.completed", map[string]any{
+				"taskId": env.TaskID,
+			}))
+		}()
+	}
+
+	if err := runner.RunCollection(context.Background(), taskengine.CollectionJobArgs{TaskID: taskID}); err != nil {
+		t.Fatalf("RunCollection: %v", err)
+	}
+	if dispatchErr != nil {
+		t.Fatalf("decode execution.dispatch: %v", dispatchErr)
+	}
+	if len(transport.envelopesOfType("collect.task")) != 0 {
+		t.Fatalf("v1 collect.task must not be sent when task-execution-v2 is negotiated")
+	}
+	if len(transport.businessEnvelopesOfType("execution.dispatch")) != 1 {
+		t.Fatalf("execution.dispatch envelopes = %d, want 1", len(transport.businessEnvelopesOfType("execution.dispatch")))
+	}
+	if dispatched.ProtocolVersion != channel.BusinessProtocolVersion || dispatched.MessageType != "execution.dispatch" ||
+		dispatched.MessageID == "" || dispatched.TaskID != taskID+"::etsy" ||
+		dispatched.AttemptID == "" || dispatched.ExecutionID == "" {
+		t.Fatalf("unexpected execution.dispatch envelope: %+v", dispatched)
+	}
+	if _, err := time.Parse(time.RFC3339, dispatched.Timestamp); err != nil {
+		t.Fatalf("execution.dispatch timestamp = %q: %v", dispatched.Timestamp, err)
+	}
+	if dispatchPayload.ExecutionType != "extension" || dispatchPayload.Platform != "etsy" ||
+		dispatchPayload.CollectorType != "search" || dispatchPayload.Action != "search" {
+		t.Fatalf("unexpected execution.dispatch payload: %+v", dispatchPayload)
+	}
+	if dispatchPayload.Input["action"] != "search" || dispatchPayload.Input["platform"] != "etsy" ||
+		dispatchPayload.Input["query"] != "ceramic mug" || dispatchPayload.Input["goal"] != "ceramic mug" ||
+		dispatchPayload.Input["marketId"] != "US" || dispatchPayload.Input["expectedCurrency"] != "USD" ||
+		dispatchPayload.Input["url"] != "https://www.etsy.com/us-en/search?q=ceramic+mug" {
+		t.Fatalf("unexpected execution.dispatch input: %#v", dispatchPayload.Input)
+	}
+	if dispatchPayload.Config["mode"] != "start" || dispatchPayload.Config["attemptId"] != dispatched.AttemptID {
+		t.Fatalf("unexpected execution.dispatch config: %#v", dispatchPayload.Config)
+	}
+
+	acks := transport.businessEnvelopesOfType("result.batch.ack")
+	if len(acks) != 2 {
+		t.Fatalf("result.batch.ack envelopes = %d, want 2", len(acks))
+	}
+	wantStatuses := []string{"accepted", "already_received"}
+	wantKey := dispatched.ExecutionID + ":0:0"
+	for index, ackEnv := range acks {
+		if ackEnv.ProtocolVersion != channel.BusinessProtocolVersion ||
+			ackEnv.TaskID != dispatched.TaskID || ackEnv.AttemptID != dispatched.AttemptID ||
+			ackEnv.ExecutionID != dispatched.ExecutionID {
+			t.Fatalf("unexpected ack envelope: %+v", ackEnv)
+		}
+		var ack resultBatchAckPayload
+		if err := json.Unmarshal(ackEnv.Payload, &ack); err != nil {
+			t.Fatalf("decode ack payload: %v", err)
+		}
+		if ack.BatchID != "batch-v2-1" || ack.IdempotencyKey != wantKey ||
+			ack.Status != wantStatuses[index] || ack.ReceivedAt == "" {
+			t.Fatalf("unexpected ack payload[%d]: %+v", index, ack)
+		}
+	}
+
+	var batches, rawRecords, acked, listings, pageEvents int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM collection_result_batches WHERE id = 'batch-v2-1' AND execution_id = ? AND status = 'processed'`,
+		dispatched.ExecutionID).Scan(&batches); err != nil || batches != 1 {
+		t.Fatalf("processed v2 batches = %d, err = %v", batches, err)
+	}
+	if err := db.QueryRow(`SELECT COUNT(*) FROM collection_result_batches WHERE id = 'batch-v2-1' AND acked_at IS NOT NULL`).Scan(&acked); err != nil || acked != 1 {
+		t.Fatalf("acked v2 batches = %d, err = %v", acked, err)
+	}
+	var rawPayload string
+	if err := db.QueryRow(`SELECT payload_json FROM collection_result_batches WHERE id = 'batch-v2-1'`).Scan(&rawPayload); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(rawPayload, `"nextCheckpoint"`) || !strings.Contains(rawPayload, `"cursor":"page:1"`) {
+		t.Fatalf("raw v2 payload lost nextCheckpoint: %s", rawPayload)
+	}
+	if err := db.QueryRow(`SELECT COUNT(*) FROM collection_raw_records`).Scan(&rawRecords); err != nil || rawRecords != 1 {
+		t.Fatalf("raw records = %d, err = %v", rawRecords, err)
+	}
+	if err := db.QueryRow(`SELECT COUNT(*) FROM product_listings WHERE platform_id='etsy' AND external_id='v2-mug-1'`).Scan(&listings); err != nil || listings != 1 {
+		t.Fatalf("listings = %d, err = %v", listings, err)
+	}
+	if err := db.QueryRow(`SELECT COUNT(*) FROM task_execution_events WHERE task_id=? AND event_type='page_committed'`, taskID).Scan(&pageEvents); err != nil || pageEvents != 1 {
+		t.Fatalf("page_committed events = %d, err = %v", pageEvents, err)
+	}
+	steps, err := repo.ListSteps(context.Background(), taskID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range steps {
+		if step.Status != "completed" {
+			t.Fatalf("step %s status = %s, want completed", step.Name, step.Status)
+		}
+	}
+}
+
+func TestHandleBusinessMessageResultBatchRejectsInvalidAndPersistenceFailures(t *testing.T) {
+	runner, repo, db, transport, taskID := setupCollectionTask(t)
+	transport.enableV2()
+	ctx := context.Background()
+	attemptID, err := repo.EnsureAttempt(ctx, taskID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	extTaskID := taskID + "::etsy"
+
+	invalid := businessEnvelope("result.batch", extTaskID, attemptID, "exec-missing", map[string]any{
+		"batchId":       "batch-invalid",
+		"taskId":        extTaskID,
+		"attemptId":     attemptID,
+		"executionId":   "exec-missing",
+		"platform":      "",
+		"collectorType": "search",
+		"pageIndex":     0,
+		"chunkIndex":    0,
+		"schemaVersion": 1,
+		"records":       []any{},
+	})
+	if err := runner.HandleBusinessMessage(ctx, invalid); err != nil {
+		t.Fatalf("HandleBusinessMessage invalid result.batch: %v", err)
+	}
+	persistence := businessEnvelope("result.batch", extTaskID, attemptID, "exec-missing", map[string]any{
+		"batchId":       "batch-missing-exec",
+		"taskId":        extTaskID,
+		"attemptId":     attemptID,
+		"executionId":   "exec-missing",
+		"platform":      "etsy",
+		"collectorType": "search",
+		"action":        "search",
+		"pageIndex":     0,
+		"chunkIndex":    0,
+		"schemaVersion": 1,
+		"records": []any{
+			map[string]any{
+				"externalId": "missing-exec-1",
+				"title":      "Never persisted",
+				"url":        "https://www.etsy.com/listing/missing-exec-1",
+			},
+		},
+	})
+	if err := runner.HandleBusinessMessage(ctx, persistence); err != nil {
+		t.Fatalf("HandleBusinessMessage persistence result.batch: %v", err)
+	}
+
+	rejects := transport.businessEnvelopesOfType("result.batch.reject")
+	if len(rejects) != 2 {
+		t.Fatalf("result.batch.reject envelopes = %d, want 2", len(rejects))
+	}
+	var first, second resultBatchRejectPayload
+	if err := json.Unmarshal(rejects[0].Payload, &first); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(rejects[1].Payload, &second); err != nil {
+		t.Fatal(err)
+	}
+	if first.BatchID != "batch-invalid" || first.Code != compatErrorInvalidBatch || first.Retryable || first.Message == "" {
+		t.Fatalf("unexpected invalid reject payload: %+v", first)
+	}
+	if second.BatchID != "batch-missing-exec" || second.Code != compatErrorPersistenceFail || second.Retryable || second.Message == "" {
+		t.Fatalf("unexpected persistence reject payload: %+v", second)
+	}
+	var batches int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM collection_result_batches`).Scan(&batches); err != nil || batches != 0 {
+		t.Fatalf("rejected batches persisted = %d, err = %v", batches, err)
+	}
+}
+
+func TestRefreshListingDispatchesV2AndCompletes(t *testing.T) {
+	runner, _, db, transport, taskID := setupCollectionTask(t)
+	transport.enableV2()
+	var dispatched channel.BusinessEnvelope
+	transport.onSendBusiness = func(env channel.BusinessEnvelope) {
+		if env.MessageType != "execution.dispatch" {
+			return
+		}
+		dispatched = env
+		go func() {
+			_ = runner.HandleTaskEvent(context.Background(), envelope("task.completed", map[string]any{
+				"taskId": env.TaskID,
+			}))
+		}()
+	}
+	listingURL := "https://www.etsy.com/listing/123456789/handmade-ceramic-mug"
+	if err := runner.RefreshListing(context.Background(), taskID, "etsy", listingURL); err != nil {
+		t.Fatalf("RefreshListing: %v", err)
+	}
+	if len(transport.envelopesOfType("collect.task")) != 0 {
+		t.Fatal("v1 collect.task must not be sent for v2 refresh")
+	}
+	if len(transport.businessEnvelopesOfType("execution.dispatch")) != 1 {
+		t.Fatalf("execution.dispatch envelopes = %d, want 1", len(transport.businessEnvelopesOfType("execution.dispatch")))
+	}
+	if dispatched.TaskID != taskID+"::etsy" || dispatched.AttemptID == "" || dispatched.ExecutionID == "" {
+		t.Fatalf("unexpected refresh dispatch envelope: %+v", dispatched)
+	}
+	var payload executionDispatchPayload
+	if err := json.Unmarshal(dispatched.Payload, &payload); err != nil {
+		t.Fatal(err)
+	}
+	if payload.Action != "listing_detail" || payload.Input["action"] != "listing_detail" ||
+		payload.Input["url"] != listingURL || payload.Config["mode"] != "start" {
+		t.Fatalf("unexpected refresh dispatch payload: %+v", payload)
+	}
+	var status string
+	if err := db.QueryRow(`SELECT status FROM task_executions WHERE id = ?`, dispatched.ExecutionID).Scan(&status); err != nil {
+		t.Fatalf("load refresh execution: %v", err)
+	}
+	if status != "completed" {
+		t.Fatalf("refresh execution status = %q, want completed", status)
 	}
 }

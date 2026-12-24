@@ -21,6 +21,9 @@ func openTestDB(t *testing.T) *Store {
 	if err := database.Migrate(db); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := db.Exec(`INSERT INTO integration_connections (id, provider_id, label, created_at, updated_at) VALUES ('int_1', 'anyapi', 'Test', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')`); err != nil {
+		t.Fatal(err)
+	}
 	return NewStore(db)
 }
 

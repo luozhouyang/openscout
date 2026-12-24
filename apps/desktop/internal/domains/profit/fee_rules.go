@@ -151,8 +151,8 @@ func dec(s string) *decimal.Decimal {
 
 func makeEtsyRule(market, effectiveFrom, effectiveTo, verifiedAt string) PlatformFeeRule {
 	return PlatformFeeRule{
-		Platform:           "etsy",
-		Market:             market,
+		PlatformID:         "etsy",
+		MarketID:           market,
 		EffectiveFrom:      effectiveFrom,
 		EffectiveTo:        effectiveTo,
 		TransactionFeeRate: dec("0.065"),
@@ -180,8 +180,8 @@ var temuProfileConfigs = []temuProfileConfig{
 
 func makeTemuRule(market string, profile temuProfileConfig, effectiveFrom, effectiveTo, verifiedAt string) PlatformFeeRule {
 	return PlatformFeeRule{
-		Platform:              "temu",
-		Market:                market,
+		PlatformID:            "temu",
+		MarketID:              market,
 		Profile:               profile.profile,
 		SettlementModel:       profile.settlementModel,
 		FulfillmentModel:      profile.fulfillmentModel,
@@ -299,10 +299,10 @@ func selectFeeRule(platform, market, at string, options ResolveFeeRuleOptions) (
 
 	candidates := make([]PlatformFeeRule, 0, len(catalog))
 	for _, rule := range catalog {
-		if normalizePlatform(rule.Platform) != normalizedPlatform {
+		if normalizePlatform(rule.PlatformID) != normalizedPlatform {
 			continue
 		}
-		if normalizeMarket(rule.Market) != normalizedMarket {
+		if normalizeMarket(rule.MarketID) != normalizedMarket {
 			continue
 		}
 		if !isRuleEffective(rule, atTime) {

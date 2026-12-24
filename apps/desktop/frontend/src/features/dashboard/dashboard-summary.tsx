@@ -30,8 +30,9 @@ export interface DashboardNamedItem {
 }
 
 export interface DashboardCollectionStatus {
-  connected: boolean;
+  connected?: boolean;
   pendingTasks: number;
+  activeTasks?: number;
 }
 
 /**
@@ -85,6 +86,45 @@ function SummaryCard({ title, description, icon: Icon, children }: SummaryCardPr
 
 function EmptyMessage({ children }: { children: ReactNode }) {
   return <p className="text-sm text-muted-foreground">{children}</p>;
+}
+
+function CountsGrid({ counts }: { counts: DashboardCounts | undefined }) {
+  const t = useT();
+  if (counts === undefined) {
+    return <EmptyMessage>{t('common.dashboard.counts.unavailable')}</EmptyMessage>;
+  }
+  const entries: ReadonlyArray<[string, number | undefined]> = [
+    ['products', counts.products],
+    ['listings', counts.listings],
+    ['opportunities', counts.opportunities],
+    ['collectionTasks', counts.researchTasks],
+    ['platforms', counts.platforms],
+    ['sellers', counts.sellers],
+    ['reviews', counts.reviews],
+    ['provisionalProducts', counts.provisionalProducts],
+    ['pendingMerges', counts.pendingMerges],
+    ['watchProducts', counts.watchProducts],
+    ['pursueProducts', counts.pursueProducts],
+  ];
+  return (
+    <dl className="grid grid-cols-2 gap-3">
+      {entries.map(([key, value]) => (
+        <div
+          key={key}
+          className={key === 'products' || key === 'listings' ? 'col-span-2' : undefined}
+        >
+          <dt className="text-xs text-muted-foreground">{t(`common.dashboard.counts.${key}`)}</dt>
+          <dd className="text-lg font-semibold text-foreground">
+            {value === undefined ? (
+              <span className="text-sm font-normal text-muted-foreground">—</span>
+            ) : (
+              value
+            )}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
 }
 
 function ResearchTaskList({ tasks }: { tasks: readonly ResearchTask[] }) {
@@ -150,15 +190,48 @@ function NamedItemList({
   );
 }
 
+function CollectionTaskCounts({ status }: { status: DashboardCollectionStatus }) {
+  const t = useT();
+  return (
+    <>
+      {status.pendingTasks > 0 ? (
+        <p className="text-sm text-muted-foreground">
+          {t('common.dashboard.collection.pending', { count: status.pendingTasks })}
+        </p>
+      ) : null}
+      {status.activeTasks !== undefined && status.activeTasks > 0 ? (
+        <p className="text-sm text-muted-foreground">
+          {t('common.dashboard.collection.active', { count: status.activeTasks })}
+        </p>
+      ) : null}
+    </>
+  );
+}
+
 function CollectionStatus({ status }: { status: DashboardCollectionStatus | undefined }) {
   const t = useT();
   if (status === undefined) {
     return <EmptyMessage>{t('common.dashboard.collection.unavailable')}</EmptyMessage>;
   }
+  if (status.connected === undefined) {
+    return (
+      <div className="flex flex-col gap-1">
+        <EmptyMessage>{t('common.dashboard.collection.connectionUnavailable')}</EmptyMessage>
+        <CollectionTaskCounts status={status} />
+        <a
+          className="text-sm font-medium text-primary underline-offset-4 hover:underline"
+          href="#/listings"
+        >
+          {t('common.dashboard.collection.viewResults')}
+        </a>
+      </div>
+    );
+  }
   if (!status.connected) {
     return (
       <div className="flex flex-col gap-1">
         <EmptyMessage>{t('common.dashboard.collection.disconnected')}</EmptyMessage>
+        <CollectionTaskCounts status={status} />
         <a
           className="text-sm font-medium text-primary underline-offset-4 hover:underline"
           href="#/settings/extension"
@@ -174,11 +247,7 @@ function CollectionStatus({ status }: { status: DashboardCollectionStatus | unde
         <span aria-hidden="true" className="size-2 rounded-full bg-success" />
         {t('common.dashboard.collection.connected')}
       </p>
-      {status.pendingTasks > 0 ? (
-        <p className="text-sm text-muted-foreground">
-          {t('common.dashboard.collection.pending', { count: status.pendingTasks })}
-        </p>
-      ) : null}
+      <CollectionTaskCounts status={status} />
       <a
         className="text-sm font-medium text-primary underline-offset-4 hover:underline"
         href="#/listings"
@@ -217,6 +286,14 @@ export function DashboardSummary({ summary }: DashboardSummaryProps) {
       ) : null}
 
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        <SummaryCard
+          title={t('common.dashboard.counts.title')}
+          description={t('common.dashboard.counts.description')}
+          icon={ChartNoAxesCombined}
+        >
+          <CountsGrid counts={summary.counts} />
+        </SummaryCard>
+
         <SummaryCard
           title={t('common.dashboard.cards.recentResearch.title')}
           description={t('common.dashboard.cards.recentResearch.description')}

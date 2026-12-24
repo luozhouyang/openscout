@@ -9,7 +9,7 @@ import { redactFailureReason } from '../../components/task-diagnostics';
 import { useBindingQuery } from '../../hooks/use-binding-query';
 import { useWailsEvent } from '../../hooks/use-wails-event';
 import { useT } from '../../i18n';
-import { ListingsService, ResearchService } from '../../lib/bindings';
+import { ListingsService, TaskService } from '../../lib/bindings';
 import { MISSING_VALUE } from '../products/format';
 import { ReviewAnalysisAction } from '../products/review-analysis-action';
 import { ReviewAspectsSection } from '../products/review-aspects-section';
@@ -24,7 +24,7 @@ export interface ListingReviewsSectionProps {
  * Listing-scoped ratings and reviews inside the detail drawer.
  *
  * Works for listings that are not attached to a Product yet, so collection is
- * started through the listing-scoped ResearchService entry point.
+ * started through the listing-scoped TaskService entry point.
  */
 export function ListingReviewsSection({ listingId }: ListingReviewsSectionProps) {
   const t = useT();
@@ -46,7 +46,7 @@ export function ListingReviewsSection({ listingId }: ListingReviewsSectionProps)
     void reviewsQuery.refetch();
   };
 
-  useWailsEvent('research.task.updated', (task) => {
+  useWailsEvent('task.updated', (task) => {
     if (task.input?.mode !== 'reviews' || task.id !== taskId) {
       return;
     }
@@ -76,7 +76,7 @@ export function ListingReviewsSection({ listingId }: ListingReviewsSectionProps)
     setTaskId(undefined);
     void (async () => {
       try {
-        const task = await ResearchService.CollectListingReviews({ listingId });
+        const task = await TaskService.CollectListingReviews({ listingId });
         setTaskId(task.id);
       } catch (cause) {
         const message = cause instanceof Error ? cause.message : undefined;

@@ -33,7 +33,7 @@ export type Product = z.infer<typeof ProductSchema>;
 /** Seller summary joined into a persisted listing for display. */
 export const ListingSellerSummarySchema = z.object({
   id: IdSchema,
-  platform: z.string().min(1).optional(),
+  platformId: z.string().min(1).optional(),
   name: z.string().max(500).optional(),
   shopUrl: UrlSchema.optional(),
   logoUrl: UrlSchema.optional(),
@@ -41,10 +41,10 @@ export const ListingSellerSummarySchema = z.object({
 
 export type ListingSellerSummary = z.infer<typeof ListingSellerSummarySchema>;
 
-export const PlatformListingSchema = z.object({
+export const ProductListingSchema = z.object({
   id: IdSchema,
   productId: IdSchema.optional(),
-  platform: z.string().min(1),
+  platformId: z.string().min(1),
   marketId: z.string().min(1).max(16).optional(),
   externalId: z.string().min(1),
   url: UrlSchema,
@@ -62,7 +62,7 @@ export const PlatformListingSchema = z.object({
   lastSeenAt: IsoDateSchema,
 });
 
-export type PlatformListing = z.infer<typeof PlatformListingSchema>;
+export type ProductListing = z.infer<typeof ProductListingSchema>;
 
 /**
  * One 1–5 star bucket. Platforms sometimes expose only percentages and
@@ -86,7 +86,7 @@ export const ListingSellerRefSchema = z.object({
 export type ListingSellerRef = z.infer<typeof ListingSellerRefSchema>;
 
 /** Full listing payload returned by a platform adapter's detail extraction. */
-export const ListingDetailSchema = PlatformListingSchema.extend({
+export const ListingDetailSchema = ProductListingSchema.extend({
   images: z.array(UrlSchema),
   seller: ListingSellerRefSchema.optional(),
   rating: z.number().min(0).max(5).optional(),

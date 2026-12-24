@@ -43,7 +43,7 @@ import { redactFailureReason } from '../../components/task-diagnostics';
 import { useBindingQuery } from '../../hooks/use-binding-query';
 import { useWailsEvent } from '../../hooks/use-wails-event';
 import { useT } from '../../i18n';
-import { ResearchService, SocialService } from '../../lib/bindings';
+import { TaskService, SocialService } from '../../lib/bindings';
 
 import { describeCaptureError } from '../social/capture-errors';
 import { formatCollectionDate } from './format';
@@ -128,7 +128,7 @@ export function CollectionTaskTable({ refreshToken, highlightKey }: CollectionTa
   };
   const runsInput = { limit: COLLECTION_ROW_LIMIT };
   const tasks = useBindingQuery(['research', 'list', tasksInput], () =>
-    ResearchService.List(tasksInput),
+    TaskService.List(tasksInput),
   );
   const runs = useBindingQuery(['social', 'listCaptures', runsInput], () =>
     SocialService.ListCaptures(runsInput),
@@ -137,7 +137,7 @@ export function CollectionTaskTable({ refreshToken, highlightKey }: CollectionTa
   const refetchTasks = tasks.refetch;
   const refetchRuns = runs.refetch;
 
-  useWailsEvent('research.task.updated', () => {
+  useWailsEvent('task.updated', () => {
     void refetchTasks();
   });
   useWailsEvent('social.capture.updated', () => {
@@ -242,7 +242,7 @@ export function CollectionTaskTable({ refreshToken, highlightKey }: CollectionTa
     setDeleteError(undefined);
     try {
       await Promise.all([
-        taskIds.length === 0 ? Promise.resolve() : ResearchService.DeleteTasks({ ids: taskIds }),
+        taskIds.length === 0 ? Promise.resolve() : TaskService.DeleteTasks({ ids: taskIds }),
         runIds.length === 0 ? Promise.resolve() : SocialService.DeleteCaptures({ ids: runIds }),
       ]);
       if (detailTaskId !== undefined && taskIds.includes(detailTaskId)) {

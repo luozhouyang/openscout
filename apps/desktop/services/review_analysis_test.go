@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"testing"
 
@@ -10,18 +11,26 @@ import (
 )
 
 type fakeReviewEnqueuer struct {
+	db      *sql.DB
 	tasks   map[string]*taskengine.TaskRecord
 	inputs  []taskengine.CreateTaskInput
 	counter int
 }
 
-func newFakeReviewEnqueuer() *fakeReviewEnqueuer {
-	return &fakeReviewEnqueuer{tasks: map[string]*taskengine.TaskRecord{}}
+func newFakeReviewEnqueuer(db *sql.DB) *fakeReviewEnqueuer {
+	return &fakeReviewEnqueuer{db: db, tasks: map[string]*taskengine.TaskRecord{}}
 }
 
-func (f *fakeReviewEnqueuer) CreateTask(_ context.Context, input taskengine.CreateTaskInput) (*taskengine.TaskRecord, error) {
+func (f *fakeReviewEnqueuer) CreateTask(ctx context.Context, input taskengine.CreateTaskInput) (*taskengine.TaskRecord, error) {
 	f.inputs = append(f.inputs, input)
 	f.counter++
+	now := "2026-12-18T00:00:00.000Z"
+	if f.db != nil {
+		if _, err := f.db.ExecContext(ctx, `INSERT INTO tasks (id, type, name, status, payload_json, progress, created_at, updated_at)
+			VALUES (?, ?, ?, ?, '{}', 0, ?, ?)`, input.ID, input.Kind, input.Name, taskengine.StatusQueued, now, now); err != nil {
+			return nil, err
+		}
+	}
 	task := &taskengine.TaskRecord{ID: input.ID, Kind: input.Kind, Name: input.Name, Status: taskengine.StatusQueued}
 	f.tasks[input.ID] = task
 	return task, nil
@@ -65,17 +74,24 @@ func (s *captureReviewSink) Emit(name string, payload any) {
 	s.events = append(s.events, eventsPayload{name: name, payload: payload})
 }
 
+func seedReviewAnalysisPlatform(t *testing.T, db *sql.DB, now string) {
+	t.Helper()
+	mustExecProductsTest(t, db, `INSERT OR IGNORE INTO platforms (id, name, display_name, enabled, created_at)
+		VALUES ('etsy', 'etsy', 'Etsy', 1, ?)`, now)
+}
+
 func TestReviewAnalysisManualTriggerRuleAndCache(t *testing.T) {
 	db := openProductsServiceTestDB(t)
 	now := "2026-12-18T00:00:00.000Z"
+	seedReviewAnalysisPlatform(t, db, now)
 	mustExecProductsTest(t, db, `INSERT INTO products (
 		id, canonical_name, product_type, attributes_json, status, decision, created_at, updated_at
 	) VALUES ('p1', 'Mug', 'unknown', '{}', 'confirmed', 'watch', ?, ?)`, now, now)
-	mustExecProductsTest(t, db, `INSERT INTO platform_listings (
+	mustExecProductsTest(t, db, `INSERT INTO product_listings (
 		id, product_id, platform_id, external_id, url, title, image_urls_json, attributes_json,
 		first_seen_at, last_seen_at
 	) VALUES ('l1', 'p1', 'etsy', 'e1', 'https://e.test/l1', 'Ceramic Mug', '[]', '{}', ?, ?)`, now, now)
-	mustExecProductsTest(t, db, `INSERT INTO platform_listings (
+	mustExecProductsTest(t, db, `INSERT INTO product_listings (
 		id, platform_id, external_id, url, title, image_urls_json, attributes_json,
 		first_seen_at, last_seen_at
 	) VALUES ('l2', 'etsy', 'e2', 'https://e.test/l2', 'Standalone Mug', '[]', '{}', ?, ?)`, now, now)
@@ -89,7 +105,7 @@ func TestReviewAnalysisManualTriggerRuleAndCache(t *testing.T) {
 		id, listing_id, external_id, rating, content, language, created_at, collected_at
 	) VALUES ('r3', 'l2', 'ext-r3', 4, 'Fast delivery.', 'en', ?, ?)`, now, now)
 
-	enqueuer := newFakeReviewEnqueuer()
+	enqueuer := newFakeReviewEnqueuer(db)
 	sink := &captureReviewSink{}
 	coordinator := NewReviewAnalysisCoordinator(db, ReviewAnalysisCoordinatorOptions{
 		Enqueuer: enqueuer,
@@ -162,7 +178,8 @@ func TestReviewAnalysisManualTriggerRuleAndCache(t *testing.T) {
 func TestReviewAnalysisAIIncrementalCacheAndContentChange(t *testing.T) {
 	db := openProductsServiceTestDB(t)
 	now := "2026-12-18T00:00:00.000Z"
-	mustExecProductsTest(t, db, `INSERT INTO platform_listings (
+	seedReviewAnalysisPlatform(t, db, now)
+	mustExecProductsTest(t, db, `INSERT INTO product_listings (
 		id, platform_id, external_id, url, title, image_urls_json, attributes_json,
 		first_seen_at, last_seen_at
 	) VALUES ('l1', 'etsy', 'e1', 'https://e.test/l1', 'Ceramic Mug', '[]', '{}', ?, ?)`, now, now)
@@ -179,7 +196,7 @@ func TestReviewAnalysisAIIncrementalCacheAndContentChange(t *testing.T) {
 			{"aspectId":"quality_material","sentiment":"negative","sentimentScore":-0.5,"confidence":0.8,"quote":"hallucinated quote"}
 		]}]}`,
 	}
-	enqueuer := newFakeReviewEnqueuer()
+	enqueuer := newFakeReviewEnqueuer(db)
 	coordinator := NewReviewAnalysisCoordinator(db, ReviewAnalysisCoordinatorOptions{
 		Enqueuer: enqueuer,
 		AI:       ai,
@@ -246,7 +263,8 @@ func TestReviewAnalysisAIIncrementalCacheAndContentChange(t *testing.T) {
 func TestReviewAnalysisAIFailureKeepsRuleAndCapsAttempts(t *testing.T) {
 	db := openProductsServiceTestDB(t)
 	now := "2026-12-18T00:00:00.000Z"
-	mustExecProductsTest(t, db, `INSERT INTO platform_listings (
+	seedReviewAnalysisPlatform(t, db, now)
+	mustExecProductsTest(t, db, `INSERT INTO product_listings (
 		id, platform_id, external_id, url, title, image_urls_json, attributes_json,
 		first_seen_at, last_seen_at
 	) VALUES ('l1', 'etsy', 'e1', 'https://e.test/l1', 'Ceramic Mug', '[]', '{}', ?, ?)`, now, now)
@@ -254,7 +272,7 @@ func TestReviewAnalysisAIFailureKeepsRuleAndCapsAttempts(t *testing.T) {
 		id, listing_id, external_id, rating, content, language, created_at, collected_at
 	) VALUES ('r1', 'l1', 'ext-r1', 5, 'Fast shipping.', 'en', ?, ?)`, now, now)
 	ai := &fakeReviewAspectAI{available: true, response: "not json"}
-	enqueuer := newFakeReviewEnqueuer()
+	enqueuer := newFakeReviewEnqueuer(db)
 	coordinator := NewReviewAnalysisCoordinator(db, ReviewAnalysisCoordinatorOptions{Enqueuer: enqueuer, AI: ai})
 	svc := NewListingsServiceWithOptions(db, ListingsServiceOptions{Analysis: coordinator})
 	repo := repositories.NewProducts(db)
@@ -298,7 +316,8 @@ func TestReviewAnalysisAIFailureKeepsRuleAndCapsAttempts(t *testing.T) {
 func TestReviewAnalysisEmptyAIResultIsSuccessAndNotRetried(t *testing.T) {
 	db := openProductsServiceTestDB(t)
 	now := "2026-12-18T00:00:00.000Z"
-	mustExecProductsTest(t, db, `INSERT INTO platform_listings (
+	seedReviewAnalysisPlatform(t, db, now)
+	mustExecProductsTest(t, db, `INSERT INTO product_listings (
 		id, platform_id, external_id, url, title, image_urls_json, attributes_json,
 		first_seen_at, last_seen_at
 	) VALUES ('l1', 'etsy', 'e1', 'https://e.test/l1', 'Plain Mug', '[]', '{}', ?, ?)`, now, now)
@@ -310,7 +329,7 @@ func TestReviewAnalysisEmptyAIResultIsSuccessAndNotRetried(t *testing.T) {
 		available: true,
 		response:  `{"results":[{"reviewId":"r1","aspects":[]}]}`,
 	}
-	enqueuer := newFakeReviewEnqueuer()
+	enqueuer := newFakeReviewEnqueuer(db)
 	coordinator := NewReviewAnalysisCoordinator(db, ReviewAnalysisCoordinatorOptions{Enqueuer: enqueuer, AI: ai})
 	svc := NewListingsServiceWithOptions(db, ListingsServiceOptions{Analysis: coordinator})
 	repo := repositories.NewProducts(db)
@@ -346,7 +365,8 @@ func TestReviewAnalysisEmptyAIResultIsSuccessAndNotRetried(t *testing.T) {
 func TestReviewAnalysisReadModelDowngradesStaleDone(t *testing.T) {
 	db := openProductsServiceTestDB(t)
 	now := "2026-12-18T00:00:00.000Z"
-	mustExecProductsTest(t, db, `INSERT INTO platform_listings (
+	seedReviewAnalysisPlatform(t, db, now)
+	mustExecProductsTest(t, db, `INSERT INTO product_listings (
 		id, platform_id, external_id, url, title, image_urls_json, attributes_json,
 		first_seen_at, last_seen_at
 	) VALUES ('l1', 'etsy', 'e1', 'https://e.test/l1', 'Ceramic Mug', '[]', '{}', ?, ?)`, now, now)
@@ -390,7 +410,8 @@ func TestReviewAnalysisReadModelDowngradesStaleDone(t *testing.T) {
 func TestReviewAnalysisProviderErrorsCapAttempts(t *testing.T) {
 	db := openProductsServiceTestDB(t)
 	now := "2026-12-18T00:00:00.000Z"
-	mustExecProductsTest(t, db, `INSERT INTO platform_listings (
+	seedReviewAnalysisPlatform(t, db, now)
+	mustExecProductsTest(t, db, `INSERT INTO product_listings (
 		id, platform_id, external_id, url, title, image_urls_json, attributes_json,
 		first_seen_at, last_seen_at
 	) VALUES ('l1', 'etsy', 'e1', 'https://e.test/l1', 'Ceramic Mug', '[]', '{}', ?, ?)`, now, now)
@@ -398,7 +419,7 @@ func TestReviewAnalysisProviderErrorsCapAttempts(t *testing.T) {
 		id, listing_id, external_id, rating, content, language, created_at, collected_at
 	) VALUES ('r1', 'l1', 'ext-r1', 5, 'Fast shipping.', 'en', ?, ?)`, now, now)
 	ai := &fakeReviewAspectAI{available: true, err: errors.New("provider request failed")}
-	enqueuer := newFakeReviewEnqueuer()
+	enqueuer := newFakeReviewEnqueuer(db)
 	coordinator := NewReviewAnalysisCoordinator(db, ReviewAnalysisCoordinatorOptions{Enqueuer: enqueuer, AI: ai})
 	svc := NewListingsServiceWithOptions(db, ListingsServiceOptions{Analysis: coordinator})
 	repo := repositories.NewProducts(db)

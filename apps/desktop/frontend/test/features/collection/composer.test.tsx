@@ -78,7 +78,7 @@ describe('CollectionComposer', () => {
 
     await user.click(screen.getByRole('button', { name: 'Start collection' }));
     await waitFor(() => {
-      expect(invokeBindingMock).toHaveBeenNthCalledWith(1, 'ResearchService.Create', {
+      expect(invokeBindingMock).toHaveBeenNthCalledWith(1, 'TaskService.Create', {
         goal: 'https://www.amazon.de/dp/B0001',
         platforms: ['amazon'],
         mode: 'link',

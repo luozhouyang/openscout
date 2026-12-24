@@ -25,6 +25,7 @@ import { useT } from '../../i18n';
 const EMPTY_OPPORTUNITIES: readonly Opportunity[] = [];
 
 const INITIAL_FILTERS: OpportunityFilterValues = {
+  query: '',
   platform: 'all',
   confidence: 'all',
   status: 'all',

@@ -1,4 +1,4 @@
-import type { ListingsListResult, PlatformListing } from '@openscout/contracts';
+import type { ListingsListResult, ProductListing } from '@openscout/contracts';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -38,10 +38,10 @@ function mockByChannel(impl: (channel: string) => unknown): void {
   );
 }
 
-function listing(overrides: Partial<PlatformListing> = {}): PlatformListing {
+function listing(overrides: Partial<ProductListing> = {}): ProductListing {
   return {
     id: 'listing-1',
-    platform: 'etsy',
+    platformId: 'etsy',
     externalId: '8123456001',
     url: 'https://www.etsy.com/listing/8123456001',
     title: 'Linen wall art print',
@@ -68,7 +68,7 @@ function renderPage(locale: 'en' | 'zh-CN' = 'en') {
   );
 }
 
-function mockListings(overrides: Partial<PlatformListing> = {}): void {
+function mockListings(overrides: Partial<ProductListing> = {}): void {
   mockByChannel((channel) => {
     if (channel === 'listings.platforms') {
       return queryResult(PLATFORM_OPTIONS);
@@ -198,7 +198,7 @@ describe('ListingsPanel', () => {
             {
               id: 'r1',
               listingId: 'listing-1',
-              platform: 'etsy',
+              platformId: 'etsy',
               listingTitle: 'Linen wall art print',
               listingUrl: 'https://www.etsy.com/listing/8123456001',
               rating: 5,
@@ -321,7 +321,7 @@ describe('ListingsPanel', () => {
     });
     await user.click(within(dialog).getByRole('button', { name: 'Collect reviews' }));
     await waitFor(() => {
-      expect(invokeBindingMock).toHaveBeenCalledWith('ResearchService.CollectListingReviews', {
+      expect(invokeBindingMock).toHaveBeenCalledWith('TaskService.CollectListingReviews', {
         listingId: 'listing-1',
       });
     });
@@ -428,7 +428,7 @@ describe('ListingsPanel', () => {
       if (channel === 'sellers.get') {
         return queryResult({
           id: 'seller-1',
-          platform: 'etsy',
+          platformId: 'etsy',
           externalId: 'shop-1',
           name: 'Linen Studio',
           shopUrl: 'https://www.etsy.com/shop/LinenStudio',
@@ -467,7 +467,7 @@ describe('ListingsPanel', () => {
       if (channel === 'sellers.get') {
         return queryResult({
           id: 'seller-1',
-          platform: 'etsy',
+          platformId: 'etsy',
           externalId: 'shop-1',
           name: 'Linen Studio',
           reviewCount: 1200,
@@ -498,7 +498,7 @@ describe('ListingsPanel', () => {
       if (channel === 'sellers.get') {
         return queryResult({
           id: 'seller-1',
-          platform: 'etsy',
+          platformId: 'etsy',
           externalId: 'shop-1',
           name: 'Linen Studio',
           metadata: {},

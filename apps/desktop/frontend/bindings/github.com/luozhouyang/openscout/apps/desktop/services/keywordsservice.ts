@@ -8,7 +8,7 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wailsio/runtime";
+import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Create } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -19,47 +19,67 @@ import * as $models from "./models.js";
  * listings and canonical fields, grouped by listing market.
  */
 export function ExtractProductKeywords(input: $models.ProductKeywordsInput): $CancellablePromise<$models.ProductKeywordsResult> {
-    return $Call.ByID(2552046584, input);
+    return $Call.ByID(2552046584, input).then(($result: any) => {
+        return $$createType0($result);
+    });
 }
 
 /**
  * Get returns the keyword detail projection.
  */
 export function Get(input: $models.KeywordIDInput): $CancellablePromise<$models.KeywordDetail> {
-    return $Call.ByID(4020888020, input);
+    return $Call.ByID(4020888020, input).then(($result: any) => {
+        return $$createType1($result);
+    });
 }
 
 /**
  * GetKeyword is an alias for Get.
  */
 export function GetKeyword(input: $models.KeywordIDInput): $CancellablePromise<$models.KeywordDetail> {
-    return $Call.ByID(2412694447, input);
+    return $Call.ByID(2412694447, input).then(($result: any) => {
+        return $$createType1($result);
+    });
 }
 
 /**
  * GetProductKeywords returns linked and observed keywords for one product.
  */
 export function GetProductKeywords(input: $models.ProductKeywordsInput): $CancellablePromise<$models.ProductKeywordsResult> {
-    return $Call.ByID(2536108975, input);
+    return $Call.ByID(2536108975, input).then(($result: any) => {
+        return $$createType0($result);
+    });
 }
 
 /**
  * ImportMetrics parses and imports externally sourced keyword metric estimates.
  */
 export function ImportMetrics(input: $models.KeywordMetricImportRequest): $CancellablePromise<$models.KeywordMetricImportResult> {
-    return $Call.ByID(2650049894, input);
+    return $Call.ByID(2650049894, input).then(($result: any) => {
+        return $$createType2($result);
+    });
 }
 
 /**
  * List returns a paginated keyword library with metric enrichment.
  */
 export function List(input: $models.KeywordsListInput): $CancellablePromise<$models.KeywordListResult> {
-    return $Call.ByID(2155195184, input);
+    return $Call.ByID(2155195184, input).then(($result: any) => {
+        return $$createType3($result);
+    });
 }
 
 /**
  * ListKeywords is an alias for List.
  */
 export function ListKeywords(input: $models.KeywordsListInput): $CancellablePromise<$models.KeywordListResult> {
-    return $Call.ByID(4154730128, input);
+    return $Call.ByID(4154730128, input).then(($result: any) => {
+        return $$createType3($result);
+    });
 }
+
+// Private type creation functions
+const $$createType0 = $models.ProductKeywordsResult.createFrom;
+const $$createType1 = $models.KeywordDetail.createFrom;
+const $$createType2 = $models.KeywordMetricImportResult.createFrom;
+const $$createType3 = $models.KeywordListResult.createFrom;

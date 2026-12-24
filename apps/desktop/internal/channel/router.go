@@ -23,6 +23,19 @@ func (f MessageHandlerFunc) Handle(ctx context.Context, envelope MessageEnvelope
 	return f(ctx, envelope)
 }
 
+// BusinessHandler handles a v2 BusinessEnvelope. The app injects one handler
+// for desktop-managed execution messages; unsupported message types are
+// rejected explicitly by that handler instead of silently succeeding.
+type BusinessHandler interface {
+	HandleBusiness(ctx context.Context, envelope BusinessEnvelope) error
+}
+
+type BusinessHandlerFunc func(ctx context.Context, envelope BusinessEnvelope) error
+
+func (f BusinessHandlerFunc) HandleBusiness(ctx context.Context, envelope BusinessEnvelope) error {
+	return f(ctx, envelope)
+}
+
 // Sender is implemented by Connection and by fake senders in tests.
 type Sender interface {
 	Send(v any) error
@@ -41,12 +54,19 @@ type RouterDeps struct {
 	Social       MessageHandler
 	TaskEvents   MessageHandler
 	DesktopFocus MessageHandler
+	CommandAck   MessageHandler
+	Business     BusinessHandler
 	Events       events.Sink
+	// Features is the capability set advertised in channel.ready/paired. When
+	// non-nil, v2 BusinessEnvelope frames require their feature to be present.
+	Features []string
 }
 
 type Router struct {
 	mu       sync.RWMutex
 	handlers map[string]MessageHandler
+	business BusinessHandler
+	features []string
 	deps     RouterDeps
 }
 
@@ -63,11 +83,24 @@ var incomingMessageCategories = map[string]string{
 	"task.result":           "task_events",
 	"task.completed":        "task_events",
 	"task.failed":           "task_events",
+	"task.pause.ack":        "command_ack",
+	"task.resume.ack":       "command_ack",
+	"task.cancel.ack":       "command_ack",
+	"execution.command.ack": "command_ack",
 	"desktop.focus":         "desktop_focus",
 }
 
 func NewRouter(deps RouterDeps) *Router {
-	r := &Router{handlers: make(map[string]MessageHandler), deps: deps}
+	var features []string
+	if deps.Features != nil {
+		features = append([]string{}, deps.Features...)
+	}
+	r := &Router{
+		handlers: make(map[string]MessageHandler),
+		business: deps.Business,
+		features: features,
+		deps:     deps,
+	}
 	for msgType, category := range incomingMessageCategories {
 		var handler MessageHandler
 		switch category {
@@ -81,6 +114,8 @@ func NewRouter(deps RouterDeps) *Router {
 			handler = deps.Social
 		case "task_events":
 			handler = deps.TaskEvents
+		case "command_ack":
+			handler = deps.CommandAck
 		case "desktop_focus":
 			handler = deps.DesktopFocus
 		}
@@ -113,6 +148,13 @@ func (r *Router) HasHandler(msgType string) bool {
 // so the first frame is validated as channel.hello.
 func (r *Router) Handle(ctx context.Context, sender Sender, message any) error {
 	switch m := message.(type) {
+	case BusinessEnvelope:
+		return r.DispatchBusiness(ctx, sender, m)
+	case *BusinessEnvelope:
+		if m == nil {
+			return r.sendInvalid(sender, "Message envelope is required")
+		}
+		return r.DispatchBusiness(ctx, sender, *m)
 	case MessageEnvelope:
 		return r.Dispatch(ctx, sender, m)
 	case *MessageEnvelope:
@@ -130,11 +172,38 @@ func (r *Router) Handle(ctx context.Context, sender Sender, message any) error {
 }
 
 func (r *Router) handleRawEnvelope(ctx context.Context, sender Sender, raw []byte) error {
+	if isBusinessEnvelopeRaw(raw) {
+		env, err := DecodeBusinessEnvelope(raw)
+		if err != nil {
+			return r.sendInvalid(sender, "Invalid message envelope")
+		}
+		return r.DispatchBusiness(ctx, sender, env)
+	}
 	env, err := DecodeEnvelope(raw)
 	if err != nil {
 		return r.sendInvalid(sender, "Invalid message envelope")
 	}
 	return r.Dispatch(ctx, sender, env)
+}
+
+func (r *Router) DispatchBusiness(ctx context.Context, sender Sender, env BusinessEnvelope) error {
+	if err := validateBusinessEnvelope(env); err != nil {
+		return r.sendInvalid(sender, "Invalid message envelope")
+	}
+	required := requiredFeatureForExecutionType(env.MessageType)
+	if r.features != nil && !supportsFeature(r.features, required) {
+		message := fmt.Sprintf("Protocol feature %q is not negotiated", required)
+		_ = r.sendError(sender, ErrorProtocolMismatch, message)
+		return fmt.Errorf("%w: %s", ErrProtocolMismatch, message)
+	}
+	if r.business == nil {
+		return r.sendInvalid(sender, fmt.Sprintf("Unsupported message type %q", env.MessageType))
+	}
+	if err := r.business.HandleBusiness(ctx, env); err != nil {
+		_ = r.sendError(sender, ErrorInvalidMessage, fmt.Sprintf("Failed to handle message type %q", env.MessageType))
+		return err
+	}
+	return nil
 }
 
 func (r *Router) Dispatch(ctx context.Context, sender Sender, env MessageEnvelope) error {
@@ -344,6 +413,16 @@ func (s *Session) handleAuthenticated(ctx context.Context, raw []byte) error {
 	}
 	if isControlType(probe.Type) {
 		return s.sendInvalid("Unexpected control frame after handshake")
+	}
+	if isBusinessEnvelopeRaw(raw) {
+		env, err := DecodeBusinessEnvelope(raw)
+		if err != nil {
+			return s.sendInvalid("Invalid message envelope")
+		}
+		if s.router == nil {
+			return s.sendInvalid("Message router is not configured")
+		}
+		return s.router.DispatchBusiness(ctx, s.sender, env)
 	}
 	env, err := DecodeEnvelope(raw)
 	if err != nil {

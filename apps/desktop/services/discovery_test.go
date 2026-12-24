@@ -53,65 +53,84 @@ func seedDiscoveryFixture(t *testing.T, db *sql.DB) {
 	now := "2026-01-01T00:00:00.000Z"
 	mustExecDiscoveryTest(t, db, `INSERT INTO platforms (id, name, display_name, enabled, created_at) VALUES ('etsy', 'etsy', 'Etsy', 1, ?)`, now)
 	mustExecDiscoveryTest(t, db, `INSERT INTO platforms (id, name, display_name, enabled, created_at) VALUES ('temu', 'temu', 'Temu', 1, ?)`, now)
+	mustExecDiscoveryTest(t, db, `INSERT INTO markets (id, country_code, name, currency, language, created_at) VALUES ('US', 'US', 'United States', 'USD', 'en', ?)`, now)
 	mustExecDiscoveryTest(t, db, `
-		INSERT INTO sellers (id, platform, external_id, name, shop_url, logo_url, metadata_json, created_at, updated_at)
+		INSERT INTO sellers (id, platform_id, external_id, name, shop_url, logo_url, metadata_json, created_at, updated_at)
 		VALUES ('s1', 'etsy', 'ext-s1', 'Mug Shop', 'https://shop.example/s1', 'https://img.example/s1.png', '{"tier":"gold"}', ?, ?)`, now, now)
 	mustExecDiscoveryTest(t, db, `
 		INSERT INTO products (id, canonical_name, product_type, attributes_json, status, decision, created_at, updated_at)
 		VALUES ('p1', 'Ceramic Mug', 'physical', '{}', 'provisional', 'undecided', ?, ?)`, now, now)
 	for _, id := range []string{"e1", "e2", "e3", "e4", "e5", "e6"} {
 		mustExecDiscoveryTest(t, db, `
-			INSERT INTO evidence (id, source_type, source_id, source_url, observed_at, collected_at, field_path, raw_value, normalized_value, methodology, confidence, metadata_json)
-			VALUES (?, 'marketplace', 'src-1', 'https://example.test/item', ?, ?, 'listing.title', 'raw', 'normalized', 'observed', 0.8, '{"k":"v"}')`,
-			id, now, now)
+			INSERT INTO evidence (id, source_type, source_id, source_url, observed_at, collected_at, field_path, raw_value, normalized_value, methodology, confidence, metadata_json, platform, execution_id, batch_id, raw_record_id, collector_version, schema_version, evidence_key, created_at)
+			VALUES (?, 'marketplace', 'src-1', 'https://example.test/item', ?, ?, 'listing.title', 'raw', 'normalized', 'observed', 0.8, '{"k":"v"}', 'etsy', 'exec-1', 'batch-1', 'raw-1', 'collector-1', '1', ?, ?)`,
+			id, now, now, id, now)
 	}
 
 	mustExecDiscoveryTest(t, db, `
-		INSERT INTO platform_listings
+		INSERT INTO product_listings
 		  (id, product_id, platform_id, market_id, external_id, url, title, description, price, currency,
 		   seller_id, category, image_urls_json, attributes_json, first_seen_at, last_seen_at)
 		VALUES ('l1', 'p1', 'etsy', 'US', 'ext-l1', 'https://etsy.example/l1', 'Ceramic Mug Blue', 'desc',
 		        12.5, 'USD', 's1', 'home', '["https://img.example/l1.png"]', '{"color":"blue"}',
 		        ?, '2026-01-03T00:00:00.000Z')`, now)
 	mustExecDiscoveryTest(t, db, `
-		INSERT INTO platform_listings
+		INSERT INTO product_listings
 		  (id, product_id, platform_id, market_id, external_id, url, title, price, currency, seller_id,
 		   image_urls_json, attributes_json, first_seen_at, last_seen_at)
 		VALUES ('l2', NULL, 'etsy', 'US', 'ext-l2', 'https://etsy.example/l2', 'Blue Ceramic Mug',
 		        13.0, 'USD', 's1', '[]', '{}', ?, '2026-01-02T00:00:00.000Z')`, now)
 	mustExecDiscoveryTest(t, db, `
-		INSERT INTO platform_listings
+		INSERT INTO product_listings
 		  (id, product_id, platform_id, market_id, external_id, url, title, price, currency,
 		   image_urls_json, attributes_json, first_seen_at, last_seen_at)
 		VALUES ('l3', NULL, 'temu', 'US', 'ext-l3', 'https://temu.example/l3', 'Garden Hose',
 		        20.0, 'USD', '[]', '{}', ?, '2026-01-01T12:00:00.000Z')`, now)
 
 	mustExecDiscoveryTest(t, db, `
-		INSERT INTO listing_observations (id, listing_id, observed_at, review_count, source_id, evidence_id, created_at)
-		VALUES ('o1', 'l1', '2026-01-02T00:00:00.000Z', 10, 'ext', 'e1', ?)`, now)
+		INSERT INTO product_listing_observations (id, listing_id, observed_at, review_count, source_id, observation_key, created_at)
+		VALUES ('o1', 'l1', '2026-01-02T00:00:00.000Z', 10, 'ext', 'obs-o1', ?)`, now)
 	mustExecDiscoveryTest(t, db, `
-		INSERT INTO listing_observations (id, listing_id, observed_at, review_count, source_id, evidence_id, created_at)
-		VALUES ('o2', 'l2', '2026-01-02T00:00:00.000Z', 5, 'ext', 'e2', ?)`, now)
+		INSERT INTO product_listing_observations (id, listing_id, observed_at, review_count, source_id, observation_key, created_at)
+		VALUES ('o2', 'l2', '2026-01-02T00:00:00.000Z', 5, 'ext', 'obs-o2', ?)`, now)
+	mustExecDiscoveryTest(t, db, `
+		INSERT INTO product_listing_observation_evidence (observation_id, evidence_id, field_path, created_at)
+		VALUES ('o1', 'e1', 'observation.reviewCount', ?), ('o2', 'e2', 'observation.reviewCount', ?)`, now, now)
 
 	mustExecDiscoveryTest(t, db, `
-		INSERT INTO reviews (id, listing_id, external_id, rating, content, created_at, collected_at, evidence_id)
-		VALUES ('r1', 'l1', 'ext-r1', 4.5, 'great mug', '2026-01-02T00:00:00.000Z', '2026-01-02T00:00:00.000Z', 'e3')`)
+		INSERT INTO reviews (id, listing_id, external_id, rating, content, created_at, collected_at)
+		VALUES ('r1', 'l1', 'ext-r1', 4.5, 'great mug', '2026-01-02T00:00:00.000Z', '2026-01-02T00:00:00.000Z')`)
+	mustExecDiscoveryTest(t, db, `
+		INSERT INTO review_evidence (review_id, evidence_id, field_path, created_at)
+		VALUES ('r1', 'e3', 'review.content', ?)`, now)
 
 	mustExecDiscoveryTest(t, db, `
 		INSERT INTO keywords (id, term, normalized_term, market_id, created_at)
 		VALUES ('kw1', 'ceramic mug', 'ceramic mug', 'US', ?)`, now)
 	mustExecDiscoveryTest(t, db, `
-		INSERT INTO keyword_observations (id, keyword_id, observed_at, search_volume, source_id, evidence_id, created_at)
-		VALUES ('ko1', 'kw1', '2026-01-01T00:00:00.000Z', 100, 'ext', 'e4', ?)`, now)
+		INSERT INTO keyword_observations (id, keyword_id, observed_at, search_volume, source_id, created_at)
+		VALUES ('ko1', 'kw1', '2026-01-01T00:00:00.000Z', 100, 'ext', ?)`, now)
 	mustExecDiscoveryTest(t, db, `
-		INSERT INTO keyword_observations (id, keyword_id, observed_at, search_volume, source_id, evidence_id, created_at)
-		VALUES ('ko2', 'kw1', '2026-01-10T00:00:00.000Z', 150, 'ext', 'e4', ?)`, now)
+		INSERT INTO keyword_observation_evidence (keyword_observation_id, evidence_id, field_path, created_at)
+		VALUES ('ko1', 'e4', 'keyword.value', ?)`, now)
 	mustExecDiscoveryTest(t, db, `
-		INSERT INTO trend_observations (id, keyword_id, period_start, period_end, value, source_id, evidence_id, created_at)
-		VALUES ('to1', 'kw1', '2026-01-01T00:00:00.000Z', '2026-01-02T00:00:00.000Z', 10, 'ext', 'e5', ?)`, now)
+		INSERT INTO keyword_observations (id, keyword_id, observed_at, search_volume, source_id, created_at)
+		VALUES ('ko2', 'kw1', '2026-01-10T00:00:00.000Z', 150, 'ext', ?)`, now)
 	mustExecDiscoveryTest(t, db, `
-		INSERT INTO trend_observations (id, keyword_id, period_start, period_end, value, source_id, evidence_id, created_at)
-		VALUES ('to2', 'kw1', '2026-01-31T00:00:00.000Z', '2026-02-01T00:00:00.000Z', 20, 'ext', 'e6', ?)`, now)
+		INSERT INTO keyword_observation_evidence (keyword_observation_id, evidence_id, field_path, created_at)
+		VALUES ('ko2', 'e4', 'keyword.value', ?)`, now)
+	mustExecDiscoveryTest(t, db, `
+		INSERT INTO trend_observations (id, keyword_id, period_start, period_end, value, source_id, created_at)
+		VALUES ('to1', 'kw1', '2026-01-01T00:00:00.000Z', '2026-01-02T00:00:00.000Z', 10, 'ext', ?)`, now)
+	mustExecDiscoveryTest(t, db, `
+		INSERT INTO trend_observation_evidence (trend_observation_id, evidence_id, field_path, created_at)
+		VALUES ('to1', 'e5', 'trend.value', ?)`, now)
+	mustExecDiscoveryTest(t, db, `
+		INSERT INTO trend_observations (id, keyword_id, period_start, period_end, value, source_id, created_at)
+		VALUES ('to2', 'kw1', '2026-01-31T00:00:00.000Z', '2026-02-01T00:00:00.000Z', 20, 'ext', ?)`, now)
+	mustExecDiscoveryTest(t, db, `
+		INSERT INTO trend_observation_evidence (trend_observation_id, evidence_id, field_path, created_at)
+		VALUES ('to2', 'e6', 'trend.value', ?)`, now)
 }
 
 func containsString(values []string, want string) bool {
@@ -178,7 +197,7 @@ func TestListingsServiceList(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := string(payload)
-	for _, key := range []string{`"id":"l1"`, `"platform":"etsy"`, `"imageUrls"`, `"firstSeenAt"`, `"seller"`, `"marketId":"US"`} {
+	for _, key := range []string{`"id":"l1"`, `"platformId":"etsy"`, `"imageUrls"`, `"firstSeenAt"`, `"seller"`, `"marketId":"US"`} {
 		if !strings.Contains(text, key) {
 			t.Fatalf("missing JSON key %s in %s", key, text)
 		}
@@ -194,7 +213,7 @@ func TestSellersServiceGet(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if seller.ID != "s1" || seller.Platform != "etsy" || seller.ExternalID != "ext-s1" {
+	if seller.ID != "s1" || seller.PlatformID != "etsy" || seller.ExternalID != "ext-s1" {
 		t.Fatalf("unexpected seller: %+v", seller)
 	}
 	if seller.Name == nil || *seller.Name != "Mug Shop" || seller.LogoURL == nil {
@@ -237,11 +256,20 @@ func TestEvidenceServiceGet(t *testing.T) {
 	if evidence.Metadata["k"] != "v" {
 		t.Fatalf("unexpected metadata: %+v", evidence.Metadata)
 	}
+	if evidence.Platform == nil || *evidence.Platform != "etsy" ||
+		evidence.ExecutionID == nil || *evidence.ExecutionID != "exec-1" ||
+		evidence.BatchID == nil || *evidence.BatchID != "batch-1" ||
+		evidence.RawRecordID == nil || *evidence.RawRecordID != "raw-1" ||
+		evidence.CollectorVersion == nil || *evidence.CollectorVersion != "collector-1" ||
+		evidence.SchemaVersion == nil || *evidence.SchemaVersion != "1" ||
+		evidence.EvidenceKey != "e1" || evidence.CreatedAt != "2026-01-01T00:00:00.000Z" {
+		t.Fatalf("unexpected provenance: %+v", evidence)
+	}
 	payload, err := json.Marshal(evidence)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, key := range []string{`"sourceType"`, `"collectedAt"`, `"normalizedValue"`, `"metadata"`} {
+	for _, key := range []string{`"sourceType"`, `"collectedAt"`, `"normalizedValue"`, `"metadata"`, `"platform"`, `"executionId"`, `"batchId"`, `"rawRecordId"`, `"collectorVersion"`, `"schemaVersion"`, `"evidenceKey"`, `"createdAt"`} {
 		if !strings.Contains(string(payload), key) {
 			t.Fatalf("missing key %s in %s", key, payload)
 		}

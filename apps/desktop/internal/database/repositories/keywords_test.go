@@ -11,16 +11,26 @@ func TestKeywordsRepositoryQueriesAndImportSaves(t *testing.T) {
 	db := openTestDB(t)
 	ctx := context.Background()
 	now := "2026-12-06T00:00:00.000Z"
+	gdsoEnsurePlatform(t, db, "etsy")
+	gdsoEnsurePlatform(t, db, "amazon")
+	gdsoEnsureMarket(t, db, "US")
+	for _, id := range []string{"ev-snap", "ev-r1", "ev-obs1", "ev-t1"} {
+		gdsoEnsureEvidence(t, db, id)
+	}
 	for _, stmt := range []string{
 		`INSERT INTO products (id, canonical_name, product_type, attributes_json, status, decision, created_at, updated_at) VALUES ('p1', 'Linen Tote', 'physical', '{}', 'confirmed', 'watch', '` + now + `', '` + now + `')`,
-		`INSERT INTO platform_listings (id, product_id, platform_id, external_id, url, title, first_seen_at, last_seen_at) VALUES ('l1', 'p1', 'etsy', 'e1', 'https://e/1', 'Linen Tote', '` + now + `', '` + now + `')`,
+		`INSERT INTO product_listings (id, product_id, platform_id, external_id, url, title, first_seen_at, last_seen_at) VALUES ('l1', 'p1', 'etsy', 'e1', 'https://e/1', 'Linen Tote', '` + now + `', '` + now + `')`,
 		`INSERT INTO keywords (id, term, normalized_term, market_id, created_at) VALUES ('k1', 'Linen Tote', 'linen tote', 'US', '` + now + `')`,
 		`INSERT INTO keywords (id, term, normalized_term, market_id, created_at) VALUES ('k2', 'Mug % Special', 'mug % special', 'US', '` + now + `')`,
-		`INSERT INTO keyword_serp_snapshots (id, keyword_id, platform_id, market_id, query_text, observed_at, evidence_id, created_at) VALUES ('s1', 'k1', 'etsy', 'US', 'linen tote', '2026-12-05T00:00:00.000Z', 'ev-snap', '` + now + `')`,
-		`INSERT INTO keyword_serp_results (id, snapshot_id, position, result_type, listing_id, platform, listing_external_id, title, evidence_id, created_at) VALUES ('r1', 's1', 1, 'organic', 'l1', 'etsy', '123', 'Linen Tote', 'ev-r1', '` + now + `')`,
+		`INSERT INTO keyword_serp_snapshots (id, keyword_id, platform_id, market_id, query_text, observed_at, created_at) VALUES ('s1', 'k1', 'etsy', 'US', 'linen tote', '2026-12-05T00:00:00.000Z', '` + now + `')`,
+		`INSERT INTO keyword_serp_snapshot_evidence (snapshot_id, evidence_id, field_path, created_at) VALUES ('s1', 'ev-snap', 'serp.snapshot', '` + now + `')`,
+		`INSERT INTO keyword_serp_results (id, snapshot_id, position, result_type, listing_id, platform, listing_external_id, title, created_at) VALUES ('r1', 's1', 1, 'organic', 'l1', 'etsy', '123', 'Linen Tote', '` + now + `')`,
+		`INSERT INTO keyword_serp_result_evidence (result_id, evidence_id, field_path, created_at) VALUES ('r1', 'ev-r1', 'serp.result', '` + now + `')`,
 		`INSERT INTO keyword_observations (id, keyword_id, observed_at, search_volume, trend_index, source_id, created_at) VALUES ('o1', 'k1', '2026-12-02T00:00:00.000Z', 120, 44, 'manual', '` + now + `')`,
+		`INSERT INTO keyword_observation_evidence (keyword_observation_id, evidence_id, field_path, created_at) VALUES ('o1', 'ev-obs1', 'keyword.value', '` + now + `')`,
 		`INSERT INTO keyword_observations (id, keyword_id, observed_at, trend_index, source_id, created_at) VALUES ('o2', 'k1', '2026-12-03T00:00:00.000Z', 50, 'manual', '` + now + `')`,
 		`INSERT INTO trend_observations (id, keyword_id, period_start, period_end, value, source_id, created_at) VALUES ('t1', 'k1', '2026-11-01T00:00:00.000Z', '2026-11-30T00:00:00.000Z', 55, 'manual', '` + now + `')`,
+		`INSERT INTO trend_observation_evidence (trend_observation_id, evidence_id, field_path, created_at) VALUES ('t1', 'ev-t1', 'trend.value', '` + now + `')`,
 		`INSERT INTO product_keywords (product_id, keyword_id, origin, status, source_kind, confidence, created_at) VALUES ('p1', 'k1', 'derived', 'ignored', 'title_extract', 0.8, '` + now + `')`,
 	} {
 		if _, err := db.Exec(stmt); err != nil {

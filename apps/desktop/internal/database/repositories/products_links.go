@@ -162,7 +162,7 @@ func (r *Products) GetListingInfo(ctx context.Context, id string) (*ListingLinkI
 		productID sql.NullString
 	)
 	err := r.db.QueryRowContext(ctx,
-		`SELECT id, product_id, title FROM platform_listings WHERE id = ?`, id,
+		`SELECT id, product_id, title FROM product_listings WHERE id = ?`, id,
 	).Scan(&info.ID, &productID, &info.Title)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -176,7 +176,7 @@ func (r *Products) GetListingInfo(ctx context.Context, id string) (*ListingLinkI
 
 func (r *Products) SetListingProduct(ctx context.Context, listingID, productID string) error {
 	_, err := r.db.ExecContext(ctx,
-		`UPDATE platform_listings SET product_id = ? WHERE id = ?`, productID, listingID)
+		`UPDATE product_listings SET product_id = ? WHERE id = ?`, productID, listingID)
 	if err != nil {
 		return fmt.Errorf("assign listing %q to product %q: %w", listingID, productID, err)
 	}
@@ -304,7 +304,7 @@ func (r *Products) Merge(ctx context.Context, targetID string, sourceIDs []strin
 	listingIDs := make([]string, 0)
 	collect := func(productID string) error {
 		rows, err := tx.QueryContext(ctx,
-			`SELECT id FROM platform_listings WHERE product_id = ?`, productID)
+			`SELECT id FROM product_listings WHERE product_id = ?`, productID)
 		if err != nil {
 			return err
 		}
@@ -329,7 +329,7 @@ func (r *Products) Merge(ctx context.Context, targetID string, sourceIDs []strin
 
 	for _, sourceID := range sourceIDs {
 		if _, err := tx.ExecContext(ctx,
-			`UPDATE platform_listings SET product_id = ? WHERE product_id = ?`, targetID, sourceID); err != nil {
+			`UPDATE product_listings SET product_id = ? WHERE product_id = ?`, targetID, sourceID); err != nil {
 			return fmt.Errorf("merge products: move listings: %w", err)
 		}
 		if _, err := tx.ExecContext(ctx, `
@@ -388,6 +388,30 @@ func (r *Products) Merge(ctx context.Context, targetID string, sourceIDs []strin
 		if _, err := tx.ExecContext(ctx,
 			`DELETE FROM product_opportunities WHERE product_id = ?`, sourceID); err != nil {
 			return fmt.Errorf("merge products: delete source opportunity links: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO opportunity_dimension_assessments (
+			  opportunity_id, product_id, dimension, score, confidence,
+			  evidence_ids_json, method, assessed_at, updated_at
+			)
+			SELECT opportunity_id, ?, dimension, score, confidence,
+			       evidence_ids_json, method, assessed_at, updated_at
+			  FROM opportunity_dimension_assessments
+			 WHERE product_id = ?
+			ON CONFLICT(opportunity_id, product_id, dimension) DO UPDATE SET
+			  score = excluded.score,
+			  confidence = excluded.confidence,
+			  evidence_ids_json = excluded.evidence_ids_json,
+			  method = excluded.method,
+			  assessed_at = excluded.assessed_at,
+			  updated_at = excluded.updated_at
+			WHERE excluded.updated_at > opportunity_dimension_assessments.updated_at`,
+			targetID, sourceID); err != nil {
+			return fmt.Errorf("merge products: move dimension assessments: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx,
+			`DELETE FROM opportunity_dimension_assessments WHERE product_id = ?`, sourceID); err != nil {
+			return fmt.Errorf("merge products: delete source dimension assessments: %w", err)
 		}
 		for _, table := range []string{"supplier_quotes", "cost_profiles", "profit_scenarios"} {
 			if _, err := tx.ExecContext(ctx,

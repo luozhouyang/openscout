@@ -191,7 +191,7 @@ export function ProductOverview({ detail, onChanged, onOpenSeller }: ProductOver
                     >
                       {competitor.title}
                     </a>
-                    <Badge variant="outline">{competitor.platform}</Badge>
+                    <Badge variant="outline">{competitor.platformId}</Badge>
                     <span className="text-xs text-muted-foreground">
                       {t('products.detail.overview.confidence')}:{' '}
                       {confidenceLabel(competitor.confidence)}

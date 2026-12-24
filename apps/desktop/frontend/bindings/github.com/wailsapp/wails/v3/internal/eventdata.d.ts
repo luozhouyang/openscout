@@ -8,6 +8,9 @@ import type { Events } from "@wailsio/runtime";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import type * as app$0 from "../../../../luozhouyang/openscout/apps/desktop/internal/app/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import type * as system$0 from "../../../../luozhouyang/openscout/apps/desktop/internal/system/models.js";
 
 declare module "@wailsio/runtime" {
     namespace Events {
@@ -15,10 +18,11 @@ declare module "@wailsio/runtime" {
             "extension.pairingRequest": app$0.ExtensionPairingRequest;
             "extension.statusChanged": app$0.ExtensionStatus;
             "products.reviewAnalysis.updated": app$0.ProductReviewAnalysisUpdated;
-            "research.run.updated": app$0.ResearchRunUpdated;
             "research.task.progress": app$0.ResearchTaskProgress;
             "research.task.updated": app$0.ResearchTaskUpdated;
             "social.capture.updated": app$0.SocialCaptureUpdated;
+            "task.progress": app$0.ResearchTaskProgress;
+            "task.updated": app$0.ResearchTaskUpdated;
             "update.statusChanged": app$0.UpdateStatusChangedEvent;
         }
     }

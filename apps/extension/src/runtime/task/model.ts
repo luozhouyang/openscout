@@ -64,6 +64,8 @@ export interface TaskRecord {
   resultCount?: number | undefined;
   /** Desktop delivery attempt id echoed on accepted/heartbeat/failed events. */
   attemptId?: string | undefined;
+  /** Desktop-assigned execution id carried on v2 BusinessEnvelopes. */
+  executionId?: string | undefined;
   /** Timestamp when the current accepted pass began. */
   acceptedAt?: string | undefined;
   error?: string | undefined;

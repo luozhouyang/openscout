@@ -23,7 +23,7 @@ const startInput = {
 
 const run = {
   id: 'run-1',
-  platform: 'reddit' as const,
+  platformId: 'reddit' as const,
   mode: 'task' as const,
   status: 'running' as const,
   query: 'ceramic mug',
@@ -40,7 +40,7 @@ const run = {
 const comment = {
   id: 'comment-1',
   postId: 'post-1',
-  platform: 'reddit' as const,
+  platformId: 'reddit' as const,
   externalId: 'c-1',
   collectedAt: NOW,
   evidenceIds: ['evidence-1'],
@@ -48,7 +48,7 @@ const comment = {
 
 const postSummary = {
   id: 'post-1',
-  platform: 'reddit' as const,
+  platformId: 'reddit' as const,
   externalId: 'r-1',
   kind: 'thread' as const,
   url: 'https://www.reddit.com/r/demo/comments/r-1/demo/',
@@ -196,7 +196,7 @@ describe('SocialCaptureRunSummarySchema', () => {
   it('parses a minimal session run and keeps optional fields absent', () => {
     const parsed = SocialCaptureRunSummarySchema.parse({
       id: 'run-2',
-      platform: 'tiktok',
+      platformId: 'tiktok',
       mode: 'session',
       status: 'pending',
       postCount: 0,
@@ -284,9 +284,9 @@ describe('SocialCommentSummarySchema', () => {
     expect(SocialCommentSummarySchema.safeParse(withoutPost).success).toBe(false);
     expect(SocialCommentSummarySchema.safeParse(withoutCollectedAt).success).toBe(false);
     expect(SocialCommentSummarySchema.safeParse(withoutEvidence).success).toBe(false);
-    expect(SocialCommentSummarySchema.safeParse({ ...comment, platform: 'facebook' }).success).toBe(
-      false,
-    );
+    expect(
+      SocialCommentSummarySchema.safeParse({ ...comment, platformId: 'facebook' }).success,
+    ).toBe(false);
   });
 });
 

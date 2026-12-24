@@ -28,8 +28,8 @@ export const ProductCostProfileSchema = z.object({
 export type ProductCostProfile = z.infer<typeof ProductCostProfileSchema>;
 
 export const PlatformFeeRuleSchema = z.object({
-  platform: z.string().min(1),
-  market: z.string().min(1),
+  platformId: z.string().min(1),
+  marketId: z.string().min(1),
   effectiveFrom: IsoDateSchema,
   effectiveTo: IsoDateSchema.optional(),
   transactionFeeRate: z.number().nonnegative().optional(),

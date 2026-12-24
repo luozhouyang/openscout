@@ -38,7 +38,7 @@ export const SocialAccessMethodSchema = z.enum([
 export type SocialAccessMethod = z.infer<typeof SocialAccessMethodSchema>;
 
 export const SocialAuthorSchema = z.object({
-  platform: SocialPlatformSchema,
+  platformId: SocialPlatformSchema,
   externalId: z.string().min(1),
   handle: z.string().max(200).optional(),
   displayName: z.string().max(200).optional(),
@@ -95,7 +95,7 @@ export type SocialProvenance = z.infer<typeof SocialProvenanceSchema>;
 
 export const SocialPostSchema = z.object({
   id: IdSchema,
-  platform: SocialPlatformSchema,
+  platformId: SocialPlatformSchema,
   externalId: z.string().min(1),
   kind: SocialContentKindSchema,
   url: UrlSchema,
@@ -121,7 +121,7 @@ export type SocialPost = z.infer<typeof SocialPostSchema>;
 export const SocialCommentSchema = z.object({
   id: IdSchema,
   postId: IdSchema,
-  platform: SocialPlatformSchema,
+  platformId: SocialPlatformSchema,
   externalId: z.string().min(1),
   parentId: IdSchema.optional(),
   text: z.string(),
@@ -142,7 +142,7 @@ export const SocialTrendGranularitySchema = z.enum(['day', 'week', 'month']);
 export type SocialTrendGranularity = z.infer<typeof SocialTrendGranularitySchema>;
 
 export const SocialTrendPointSchema = z.object({
-  platform: SocialPlatformSchema,
+  platformId: SocialPlatformSchema,
   provider: z.string().min(1).optional(),
   term: z.string().min(1).max(200),
   kind: SocialTrendKindSchema,
@@ -191,7 +191,7 @@ export const SocialSignalSchema = z.object({
   id: IdSchema,
   subjectType: SocialSignalSubjectTypeSchema,
   subjectId: IdSchema,
-  platform: SocialSignalPlatformSchema,
+  platformId: SocialSignalPlatformSchema,
   signalType: SocialSignalTypeSchema,
   score: ScoreSchema.optional(),
   confidence: ConfidenceSchema,

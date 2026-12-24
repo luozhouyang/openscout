@@ -56,7 +56,6 @@ export const zh: Record<string, string> = {
   'nextAction.confirmCompetitors': '确认竞品',
   'nextAction.refreshListing': '刷新主 Listing',
   'nextAction.openEntryStrategy': '查看进入策略',
-  'nextAction.openReport': '查看报告',
 
   'cadence.label': '刷新频率',
   'cadence.manual': '手动',
@@ -153,7 +152,6 @@ export const en: Record<string, string> = {
   'nextAction.confirmCompetitors': 'Confirm competitors',
   'nextAction.refreshListing': 'Refresh listing',
   'nextAction.openEntryStrategy': 'Open entry strategy',
-  'nextAction.openReport': 'Open report',
 
   'cadence.label': 'Refresh cadence',
   'cadence.manual': 'Manual',

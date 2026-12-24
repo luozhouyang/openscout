@@ -64,7 +64,7 @@ beforeEach(() => {
 });
 
 describe('ProductDetailPage', () => {
-  it('renders the product header and all ten tabs including keywords', () => {
+  it('renders the product header and all nine tabs including keywords', () => {
     render(
       <I18nProvider initialLocale="en">
         <ProductDetailPage productId="p1" />
@@ -86,7 +86,6 @@ describe('ProductDetailPage', () => {
       'Profit & sourcing',
       'Entry strategy',
       'Social & evidence',
-      'Reports',
     ]) {
       expect(screen.getByRole('tab', { name: tab })).toBeInTheDocument();
     }
@@ -97,7 +96,7 @@ describe('ProductDetailPage', () => {
     const listing = {
       id: 'l1',
       productId: 'p1',
-      platform: 'etsy',
+      platformId: 'etsy',
       externalId: 'etsy-1',
       url: 'https://www.etsy.com/listing/1',
       title: 'Linen tote',
@@ -145,7 +144,7 @@ describe('ProductDetailPage', () => {
               {
                 id: 'r1',
                 listingId: 'l1',
-                platform: 'etsy',
+                platformId: 'etsy',
                 listingTitle: 'Linen tote',
                 listingUrl: 'https://www.etsy.com/listing/1',
                 rating: 5,
@@ -190,7 +189,7 @@ describe('ProductDetailPage', () => {
     expect(screen.getByText('Beautiful stitching.')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Collect reviews' }));
 
-    expect(invokeIpcMock).toHaveBeenCalledWith('ResearchService.CollectReviews', {
+    expect(invokeIpcMock).toHaveBeenCalledWith('TaskService.CollectReviews', {
       productId: 'p1',
       listingId: 'l1',
     });
@@ -345,7 +344,7 @@ function listing(overrides: Record<string, unknown> = {}) {
   return {
     id: 'l1',
     productId: 'p1',
-    platform: 'etsy',
+    platformId: 'etsy',
     marketId: 'US',
     externalId: 'etsy-1',
     url: 'https://www.etsy.com/listing/1',
@@ -444,7 +443,7 @@ describe('product detail profit tab', () => {
     const user = userEvent.setup();
     const newer = listing({
       id: 'l2',
-      platform: 'temu',
+      platformId: 'temu',
       marketId: 'DE',
       currency: 'EUR',
       price: 40,
@@ -581,7 +580,7 @@ describe('product detail profit tab', () => {
           otherCosts: 0,
           currency: 'USD',
         },
-        feeRule: { platform: 'etsy', market: 'US', effectiveFrom: '2026-12-01T00:00:00.000Z' },
+        feeRule: { platformId: 'etsy', marketId: 'US', effectiveFrom: '2026-12-01T00:00:00.000Z' },
       },
       result: {
         revenue: 24,

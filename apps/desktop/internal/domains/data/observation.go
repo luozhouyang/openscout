@@ -35,7 +35,24 @@ type ListingObservation struct {
 	Rank            *int     `json:"rank,omitempty"`
 	StockStatus     string   `json:"stockStatus,omitempty"`
 	SourceID        string   `json:"sourceId"`
-	EvidenceID      string   `json:"evidenceId,omitempty"`
+	EvidenceIDs     []string `json:"evidenceIds,omitempty"`
+}
+
+func normalizeEvidenceIDs(values []string) []string {
+	seen := make(map[string]struct{}, len(values))
+	out := make([]string, 0, len(values))
+	for _, value := range values {
+		trimmed := strings.TrimSpace(value)
+		if trimmed == "" {
+			continue
+		}
+		if _, ok := seen[trimmed]; ok {
+			continue
+		}
+		seen[trimmed] = struct{}{}
+		out = append(out, trimmed)
+	}
+	return out
 }
 
 // ListingObservationInput is the raw input for building a listing observation.
@@ -52,19 +69,19 @@ type ListingObservationInput struct {
 	Rank            *int
 	StockStatus     *string
 	SourceID        string
-	EvidenceID      string
+	EvidenceIDs     []string
 }
 
 // SellerObservation is an append-only seller metric observation.
 type SellerObservation struct {
-	ID               string  `json:"id"`
-	SellerID         string  `json:"sellerId"`
-	ObservedAt       string  `json:"observedAt"`
-	ListingCount     int     `json:"listingCount"`
-	TotalReviewCount int     `json:"totalReviewCount"`
-	AverageRating    float64 `json:"averageRating"`
-	SourceID         string  `json:"sourceId"`
-	EvidenceID       string  `json:"evidenceId,omitempty"`
+	ID               string   `json:"id"`
+	SellerID         string   `json:"sellerId"`
+	ObservedAt       string   `json:"observedAt"`
+	ListingCount     int      `json:"listingCount"`
+	TotalReviewCount int      `json:"totalReviewCount"`
+	AverageRating    float64  `json:"averageRating"`
+	SourceID         string   `json:"sourceId"`
+	EvidenceIDs      []string `json:"evidenceIds,omitempty"`
 }
 
 // SellerObservationInput is the raw input for building a seller observation.
@@ -76,7 +93,7 @@ type SellerObservationInput struct {
 	TotalReviewCount int
 	AverageRating    float64
 	SourceID         string
-	EvidenceID       string
+	EvidenceIDs      []string
 }
 
 var isoDateTimePattern = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$`)
@@ -211,10 +228,7 @@ func TryBuildListingObservation(input ListingObservationInput) BuildResult[Listi
 	if trimmedID := strings.TrimSpace(input.ID); trimmedID != "" {
 		id = trimmedID
 	}
-	evidenceID := ""
-	if trimmed := strings.TrimSpace(input.EvidenceID); trimmed != "" {
-		evidenceID = trimmed
-	}
+	evidenceIDs := normalizeEvidenceIDs(input.EvidenceIDs)
 	return BuildResult[ListingObservation]{
 		Observation: &ListingObservation{
 			ID:              id,
@@ -229,7 +243,7 @@ func TryBuildListingObservation(input ListingObservationInput) BuildResult[Listi
 			Rank:            rank,
 			StockStatus:     stockStatus,
 			SourceID:        sourceID,
-			EvidenceID:      evidenceID,
+			EvidenceIDs:     evidenceIDs,
 		},
 		Issues: issues,
 	}
@@ -263,10 +277,7 @@ func TryBuildSellerObservation(input SellerObservationInput) BuildResult[SellerO
 	if trimmedID := strings.TrimSpace(input.ID); trimmedID != "" {
 		id = trimmedID
 	}
-	evidenceID := ""
-	if trimmed := strings.TrimSpace(input.EvidenceID); trimmed != "" {
-		evidenceID = trimmed
-	}
+	evidenceIDs := normalizeEvidenceIDs(input.EvidenceIDs)
 	return BuildResult[SellerObservation]{
 		Observation: &SellerObservation{
 			ID:               id,
@@ -276,7 +287,7 @@ func TryBuildSellerObservation(input SellerObservationInput) BuildResult[SellerO
 			TotalReviewCount: input.TotalReviewCount,
 			AverageRating:    input.AverageRating,
 			SourceID:         strings.TrimSpace(input.SourceID),
-			EvidenceID:       evidenceID,
+			EvidenceIDs:      evidenceIDs,
 		},
 		Issues: issues,
 	}

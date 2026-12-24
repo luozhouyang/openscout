@@ -2,13 +2,20 @@ import {
   CollectResultAckPayloadSchema,
   CollectTaskPayloadSchema,
   DESKTOP_FOCUS_ENVELOPE_TYPE,
+  ExecutionDispatchPayloadSchema,
   QuickCollectAckPayloadSchema,
+  ResultBatchAckPayloadSchema,
+  ResultBatchRejectPayloadSchema,
   SESSION_CAPTURE_FEATURE,
   SOCIAL_CAPTURE_SESSION_REQUEST_ENVELOPE_TYPE,
   SessionCollectAckPayloadSchema,
   type AuthState,
+  type BusinessEnvelope,
   type CollectionFailure,
+  type ExecutionDispatchPayload,
   type MessageEnvelope,
+  type ResultBatchAckPayload,
+  type ResultBatchRejectPayload,
   type SessionCollectPayload,
 } from '@openscout/contracts';
 import { AppError } from '@openscout/shared';
@@ -29,7 +36,7 @@ import {
   type ChannelConnectOptions,
   type ConnectionStatus,
 } from '../messaging/channel-client';
-import { OutboundMessenger } from '../messaging/outbound';
+import { OutboundMessenger, type CommandAckPayload } from '../messaging/outbound';
 import { getPlatformEntry, isPlatformId } from '../src/platforms/catalog.ts';
 import {
   parsePlatformStatusReport,
@@ -66,6 +73,9 @@ import { ScheduleStore } from '../src/runtime/schedules/schedule-store.ts';
 import { ScheduleService } from '../src/runtime/schedules/schedule-service.ts';
 import { CheckpointStore } from '../src/host/storage/checkpoint-store.ts';
 import type { TaskRecord } from '../src/host/storage/db.ts';
+import { ExecutionStore } from '../src/host/storage/execution-store.ts';
+import { migrateLegacyStorage } from '../src/host/storage/migration.ts';
+import { ResultBatchStore } from '../src/host/storage/result-batch-store.ts';
 import { ResultStore } from '../src/host/storage/result-store.ts';
 import { SocialTaskStore } from '../src/host/storage/social-task-store.ts';
 import { TaskStore } from '../src/host/storage/task-store.ts';
@@ -83,6 +93,10 @@ import { isSameNavigationTarget, toPageResult } from '../src/runtime/task/page-r
 import { DEFAULT_PACING_POLICIES, PacingService } from '../src/runtime/task/pacing.ts';
 import { buildCollectionFailure } from '../src/runtime/task/task-failure.ts';
 import { PacingStore } from '../src/host/execution/pacing-store.ts';
+import {
+  normalizeChunkIndex,
+  type ResultBatchRecord,
+} from '../src/runtime/task/execution-model.ts';
 import { recoverInterruptedTasks } from '../src/runtime/task/recovery.ts';
 import { Scheduler } from '../src/runtime/task/scheduler.ts';
 import { shouldCloseTaskTab } from '../src/runtime/task/tab-scope.ts';
@@ -116,6 +130,8 @@ export class ExtensionRuntime {
   private store!: TaskStore;
   private results!: ResultStore;
   private checkpoints!: CheckpointStore;
+  private executions!: ExecutionStore;
+  private resultBatches!: ResultBatchStore;
   private tasks!: TaskEngine;
   private scheduler!: Scheduler;
   private tabs!: TabManager;
@@ -140,6 +156,8 @@ export class ExtensionRuntime {
   private readonly router = new EventRouter();
   private readonly announcedTasks = new Set<string>();
   private readonly announcedTerminal = new Set<string>();
+  /** Bounded commandId → ACK cache so desktop retries never re-run a command. */
+  private readonly commandAcks = new Map<string, CommandAckPayload>();
   private readonly heartbeatTimers = new Map<string, ReturnType<typeof setInterval>>();
   private readonly taskLeaseMs = new Map<string, number>();
   private activeTabId: number | null = null;
@@ -482,6 +500,9 @@ export class ExtensionRuntime {
     this.store = await TaskStore.open();
     this.results = await ResultStore.open();
     this.checkpoints = await CheckpointStore.open();
+    this.executions = await ExecutionStore.open();
+    this.resultBatches = await ResultBatchStore.open();
+    await migrateLegacyStorage();
 
     this.platformStatus = new PlatformStatusStore();
     this.pacingStore = new PacingStore();
@@ -537,6 +558,8 @@ export class ExtensionRuntime {
         store: this.store,
         results: this.results,
         checkpoints: this.checkpoints,
+        executions: this.executions,
+        resultBatches: this.resultBatches,
         extract: (input) => this.extractPage(input),
         maxPages: 10,
         beforePage: async (input) => this.pacing.wait(input.platform),
@@ -549,7 +572,7 @@ export class ExtensionRuntime {
           this.publishTaskChange(task);
           void this.publish();
         },
-        onResult: (outcome) => {
+        onResult: (outcome, batch) => {
           // Local scheduled runs are never addressed to the desktop; trusting
           // their random taskId would make the desktop drop the envelope.
           if (outcome.task !== undefined && !shouldSendTaskEnvelope(outcome.task)) {
@@ -558,7 +581,7 @@ export class ExtensionRuntime {
           // Results are persisted before this callback runs; the channel client
           // queues while disconnected and replays on reconnect. Progress is
           // emitted by `recordProgress` right after the chunk is committed.
-          this.messenger?.collectResult(outcome.record);
+          this.messenger?.sendResult(outcome.record, outcome.task, batch);
         },
       },
       social: {
@@ -589,7 +612,11 @@ export class ExtensionRuntime {
         // An active runner owns its checkpoint; recovering it would only
         // rewrite the status it is already driving.
         if (this.scheduler.idle) {
-          await recoverInterruptedTasks({ store: this.store, checkpoints: this.checkpoints });
+          await recoverInterruptedTasks({
+            store: this.store,
+            checkpoints: this.checkpoints,
+            executions: this.executions,
+          });
         }
         await this.publish();
       },
@@ -627,6 +654,9 @@ export class ExtensionRuntime {
     this.router.subscribe('dispatcher', (envelope) => {
       void this.handleDesktopMessage(envelope);
     });
+    this.router.subscribeExecution('dispatcher', (envelope) => {
+      void this.handleDesktopExecutionMessage(envelope);
+    });
     this.router.subscribe('popup', () => {
       void this.publish();
     });
@@ -634,7 +664,11 @@ export class ExtensionRuntime {
       void this.forwardToOverlay(envelope);
     });
 
-    await recoverInterruptedTasks({ store: this.store, checkpoints: this.checkpoints });
+    await recoverInterruptedTasks({
+      store: this.store,
+      checkpoints: this.checkpoints,
+      executions: this.executions,
+    });
     // Recovered/queued tasks may wait behind another platform; restart their
     // lease-refresh intervals on worker bootstrap, not only when they start.
     for (const task of await this.store.list()) {
@@ -710,6 +744,9 @@ export class ExtensionRuntime {
     });
     client.onEnvelope((envelope) => {
       this.router.dispatch(envelope);
+    });
+    client.onExecutionEnvelope?.((envelope) => {
+      this.router.dispatchExecution(envelope);
     });
   }
 
@@ -890,12 +927,41 @@ export class ExtensionRuntime {
       return;
     }
 
+    const resultBatches = this.resultBatches;
+    const useV2 = this.messenger.supportsResultBatchV2() && resultBatches !== undefined;
     for (const task of await this.store.list()) {
       if (!shouldReplayResults(task)) {
         continue;
       }
-      for (const result of await this.results.listUndeliveredByTask(task.taskId)) {
-        this.messenger.collectResult(result);
+      const undelivered = await this.results.listUndeliveredByTask(task.taskId);
+      if (!useV2) {
+        for (const result of undelivered) {
+          this.messenger.collectResult(result);
+        }
+        continue;
+      }
+
+      const batches = await resultBatches.listByTask(task.taskId);
+      const covered = new Set(
+        batches.map(
+          (batch) =>
+            `${normalizeChunkIndex(batch.pageIndex)}:${normalizeChunkIndex(batch.chunkIndex)}`,
+        ),
+      );
+      for (const batch of batches) {
+        if (batch.ackedAt === undefined) {
+          this.messenger.resultBatchRecord(batch);
+        }
+      }
+      // Legacy rows without a v2 batch (pre-mirror data) are converted using
+      // the task's attempt/execution identity; chunks already represented in
+      // the v2 store are skipped so a chunk is never sent in both protocols.
+      for (const result of undelivered) {
+        const key = `${normalizeChunkIndex(result.pageIndex)}:${normalizeChunkIndex(result.chunkIndex)}`;
+        if (covered.has(key)) {
+          continue;
+        }
+        this.messenger.sendResult(result, task);
       }
     }
   }
@@ -1281,133 +1347,9 @@ export class ExtensionRuntime {
           // request and starts the arm.
           await this.social.handleEnvelope(envelope);
           break;
-        case 'collect.task': {
-          const payload = CollectTaskPayloadSchema.safeParse(envelope.payload);
-          if (!payload.success) {
-            console.error('[background] dropped collect.task with an invalid payload');
-            return;
-          }
-          const raw = envelope.payload as Record<string, unknown>;
-          const legacyRerun = raw['rerun'] === true;
-          const mode = payload.data.mode ?? (legacyRerun ? 'rerun' : undefined);
-          const attemptId = payload.data.attemptId;
-          const leaseMs = payload.data.leaseMs;
-          if (leaseMs !== undefined) {
-            this.taskLeaseMs.set(payload.data.taskId, leaseMs);
-          }
-          const rerun = mode === 'rerun' || legacyRerun;
-          const clearAttention =
-            raw['clearAttention'] === true || payload.data.clearAttention === true;
-          if (clearAttention) {
-            // A desktop retry is an explicit "the user handled the block"
-            // signal, so the persisted captcha/403 pause (and its cooldown)
-            // is cleared before the task is accepted.
-            await this.pacing.clearRequiresUser(payload.data.platform);
-          }
-          const maxPages =
-            typeof raw['maxPages'] === 'number' && Number.isInteger(raw['maxPages'])
-              ? raw['maxPages']
-              : undefined;
-          const expectedAuthState = readAuthState(raw['expectedAuthState']);
-          const existing = await this.store.get(payload.data.taskId);
-          const gate = decideCollectTaskGate(
-            await this.platformStatus.load(),
-            payload.data.platform,
-            existing,
-            rerun,
-          );
-          const acceptInput = {
-            ...payload.data,
-            ...(maxPages === undefined ? {} : { maxPages }),
-            ...(expectedAuthState === undefined ? {} : { expectedAuthState }),
-            ...(mode === undefined ? {} : { mode }),
-            ...(attemptId === undefined ? {} : { attemptId }),
-            ...(legacyRerun ? { rerun: true } : {}),
-          };
-          if (gate !== undefined) {
-            // Persist a failed row (or stop an active one) so the popup and
-            // desktop both see the rejection instead of a task that never
-            // starts. A terminal rerun is reset first, then failed.
-            const message = `the ${payload.data.platform} platform is disabled in the extension popup`;
-            const failure = buildCollectionFailure(
-              { code: PLATFORM_DISABLED_ERROR_CODE, message },
-              {
-                stage: 'platform_gate',
-                platform: payload.data.platform,
-                taskId: payload.data.taskId,
-              },
-            );
-            if (gate === 'start-and-fail') {
-              const rejected = await this.tasks.accept(acceptInput);
-              const failed = await this.tasks.failOnce(
-                rejected.taskId,
-                message,
-                PLATFORM_DISABLED_ERROR_CODE,
-                failure,
-              );
-              if (failed?.changed === true) {
-                this.announceTerminal(failed.task, 'failed');
-              }
-            } else if (gate === 'reject-rerun' && existing !== undefined) {
-              // Never call accept with rerun here: it deletes the previous
-              // run's persisted results. Settle the new request with a
-              // failure envelope while leaving the stored task untouched.
-              this.announceTerminal(
-                {
-                  ...existing,
-                  status: 'failed',
-                  error: message,
-                  errorCode: PLATFORM_DISABLED_ERROR_CODE,
-                  failure,
-                  ...(attemptId === undefined ? {} : { attemptId }),
-                  updatedAt: new Date().toISOString(),
-                },
-                'failed',
-                true,
-              );
-            } else if (gate === 'fail-active' && existing !== undefined) {
-              const failed = await this.tasks.failOnce(
-                existing.taskId,
-                message,
-                PLATFORM_DISABLED_ERROR_CODE,
-                failure,
-              );
-              if (failed?.changed === true) {
-                this.announceTerminal(failed.task, 'failed');
-              }
-            }
-            await this.publish();
-            break;
-          }
-          const accepted = await this.tasks.accept(acceptInput);
-          if (accepted.status === 'completed' || accepted.status === 'failed') {
-            // A duplicate collect.task for a finished task must settle the
-            // gateway without re-collecting anything.
-            this.announceTerminal(accepted, accepted.status, true);
-            break;
-          }
-          if (
-            shouldSendTaskEnvelope(accepted) &&
-            this.messenger !== null &&
-            existing !== undefined &&
-            ((existing.status === 'running' && accepted.status === 'running') ||
-              accepted.status === 'paused')
-          ) {
-            // Duplicate delivery of a task that is still running (or paused
-            // with a non-resume mode) does not traverse publishTaskChange's
-            // accepted branch; it must still re-acknowledge so the gateway's
-            // accept timeout cannot fire. A paused task resumed to accepted or
-            // a rerun running task already announced task.accepted via
-            // publishTaskChange.
-            this.messenger.taskAccepted({
-              ...accepted,
-              ...(attemptId === undefined ? {} : { attemptId }),
-              acceptedAt: accepted.acceptedAt ?? accepted.updatedAt,
-            });
-          }
-          await this.scheduler.kick();
+        case 'collect.task':
+          await this.handleCollectTaskPayload(envelope.payload);
           break;
-        }
         case 'collect.quick.ack': {
           const parsed = QuickCollectAckPayloadSchema.safeParse(envelope.payload);
           if (parsed.success) {
@@ -1447,44 +1389,24 @@ export class ExtensionRuntime {
           break;
         }
         case 'collect.pause': {
-          const taskId = readTaskId(envelope);
-          if (taskId !== undefined) {
-            await this.tasks.pause(taskId);
-          }
+          await this.handleCommandEnvelope('pause', recordOrEmpty(envelope.payload), {
+            protocolVersion: 1,
+            correlationId: envelope.correlationId,
+          });
           break;
         }
         case 'collect.resume': {
-          const taskId = readTaskId(envelope);
-          if (taskId !== undefined) {
-            const existing = await this.store.get(taskId);
-            if (
-              existing !== undefined &&
-              (existing.status === 'completed' || existing.status === 'failed')
-            ) {
-              // The desktop may re-ask to resume after its ingestion recovery
-              // settle path fired for a task that already finished. Re-emit
-              // the persisted terminal state so its gateway promise settles;
-              // local/scheduled/quick/session tasks stay out of the desktop
-              // protocol entirely.
-              if (shouldReplayTerminalTask(existing)) {
-                this.announceTerminal(existing, existing.status, true);
-              }
-              break;
-            }
-            // Any desktop-supplied checkpoint is deliberately ignored: the
-            // extension commits a checkpoint before/after every page, so its
-            // stored cursor is authoritative and newer than the desktop's copy.
-            await this.tasks.resume(taskId, { execute: false });
-            await this.scheduler.kick();
-          }
+          await this.handleCommandEnvelope('resume', recordOrEmpty(envelope.payload), {
+            protocolVersion: 1,
+            correlationId: envelope.correlationId,
+          });
           break;
         }
         case 'collect.cancel': {
-          const taskId = readTaskId(envelope);
-          if (taskId !== undefined) {
-            await this.tasks.cancel(taskId);
-            await this.closeActiveTab(taskId);
-          }
+          await this.handleCommandEnvelope('cancel', recordOrEmpty(envelope.payload), {
+            protocolVersion: 1,
+            correlationId: envelope.correlationId,
+          });
           break;
         }
         case 'collect.result.ack': {
@@ -1495,6 +1417,12 @@ export class ExtensionRuntime {
           }
           const resultId = `${parsed.data.taskId}:${parsed.data.pageIndex}:${parsed.data.chunkIndex}`;
           await this.results.markDelivered(resultId, parsed.data.processedAt);
+          await this.resultBatches.acknowledgeByTaskPageChunk(
+            parsed.data.taskId,
+            parsed.data.pageIndex,
+            parsed.data.chunkIndex,
+            parsed.data.processedAt,
+          );
           break;
         }
         case 'collect.result':
@@ -1514,6 +1442,415 @@ export class ExtensionRuntime {
         lastError: error instanceof Error ? error.message : String(error),
       };
       await this.publish();
+    }
+  }
+
+  /** Shared acceptance path for legacy `collect.task` and v2 dispatch. */
+  private async handleCollectTaskPayload(rawPayload: unknown): Promise<void> {
+    const payload = CollectTaskPayloadSchema.safeParse(rawPayload);
+    if (!payload.success) {
+      console.error('[background] dropped collect.task with an invalid payload');
+      return;
+    }
+    const raw = recordOrEmpty(rawPayload);
+    const dispatchExecutionId = readStringField(raw, 'executionId');
+    const legacyRerun = raw['rerun'] === true;
+    const mode = payload.data.mode ?? (legacyRerun ? 'rerun' : undefined);
+    const attemptId = payload.data.attemptId;
+    const leaseMs = payload.data.leaseMs;
+    if (leaseMs !== undefined) {
+      this.taskLeaseMs.set(payload.data.taskId, leaseMs);
+    }
+    const rerun = mode === 'rerun' || legacyRerun;
+    const clearAttention = raw['clearAttention'] === true || payload.data.clearAttention === true;
+    if (clearAttention) {
+      // A desktop retry is an explicit "the user handled the block"
+      // signal, so the persisted captcha/403 pause (and its cooldown)
+      // is cleared before the task is accepted.
+      await this.pacing.clearRequiresUser(payload.data.platform);
+    }
+    const maxPages =
+      typeof raw['maxPages'] === 'number' && Number.isInteger(raw['maxPages'])
+        ? raw['maxPages']
+        : undefined;
+    const expectedAuthState = readAuthState(raw['expectedAuthState']);
+    const existing = await this.store.get(payload.data.taskId);
+    const gate = decideCollectTaskGate(
+      await this.platformStatus.load(),
+      payload.data.platform,
+      existing,
+      rerun,
+    );
+    const acceptInput = {
+      ...payload.data,
+      ...(dispatchExecutionId === undefined ? {} : { executionId: dispatchExecutionId }),
+      ...(maxPages === undefined ? {} : { maxPages }),
+      ...(expectedAuthState === undefined ? {} : { expectedAuthState }),
+      ...(mode === undefined ? {} : { mode }),
+      ...(attemptId === undefined ? {} : { attemptId }),
+      ...(legacyRerun ? { rerun: true } : {}),
+    };
+    if (gate !== undefined) {
+      // Persist a failed row (or stop an active one) so the popup and
+      // desktop both see the rejection instead of a task that never
+      // starts. A terminal rerun is reset first, then failed.
+      const message = `the ${payload.data.platform} platform is disabled in the extension popup`;
+      const failure = buildCollectionFailure(
+        { code: PLATFORM_DISABLED_ERROR_CODE, message },
+        {
+          stage: 'platform_gate',
+          platform: payload.data.platform,
+          taskId: payload.data.taskId,
+        },
+      );
+      if (gate === 'start-and-fail') {
+        const rejected = await this.tasks.accept(acceptInput);
+        const failed = await this.tasks.failOnce(
+          rejected.taskId,
+          message,
+          PLATFORM_DISABLED_ERROR_CODE,
+          failure,
+        );
+        if (failed?.changed === true) {
+          this.announceTerminal(failed.task, 'failed');
+        }
+      } else if (gate === 'reject-rerun' && existing !== undefined) {
+        // Never call accept with rerun here: it deletes the previous
+        // run's persisted results. Settle the new request with a
+        // failure envelope while leaving the stored task untouched.
+        this.announceTerminal(
+          {
+            ...existing,
+            status: 'failed',
+            error: message,
+            errorCode: PLATFORM_DISABLED_ERROR_CODE,
+            failure,
+            ...(attemptId === undefined ? {} : { attemptId }),
+            updatedAt: new Date().toISOString(),
+          },
+          'failed',
+          true,
+        );
+      } else if (gate === 'fail-active' && existing !== undefined) {
+        const failed = await this.tasks.failOnce(
+          existing.taskId,
+          message,
+          PLATFORM_DISABLED_ERROR_CODE,
+          failure,
+        );
+        if (failed?.changed === true) {
+          this.announceTerminal(failed.task, 'failed');
+        }
+      }
+      await this.publish();
+      return;
+    }
+    const accepted = await this.tasks.accept(acceptInput);
+    if (accepted.status === 'completed' || accepted.status === 'failed') {
+      // A duplicate collect.task for a finished task must settle the
+      // gateway without re-collecting anything.
+      this.announceTerminal(accepted, accepted.status, true);
+      return;
+    }
+    if (
+      shouldSendTaskEnvelope(accepted) &&
+      this.messenger !== null &&
+      existing !== undefined &&
+      ((existing.status === 'running' && accepted.status === 'running') ||
+        accepted.status === 'paused')
+    ) {
+      // Duplicate delivery of a task that is still running (or paused
+      // with a non-resume mode) does not traverse publishTaskChange's
+      // accepted branch; it must still re-acknowledge so the gateway's
+      // accept timeout cannot fire. A paused task resumed to accepted or
+      // a rerun running task already announced task.accepted via
+      // publishTaskChange.
+      this.messenger.taskAccepted({
+        ...accepted,
+        ...(attemptId === undefined ? {} : { attemptId }),
+        acceptedAt: accepted.acceptedAt ?? accepted.updatedAt,
+      });
+    }
+    await this.scheduler.kick();
+  }
+
+  /** Settles a v2 `result.batch.ack` and its legacy result mirror. */
+  private async handleResultBatchAck(payload: ResultBatchAckPayload): Promise<void> {
+    const outcome = await this.resultBatches.acknowledgeByBatchOrKey(
+      payload.batchId,
+      payload.idempotencyKey,
+      payload.receivedAt,
+    );
+    const batch = outcome.batch;
+    if (batch === undefined) {
+      return;
+    }
+    await this.results.markDelivered(legacyResultIdForBatch(batch), payload.receivedAt);
+  }
+
+  /**
+   * Records a v2 `result.batch.reject`. Retryable rejections stay pending for
+   * a later replay; permanent ones settle both mirrors so replay cannot loop.
+   */
+  private async handleResultBatchReject(
+    payload: ResultBatchRejectPayload,
+    at: string,
+  ): Promise<void> {
+    const outcome = await this.resultBatches.reject(
+      payload.batchId,
+      { code: payload.code, message: payload.message, retryable: payload.retryable },
+      at,
+    );
+    const batch = outcome.batch;
+    if (batch === undefined || payload.retryable) {
+      return;
+    }
+    await this.results.markDelivered(legacyResultIdForBatch(batch), at);
+  }
+
+  /**
+   * Handles one desktop-managed v2 BusinessEnvelope. Command messages share
+   * the v1 command handler and reply with v2 ACKs when negotiated; dispatch
+   * converts into the legacy collect.task handler and result batch ACKs settle
+   * both v2 and legacy delivery state.
+   */
+  private async handleDesktopExecutionMessage(envelope: BusinessEnvelope): Promise<void> {
+    try {
+      switch (envelope.messageType) {
+        case 'task.pause':
+          await this.handleCommandEnvelope('pause', recordOrEmpty(envelope.payload), {
+            protocolVersion: 2,
+            taskId: envelope.taskId,
+            attemptId: envelope.attemptId,
+            executionId: envelope.executionId,
+          });
+          return;
+        case 'task.resume':
+          await this.handleCommandEnvelope('resume', recordOrEmpty(envelope.payload), {
+            protocolVersion: 2,
+            taskId: envelope.taskId,
+            attemptId: envelope.attemptId,
+            executionId: envelope.executionId,
+          });
+          return;
+        case 'task.cancel':
+          await this.handleCommandEnvelope('cancel', recordOrEmpty(envelope.payload), {
+            protocolVersion: 2,
+            taskId: envelope.taskId,
+            attemptId: envelope.attemptId,
+            executionId: envelope.executionId,
+          });
+          return;
+        case 'execution.command': {
+          const payload = recordOrEmpty(envelope.payload);
+          const commandType = readStringField(payload, 'type');
+          if (commandType === 'pause' || commandType === 'resume' || commandType === 'cancel') {
+            await this.handleCommandEnvelope(commandType, payload, {
+              protocolVersion: 2,
+              taskId: envelope.taskId,
+              attemptId: envelope.attemptId,
+              executionId: envelope.executionId,
+            });
+            return;
+          }
+          console.warn(
+            '[background] ignored v2 execution.command with unsupported type',
+            commandType,
+          );
+          return;
+        }
+        case 'task.dispatch':
+        case 'execution.dispatch': {
+          const dispatch = ExecutionDispatchPayloadSchema.safeParse(envelope.payload);
+          if (!dispatch.success) {
+            console.error(
+              `[background] dropped v2 ${envelope.messageType} with an invalid payload`,
+            );
+            return;
+          }
+          await this.handleCollectTaskPayload(
+            collectTaskPayloadFromDispatch(envelope, dispatch.data),
+          );
+          await this.publish();
+          return;
+        }
+        case 'result.batch.ack': {
+          const payload = ResultBatchAckPayloadSchema.safeParse(envelope.payload);
+          if (!payload.success) {
+            console.error('[background] dropped v2 result.batch.ack with an invalid payload');
+            return;
+          }
+          await this.handleResultBatchAck(payload.data);
+          await this.publish();
+          return;
+        }
+        case 'result.batch.reject': {
+          const payload = ResultBatchRejectPayloadSchema.safeParse(envelope.payload);
+          if (!payload.success) {
+            console.error('[background] dropped v2 result.batch.reject with an invalid payload');
+            return;
+          }
+          await this.handleResultBatchReject(payload.data, envelope.timestamp);
+          await this.publish();
+          return;
+        }
+        default:
+          console.warn(`[background] ignored v2 ${envelope.messageType}`);
+          return;
+      }
+    } catch (error) {
+      console.error(`[background] failed to handle v2 ${envelope.messageType}`, error);
+      this.connection = {
+        status: this.connection.status,
+        lastError: error instanceof Error ? error.message : String(error),
+      };
+      await this.publish();
+    }
+  }
+
+  /**
+   * Applies one pause/resume/cancel command idempotently by payload commandId
+   * and acknowledges it with task.<type>.ack (v1 or v2 depending on the
+   * incoming protocol). A duplicate commandId replays the same ACK without
+   * touching the task again.
+   */
+  private async handleCommandEnvelope(
+    kind: 'pause' | 'resume' | 'cancel',
+    payload: Record<string, unknown>,
+    context: {
+      protocolVersion: 1 | 2;
+      correlationId?: string | undefined;
+      taskId?: string | undefined;
+      attemptId?: string | undefined;
+      executionId?: string | undefined;
+    },
+  ): Promise<void> {
+    const commandId = readStringField(payload, 'commandId');
+    const taskId =
+      readStringField(payload, 'taskId') ??
+      (context.protocolVersion === 2 ? context.taskId : context.correlationId);
+    const ackType =
+      kind === 'pause'
+        ? 'task.pause.ack'
+        : kind === 'resume'
+          ? 'task.resume.ack'
+          : 'task.cancel.ack';
+    const attemptId = context.attemptId ?? readStringField(payload, 'attemptId');
+    const executionId = context.executionId ?? readStringField(payload, 'executionId');
+    const ackContext = {
+      protocolVersion: context.protocolVersion,
+      ...(taskId === undefined ? {} : { taskId }),
+      ...(attemptId === undefined ? {} : { attemptId }),
+      ...(executionId === undefined ? {} : { executionId }),
+    };
+    if (commandId !== undefined) {
+      const cached = this.commandAcks.get(commandId);
+      if (cached !== undefined) {
+        this.messenger?.commandAck(ackType, cached, ackContext);
+        return;
+      }
+    }
+    const finish = (ack: CommandAckPayload): void => {
+      if (commandId !== undefined) {
+        this.rememberCommandAck(commandId, ack);
+      }
+      this.messenger?.commandAck(ackType, ack, ackContext);
+    };
+    if (taskId === undefined) {
+      if (commandId === undefined) {
+        return;
+      }
+      finish({
+        commandId,
+        commandType: kind,
+        status: 'rejected',
+        ackedAt: new Date().toISOString(),
+        errorCode: 'INVALID_COMMAND',
+        errorMessage: 'taskId is required',
+      });
+      return;
+    }
+    try {
+      let applied = false;
+      switch (kind) {
+        case 'pause':
+          applied = (await this.tasks.pause(taskId)) !== undefined;
+          break;
+        case 'resume': {
+          const existing = await this.store.get(taskId);
+          if (
+            existing !== undefined &&
+            (existing.status === 'completed' || existing.status === 'failed')
+          ) {
+            // The desktop may re-ask to resume after its ingestion recovery
+            // settle path fired for a task that already finished. Re-emit
+            // the persisted terminal state so its gateway promise settles;
+            // local/scheduled/quick/session tasks stay out of the desktop
+            // protocol entirely.
+            if (shouldReplayTerminalTask(existing)) {
+              this.announceTerminal(existing, existing.status, true);
+            }
+            applied = true;
+            break;
+          }
+          // Any desktop-supplied checkpoint is deliberately ignored: the
+          // extension commits a checkpoint before/after every page, so its
+          // stored cursor is authoritative and newer than the desktop's copy.
+          applied = (await this.tasks.resume(taskId, { execute: false })) !== undefined;
+          if (applied) {
+            await this.scheduler.kick();
+          }
+          break;
+        }
+        case 'cancel':
+          applied = (await this.tasks.cancel(taskId)) !== undefined;
+          await this.closeActiveTab(taskId);
+          break;
+      }
+      if (commandId === undefined) {
+        return;
+      }
+      finish(
+        applied
+          ? {
+              commandId,
+              commandType: kind,
+              status: 'accepted',
+              ackedAt: new Date().toISOString(),
+            }
+          : {
+              commandId,
+              commandType: kind,
+              status: 'rejected',
+              ackedAt: new Date().toISOString(),
+              errorCode: 'COMMAND_REJECTED',
+              errorMessage: `Task cannot be ${kind === 'cancel' ? 'cancelled' : `${kind}d`}`,
+            },
+      );
+    } catch (error) {
+      if (commandId === undefined) {
+        throw error;
+      }
+      finish({
+        commandId,
+        commandType: kind,
+        status: 'rejected',
+        ackedAt: new Date().toISOString(),
+        errorCode: 'COMMAND_FAILED',
+        errorMessage: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+
+  private rememberCommandAck(commandId: string, ack: CommandAckPayload): void {
+    this.commandAcks.delete(commandId);
+    this.commandAcks.set(commandId, ack);
+    while (this.commandAcks.size > 200) {
+      const oldest = this.commandAcks.keys().next();
+      if (oldest.done === true) {
+        break;
+      }
+      this.commandAcks.delete(oldest.value);
     }
   }
 
@@ -2001,6 +2338,19 @@ function readAuthState(value: unknown): AuthState | undefined {
     : undefined;
 }
 
+function isRecordValue(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function recordOrEmpty(value: unknown): Record<string, unknown> {
+  return isRecordValue(value) ? value : {};
+}
+
+function readStringField(record: Record<string, unknown>, key: string): string | undefined {
+  const value = record[key];
+  return typeof value === 'string' && value.length > 0 ? value : undefined;
+}
+
 function readTaskId(envelope: MessageEnvelope): string | undefined {
   const payload = envelope.payload;
   if (typeof payload === 'object' && payload !== null) {
@@ -2010,6 +2360,123 @@ function readTaskId(envelope: MessageEnvelope): string | undefined {
     }
   }
   return envelope.correlationId;
+}
+
+const COLLECT_ACTION_ALIASES: Readonly<Record<string, string>> = {
+  search: 'search',
+  search_products: 'search',
+  category_products: 'search',
+  listing_detail: 'listing_detail',
+  product_detail: 'listing_detail',
+  refresh_listings: 'listing_detail',
+  listing: 'listing_detail',
+  seller_detail: 'seller_detail',
+  shop_products: 'seller_detail',
+  seller: 'seller_detail',
+  reviews: 'reviews',
+  product_reviews: 'reviews',
+  review: 'reviews',
+};
+
+function isCollectAction(value: string): boolean {
+  return (
+    value === 'search' ||
+    value === 'listing_detail' ||
+    value === 'seller_detail' ||
+    value === 'reviews'
+  );
+}
+
+/**
+ * Maps a v2 collectorType (optionally platform/task prefixed, e.g.
+ * `etsy.search` or `collection.search_products`) to a legacy CollectAction.
+ * Unknown collector types pass through unchanged so the shared collect.task
+ * validator rejects them with the normal invalid-payload path.
+ */
+function mapCollectorTypeToAction(collectorType: string): string {
+  const value = collectorType.trim();
+  if (isCollectAction(value)) {
+    return value;
+  }
+  const segments = value
+    .toLowerCase()
+    .split(/[.:/>\s]+/)
+    .filter((segment) => segment.length > 0);
+  for (let index = segments.length - 1; index >= 0; index -= 1) {
+    const segment = segments[index];
+    if (segment === undefined) {
+      continue;
+    }
+    const mapped = COLLECT_ACTION_ALIASES[segment];
+    if (mapped !== undefined) {
+      return mapped;
+    }
+    if (isCollectAction(segment)) {
+      return segment;
+    }
+  }
+  return value;
+}
+
+function copyPresent(target: Record<string, unknown>, key: string, value: unknown): void {
+  if (value !== undefined) {
+    target[key] = value;
+  }
+}
+
+/**
+ * Builds the legacy `collect.task` payload for a v2 dispatch so v2 and v1
+ * share the exact acceptance, gating and scheduling path.
+ */
+function collectTaskPayloadFromDispatch(
+  envelope: BusinessEnvelope,
+  dispatch: ExecutionDispatchPayload,
+): Record<string, unknown> {
+  const input = dispatch.input;
+  const config = dispatch.config;
+  const rawPayload = recordOrEmpty(envelope.payload);
+  const inputAction = readStringField(input, 'action');
+  const action = mapCollectorTypeToAction(dispatch.action ?? inputAction ?? dispatch.collectorType);
+  const payload: Record<string, unknown> = {
+    taskId: envelope.taskId,
+    platform: dispatch.platform,
+    action,
+    attemptId: envelope.attemptId,
+  };
+  copyPresent(payload, 'url', input['url'] ?? input['shopUrl'] ?? input['categoryUrl']);
+  copyPresent(payload, 'query', input['query'] ?? input['keyword']);
+  copyPresent(payload, 'marketId', input['marketId']);
+  copyPresent(payload, 'expectedCurrency', input['expectedCurrency'] ?? config['expectedCurrency']);
+  copyPresent(payload, 'maxItems', input['maxItems'] ?? config['maxItems']);
+  copyPresent(payload, 'maxPages', input['maxPages'] ?? config['maxPages']);
+  copyPresent(
+    payload,
+    'expectedAuthState',
+    input['expectedAuthState'] ?? config['expectedAuthState'],
+  );
+  copyPresent(payload, 'mode', config['mode']);
+  copyPresent(payload, 'leaseMs', dispatch.leaseMs ?? config['leaseMs']);
+  if (envelope.executionId.length > 0) {
+    payload['executionId'] = envelope.executionId;
+  }
+  const resumeCheckpoint =
+    typeof dispatch.resume?.checkpoint === 'string' ? dispatch.resume.checkpoint : undefined;
+  copyPresent(payload, 'checkpoint', resumeCheckpoint ?? config['checkpoint']);
+  if (
+    config['clearAttention'] === true ||
+    input['clearAttention'] === true ||
+    rawPayload['clearAttention'] === true
+  ) {
+    payload['clearAttention'] = true;
+  }
+  return payload;
+}
+
+function legacyResultIdForBatch(batch: ResultBatchRecord): string {
+  return (
+    batch.legacyResultId ??
+    `${batch.taskId}:${normalizeChunkIndex(batch.pageIndex)}:${normalizeChunkIndex(batch.chunkIndex)}`
+  );
 }
 
 export default defineBackground(() => {

@@ -10,9 +10,13 @@ import (
 func TestMarketRepositoryQueries(t *testing.T) {
 	db := openTestDB(t)
 	now := "2026-12-01T00:00:00.000Z"
+	gdsoEnsurePlatform(t, db, "etsy")
+	gdsoEnsureMarket(t, db, "US")
+	gdsoEnsureMarket(t, db, "SG")
+	gdsoExec(t, db, `INSERT INTO sellers (id, platform_id, external_id, created_at, updated_at) VALUES ('s1', 'etsy', 'es1', '`+now+`', '`+now+`')`)
 	for _, stmt := range []string{
 		`INSERT INTO markets (id, country_code, name, currency, language, created_at) VALUES ('jp', 'JP', 'Japan', 'jpy', 'ja', '` + now + `')`,
-		`INSERT INTO platform_listings (id, platform_id, external_id, url, title, price, currency, seller_id, market_id, first_seen_at, last_seen_at) VALUES ('l1', 'etsy', 'e1', 'https://e/1', 'L1', 12.5, 'USD', 's1', 'US', '` + now + `', '` + now + `')`,
+		`INSERT INTO product_listings (id, platform_id, external_id, url, title, price, currency, seller_id, market_id, first_seen_at, last_seen_at) VALUES ('l1', 'etsy', 'e1', 'https://e/1', 'L1', 12.5, 'USD', 's1', 'US', '` + now + `', '` + now + `')`,
 		`INSERT INTO keywords (id, term, normalized_term, market_id, created_at) VALUES ('k1', 'mug', 'mug', 'US', '` + now + `')`,
 		`INSERT INTO trend_observations (id, keyword_id, period_start, period_end, value, source_id, created_at) VALUES ('t1', 'k1', '2026-10-01T00:00:00.000Z', '2026-10-31T00:00:00.000Z', 10, 'manual', '` + now + `')`,
 		`INSERT INTO trend_observations (id, keyword_id, period_start, period_end, value, source_id, created_at) VALUES ('t2', 'k1', '2026-11-01T00:00:00.000Z', '2026-11-30T00:00:00.000Z', 20, 'manual', '` + now + `')`,

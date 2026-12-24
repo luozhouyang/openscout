@@ -1,4 +1,5 @@
 import {
+  BusinessEnvelopeSchema,
   CHANNEL_HEALTH_PATH,
   CHANNEL_PATH,
   CHANNEL_PORT,
@@ -8,6 +9,10 @@ import {
   ChannelControlSchema,
   ChannelHealthSchema,
   MessageEnvelopeSchema,
+  supportsCheckpointSyncV1,
+  supportsResultBatchV2,
+  supportsTaskExecutionV2,
+  type BusinessEnvelope,
   type ChannelHealth,
   type MessageEnvelope,
 } from '@openscout/contracts';
@@ -66,7 +71,29 @@ export interface ChannelClientOptions {
 }
 
 export type EnvelopeListener = (envelope: MessageEnvelope) => void;
+export type ExecutionEnvelopeListener = (envelope: BusinessEnvelope) => void;
 export type StatusListener = (status: ChannelClientStatus) => void;
+
+type OutgoingEnvelope = MessageEnvelope | BusinessEnvelope;
+
+function isBusinessEnvelope(envelope: OutgoingEnvelope): envelope is BusinessEnvelope {
+  return (
+    typeof envelope === 'object' &&
+    envelope !== null &&
+    'protocolVersion' in envelope &&
+    envelope.protocolVersion === 2
+  );
+}
+
+function isBusinessFrame(parsed: unknown): boolean {
+  return (
+    typeof parsed === 'object' &&
+    parsed !== null &&
+    !Array.isArray(parsed) &&
+    'protocolVersion' in parsed &&
+    parsed.protocolVersion === 2
+  );
+}
 
 const DEFAULT_BASE_RECONNECT_DELAY_MS = 1_000;
 const DEFAULT_MAX_RECONNECT_DELAY_MS = 30_000;
@@ -161,8 +188,9 @@ export class ChannelClient {
   private readonly fetchHealth: (port: number) => Promise<unknown>;
   private readonly extensionVersion: string;
   private readonly envelopeListeners = new Set<EnvelopeListener>();
+  private readonly executionEnvelopeListeners = new Set<ExecutionEnvelopeListener>();
   private readonly statusListeners = new Set<StatusListener>();
-  private readonly outbox: MessageEnvelope[] = [];
+  private readonly outbox: OutgoingEnvelope[] = [];
   private socket: ChannelSocketLike | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private reconnectAttempts = 0;
@@ -289,11 +317,30 @@ export class ChannelClient {
     }
   }
 
-  /** Sends an envelope, queueing it until the channel is ready. */
-  send(envelope: MessageEnvelope): void {
+  /** Sends a v1 or v2 envelope, queueing it until the channel is ready. */
+  send(envelope: OutgoingEnvelope): void {
+    let outgoing: OutgoingEnvelope = envelope;
+    if (isBusinessEnvelope(envelope)) {
+      const parsed = BusinessEnvelopeSchema.safeParse(envelope);
+      if (!parsed.success) {
+        this.setStatus({
+          status: this.currentStatus.status,
+          lastError: 'Dropped an outbound v2 envelope with an invalid shape',
+        });
+        return;
+      }
+      outgoing = parsed.data;
+    }
     if (this.socket !== null && this.ready) {
+      if (isBusinessEnvelope(outgoing) && !this.supportsV2Message(outgoing.messageType)) {
+        this.setStatus({
+          status: this.currentStatus.status,
+          lastError: 'Dropped an outbound v2 envelope without a negotiated feature',
+        });
+        return;
+      }
       try {
-        this.socket.send(JSON.stringify(envelope));
+        this.socket.send(JSON.stringify(outgoing));
         return;
       } catch (error) {
         this.setStatus({ status: 'disconnected', lastError: errorMessage(error) });
@@ -302,7 +349,7 @@ export class ChannelClient {
       }
     }
 
-    this.enqueue(envelope);
+    this.enqueue(outgoing);
     if (this.socket === null && this.stopped) {
       void this.connect();
     }
@@ -312,6 +359,14 @@ export class ChannelClient {
     this.envelopeListeners.add(listener);
     return () => {
       this.envelopeListeners.delete(listener);
+    };
+  }
+
+  /** Subscribes to validated v2 BusinessEnvelope frames from the desktop. */
+  onExecutionEnvelope(listener: ExecutionEnvelopeListener): () => void {
+    this.executionEnvelopeListeners.add(listener);
+    return () => {
+      this.executionEnvelopeListeners.delete(listener);
     };
   }
 
@@ -330,6 +385,7 @@ export class ChannelClient {
     this.clearReconnectTimer();
     this.dropSocket();
     this.envelopeListeners.clear();
+    this.executionEnvelopeListeners.clear();
     this.statusListeners.clear();
     this.reconnectAttempts = 0;
     this.setStatus({ status: 'disconnected' });
@@ -427,6 +483,39 @@ export class ChannelClient {
       }
     }
 
+    if (isBusinessFrame(parsed)) {
+      const business = BusinessEnvelopeSchema.safeParse(parsed);
+      if (!business.success) {
+        this.setStatus({
+          status: this.currentStatus.status,
+          lastError: 'Dropped an inbound v2 message with an invalid envelope',
+        });
+        return;
+      }
+      if (!this.ready) {
+        this.setStatus({
+          status: this.currentStatus.status,
+          lastError: 'Dropped an envelope before the channel was ready',
+        });
+        return;
+      }
+      if (!this.supportsV2Message(business.data.messageType)) {
+        this.setStatus({
+          status: this.currentStatus.status,
+          lastError: 'Dropped an inbound v2 message without a negotiated feature',
+        });
+        return;
+      }
+      for (const listener of this.executionEnvelopeListeners) {
+        try {
+          listener(business.data);
+        } catch (error) {
+          console.error('[channel-client] execution envelope listener failed', error);
+        }
+      }
+      return;
+    }
+
     const envelope = MessageEnvelopeSchema.safeParse(parsed);
     if (!envelope.success) {
       this.setStatus({
@@ -517,7 +606,21 @@ export class ChannelClient {
     this.flushOutbox();
   }
 
-  private enqueue(envelope: MessageEnvelope): void {
+  private supportsV2Message(messageType: string): boolean {
+    if (this.currentStatus.featuresSeen !== true) {
+      return false;
+    }
+    const features = this.currentStatus.features;
+    if (messageType.startsWith('result.batch')) {
+      return supportsResultBatchV2(features);
+    }
+    if (messageType === 'execution.checkpoint') {
+      return supportsCheckpointSyncV1(features);
+    }
+    return supportsTaskExecutionV2(features);
+  }
+
+  private enqueue(envelope: OutgoingEnvelope): void {
     this.outbox.push(envelope);
     if (this.outbox.length > MAX_OUTBOX_SIZE) {
       this.outbox.shift();
@@ -537,6 +640,13 @@ export class ChannelClient {
       const envelope = this.outbox.shift();
       if (envelope === undefined) {
         return;
+      }
+      if (isBusinessEnvelope(envelope) && !this.supportsV2Message(envelope.messageType)) {
+        this.setStatus({
+          status: this.currentStatus.status,
+          lastError: 'Dropped an outbound v2 envelope without a negotiated feature',
+        });
+        continue;
       }
       try {
         this.socket.send(JSON.stringify(envelope));

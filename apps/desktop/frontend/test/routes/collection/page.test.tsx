@@ -40,7 +40,7 @@ const TASK: ResearchTask = {
 
 const LISTING = {
   id: 'listing-1',
-  platform: 'etsy',
+  platformId: 'etsy',
   externalId: '8123456001',
   url: 'https://www.etsy.com/listing/8123456001',
   title: 'Linen wall art print',
@@ -132,13 +132,13 @@ describe('CollectionPage', () => {
     await user.click(screen.getByRole('button', { name: 'Start collection' }));
 
     await waitFor(() => {
-      expect(invokeBindingMock).toHaveBeenNthCalledWith(1, 'ResearchService.Create', {
+      expect(invokeBindingMock).toHaveBeenNthCalledWith(1, 'TaskService.Create', {
         goal: 'ceramic mug',
         platforms: ['etsy'],
         mode: 'search',
         marketId: 'US',
       });
-      expect(invokeBindingMock).toHaveBeenNthCalledWith(2, 'ResearchService.Start', {
+      expect(invokeBindingMock).toHaveBeenNthCalledWith(2, 'TaskService.Start', {
         id: 'task-1',
       });
     });

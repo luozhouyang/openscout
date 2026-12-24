@@ -178,7 +178,7 @@ type TrendListingViewInput struct {
 // TrendListingRef identifies the listing behind a listing trend view.
 type TrendListingRef struct {
 	ID         string  `json:"id"`
-	Platform   string  `json:"platform"`
+	PlatformID string  `json:"platformId"`
 	ExternalID string  `json:"externalId"`
 	Title      *string `json:"title,omitempty"`
 }
@@ -2721,7 +2721,7 @@ func trendsBuildListingView(ctx context.Context, repo *repositories.Trends, list
 	return TrendListingView{
 		Status: status,
 		Listing: TrendListingRef{
-			ID: listing.ID, Platform: listing.Platform, ExternalID: listing.ExternalID, Title: title,
+			ID: listing.ID, PlatformID: listing.PlatformID, ExternalID: listing.ExternalID, Title: title,
 		},
 		Series: series,
 		Coverage: TrendListingCoverage{

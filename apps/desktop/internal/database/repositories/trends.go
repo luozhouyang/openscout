@@ -31,6 +31,7 @@ type TrendKeywordObservation struct {
 	TrendIndex   *float64
 	SourceID     string
 	EvidenceID   *string
+	EvidenceIDs  []string
 	CreatedAt    string
 }
 
@@ -43,6 +44,7 @@ type TrendPointObservation struct {
 	Value       float64
 	SourceID    string
 	EvidenceID  *string
+	EvidenceIDs []string
 	CreatedAt   string
 }
 
@@ -50,12 +52,12 @@ type TrendPointObservation struct {
 type TrendListingRecord struct {
 	ID         string
 	ProductID  *string
-	Platform   string
+	PlatformID string
 	ExternalID string
 	Title      *string
 }
 
-// TrendListingObservationRecord mirrors a row in listing_observations.
+// TrendListingObservationRecord mirrors a row in product_listing_observations.
 type TrendListingObservationRecord struct {
 	ID              string
 	ListingID       string
@@ -70,6 +72,7 @@ type TrendListingObservationRecord struct {
 	StockStatus     *string
 	SourceID        string
 	EvidenceID      *string
+	EvidenceIDs     []string
 	CreatedAt       string
 }
 
@@ -394,19 +397,23 @@ func (r *Trends) SearchKeywords(ctx context.Context, query, marketID string, lim
 	return out, total, nil
 }
 
-const trendKeywordObservationColumns = `id, keyword_id, observed_at, search_volume,
-	trend_index, source_id, evidence_id, created_at`
+const trendKeywordObservationColumns = `ko.id, ko.keyword_id, ko.observed_at, ko.search_volume,
+	ko.trend_index, ko.source_id,
+	(SELECT GROUP_CONCAT(DISTINCT e.evidence_id)
+	   FROM keyword_observation_evidence e
+	  WHERE e.keyword_observation_id = ko.id) AS evidence_ids,
+	ko.created_at`
 
 func scanTrendKeywordObservation(scanner rowScanner) (TrendKeywordObservation, error) {
 	var (
 		obs          TrendKeywordObservation
 		searchVolume sql.NullInt64
 		trendIndex   sql.NullFloat64
-		evidenceID   sql.NullString
+		evidenceIDs  sql.NullString
 	)
 	if err := scanner.Scan(
 		&obs.ID, &obs.KeywordID, &obs.ObservedAt, &searchVolume, &trendIndex,
-		&obs.SourceID, &evidenceID, &obs.CreatedAt,
+		&obs.SourceID, &evidenceIDs, &obs.CreatedAt,
 	); err != nil {
 		return TrendKeywordObservation{}, err
 	}
@@ -418,25 +425,31 @@ func scanTrendKeywordObservation(scanner rowScanner) (TrendKeywordObservation, e
 		v := trendIndex.Float64
 		obs.TrendIndex = &v
 	}
-	obs.EvidenceID = nullStringPtr(evidenceID)
+	obs.EvidenceIDs = parseEvidenceLinkIDs(evidenceIDs.String)
+	obs.EvidenceID = primaryEvidenceLinkID(obs.EvidenceIDs)
 	return obs, nil
 }
 
-const trendObservationColumns = `id, keyword_id, period_start, period_end, value,
-	source_id, evidence_id, created_at`
+const trendObservationColumns = `t.id, t.keyword_id, t.period_start, t.period_end, t.value,
+	t.source_id,
+	(SELECT GROUP_CONCAT(DISTINCT e.evidence_id)
+	   FROM trend_observation_evidence e
+	  WHERE e.trend_observation_id = t.id) AS evidence_ids,
+	t.created_at`
 
 func scanTrendPointObservation(scanner rowScanner) (TrendPointObservation, error) {
 	var (
-		obs        TrendPointObservation
-		evidenceID sql.NullString
+		obs         TrendPointObservation
+		evidenceIDs sql.NullString
 	)
 	if err := scanner.Scan(
 		&obs.ID, &obs.KeywordID, &obs.PeriodStart, &obs.PeriodEnd, &obs.Value,
-		&obs.SourceID, &evidenceID, &obs.CreatedAt,
+		&obs.SourceID, &evidenceIDs, &obs.CreatedAt,
 	); err != nil {
 		return TrendPointObservation{}, err
 	}
-	obs.EvidenceID = nullStringPtr(evidenceID)
+	obs.EvidenceIDs = parseEvidenceLinkIDs(evidenceIDs.String)
+	obs.EvidenceID = primaryEvidenceLinkID(obs.EvidenceIDs)
 	return obs, nil
 }
 
@@ -446,14 +459,14 @@ func (r *Trends) ListKeywordObservations(ctx context.Context, keywordIDs []strin
 	if r == nil || r.db == nil {
 		return nil, fmt.Errorf("trends repository: database is nil")
 	}
-	query := `SELECT ` + trendKeywordObservationColumns + ` FROM keyword_observations`
+	query := `SELECT ` + trendKeywordObservationColumns + ` FROM keyword_observations ko`
 	args := make([]any, 0, len(keywordIDs)+1)
 	if ids := trendsUniqueNonEmpty(keywordIDs); len(ids) > 0 {
 		placeholders, idArgs := trendsPlaceholders(ids)
-		query += ` WHERE keyword_id IN (` + placeholders + `)`
+		query += ` WHERE ko.keyword_id IN (` + placeholders + `)`
 		args = append(args, idArgs...)
 	}
-	query += ` ORDER BY observed_at DESC, id ASC`
+	query += ` ORDER BY ko.observed_at DESC, ko.id ASC`
 	if limit > 0 {
 		query += ` LIMIT ?`
 		args = append(args, limit)
@@ -483,14 +496,14 @@ func (r *Trends) ListTrendObservations(ctx context.Context, keywordIDs []string,
 	if r == nil || r.db == nil {
 		return nil, fmt.Errorf("trends repository: database is nil")
 	}
-	query := `SELECT ` + trendObservationColumns + ` FROM trend_observations`
+	query := `SELECT ` + trendObservationColumns + ` FROM trend_observations t`
 	args := make([]any, 0, len(keywordIDs)+1)
 	if ids := trendsUniqueNonEmpty(keywordIDs); len(ids) > 0 {
 		placeholders, idArgs := trendsPlaceholders(ids)
-		query += ` WHERE keyword_id IN (` + placeholders + `)`
+		query += ` WHERE t.keyword_id IN (` + placeholders + `)`
 		args = append(args, idArgs...)
 	}
-	query += ` ORDER BY period_start DESC, id ASC`
+	query += ` ORDER BY t.period_start DESC, t.id ASC`
 	if limit > 0 {
 		query += ` LIMIT ?`
 		args = append(args, limit)
@@ -534,13 +547,15 @@ func trendsInsertEvidence(ctx context.Context, tx *sql.Tx, write TrendEvidenceWr
 	_, err := tx.ExecContext(ctx, `
 		INSERT INTO evidence (
 			id, source_type, source_id, source_url, observed_at, collected_at,
-			field_path, raw_value, normalized_value, methodology, confidence, metadata_json
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			field_path, raw_value, normalized_value, methodology, confidence,
+			metadata_json, evidence_key, created_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO NOTHING`,
 		id, sourceType, trendsNullableAny(write.SourceID), trendsNullableAny(write.SourceURL),
 		trendsNullableAny(write.ObservedAt), collectedAt, trendsNullableAny(write.FieldPath),
 		trendsNullableAny(write.RawValue), trendsNullableAny(write.NormalizedValue),
 		trendsNullableAny(write.Methodology), trendsNullableFloat(write.Confidence), metadata,
+		id, collectedAt,
 	)
 	if err != nil {
 		return fmt.Errorf("insert evidence %q: %w", id, err)
@@ -572,7 +587,7 @@ func (r *Trends) UpsertKeywordObservations(ctx context.Context, entries []TrendK
 			createdAt = trendsRepoNowISO()
 		}
 		existing, err := scanTrendKeywordObservation(tx.QueryRowContext(ctx,
-			`SELECT `+trendKeywordObservationColumns+` FROM keyword_observations WHERE id = ?`, entry.ID))
+			`SELECT `+trendKeywordObservationColumns+` FROM keyword_observations ko WHERE ko.id = ?`, entry.ID))
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return counts, fmt.Errorf("read keyword observation %q: %w", entry.ID, err)
 		}
@@ -580,12 +595,16 @@ func (r *Trends) UpsertKeywordObservations(ctx context.Context, entries []TrendK
 			_, insertErr := tx.ExecContext(ctx, `
 				INSERT INTO keyword_observations (
 					id, keyword_id, observed_at, search_volume, trend_index,
-					source_id, evidence_id, created_at
-				) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+					source_id, created_at
+				) VALUES (?, ?, ?, ?, ?, ?, ?)`,
 				entry.ID, entry.KeywordID, entry.ObservedAt, trendsNullableInt(entry.SearchVolume),
-				trendsNullableFloat(entry.TrendIndex), entry.SourceID, entry.EvidenceID, createdAt)
+				trendsNullableFloat(entry.TrendIndex), entry.SourceID, createdAt)
 			if insertErr != nil {
 				return counts, fmt.Errorf("insert keyword observation %q: %w", entry.ID, insertErr)
+			}
+			if err := replaceTrendLinkEvidence(ctx, tx, "keyword_observation_evidence", "keyword_observation_id",
+				entry.ID, entry.EvidenceID, trendEvidenceFieldPath(entry.Evidence, "keyword.value"), createdAt); err != nil {
+				return counts, err
 			}
 			counts.Inserted++
 			continue
@@ -600,12 +619,16 @@ func (r *Trends) UpsertKeywordObservations(ctx context.Context, entries []TrendK
 		}
 		_, updateErr := tx.ExecContext(ctx, `
 			UPDATE keyword_observations
-			   SET search_volume = ?, trend_index = ?, source_id = ?, evidence_id = ?
+			   SET search_volume = ?, trend_index = ?, source_id = ?
 			 WHERE id = ?`,
 			trendsNullableInt(entry.SearchVolume), trendsNullableFloat(entry.TrendIndex),
-			entry.SourceID, entry.EvidenceID, entry.ID)
+			entry.SourceID, entry.ID)
 		if updateErr != nil {
 			return counts, fmt.Errorf("update keyword observation %q: %w", entry.ID, updateErr)
+		}
+		if err := replaceTrendLinkEvidence(ctx, tx, "keyword_observation_evidence", "keyword_observation_id",
+			entry.ID, entry.EvidenceID, trendEvidenceFieldPath(entry.Evidence, "keyword.value"), createdAt); err != nil {
+			return counts, err
 		}
 		counts.Updated++
 	}
@@ -639,7 +662,7 @@ func (r *Trends) UpsertTrendObservations(ctx context.Context, entries []TrendPoi
 			createdAt = trendsRepoNowISO()
 		}
 		existing, err := scanTrendPointObservation(tx.QueryRowContext(ctx,
-			`SELECT `+trendObservationColumns+` FROM trend_observations WHERE id = ?`, entry.ID))
+			`SELECT `+trendObservationColumns+` FROM trend_observations t WHERE t.id = ?`, entry.ID))
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return counts, fmt.Errorf("read trend observation %q: %w", entry.ID, err)
 		}
@@ -647,12 +670,16 @@ func (r *Trends) UpsertTrendObservations(ctx context.Context, entries []TrendPoi
 			_, insertErr := tx.ExecContext(ctx, `
 				INSERT INTO trend_observations (
 					id, keyword_id, period_start, period_end, value, source_id,
-					evidence_id, created_at
-				) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+					created_at
+				) VALUES (?, ?, ?, ?, ?, ?, ?)`,
 				entry.ID, entry.KeywordID, entry.PeriodStart, entry.PeriodEnd,
-				entry.Value, entry.SourceID, entry.EvidenceID, createdAt)
+				entry.Value, entry.SourceID, createdAt)
 			if insertErr != nil {
 				return counts, fmt.Errorf("insert trend observation %q: %w", entry.ID, insertErr)
+			}
+			if err := replaceTrendLinkEvidence(ctx, tx, "trend_observation_evidence", "trend_observation_id",
+				entry.ID, entry.EvidenceID, trendEvidenceFieldPath(entry.Evidence, "trend.value"), createdAt); err != nil {
+				return counts, err
 			}
 			counts.Inserted++
 			continue
@@ -669,12 +696,15 @@ func (r *Trends) UpsertTrendObservations(ctx context.Context, entries []TrendPoi
 		}
 		_, updateErr := tx.ExecContext(ctx, `
 			UPDATE trend_observations
-			   SET period_start = ?, period_end = ?, value = ?, source_id = ?, evidence_id = ?
+			   SET period_start = ?, period_end = ?, value = ?, source_id = ?
 			 WHERE id = ?`,
-			entry.PeriodStart, entry.PeriodEnd, entry.Value, entry.SourceID,
-			entry.EvidenceID, entry.ID)
+			entry.PeriodStart, entry.PeriodEnd, entry.Value, entry.SourceID, entry.ID)
 		if updateErr != nil {
 			return counts, fmt.Errorf("update trend observation %q: %w", entry.ID, updateErr)
+		}
+		if err := replaceTrendLinkEvidence(ctx, tx, "trend_observation_evidence", "trend_observation_id",
+			entry.ID, entry.EvidenceID, trendEvidenceFieldPath(entry.Evidence, "trend.value"), createdAt); err != nil {
+			return counts, err
 		}
 		counts.Updated++
 	}
@@ -802,9 +832,14 @@ func (r *Trends) SummarizeTrendSources(ctx context.Context) ([]TrendSourceSummar
 
 	keywordRows, err := r.db.QueryContext(ctx, `
 		SELECT ko.keyword_id, ko.observed_at, ko.source_id, ko.search_volume,
-		       ko.trend_index, e.source_type
+		       ko.trend_index,
+		       (SELECT e.source_type
+		          FROM keyword_observation_evidence l
+		          JOIN evidence e ON e.id = l.evidence_id
+		         WHERE l.keyword_observation_id = ko.id
+		         ORDER BY l.evidence_id ASC, l.field_path ASC
+		         LIMIT 1) AS source_type
 		  FROM keyword_observations AS ko
-		  LEFT JOIN evidence AS e ON e.id = ko.evidence_id
 		 ORDER BY ko.source_id ASC, ko.observed_at ASC, ko.id ASC`)
 	if err != nil {
 		return nil, fmt.Errorf("summarize keyword trend sources: %w", err)
@@ -839,9 +874,14 @@ func (r *Trends) SummarizeTrendSources(ctx context.Context) ([]TrendSourceSummar
 	_ = keywordRows.Close()
 
 	trendRows, err := r.db.QueryContext(ctx, `
-		SELECT t.keyword_id, t.period_start, t.source_id, e.source_type
+		SELECT t.keyword_id, t.period_start, t.source_id,
+		       (SELECT e.source_type
+		          FROM trend_observation_evidence l
+		          JOIN evidence e ON e.id = l.evidence_id
+		         WHERE l.trend_observation_id = t.id
+		         ORDER BY l.evidence_id ASC, l.field_path ASC
+		         LIMIT 1) AS source_type
 		  FROM trend_observations AS t
-		  LEFT JOIN evidence AS e ON e.id = t.evidence_id
 		 ORDER BY t.source_id ASC, t.period_start ASC, t.id ASC`)
 	if err != nil {
 		return nil, fmt.Errorf("summarize trend observation sources: %w", err)
@@ -890,8 +930,8 @@ func (r *Trends) FindListingByID(ctx context.Context, id string) (*TrendListingR
 	)
 	err := r.db.QueryRowContext(ctx, `
 		SELECT id, product_id, platform_id, external_id, title
-		  FROM platform_listings WHERE id = ?`, id,
-	).Scan(&listing.ID, &productID, &listing.Platform, &listing.ExternalID, &title)
+		  FROM product_listings WHERE id = ?`, id,
+	).Scan(&listing.ID, &productID, &listing.PlatformID, &listing.ExternalID, &title)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, fmt.Errorf("get listing %q: %w", id, sql.ErrNoRows)
@@ -910,7 +950,7 @@ func (r *Trends) ListListingsByProduct(ctx context.Context, productID string) ([
 	}
 	rows, err := r.db.QueryContext(ctx, `
 		SELECT id, product_id, platform_id, external_id, title
-		  FROM platform_listings
+		  FROM product_listings
 		 WHERE product_id = ?
 		 ORDER BY last_seen_at DESC, id ASC`, productID)
 	if err != nil {
@@ -924,7 +964,7 @@ func (r *Trends) ListListingsByProduct(ctx context.Context, productID string) ([
 			product sql.NullString
 			title   sql.NullString
 		)
-		if err := rows.Scan(&listing.ID, &product, &listing.Platform, &listing.ExternalID, &title); err != nil {
+		if err := rows.Scan(&listing.ID, &product, &listing.PlatformID, &listing.ExternalID, &title); err != nil {
 			return nil, fmt.Errorf("scan listing: %w", err)
 		}
 		listing.ProductID = nullStringPtr(product)
@@ -943,20 +983,24 @@ func (r *Trends) ListListingObservations(ctx context.Context, listingID, from, t
 	if r == nil || r.db == nil {
 		return nil, fmt.Errorf("trends repository: database is nil")
 	}
-	conditions := []string{"listing_id = ?"}
+	conditions := []string{"o.listing_id = ?"}
 	args := []any{listingID}
 	if from != "" {
-		conditions = append(conditions, "observed_at >= ?")
+		conditions = append(conditions, "o.observed_at >= ?")
 		args = append(args, from)
 	}
 	if to != "" {
-		conditions = append(conditions, "observed_at <= ?")
+		conditions = append(conditions, "o.observed_at <= ?")
 		args = append(args, to)
 	}
-	query := `SELECT id, listing_id, observed_at, price, currency, review_count, rating,
-		sales_estimate, revenue_estimate, rank, stock_status, source_id, evidence_id, created_at
-		FROM listing_observations WHERE ` + strings.Join(conditions, " AND ") + `
-		ORDER BY observed_at ASC, id ASC`
+	query := `SELECT o.id, o.listing_id, o.observed_at, o.price, o.currency, o.review_count,
+		o.rating, o.sales_estimate, o.revenue_estimate, o.rank, o.stock_status, o.source_id,
+		(SELECT GROUP_CONCAT(DISTINCT e.evidence_id)
+		   FROM product_listing_observation_evidence e
+		  WHERE e.observation_id = o.id) AS evidence_ids,
+		o.created_at
+		FROM product_listing_observations o WHERE ` + strings.Join(conditions, " AND ") + `
+		ORDER BY o.observed_at ASC, o.id ASC`
 	rows, err := r.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("list listing observations: %w", err)
@@ -967,12 +1011,12 @@ func (r *Trends) ListListingObservations(ctx context.Context, listingID, from, t
 		var (
 			obs                           TrendListingObservationRecord
 			price, rating, sales, revenue sql.NullFloat64
-			currency, stock, evidenceID   sql.NullString
+			currency, stock, evidenceIDs  sql.NullString
 			reviewCount, rank             sql.NullInt64
 		)
 		if err := rows.Scan(
 			&obs.ID, &obs.ListingID, &obs.ObservedAt, &price, &currency, &reviewCount,
-			&rating, &sales, &revenue, &rank, &stock, &obs.SourceID, &evidenceID, &obs.CreatedAt,
+			&rating, &sales, &revenue, &rank, &stock, &obs.SourceID, &evidenceIDs, &obs.CreatedAt,
 		); err != nil {
 			return nil, fmt.Errorf("scan listing observation: %w", err)
 		}
@@ -984,7 +1028,8 @@ func (r *Trends) ListListingObservations(ctx context.Context, listingID, from, t
 		obs.RevenueEstimate = trendsFloatPtr(revenue)
 		obs.Rank = trendsIntPtr(rank)
 		obs.StockStatus = nullStringPtr(stock)
-		obs.EvidenceID = nullStringPtr(evidenceID)
+		obs.EvidenceIDs = parseEvidenceLinkIDs(evidenceIDs.String)
+		obs.EvidenceID = primaryEvidenceLinkID(obs.EvidenceIDs)
 		out = append(out, obs)
 	}
 	if err := rows.Err(); err != nil {
@@ -1015,6 +1060,29 @@ func (r *Trends) ListEnabledPlatforms(ctx context.Context) ([]string, error) {
 		return nil, fmt.Errorf("list enabled platforms: %w", err)
 	}
 	return out, nil
+}
+
+func trendEvidenceFieldPath(write TrendEvidenceWrite, fallback string) string {
+	if write.FieldPath != nil && strings.TrimSpace(*write.FieldPath) != "" {
+		return strings.TrimSpace(*write.FieldPath)
+	}
+	return fallback
+}
+
+func replaceTrendLinkEvidence(ctx context.Context, tx *sql.Tx, table, column, observationID, evidenceID, fieldPath, createdAt string) error {
+	if _, err := tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE "+column+" = ?", observationID); err != nil {
+		return fmt.Errorf("clear %s for %s: %w", table, observationID, err)
+	}
+	if strings.TrimSpace(evidenceID) == "" {
+		return nil
+	}
+	if _, err := tx.ExecContext(ctx,
+		"INSERT INTO "+table+" ("+column+", evidence_id, field_path, created_at) VALUES (?, ?, ?, ?)",
+		observationID, strings.TrimSpace(evidenceID), fieldPath, createdAt,
+	); err != nil {
+		return fmt.Errorf("insert %s for %s: %w", table, observationID, err)
+	}
+	return nil
 }
 
 func trendsRepoNowISO() string {

@@ -1,5 +1,5 @@
 import { ProductsService } from '../../lib/bindings';
-import type { ListingSellerSummary, PlatformListing } from '@openscout/contracts';
+import type { ListingSellerSummary, ProductListing } from '@openscout/contracts';
 import { Alert, AlertDescription, AlertTitle } from '@openscout/ui/components/alert';
 import { Button } from '@openscout/ui/components/button';
 import {
@@ -20,7 +20,7 @@ import { useT } from '../../i18n';
 import { MISSING_VALUE, formatDate } from './format';
 import { sellerDisplayName } from './seller-display';
 
-function formatListingPrice(listing: PlatformListing): string {
+function formatListingPrice(listing: ProductListing): string {
   if (listing.price === undefined) {
     return MISSING_VALUE;
   }
@@ -30,7 +30,7 @@ function formatListingPrice(listing: PlatformListing): string {
 
 export interface ProductListingsTableProps {
   productId: string;
-  listings: readonly PlatformListing[];
+  listings: readonly ProductListing[];
   /** Called after a successful detach so the parent refetches the product. */
   onChanged?: (() => void) | undefined;
   onOpenSeller?: ((seller: ListingSellerSummary) => void) | undefined;
@@ -53,7 +53,7 @@ export function ProductListingsTable({
   const [splittingId, setSplittingId] = useState<string | undefined>(undefined);
   const [error, setError] = useState<string | undefined>(undefined);
 
-  const split = (listing: PlatformListing): void => {
+  const split = (listing: ProductListing): void => {
     setSplittingId(listing.id);
     setError(undefined);
     void (async () => {
@@ -118,7 +118,7 @@ export function ProductListingsTable({
                       {listing.title}
                     </a>
                   </TableCell>
-                  <TableCell>{listing.platform}</TableCell>
+                  <TableCell>{listing.platformId}</TableCell>
                   <TableCell className="tabular-nums">{formatListingPrice(listing)}</TableCell>
                   <TableCell className="max-w-40">
                     {listing.seller === undefined ? (

@@ -1302,7 +1302,7 @@ function buildListingDetail(
   const timestamp = new Date().toISOString();
   const detail: ListingDetail = {
     id: buildEntityId(PLATFORM, 'listing', asin),
-    platform: PLATFORM,
+    platformId: PLATFORM,
     externalId: asin,
     url,
     title,
@@ -1650,7 +1650,7 @@ function buildSellerDetail(
 
   const detail: SellerDetail = {
     id: buildEntityId(PLATFORM, 'seller', externalId),
-    platform: PLATFORM,
+    platformId: PLATFORM,
     externalId,
     shopUrl,
     ...(name === undefined ? {} : { name }),

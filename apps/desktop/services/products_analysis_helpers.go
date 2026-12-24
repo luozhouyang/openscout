@@ -49,6 +49,19 @@ func paUniqueEvidenceIDs(values []string) []string {
 	return paUniqueStrings(values)
 }
 
+func paHasEvidence(values []string) bool {
+	return len(paUniqueEvidenceIDs(values)) > 0
+}
+
+func paFirstEvidenceID(values []string) *string {
+	ids := paUniqueEvidenceIDs(values)
+	if len(ids) == 0 {
+		return nil
+	}
+	id := ids[0]
+	return &id
+}
+
 func paRound(value float64, digits int) float64 {
 	if math.IsNaN(value) || math.IsInf(value, 0) {
 		return 0
@@ -137,10 +150,10 @@ func paSuggestionConfidence(value float64) float64 {
 // ---------------------------------------------------------------------------
 
 type paThemeInput struct {
-	ID         string
-	Content    string
-	Rating     *float64
-	EvidenceID string
+	ID          string
+	Content     string
+	Rating      *float64
+	EvidenceIDs []string
 }
 
 type paThemeResult struct {
@@ -353,19 +366,16 @@ func paAddThemeCandidate(candidates map[string]*paThemeCandidate, text string, s
 
 func paExtractReviewThemes(inputs []paThemeInput) []paThemeResult {
 	type groundedReview struct {
-		review     paThemeInput
-		evidenceID string
+		review      paThemeInput
+		evidenceIDs []string
 	}
 	grounded := make([]groundedReview, 0, len(inputs))
 	for _, input := range inputs {
-		evidenceID := strings.TrimSpace(input.EvidenceID)
-		if evidenceID == "" {
-			evidenceID = strings.TrimSpace(input.ID)
-		}
-		if evidenceID == "" {
+		evidenceIDs := paUniqueEvidenceIDs(input.EvidenceIDs)
+		if len(evidenceIDs) == 0 {
 			continue
 		}
-		grounded = append(grounded, groundedReview{review: input, evidenceID: evidenceID})
+		grounded = append(grounded, groundedReview{review: input, evidenceIDs: evidenceIDs})
 	}
 	if len(grounded) == 0 {
 		return make([]paThemeResult, 0)
@@ -458,11 +468,12 @@ func paExtractReviewThemes(inputs []paThemeInput) []paThemeResult {
 			if index < 0 || index >= len(grounded) {
 				continue
 			}
-			evidenceID := grounded[index].evidenceID
-			if evidenceID != "" {
-				if _, ok := evidenceSet[evidenceID]; !ok {
-					evidenceSet[evidenceID] = struct{}{}
-					evidenceIDs = append(evidenceIDs, evidenceID)
+			for _, evidenceID := range grounded[index].evidenceIDs {
+				if evidenceID != "" {
+					if _, ok := evidenceSet[evidenceID]; !ok {
+						evidenceSet[evidenceID] = struct{}{}
+						evidenceIDs = append(evidenceIDs, evidenceID)
+					}
 				}
 			}
 			if index < len(sentiments) {

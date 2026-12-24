@@ -147,7 +147,7 @@ func NewServer(opts Options) *Server {
 	}
 	router := opts.Router
 	if router == nil {
-		router = NewRouter(RouterDeps{Events: sink})
+		router = NewRouter(RouterDeps{Events: sink, Features: opts.Features})
 	}
 
 	baseCtx, baseCancel := context.WithCancel(context.Background())
@@ -363,6 +363,14 @@ func (s *Server) Status() ExtensionStatus {
 		status.Installed = true
 	}
 	return status
+}
+
+// SupportsFeature reports whether the channel was configured with feature.
+func (s *Server) SupportsFeature(feature string) bool {
+	if s == nil {
+		return false
+	}
+	return supportsFeature(s.opts.Features, feature)
 }
 
 func (s *Server) port() int {

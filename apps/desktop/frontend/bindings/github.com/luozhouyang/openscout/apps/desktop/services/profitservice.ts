@@ -8,7 +8,7 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wailsio/runtime";
+import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Create } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -52,14 +52,18 @@ export function CalculateUnitEconomics(input: profit$0.ProfitCalculationInput): 
  * DeleteScenario mirrors the frontend profit.deleteScenario operation.
  */
 export function DeleteScenario(input: $models.ProfitScenarioIDInput): $CancellablePromise<$models.ProfitDeleteScenarioOutput> {
-    return $Call.ByID(2787390867, input);
+    return $Call.ByID(2787390867, input).then(($result: any) => {
+        return $$createType0($result);
+    });
 }
 
 /**
  * ListScenarios mirrors the frontend profit.listScenarios operation.
  */
-export function ListScenarios(input: $models.ProfitListScenariosInput): $CancellablePromise<$models.ProfitScenario[] | null> {
-    return $Call.ByID(2781173673, input);
+export function ListScenarios(input: $models.ProfitListScenariosInput): $CancellablePromise<$models.ProfitScenario[]> {
+    return $Call.ByID(2781173673, input).then(($result: any) => {
+        return $$createType1($result);
+    });
 }
 
 /**
@@ -73,6 +77,13 @@ export function SaveScenario(input: $models.ProfitSaveScenarioInput): $Cancellab
  * SimulatePricing mirrors the frontend profit.simulate operation. It returns
  * one row per simulator scenario, including the base scenario first.
  */
-export function SimulatePricing(input: $models.ProfitSimulationInput): $CancellablePromise<$models.ProfitSimulationScenario[] | null> {
-    return $Call.ByID(4067121026, input);
+export function SimulatePricing(input: $models.ProfitSimulationInput): $CancellablePromise<$models.ProfitSimulationScenario[]> {
+    return $Call.ByID(4067121026, input).then(($result: any) => {
+        return $$createType2($result);
+    });
 }
+
+// Private type creation functions
+const $$createType0 = $models.ProfitDeleteScenarioOutput.createFrom;
+const $$createType1 = $Create.Array($Create.Any);
+const $$createType2 = $Create.Array($Create.Any);

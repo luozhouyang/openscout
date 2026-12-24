@@ -9,7 +9,6 @@ const ACTION_LABELS: Record<TrackingNextActionCode, string> = {
   confirm_competitors: 'tracking.nextAction.confirmCompetitors',
   refresh_listing: 'tracking.nextAction.refreshListing',
   open_entry_strategy: 'tracking.nextAction.openEntryStrategy',
-  open_report: 'tracking.nextAction.openReport',
 };
 
 function actionHref(
@@ -26,8 +25,6 @@ function actionHref(
       return `#/products/${productId}?tab=competition`;
     case 'open_entry_strategy':
       return `#/products/${productId}?tab=entry`;
-    case 'open_report':
-      return `#/products/${productId}?tab=reports`;
   }
 }
 

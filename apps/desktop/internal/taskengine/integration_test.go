@@ -26,13 +26,13 @@ func TestEngineWithAppDatabaseMigrations(t *testing.T) {
 	}
 	defer eng.Stop(context.Background())
 
-	// The app migrator must have added river_job_id to the real task_jobs table.
+	// The clean-slate schema keeps river_job_id on task_attempts.
 	var cols int
-	if err := db.QueryRow(`SELECT count(*) FROM pragma_table_info('task_jobs') WHERE name = 'river_job_id'`).Scan(&cols); err != nil {
+	if err := db.QueryRow(`SELECT count(*) FROM pragma_table_info('task_attempts') WHERE name = 'river_job_id'`).Scan(&cols); err != nil {
 		t.Fatal(err)
 	}
 	if cols != 1 {
-		t.Fatalf("river_job_id column missing after database.Migrate")
+		t.Fatalf("task_attempts.river_job_id column missing after database.Migrate")
 	}
 
 	task, err := eng.CreateTask(ctx, CreateTaskInput{
@@ -46,5 +46,12 @@ func TestEngineWithAppDatabaseMigrations(t *testing.T) {
 	}
 	if task.ID == "" || task.RiverJobID == nil {
 		t.Fatalf("task not persisted with river job: %+v", task)
+	}
+	var attempts int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM task_attempts WHERE task_id = ?`, task.ID).Scan(&attempts); err != nil {
+		t.Fatal(err)
+	}
+	if attempts != 1 {
+		t.Fatalf("task attempts = %d, want 1", attempts)
 	}
 }

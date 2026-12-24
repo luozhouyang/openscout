@@ -93,7 +93,7 @@ export const zh: Record<string, string> = {
   'general.error.retry': '重试',
 
   'platforms.title': '平台',
-  'platforms.description': '选择此工作区在采集和研究时可以请求哪些市场。该列表保存在本地。',
+  'platforms.description': '选择此工作区在采集和分析时可以请求哪些市场。该列表保存在本地。',
   'platforms.badge.enabledCount': '已启用 {enabled}/{total}',
   'platforms.error.title': '平台目录不可用',
   'platforms.error.retry': '重试',
@@ -103,9 +103,9 @@ export const zh: Record<string, string> = {
   'platforms.status.enabled': '已启用',
   'platforms.status.disabled': '已停用',
   'platforms.row.enabled':
-    '已允许采集和研究运行请求该平台。这是本地配置，不保证请求一定成功；不支持的能力仍然不支持。',
+    '已允许采集和分析任务请求该平台。这是本地配置，不保证请求一定成功；不支持的能力仍然不支持。',
   'platforms.row.disabled':
-    '采集和研究运行不会请求该平台。启用后即可发起请求；无论是否启用，不支持的能力仍然不支持。',
+    '采集和分析任务不会请求该平台。启用后即可发起请求；无论是否启用，不支持的能力仍然不支持。',
   'platforms.action.updating': '正在更新…',
   'platforms.action.disable': '停用 {name}',
   'platforms.action.enable': '启用 {name}',
@@ -301,7 +301,7 @@ export const en: Record<string, string> = {
 
   'platforms.title': 'Platforms',
   'platforms.description':
-    'Choose which marketplaces this workspace may request during collection and research. The list is stored locally.',
+    'Choose which marketplaces this workspace may request during collection and analysis. The list is stored locally.',
   'platforms.badge.enabledCount': '{enabled} of {total} enabled',
   'platforms.error.title': 'Platform catalogue unavailable',
   'platforms.error.retry': 'Retry',
@@ -312,9 +312,9 @@ export const en: Record<string, string> = {
   'platforms.status.enabled': 'Enabled',
   'platforms.status.disabled': 'Disabled',
   'platforms.row.enabled':
-    'Allowed to be requested by collection and research runs. This is local configuration, not a guarantee: requests can still fail and unsupported capabilities stay unsupported.',
+    'Allowed to be requested by collection and analysis tasks. This is local configuration, not a guarantee: requests can still fail and unsupported capabilities stay unsupported.',
   'platforms.row.disabled':
-    'Not requested by collection and research runs. Enable it to allow requests; unsupported capabilities stay unsupported either way.',
+    'Not requested by collection and analysis tasks. Enable it to allow requests; unsupported capabilities stay unsupported either way.',
   'platforms.action.updating': 'Updating…',
   'platforms.action.disable': 'Disable {name}',
   'platforms.action.enable': 'Enable {name}',

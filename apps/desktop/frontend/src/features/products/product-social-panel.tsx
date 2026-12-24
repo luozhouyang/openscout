@@ -103,7 +103,7 @@ function PostRow({ post }: { post: SocialPostSummary }) {
           <span className="min-w-0 font-medium break-words">
             {post.title ?? t('social.posts.untitled')}
           </span>
-          <Badge variant="outline">{t(`social.platform.${post.platform}`)}</Badge>
+          <Badge variant="outline">{t(`social.platform.${post.platformId}`)}</Badge>
         </span>
         {post.text === undefined ? null : (
           <span className="mt-1 line-clamp-2 block text-sm text-muted-foreground">{post.text}</span>

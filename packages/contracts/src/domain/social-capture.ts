@@ -39,7 +39,7 @@ export type SocialCaptureSubject = z.infer<typeof SocialCaptureSubjectSchema>;
 /** Run summary shown in the run list and pushed on every progress event. */
 export const SocialCaptureRunSummarySchema = z.object({
   id: IdSchema,
-  platform: SocialPlatformSchema,
+  platformId: SocialPlatformSchema,
   mode: z.enum(['task', 'session']),
   status: SocialCaptureRunStatusSchema,
   query: z.string().trim().min(1).max(200).optional(),
@@ -109,7 +109,7 @@ export type SocialStartCaptureSessionResult = z.infer<typeof SocialStartCaptureS
 export const SocialCommentSummarySchema = z.object({
   id: IdSchema,
   postId: IdSchema,
-  platform: SocialPlatformSchema,
+  platformId: SocialPlatformSchema,
   externalId: z.string().min(1),
   parentId: IdSchema.optional(),
   text: z.string().max(20_000).optional(),

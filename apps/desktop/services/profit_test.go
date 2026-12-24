@@ -59,8 +59,8 @@ func profitTestCosts() profit.ProductCostProfile {
 
 func profitTestEtsyRule() profit.PlatformFeeRule {
 	return profit.PlatformFeeRule{
-		Platform:           "etsy",
-		Market:             "US",
+		PlatformID:         "etsy",
+		MarketID:           "US",
 		EffectiveFrom:      "2026-01-01T00:00:00.000Z",
 		TransactionFeeRate: profitTestDecimalPtr("0.065"),
 		PaymentFeeRate:     profitTestDecimalPtr("0.03"),
@@ -303,6 +303,7 @@ func TestProfitServicePayback(t *testing.T) {
 
 func TestProfitServiceScenarios(t *testing.T) {
 	db := profitTestOpenDB(t)
+	gdsoEnsureProduct(t, db, "p1")
 	now := time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC)
 	ids := []string{"sc-1", "sc-2", "sc-3"}
 	index := 0
@@ -421,7 +422,7 @@ func profitTestSimulationBase(sellingPrice decimal.Decimal) profit.ProfitCalcula
 func TestProfitServiceValidationAndNilDB(t *testing.T) {
 	svc := NewProfitService(nil)
 	bad := profitTestInput()
-	bad.FeeRule.Platform = ""
+	bad.FeeRule.PlatformID = ""
 	_, err := svc.CalculateUnitEconomics(bad)
 	profitTestRequireAppErr(t, err, apperr.CodeInvalidInput)
 

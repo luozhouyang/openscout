@@ -58,7 +58,7 @@ export function ReviewEntryList({ reviews, total, isLoading, hasError }: ReviewE
                   rel="noreferrer"
                   title={review.listingTitle}
                 >
-                  {review.platform}
+                  {review.platformId}
                 </a>
               </div>
               <p className="mt-2 text-sm whitespace-pre-wrap break-words">{review.content}</p>

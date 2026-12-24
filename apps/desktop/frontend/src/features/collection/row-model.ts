@@ -42,8 +42,10 @@ export interface CollectionRow {
  */
 const STATUS_TONES: Record<UnifiedStatus, StatusTone> = {
   pending: 'neutral',
+  queued: 'neutral',
   cancelled: 'neutral',
   running: 'progress',
+  cancel_requested: 'attention',
   waiting_for_browser: 'attention',
   retry_scheduled: 'attention',
   blocked: 'danger',
@@ -94,7 +96,7 @@ export function socialRow(run: SocialCaptureRunSummary): CollectionRow {
   return {
     key: `social:${run.id}`,
     kind: 'social',
-    platform: run.platform,
+    platform: run.platformId,
     target,
     status: run.status,
     counts: { posts: run.postCount, comments: run.commentCount },

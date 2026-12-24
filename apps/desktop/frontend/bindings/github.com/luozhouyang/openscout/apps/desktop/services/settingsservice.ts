@@ -8,7 +8,7 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wailsio/runtime";
+import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Create } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -18,54 +18,75 @@ import * as $models from "./models.js";
  * Get is an alias for GetSettings.
  */
 export function Get(): $CancellablePromise<$models.AppSettings> {
-    return $Call.ByID(2610872999);
+    return $Call.ByID(2610872999).then(($result: any) => {
+        return $$createType0($result);
+    });
 }
 
 /**
  * GetSettings returns the persisted app settings (or defaults when unset).
  */
 export function GetSettings(): $CancellablePromise<$models.AppSettings> {
-    return $Call.ByID(2101806682);
+    return $Call.ByID(2101806682).then(($result: any) => {
+        return $$createType0($result);
+    });
 }
 
 /**
  * GetToolset returns the persisted toolset preference (default core).
  */
 export function GetToolset(): $CancellablePromise<$models.ToolsetSetting> {
-    return $Call.ByID(3054720823);
+    return $Call.ByID(3054720823).then(($result: any) => {
+        return $$createType1($result);
+    });
 }
 
 /**
  * GetWindow returns the persisted window settings (default closeToTray true).
  */
 export function GetWindow(): $CancellablePromise<$models.WindowSettings> {
-    return $Call.ByID(3114648311);
+    return $Call.ByID(3114648311).then(($result: any) => {
+        return $$createType2($result);
+    });
 }
 
 /**
  * Update is an alias for UpdateSettings.
  */
 export function Update(input: $models.SettingsUpdateInput): $CancellablePromise<$models.AppSettings> {
-    return $Call.ByID(314005668, input);
+    return $Call.ByID(314005668, input).then(($result: any) => {
+        return $$createType0($result);
+    });
 }
 
 /**
  * UpdateSettings applies a partial update to app settings and persists it.
  */
 export function UpdateSettings(input: $models.SettingsUpdateInput): $CancellablePromise<$models.AppSettings> {
-    return $Call.ByID(1111001929, input);
+    return $Call.ByID(1111001929, input).then(($result: any) => {
+        return $$createType0($result);
+    });
 }
 
 /**
  * UpdateToolset validates and persists the toolset preference.
  */
 export function UpdateToolset(input: $models.ToolsetSetting): $CancellablePromise<$models.ToolsetSetting> {
-    return $Call.ByID(3176076998, input);
+    return $Call.ByID(3176076998, input).then(($result: any) => {
+        return $$createType1($result);
+    });
 }
 
 /**
  * UpdateWindow applies a partial update to window settings.
  */
 export function UpdateWindow(input: $models.WindowSettingsUpdateInput): $CancellablePromise<$models.WindowSettings> {
-    return $Call.ByID(728593272, input);
+    return $Call.ByID(728593272, input).then(($result: any) => {
+        return $$createType2($result);
+    });
 }
+
+// Private type creation functions
+const $$createType0 = $models.AppSettings.createFrom;
+const $$createType1 = $models.ToolsetSetting.createFrom;
+const $$createType2 = $models.WindowSettings.createFrom;

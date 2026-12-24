@@ -213,6 +213,9 @@ func TestSourcingServiceSupplierCRUDValidationAndJSON(t *testing.T) {
 
 func TestSourcingServiceQuotesValidationFiltersAndDelete(t *testing.T) {
 	db := openSourcingServiceTestDB(t)
+	gdsoEnsureProduct(t, db, "p1")
+	gdsoEnsureProduct(t, db, "p2")
+	gdsoEnsureEvidence(t, db, "ev-1")
 	svc := newDeterministicSourcingService(db)
 
 	supplier, err := svc.SaveSupplier(SourcingSaveSupplierInput{Name: "Acme Factory"})

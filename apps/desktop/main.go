@@ -121,20 +121,29 @@ func run() error {
 	productsService := services.NewProductsServiceWithOptions(desktopApp.DB(), services.ProductsServiceOptions{
 		Analysis: reviewAnalysisCoordinator,
 	})
+	comparisonService := services.NewComparisonService(desktopApp.DB())
 	platformsService := services.NewPlatformsService(desktopApp.DB())
 	profitService := services.NewProfitService(desktopApp.DB())
-	reportsService := services.NewReportsService(desktopApp.DB(), appPaths.Reports)
 	sourcingService := services.NewSourcingService(desktopApp.DB())
 	researchService := services.NewResearchService(desktopApp.DB(), desktopApp.TaskEngine())
+	taskService := services.NewTaskService(desktopApp.DB(), desktopApp.TaskEngine())
+	taskCommandService := services.NewTaskCommandService(desktopApp.TaskEngine())
 	settingsService := services.NewSettingsServiceWithOptions(services.SettingsServiceOptions{
 		DB:          desktopApp.DB(),
 		UserDataDir: appPaths.UserData,
 	})
-	dashboardService := services.NewDashboardService(desktopApp.DB())
+	dashboardService := services.NewDashboardServiceWithOptions(desktopApp.DB(), services.DashboardServiceOptions{
+		CollectionConnected: func() bool {
+			return desktopApp.Channel() == nil || desktopApp.Channel().Status().Connected
+		},
+	})
 	marketService := services.NewMarketService(desktopApp.DB())
 	opportunitiesService := services.NewOpportunitiesService(desktopApp.DB())
 	keywordsService := services.NewKeywordsService(desktopApp.DB())
-	socialService := services.NewSocialService(desktopApp.DB())
+	socialService := services.NewSocialServiceWithOptions(services.SocialServiceOptions{
+		DB:        desktopApp.DB(),
+		Transport: services.NewChannelSocialTransport(desktopApp.Channel()),
+	})
 	trendsService := services.NewTrendsService(desktopApp.DB())
 	discoveryService := services.NewDiscoveryService(desktopApp.DB())
 	listingsService := services.NewListingsServiceWithOptions(desktopApp.DB(), services.ListingsServiceOptions{
@@ -143,8 +152,9 @@ func run() error {
 	sellersService := services.NewSellersService(desktopApp.DB())
 	evidenceService := services.NewEvidenceService(desktopApp.DB())
 	trackingService := services.NewTrackingServiceWithOptions(services.TrackingServiceOptions{
-		DB:       desktopApp.DB(),
-		Enqueuer: desktopApp.TaskEngine(),
+		DB:        desktopApp.DB(),
+		Enqueuer:  desktopApp.TaskEngine(),
+		Refresher: services.NewCollectionTrackingRefresher(desktopApp.Collector()),
 		Connected: func() bool {
 			return desktopApp.Channel() == nil || desktopApp.Channel().Status().Connected
 		},
@@ -255,6 +265,7 @@ func run() error {
 			ReviewAnalysis: func(ctx context.Context, args taskengine.ReviewAnalysisJobArgs) error {
 				return reviewAnalysisCoordinator.RunListingReviewAnalysis(ctx, args.ListingID)
 			},
+			TrackingRefresh: trackingService.HandleRefreshTask,
 		})
 	}
 
@@ -266,12 +277,14 @@ func run() error {
 			application.NewService(extensionService),
 			application.NewService(databaseService),
 			application.NewService(productsService),
+			application.NewService(comparisonService),
 			application.NewService(platformsService),
 			application.NewService(profitService),
-			application.NewService(reportsService),
 			application.NewService(sourcingService),
 			application.NewService(trackingService),
 			application.NewService(researchService),
+			application.NewService(taskService),
+			application.NewService(taskCommandService),
 			application.NewService(settingsService),
 			application.NewService(aiProviderService),
 			application.NewService(dashboardService),
@@ -341,8 +354,9 @@ func registerTypedEvents() {
 	registerTypedEventsOnce.Do(func() {
 		application.RegisterEvent[app.ResearchTaskUpdated](app.EventResearchTaskUpdated)
 		application.RegisterEvent[app.ResearchTaskProgress](app.EventResearchTaskProgress)
+		application.RegisterEvent[app.ResearchTaskUpdated](app.EventTaskUpdated)
+		application.RegisterEvent[app.ResearchTaskProgress](app.EventTaskProgress)
 		application.RegisterEvent[app.ProductReviewAnalysisUpdated](app.EventProductReviewAnalysisUpdated)
-		application.RegisterEvent[app.ResearchRunUpdated](app.EventResearchRunUpdated)
 		application.RegisterEvent[app.SocialCaptureUpdated](app.EventSocialCaptureUpdated)
 		application.RegisterEvent[app.ExtensionPairingRequest](app.EventExtensionPairingRequest)
 		application.RegisterEvent[app.ExtensionStatus](app.EventExtensionStatus)

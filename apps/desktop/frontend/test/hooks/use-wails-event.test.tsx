@@ -24,12 +24,12 @@ describe('useWailsEvent', () => {
     const firstHandler = vi.fn();
     const { rerender, unmount } = renderHook(
       ({ handler }: { handler: (payload: unknown) => void }) =>
-        useWailsEvent('research.task.progress', handler),
+        useWailsEvent('task.progress', handler),
       { initialProps: { handler: firstHandler } },
     );
 
     expect(mocks.on).toHaveBeenCalledTimes(1);
-    expect(mocks.on.mock.calls[0]?.[0]).toBe('research.task.progress');
+    expect(mocks.on.mock.calls[0]?.[0]).toBe('task.progress');
     const listener = mocks.on.mock.calls[0]?.[1] as Listener;
 
     const payload = { taskId: 'task-1', status: 'running', progress: 0.4 };

@@ -168,8 +168,8 @@ func TestRunPipelineEndToEndFixture(t *testing.T) {
 	if priceEvidence.SourceURL != "https://www.etsy.com/listing/p1" || priceEvidence.SourceID != "etsy" || priceEvidence.SourceType != "marketplace" {
 		t.Errorf("price evidence provenance = %+v", priceEvidence)
 	}
-	if obs.EvidenceID == "" || obs.EvidenceID != priceEvidence.ID || !strings.HasPrefix(obs.EvidenceID, "evidence-") {
-		t.Errorf("observation evidence link = %q, price evidence id = %q", obs.EvidenceID, priceEvidence.ID)
+	if !slices.Contains(obs.EvidenceIDs, priceEvidence.ID) || !strings.HasPrefix(priceEvidence.ID, "evidence-") {
+		t.Errorf("observation evidence links = %v, price evidence id = %q", obs.EvidenceIDs, priceEvidence.ID)
 	}
 
 	for _, want := range []string{
@@ -314,8 +314,8 @@ func TestRunPipelineRatingOnlyObservationAndRankMetadata(t *testing.T) {
 			t.Errorf("unexpected rankKind metadata")
 		}
 	}
-	if ratingEvidenceID == "" || obs.EvidenceID != ratingEvidenceID {
-		t.Errorf("rating-only evidence link = %q, want %q", obs.EvidenceID, ratingEvidenceID)
+	if ratingEvidenceID == "" || !slices.Contains(obs.EvidenceIDs, ratingEvidenceID) {
+		t.Errorf("rating-only evidence links = %v, want %q", obs.EvidenceIDs, ratingEvidenceID)
 	}
 
 	ranked := PipelineRawInput{

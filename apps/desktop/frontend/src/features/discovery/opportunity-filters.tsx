@@ -1,3 +1,5 @@
+import { useEffect, useState } from 'react';
+
 import { Button } from '@openscout/ui/components/button';
 import { Input } from '@openscout/ui/components/input';
 import { Label } from '@openscout/ui/components/label';
@@ -15,6 +17,8 @@ import { useT } from '../../i18n';
 export type ConfidenceBucket = 'all' | 'high' | 'medium' | 'low';
 
 export interface OpportunityFilterValues {
+  /** Free-text query matched against opportunity name/description. */
+  query: string;
   /** `all` or an exact platform name. */
   platform: string;
   confidence: ConfidenceBucket;
@@ -27,6 +31,7 @@ export interface OpportunityFilterValues {
 }
 
 export const DEFAULT_OPPORTUNITY_FILTERS: OpportunityFilterValues = {
+  query: '',
   platform: 'all',
   confidence: 'all',
   status: 'all',
@@ -111,7 +116,15 @@ export function applyOpportunityFilters(
   const minScore = parseScoreBound(filters.minScore);
   const maxScore = parseScoreBound(filters.maxScore);
 
+  const query = filters.query.trim().toLowerCase();
   return opportunities.filter((opportunity) => {
+    if (query !== '') {
+      const haystack =
+        `${opportunity.name} ${opportunity.description ?? ''} ${opportunity.id}`.toLowerCase();
+      if (!haystack.includes(query)) {
+        return false;
+      }
+    }
     if (filters.platform !== 'all' && !opportunity.platforms.includes(filters.platform)) {
       return false;
     }
@@ -138,6 +151,7 @@ export function applyOpportunityFilters(
 
 export function isFilterActive(filters: OpportunityFilterValues): boolean {
   return (
+    filters.query.trim() !== '' ||
     filters.platform !== 'all' ||
     filters.confidence !== 'all' ||
     filters.status !== 'all' ||
@@ -163,6 +177,27 @@ export function OpportunityFilters({
   onFiltersChange,
 }: OpportunityFiltersProps) {
   const t = useT();
+  const savedKey = 'openscout.opportunity.savedSearches';
+  const [savedSearches, setSavedSearches] = useState<
+    Array<{ name: string; filters: OpportunityFilterValues }>
+  >(() => {
+    try {
+      const raw = window.localStorage.getItem(savedKey);
+      return raw === null
+        ? []
+        : (JSON.parse(raw) as Array<{ name: string; filters: OpportunityFilterValues }>);
+    } catch {
+      return [];
+    }
+  });
+  const [savedName, setSavedName] = useState('');
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(savedKey, JSON.stringify(savedSearches));
+    } catch {
+      // localStorage may be unavailable in private mode; saved searches are a convenience.
+    }
+  }, [savedSearches]);
   const platforms = platformFilterOptions(opportunities);
   const statuses = statusFilterOptions(opportunities);
   const platformItems = [
@@ -187,6 +222,20 @@ export function OpportunityFilters({
       aria-label={t('discovery.filters.aria')}
       className="flex flex-wrap items-end gap-3 rounded-lg border border-border p-3"
     >
+      <div className="flex flex-col gap-1">
+        <Label htmlFor="opportunity-query-filter">{t('discovery.filters.query')}</Label>
+        <Input
+          id="opportunity-query-filter"
+          aria-label={t('discovery.filters.query')}
+          value={filters.query}
+          placeholder={t('discovery.filters.queryPlaceholder')}
+          className="w-56"
+          onChange={(event) => {
+            update({ query: event.currentTarget.value });
+          }}
+        />
+      </div>
+
       <div className="flex flex-col gap-1">
         <Label htmlFor="opportunity-platform-filter">{t('discovery.filters.platform')}</Label>
         <Select
@@ -299,6 +348,54 @@ export function OpportunityFilters({
         />
       </div>
 
+      <div className="flex flex-col gap-1">
+        <Label htmlFor="opportunity-saved-name">{t('discovery.filters.savedName')}</Label>
+        <Input
+          id="opportunity-saved-name"
+          aria-label={t('discovery.filters.savedName')}
+          value={savedName}
+          placeholder={t('discovery.filters.savedNamePlaceholder')}
+          className="w-44"
+          onChange={(event) => {
+            setSavedName(event.currentTarget.value);
+          }}
+        />
+      </div>
+      <Button
+        variant="outline"
+        size="sm"
+        disabled={!isFilterActive(filters) || savedName.trim() === ''}
+        onClick={() => {
+          const name = savedName.trim();
+          if (name === '') return;
+          setSavedSearches((current) => [
+            ...current.filter((item) => item.name !== name),
+            { name, filters: { ...filters } },
+          ]);
+          setSavedName('');
+        }}
+      >
+        {t('discovery.filters.saveSearch')}
+      </Button>
+      {savedSearches.length === 0 ? null : (
+        <div className="flex flex-col gap-1">
+          <Label>{t('discovery.filters.savedSearches')}</Label>
+          <div className="flex flex-wrap gap-1">
+            {savedSearches.map((item) => (
+              <Button
+                key={item.name}
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  onFiltersChange({ ...item.filters });
+                }}
+              >
+                {item.name}
+              </Button>
+            ))}
+          </div>
+        </div>
+      )}
       <Button
         variant="ghost"
         size="sm"

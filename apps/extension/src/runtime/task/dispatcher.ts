@@ -19,9 +19,30 @@ import {
   type PageDecision,
 } from './checkpoints.ts';
 import { isRetryableTaskError as isRetryable } from './errors.ts';
-import { TERMINAL_TASK_STATUSES, taskDefaults, type TaskRecord, type TaskStatus } from './model.ts';
+import {
+  DEFAULT_ATTEMPT_ID,
+  deriveExecutionId,
+  deriveResultBatchId,
+  executionFromTask,
+  type ExtensionExecutionRecord,
+  type ResultBatchRecord,
+} from './execution-model.ts';
+import {
+  TERMINAL_TASK_STATUSES,
+  taskDefaults,
+  type ResultRecord,
+  type TaskRecord,
+  type TaskStatus,
+} from './model.ts';
 import { recordIdentity } from './page-runtime.ts';
-import type { CheckpointStorePort, IngestResult, ResultStorePort, TaskStorePort } from './ports.ts';
+import type {
+  CheckpointStorePort,
+  ExecutionStorePort,
+  IngestResult,
+  ResultBatchStorePort,
+  ResultStorePort,
+  TaskStorePort,
+} from './ports.ts';
 import { buildCollectionFailure } from './task-failure.ts';
 
 export interface AcceptTaskInput {
@@ -55,6 +76,8 @@ export interface AcceptTaskInput {
   mode?: CollectTaskMode | undefined;
   /** Stable per-delivery attempt id echoed on accepted/heartbeat/failed events. */
   attemptId?: string | undefined;
+  /** Desktop-assigned execution id for v2 dispatch; legacy tasks derive one. */
+  executionId?: string | undefined;
 }
 
 /** One page handed to the platform extractor. */
@@ -113,7 +136,11 @@ export interface TaskDispatcherOptions {
   extract?: PageExtractor;
   results?: ResultStorePort;
   checkpoints?: CheckpointStorePort;
-  onResult?: (result: IngestResult) => void;
+  /** Optional v2 execution records; legacy task storage remains authoritative. */
+  executions?: ExecutionStorePort;
+  /** Optional v2 batch records with idempotency key execution+page+chunk. */
+  resultBatches?: ResultBatchStorePort;
+  onResult?: (result: IngestResult, batch?: ResultBatchRecord) => void;
   sleep?: (milliseconds: number) => Promise<void>;
   /**
    * Maximum absolute page index per task (`pageIndex < maxPages`). Defaults to
@@ -201,7 +228,11 @@ export class TaskDispatcher {
   private readonly extract: PageExtractor | undefined;
   private readonly results: ResultStorePort | undefined;
   private readonly checkpoints: CheckpointStorePort | undefined;
-  private readonly onResult: ((result: IngestResult) => void) | undefined;
+  private readonly executions: ExecutionStorePort | undefined;
+  private readonly resultBatches: ResultBatchStorePort | undefined;
+  private readonly onResult:
+    | ((result: IngestResult, batch?: ResultBatchRecord) => void)
+    | undefined;
   private readonly sleep: (milliseconds: number) => Promise<void>;
   private readonly maxPages: number;
   private readonly maxAttempts: number;
@@ -232,6 +263,8 @@ export class TaskDispatcher {
     this.extract = options.extract;
     this.results = options.results;
     this.checkpoints = options.checkpoints;
+    this.executions = options.executions;
+    this.resultBatches = options.resultBatches;
     this.onResult = options.onResult;
     this.sleep = options.sleep ?? defaultSleep;
     this.maxPages = Math.max(1, options.maxPages ?? DEFAULT_MAX_PAGES);
@@ -287,9 +320,11 @@ export class TaskDispatcher {
             updatedAt: timestamp,
             acceptedAt: timestamp,
             ...(input.attemptId === undefined ? {} : { attemptId: input.attemptId }),
+            ...(input.executionId === undefined ? {} : { executionId: input.executionId }),
             ...(input.checkpoint === undefined ? {} : { checkpoint: input.checkpoint }),
           };
           await this.store.put(fresh);
+          await this.syncExecution(fresh);
           return fresh;
         });
         this.notify(reset);
@@ -309,12 +344,21 @@ export class TaskDispatcher {
             }
             if (current.status !== 'paused') {
               const updated: TaskRecord =
-                input.attemptId === undefined || input.attemptId === current.attemptId
+                (input.attemptId === undefined || input.attemptId === current.attemptId) &&
+                (input.executionId === undefined || input.executionId === current.executionId)
                   ? current
-                  : { ...current, attemptId: input.attemptId, updatedAt: timestamp };
+                  : {
+                      ...current,
+                      ...(input.attemptId === undefined ? {} : { attemptId: input.attemptId }),
+                      ...(input.executionId === undefined
+                        ? {}
+                        : { executionId: input.executionId }),
+                      updatedAt: timestamp,
+                    };
               if (updated !== current) {
                 await this.store.put(updated);
               }
+              await this.syncExecution(updated);
               return updated;
             }
             this.bumpGeneration(taskId);
@@ -336,11 +380,17 @@ export class TaskDispatcher {
                 : current.attemptId === undefined
                   ? {}
                   : { attemptId: current.attemptId }),
+              ...(input.executionId === undefined
+                ? current.executionId === undefined
+                  ? {}
+                  : { executionId: current.executionId }
+                : { executionId: input.executionId }),
               ...(current.checkpoint !== undefined || input.checkpoint === undefined
                 ? {}
                 : { checkpoint: input.checkpoint }),
             };
             await this.store.put(reset);
+            await this.syncExecution(reset);
             return reset;
           });
           if (resumed === undefined) {
@@ -355,12 +405,19 @@ export class TaskDispatcher {
         // remembered so accepted/heartbeat/failed events echo the desktop's
         // current attempt.
         const updated: TaskRecord =
-          input.attemptId === undefined || input.attemptId === existing.attemptId
+          (input.attemptId === undefined || input.attemptId === existing.attemptId) &&
+          (input.executionId === undefined || input.executionId === existing.executionId)
             ? existing
-            : { ...existing, attemptId: input.attemptId, updatedAt: timestamp };
+            : {
+                ...existing,
+                ...(input.attemptId === undefined ? {} : { attemptId: input.attemptId }),
+                ...(input.executionId === undefined ? {} : { executionId: input.executionId }),
+                updatedAt: timestamp,
+              };
         if (updated !== existing) {
           await this.store.put(updated);
         }
+        await this.syncExecution(updated);
         this.notify(updated);
         return updated;
       }
@@ -396,6 +453,7 @@ export class TaskDispatcher {
             : { checkpoint: input.checkpoint }),
         };
         await this.store.put(reset);
+        await this.syncExecution(reset);
         this.notify(reset);
         return reset;
       }
@@ -418,6 +476,7 @@ export class TaskDispatcher {
       updatedAt: timestamp,
       acceptedAt: timestamp,
       ...(input.attemptId === undefined ? {} : { attemptId: input.attemptId }),
+      ...(input.executionId === undefined ? {} : { executionId: input.executionId }),
       ...(input.query === undefined ? {} : { query: input.query }),
       ...(input.marketId === undefined ? {} : { marketId: input.marketId }),
       ...(input.expectedCurrency === undefined ? {} : { expectedCurrency: input.expectedCurrency }),
@@ -434,6 +493,7 @@ export class TaskDispatcher {
     };
 
     await this.store.put(task);
+    await this.syncExecution(task);
     this.notify(task);
     return task;
   }
@@ -526,6 +586,7 @@ export class TaskDispatcher {
       return task;
     }
 
+    await this.syncExecution(task);
     this.running.add(taskId);
     try {
       if (task.status === 'accepted') {
@@ -687,9 +748,85 @@ export class TaskDispatcher {
     });
 
     if (result.record !== undefined && result.changed) {
+      await this.syncExecution(result.record);
       this.notify(result.record);
     }
     return result.record;
+  }
+
+  /**
+   * Writes the current legacy task projection into the v2 execution store.
+   *
+   * Existing execution rows are merged monotonically; a new attempt inherits
+   * the latest checkpoint of an earlier execution for the same task inside
+   * `ExecutionStore.upsert`. No-op when v2 stores are not wired.
+   */
+  private async syncExecution(task: TaskRecord): Promise<ExtensionExecutionRecord | undefined> {
+    const executions = this.executions;
+    if (executions === undefined) {
+      return undefined;
+    }
+    const executionId = task.executionId ?? deriveExecutionId(task.taskId, task.attemptId);
+    const existing = await executions.get(executionId);
+    const mapped = executionFromTask(task, {
+      ...(task.executionId === undefined ? {} : { executionId: task.executionId }),
+      ...(existing === undefined ? {} : { existing }),
+    });
+    return executions.upsert(mapped);
+  }
+
+  private async persistResultBatch(
+    task: TaskRecord,
+    result: ResultRecord,
+    context: {
+      pageIndex: number;
+      chunkIndex: number;
+      isFinal: boolean;
+      nextCheckpoint?: string | undefined;
+      action?: string | undefined;
+    },
+  ): Promise<ResultBatchRecord | undefined> {
+    const resultBatches = this.resultBatches;
+    if (resultBatches === undefined) {
+      return undefined;
+    }
+    const executionId = task.executionId ?? deriveExecutionId(task.taskId, task.attemptId);
+    if (this.executions !== undefined && (await this.executions.get(executionId)) === undefined) {
+      await this.syncExecution(task);
+    }
+    const nextCheckpoint =
+      context.nextCheckpoint === undefined
+        ? result.nextCheckpoint === undefined
+          ? undefined
+          : { cursor: result.nextCheckpoint }
+        : { cursor: context.nextCheckpoint };
+    const outcome = await resultBatches.ingest({
+      batchId: deriveResultBatchId(executionId, context.pageIndex, context.chunkIndex),
+      legacyResultId: result.resultId,
+      taskId: task.taskId,
+      attemptId: task.attemptId ?? DEFAULT_ATTEMPT_ID,
+      executionId,
+      platform: result.platform,
+      collectorType: context.action ?? task.action ?? task.kind ?? 'collection',
+      ...(context.action === undefined ? {} : { action: context.action }),
+      pageIndex: context.pageIndex,
+      chunkIndex: context.chunkIndex,
+      ...(result.totalChunks === undefined ? {} : { totalChunks: result.totalChunks }),
+      isFinal: context.isFinal,
+      pageUrl: result.pageUrl,
+      extractedAt: result.extractedAt,
+      collectedAt: result.receivedAt,
+      ...(result.authState === undefined ? {} : { authState: result.authState }),
+      warnings: result.warnings,
+      records: result.records,
+      ...(nextCheckpoint === undefined ? {} : { nextCheckpoint }),
+      createdAt: result.receivedAt,
+      receivedAt: result.receivedAt,
+    });
+    if (this.executions !== undefined) {
+      await this.executions.recordBatch(executionId, outcome.batch.batchId);
+    }
+    return outcome.batch;
   }
 
   async get(taskId: string): Promise<TaskRecord | undefined> {
@@ -763,6 +900,7 @@ export class TaskDispatcher {
                 : null,
             );
             if (requeued.changed && requeued.record !== undefined) {
+              await this.syncExecution(requeued.record);
               this.notify({ ...requeued.record, taskId });
             }
           });
@@ -996,7 +1134,16 @@ export class TaskDispatcher {
             });
             collected = outcome.recordsCollected;
             resultCount = outcome.resultCount;
-            this.onResult?.(outcome);
+            const batch = await this.persistResultBatch(current, outcome.record, {
+              pageIndex,
+              chunkIndex: result.chunkIndex ?? 0,
+              isFinal: done,
+              ...(decision.nextCheckpoint === undefined
+                ? {}
+                : { nextCheckpoint: decision.nextCheckpoint }),
+              ...(resultAction === undefined ? {} : { action: resultAction }),
+            });
+            this.onResult?.(outcome, batch);
           } else {
             collected += pageRecords.length;
             resultCount += 1;
@@ -1155,6 +1302,7 @@ export class TaskDispatcher {
       return undefined;
     }
     if (result.changed) {
+      await this.syncExecution(result.record);
       this.notify(result.record);
     }
     return { task: result.record, changed: result.changed };
@@ -1181,6 +1329,7 @@ export class TaskDispatcher {
     });
 
     if (result.record !== undefined && result.changed) {
+      await this.syncExecution(result.record);
       this.notify(result.record);
     }
     return result.record;

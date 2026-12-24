@@ -30,16 +30,18 @@ func TestProductsRepository(t *testing.T) {
 	ctx := context.Background()
 
 	note := "needs review"
+	mustExec(t, db, `INSERT INTO product_categories (id, name, created_at) VALUES (?, ?, ?)`,
+		"cat-1", "Mugs", "2026-01-01T00:00:00.000Z")
 	products := []Product{
 		{
 			ID: "p1", CanonicalName: "First", Description: strPtr("desc one"),
-			ProductType: "unknown", AttributesJSON: `{"a":1}`, Status: "active",
+			ProductType: "unknown", AttributesJSON: `{"a":1}`, Status: "provisional",
 			Decision: "undecided", Notes: &note,
 			CreatedAt: "2026-01-01T00:00:00.000Z", UpdatedAt: "2026-01-02T00:00:00.000Z",
 		},
 		{
 			ID: "p2", CanonicalName: "Second", CategoryID: strPtr("cat-1"),
-			ProductType: "bundle", AttributesJSON: "{}",
+			ProductType: "physical", AttributesJSON: "{}",
 			CreatedAt: "2026-01-01T00:00:00.000Z", UpdatedAt: "2026-01-04T00:00:00.000Z",
 		},
 		{
@@ -170,52 +172,6 @@ func TestPlatformsRepository(t *testing.T) {
 
 	if _, err := repo.Get(ctx, "missing"); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("Get missing error = %v, want sql.ErrNoRows", err)
-	}
-}
-
-func TestRepositoriesReadLegacyFixture(t *testing.T) {
-	dst := filepath.Join(t.TempDir(), "legacy.db")
-	copyFile(t, filepath.Join("..", "testdata", "legacy-openscout.db"), dst)
-	db, err := database.Open(dst)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	if err := database.Migrate(db); err != nil {
-		t.Fatal(err)
-	}
-	ctx := context.Background()
-
-	products := NewProducts(db)
-	count, err := products.Count(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if count != 2 {
-		t.Fatalf("legacy products count = %d, want 2", count)
-	}
-	list, err := products.List(ctx, 10, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(list) != 2 || list[0].ID != "product-2" || list[1].ID != "product-1" {
-		t.Fatalf("legacy products list = %+v", list)
-	}
-	p1, err := products.Get(ctx, "product-1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if p1.CanonicalName != "Canvas Wall Art" || p1.Status != "active" || p1.Notes == nil || *p1.Notes != "legacy note" {
-		t.Fatalf("legacy product-1 = %+v", p1)
-	}
-
-	platforms := NewPlatforms(db)
-	plats, err := platforms.List(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(plats) != 2 || plats[0].ID != "platform-amazon" || plats[1].ID != "platform-etsy" {
-		t.Fatalf("legacy platforms list = %+v", plats)
 	}
 }
 

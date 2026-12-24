@@ -8,7 +8,7 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wailsio/runtime";
+import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Create } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -18,12 +18,19 @@ import * as $models from "./models.js";
  * GetDashboardSummary is an alias for GetSummary.
  */
 export function GetDashboardSummary(): $CancellablePromise<$models.DashboardSummary> {
-    return $Call.ByID(4105837770);
+    return $Call.ByID(4105837770).then(($result: any) => {
+        return $$createType0($result);
+    });
 }
 
 /**
  * GetSummary aggregates locally persisted dashboard counts and lists.
  */
 export function GetSummary(): $CancellablePromise<$models.DashboardSummary> {
-    return $Call.ByID(4105875402);
+    return $Call.ByID(4105875402).then(($result: any) => {
+        return $$createType0($result);
+    });
 }
+
+// Private type creation functions
+const $$createType0 = $models.DashboardSummary.createFrom;

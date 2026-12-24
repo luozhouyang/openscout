@@ -52,22 +52,34 @@ func requireKeywordsAppErr(t *testing.T, err error, code string) *apperr.Error {
 func seedKeywordsGraph(t *testing.T, db *sql.DB) {
 	t.Helper()
 	now := "2026-12-01T00:00:00.000Z"
+	gdsoEnsurePlatform(t, db, "etsy")
+	gdsoEnsurePlatform(t, db, "amazon")
+	gdsoEnsureMarket(t, db, "US")
+	gdsoEnsureMarket(t, db, "DE")
+	for _, id := range []string{"ev-snap", "ev-r1", "ev-obs1", "ev-e1", "ev-t1"} {
+		gdsoEnsureEvidence(t, db, id)
+	}
 	mustExecKeywordsTest(t, db, `INSERT INTO products (id, canonical_name, product_type, attributes_json, status, decision, created_at, updated_at) VALUES ('p1', 'Linen Tote Product', 'physical', '{}', 'confirmed', 'watch', ?, ?)`, now, now)
-	mustExecKeywordsTest(t, db, `INSERT INTO platform_listings (id, product_id, platform_id, external_id, url, title, first_seen_at, last_seen_at) VALUES ('l1', 'p1', 'etsy', 'ext-l1', 'https://e/l1', 'Linen Tote', ?, ?)`, now, now)
+	mustExecKeywordsTest(t, db, `INSERT INTO product_listings (id, product_id, platform_id, external_id, url, title, first_seen_at, last_seen_at) VALUES ('l1', 'p1', 'etsy', 'ext-l1', 'https://e/l1', 'Linen Tote', ?, ?)`, now, now)
 	mustExecKeywordsTest(t, db, `INSERT INTO keywords (id, term, normalized_term, market_id, created_at) VALUES ('k1', 'linen tote', 'linen tote', 'US', ?)`, now)
 	mustExecKeywordsTest(t, db, `INSERT INTO keywords (id, term, normalized_term, market_id, created_at) VALUES ('k2', 'mug', 'mug', 'US', ?)`, now)
 	mustExecKeywordsTest(t, db, `INSERT INTO keywords (id, term, normalized_term, market_id, created_at) VALUES ('k3', 'tasse', 'tasse', 'DE', ?)`, now)
 
-	mustExecKeywordsTest(t, db, `INSERT INTO keyword_serp_snapshots (id, keyword_id, platform_id, market_id, query_text, observed_at, page_index, evidence_id, created_at) VALUES ('s1', 'k1', 'etsy', 'US', 'linen tote query', '2026-12-05T00:00:00.000Z', 0, 'ev-snap', ?)`, now)
+	mustExecKeywordsTest(t, db, `INSERT INTO keyword_serp_snapshots (id, keyword_id, platform_id, market_id, query_text, observed_at, page_index, created_at) VALUES ('s1', 'k1', 'etsy', 'US', 'linen tote query', '2026-12-05T00:00:00.000Z', 0, ?)`, now)
+	mustExecKeywordsTest(t, db, `INSERT INTO keyword_serp_snapshot_evidence (snapshot_id, evidence_id, field_path, created_at) VALUES ('s1', 'ev-snap', 'serp.snapshot', ?)`, now)
 	mustExecKeywordsTest(t, db, `INSERT INTO keyword_serp_snapshots (id, keyword_id, platform_id, market_id, query_text, observed_at, created_at) VALUES ('s2', 'k1', 'amazon', 'US', 'linen tote query 2', '2026-12-01T00:00:00.000Z', ?)`, now)
-	mustExecKeywordsTest(t, db, `INSERT INTO keyword_serp_results (id, snapshot_id, position, result_type, listing_id, platform, listing_external_id, title, price, currency, rating, review_count, evidence_id, created_at) VALUES ('r1', 's1', 1, 'organic', 'l1', 'etsy', '123', 'Organic tote', 30, 'USD', 4.8, 120, 'ev-r1', ?)`, now)
+	mustExecKeywordsTest(t, db, `INSERT INTO keyword_serp_results (id, snapshot_id, position, result_type, listing_id, platform, listing_external_id, title, price, currency, rating, review_count, created_at) VALUES ('r1', 's1', 1, 'organic', 'l1', 'etsy', '123', 'Organic tote', 30, 'USD', 4.8, 120, ?)`, now)
+	mustExecKeywordsTest(t, db, `INSERT INTO keyword_serp_result_evidence (result_id, evidence_id, field_path, created_at) VALUES ('r1', 'ev-r1', 'serp.result', ?)`, now)
 	mustExecKeywordsTest(t, db, `INSERT INTO keyword_serp_results (id, snapshot_id, position, result_type, platform, listing_external_id, title, price, currency, created_at) VALUES ('r2', 's1', 2, 'sponsored', 'etsy', 'listing-2', 'Sponsored tote', 25, 'USD', ?)`, now)
 
-	mustExecKeywordsTest(t, db, `INSERT INTO keyword_observations (id, keyword_id, observed_at, search_volume, trend_index, source_id, evidence_id, created_at) VALUES ('obs1', 'k1', '2026-12-02T00:00:00.000Z', 120, 44, 'manual', 'ev-obs1', ?)`, now)
+	mustExecKeywordsTest(t, db, `INSERT INTO keyword_observations (id, keyword_id, observed_at, search_volume, trend_index, source_id, created_at) VALUES ('obs1', 'k1', '2026-12-02T00:00:00.000Z', 120, 44, 'manual', ?)`, now)
+	mustExecKeywordsTest(t, db, `INSERT INTO keyword_observation_evidence (keyword_observation_id, evidence_id, field_path, created_at) VALUES ('obs1', 'ev-obs1', 'keyword.value', ?)`, now)
 	mustExecKeywordsTest(t, db, `INSERT INTO keyword_observations (id, keyword_id, observed_at, search_volume, trend_index, source_id, created_at) VALUES ('obs2', 'k1', '2026-12-04T00:00:00.000Z', 130, NULL, 'manual', ?)`, now)
-	mustExecKeywordsTest(t, db, `INSERT INTO keyword_metric_estimates (id, keyword_id, platform_id, market_id, metric, value, unit, period_start, period_end, observed_at, source_id, method, confidence, evidence_id, created_at) VALUES ('e1', 'k1', 'etsy', 'US', 'search_volume', 150, 'searches', '2026-11-01T00:00:00.000Z', '2026-11-30T00:00:00.000Z', '2026-12-06T00:00:00.000Z', 'imported', 'manual_import', 0.8, 'ev-e1', '2026-12-06T00:00:00.000Z')`)
+	mustExecKeywordsTest(t, db, `INSERT INTO keyword_metric_estimates (id, keyword_id, platform_id, market_id, metric, value, unit, period_start, period_end, observed_at, source_id, method, confidence, created_at) VALUES ('e1', 'k1', 'etsy', 'US', 'search_volume', 150, 'searches', '2026-11-01T00:00:00.000Z', '2026-11-30T00:00:00.000Z', '2026-12-06T00:00:00.000Z', 'imported', 'manual_import', 0.8, '2026-12-06T00:00:00.000Z')`)
+	mustExecKeywordsTest(t, db, `INSERT INTO keyword_metric_estimate_evidence (estimate_id, evidence_id, field_path, created_at) VALUES ('e1', 'ev-e1', 'keyword.metric', ?)`, now)
 	mustExecKeywordsTest(t, db, `INSERT INTO keyword_metric_estimates (id, keyword_id, metric, value, observed_at, source_id, method, created_at) VALUES ('e2', 'k1', 'difficulty', 0.7, '2026-12-03T00:00:00.000Z', 'imported', 'manual_import', '2026-12-03T00:00:00.000Z')`)
-	mustExecKeywordsTest(t, db, `INSERT INTO trend_observations (id, keyword_id, period_start, period_end, value, source_id, evidence_id, created_at) VALUES ('t1', 'k1', '2026-11-01T00:00:00.000Z', '2026-11-30T00:00:00.000Z', 88.5, 'trends-source', 'ev-t1', ?)`, now)
+	mustExecKeywordsTest(t, db, `INSERT INTO trend_observations (id, keyword_id, period_start, period_end, value, source_id, created_at) VALUES ('t1', 'k1', '2026-11-01T00:00:00.000Z', '2026-11-30T00:00:00.000Z', 88.5, 'trends-source', ?)`, now)
+	mustExecKeywordsTest(t, db, `INSERT INTO trend_observation_evidence (trend_observation_id, evidence_id, field_path, created_at) VALUES ('t1', 'ev-t1', 'trend.value', ?)`, now)
 	mustExecKeywordsTest(t, db, `INSERT INTO trend_observations (id, keyword_id, period_start, period_end, value, source_id, created_at) VALUES ('t2', 'k1', '2026-10-01T00:00:00.000Z', '2026-10-31T00:00:00.000Z', 70, 'trends-source', ?)`, now)
 }
 
@@ -236,13 +248,20 @@ func TestKeywordsServiceListAndGet(t *testing.T) {
 func TestKeywordsServiceGetProductKeywordsAndExtraction(t *testing.T) {
 	db := openKeywordsServiceTestDB(t)
 	now := "2026-12-01T00:00:00.000Z"
+	gdsoEnsurePlatform(t, db, "etsy")
+	gdsoEnsureMarket(t, db, "US")
+	gdsoEnsureEvidence(t, db, "ev-snap-obs")
+	gdsoEnsureEvidence(t, db, "ev-res-obs")
+	mustExecKeywordsTest(t, db, `INSERT INTO product_categories (id, name, created_at) VALUES ('cat-home', 'Home', ?)`, now)
 	mustExecKeywordsTest(t, db, `INSERT INTO products (id, canonical_name, description, category_id, product_type, attributes_json, status, decision, created_at, updated_at) VALUES ('p1', 'Ceramic Coffee Mug', 'Handmade ceramic mug for coffee', 'cat-home', 'physical', '{}', 'confirmed', 'undecided', ?, ?)`, now, now)
-	mustExecKeywordsTest(t, db, `INSERT INTO platform_listings (id, product_id, platform_id, external_id, url, title, description, category, market_id, first_seen_at, last_seen_at) VALUES ('l1', 'p1', 'etsy', 'ext-l1', 'https://e/l1', 'Ceramic Coffee Mug', 'Handmade ceramic mug for coffee', 'Home & Kitchen > Mugs', 'US', ?, ?)`, now, now)
+	mustExecKeywordsTest(t, db, `INSERT INTO product_listings (id, product_id, platform_id, external_id, url, title, description, category, market_id, first_seen_at, last_seen_at) VALUES ('l1', 'p1', 'etsy', 'ext-l1', 'https://e/l1', 'Ceramic Coffee Mug', 'Handmade ceramic mug for coffee', 'Home & Kitchen > Mugs', 'US', ?, ?)`, now, now)
 	mustExecKeywordsTest(t, db, `INSERT INTO keywords (id, term, normalized_term, market_id, created_at) VALUES ('k-conf', 'ceramic coffee mug', 'ceramic coffee mug', 'US', ?)`, now)
 	mustExecKeywordsTest(t, db, `INSERT INTO product_keywords (product_id, keyword_id, origin, status, source_kind, confidence, created_at, confirmed_at) VALUES ('p1', 'k-conf', 'manual', 'confirmed', 'manual', 0.9, ?, ?)`, now, now)
 	mustExecKeywordsTest(t, db, `INSERT INTO keywords (id, term, normalized_term, market_id, created_at) VALUES ('k-obs', 'coffee mug', 'coffee mug', 'US', ?)`, now)
-	mustExecKeywordsTest(t, db, `INSERT INTO keyword_serp_snapshots (id, keyword_id, platform_id, market_id, query_text, observed_at, evidence_id, created_at) VALUES ('s-obs', 'k-obs', 'etsy', 'US', 'coffee mug', '2026-12-05T00:00:00.000Z', 'ev-snap-obs', ?)`, now)
-	mustExecKeywordsTest(t, db, `INSERT INTO keyword_serp_results (id, snapshot_id, position, result_type, listing_id, platform, listing_external_id, evidence_id, created_at) VALUES ('r-obs', 's-obs', 2, 'organic', 'l1', 'etsy', '999', 'ev-res-obs', ?)`, now)
+	mustExecKeywordsTest(t, db, `INSERT INTO keyword_serp_snapshots (id, keyword_id, platform_id, market_id, query_text, observed_at, created_at) VALUES ('s-obs', 'k-obs', 'etsy', 'US', 'coffee mug', '2026-12-05T00:00:00.000Z', ?)`, now)
+	mustExecKeywordsTest(t, db, `INSERT INTO keyword_serp_snapshot_evidence (snapshot_id, evidence_id, field_path, created_at) VALUES ('s-obs', 'ev-snap-obs', 'serp.snapshot', ?)`, now)
+	mustExecKeywordsTest(t, db, `INSERT INTO keyword_serp_results (id, snapshot_id, position, result_type, listing_id, platform, listing_external_id, created_at) VALUES ('r-obs', 's-obs', 2, 'organic', 'l1', 'etsy', '999', ?)`, now)
+	mustExecKeywordsTest(t, db, `INSERT INTO keyword_serp_result_evidence (result_id, evidence_id, field_path, created_at) VALUES ('r-obs', 'ev-res-obs', 'serp.result', ?)`, now)
 	mustExecKeywordsTest(t, db, `INSERT INTO keyword_observations (id, keyword_id, observed_at, search_volume, trend_index, source_id, created_at) VALUES ('obs-conf', 'k-conf', '2026-12-02T00:00:00.000Z', 120, 44, 'manual', ?)`, now)
 
 	svc := NewKeywordsServiceWithOptions(KeywordsServiceOptions{DB: db, Now: func() string { return "2026-12-10T00:00:00.000Z" }})
@@ -328,6 +347,10 @@ func TestKeywordsServiceGetProductKeywordsAndExtraction(t *testing.T) {
 
 func TestKeywordsServiceImportMetricsJSONCSVAndIdempotence(t *testing.T) {
 	db := openKeywordsServiceTestDB(t)
+	gdsoEnsurePlatform(t, db, "etsy")
+	gdsoEnsurePlatform(t, db, "amazon")
+	gdsoEnsureMarket(t, db, "US")
+	gdsoEnsureMarket(t, db, "DE")
 	svc := NewKeywordsServiceWithOptions(KeywordsServiceOptions{DB: db, Now: func() string { return "2026-12-06T00:00:00.000Z" }})
 
 	jsonContent := `[

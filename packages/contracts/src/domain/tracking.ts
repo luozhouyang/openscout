@@ -62,7 +62,6 @@ export const TrackingNextActionCodeSchema = z.enum([
   'confirm_competitors',
   'refresh_listing',
   'open_entry_strategy',
-  'open_report',
 ]);
 export type TrackingNextActionCode = z.infer<typeof TrackingNextActionCodeSchema>;
 

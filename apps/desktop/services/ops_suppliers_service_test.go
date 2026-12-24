@@ -9,6 +9,7 @@ import (
 
 func TestOpsSuppliersCRUDAndOrderLink(t *testing.T) {
 	db := opsRTTestOpenDB(t)
+	opsRTTestInsertConnection(t, db, "conn-s", "etsy")
 	svc := NewOpsSuppliersService(db)
 
 	if _, err := svc.SaveSupplier(OpsSaveSupplierInput{Name: "  "}); err == nil {

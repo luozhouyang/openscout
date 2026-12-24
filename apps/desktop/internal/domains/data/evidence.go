@@ -9,18 +9,25 @@ import (
 // Evidence is an auditable field-level observation keeping raw, normalized and
 // methodology representations.
 type Evidence struct {
-	ID              string         `json:"id"`
-	SourceType      string         `json:"sourceType"`
-	SourceID        string         `json:"sourceId,omitempty"`
-	SourceURL       string         `json:"sourceUrl,omitempty"`
-	ObservedAt      string         `json:"observedAt,omitempty"`
-	CollectedAt     string         `json:"collectedAt"`
-	FieldPath       string         `json:"fieldPath,omitempty"`
-	RawValue        string         `json:"rawValue,omitempty"`
-	NormalizedValue string         `json:"normalizedValue,omitempty"`
-	Methodology     string         `json:"methodology,omitempty"`
-	Confidence      float64        `json:"confidence,omitempty"`
-	Metadata        map[string]any `json:"metadata"`
+	ID               string         `json:"id"`
+	SourceType       string         `json:"sourceType"`
+	SourceID         string         `json:"sourceId,omitempty"`
+	SourceURL        string         `json:"sourceUrl,omitempty"`
+	ObservedAt       string         `json:"observedAt,omitempty"`
+	CollectedAt      string         `json:"collectedAt"`
+	FieldPath        string         `json:"fieldPath,omitempty"`
+	RawValue         string         `json:"rawValue,omitempty"`
+	NormalizedValue  string         `json:"normalizedValue,omitempty"`
+	Methodology      string         `json:"methodology,omitempty"`
+	Confidence       float64        `json:"confidence,omitempty"`
+	Metadata         map[string]any `json:"metadata"`
+	Platform         string         `json:"platform,omitempty"`
+	ExecutionID      string         `json:"executionId,omitempty"`
+	BatchID          string         `json:"batchId,omitempty"`
+	RawRecordID      string         `json:"rawRecordId,omitempty"`
+	CollectorVersion string         `json:"collectorVersion,omitempty"`
+	SchemaVersion    string         `json:"schemaVersion,omitempty"`
+	EvidenceKey      string         `json:"evidenceKey,omitempty"`
 }
 
 // EvidenceGenerationInput controls evidence generation for one listing.
@@ -35,6 +42,20 @@ type EvidenceGenerationInput struct {
 	FieldConfidences map[string]float64
 	Fields           []string
 	Metadata         map[string]any
+	ExecutionID      string
+	BatchID          string
+	RawRecordID      string
+	CollectorVersion string
+	SchemaVersion    string
+}
+
+func evidenceKeyFor(input EvidenceGenerationInput, id, fieldPath string) string {
+	batchID := strings.TrimSpace(input.BatchID)
+	rawRecordID := strings.TrimSpace(input.RawRecordID)
+	if batchID == "" || rawRecordID == "" {
+		return id
+	}
+	return sha256Hex(batchID + "\u0000" + rawRecordID + "\u0000" + fieldPath + "\u0000" + strings.TrimSpace(input.SchemaVersion))
 }
 
 var defaultEvidenceFields = []string{
@@ -286,19 +307,27 @@ func GenerateEvidence(input EvidenceGenerationInput) []Evidence {
 		if sourceURL == "" {
 			sourceURL = listing.Source.SourceURL
 		}
+		id := evidenceID(listing, field, observedAtID)
 		entry := Evidence{
-			ID:              evidenceID(listing, field, observedAtID),
-			SourceType:      sourceType,
-			SourceID:        input.SourceID,
-			SourceURL:       sourceURL,
-			ObservedAt:      input.ObservedAt,
-			CollectedAt:     collectedAt,
-			FieldPath:       field,
-			RawValue:        rawValue,
-			NormalizedValue: normalized,
-			Methodology:     methodology,
-			Confidence:      confidence,
-			Metadata:        metadata,
+			ID:               id,
+			SourceType:       sourceType,
+			SourceID:         input.SourceID,
+			SourceURL:        sourceURL,
+			ObservedAt:       input.ObservedAt,
+			CollectedAt:      collectedAt,
+			FieldPath:        field,
+			RawValue:         rawValue,
+			NormalizedValue:  normalized,
+			Methodology:      methodology,
+			Confidence:       confidence,
+			Metadata:         metadata,
+			Platform:         listing.Platform,
+			ExecutionID:      input.ExecutionID,
+			BatchID:          input.BatchID,
+			RawRecordID:      input.RawRecordID,
+			CollectorVersion: input.CollectorVersion,
+			SchemaVersion:    input.SchemaVersion,
+			EvidenceKey:      evidenceKeyFor(input, id, field),
 		}
 		evidence = append(evidence, entry)
 	}

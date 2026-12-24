@@ -13,8 +13,9 @@ import (
 const (
 	EventResearchTaskUpdated          = "research.task.updated"
 	EventResearchTaskProgress         = "research.task.progress"
+	EventTaskUpdated                  = "task.updated"
+	EventTaskProgress                 = "task.progress"
 	EventProductReviewAnalysisUpdated = "products.reviewAnalysis.updated"
-	EventResearchRunUpdated           = "research.run.updated"
 	EventSocialCaptureUpdated         = "social.capture.updated"
 	EventExtensionPairingRequest      = "extension.pairingRequest"
 	EventExtensionStatus              = "extension.statusChanged"
@@ -53,19 +54,6 @@ type ProductReviewAnalysisUpdated struct {
 	ListingIDs []string `json:"listingIds"`
 	Status     string   `json:"status"`
 	UpdatedAt  string   `json:"updatedAt"`
-}
-
-// ResearchRunUpdated mirrors the ResearchRun contract JSON fields.
-type ResearchRunUpdated struct {
-	ID          string         `json:"id"`
-	SessionID   string         `json:"sessionId,omitempty"`
-	Objective   string         `json:"objective,omitempty"`
-	Markets     []string       `json:"markets,omitempty"`
-	Platforms   []string       `json:"platforms,omitempty"`
-	Constraints map[string]any `json:"constraints,omitempty"`
-	Status      string         `json:"status,omitempty"`
-	CreatedAt   string         `json:"createdAt,omitempty"`
-	UpdatedAt   string         `json:"updatedAt,omitempty"`
 }
 
 // SocialCaptureError describes one capture error entry.
@@ -173,7 +161,7 @@ func normalizeWailsEventPayload(name string, payload any) any {
 				return extensionStatusFromChannel(*v)
 			}
 		}
-	case EventResearchTaskUpdated:
+	case EventResearchTaskUpdated, EventTaskUpdated:
 		switch v := payload.(type) {
 		case taskengine.TaskRecord:
 			return researchTaskUpdatedFromEngine(v)
@@ -199,7 +187,7 @@ func normalizeWailsEventPayload(name string, payload any) any {
 				}
 			}
 		}
-	case EventResearchTaskProgress:
+	case EventResearchTaskProgress, EventTaskProgress:
 		switch v := payload.(type) {
 		case taskengine.ResearchTaskProgressEvent:
 			return ResearchTaskProgress{

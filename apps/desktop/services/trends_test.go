@@ -89,6 +89,7 @@ func trendsTestPeriodPoint(start, end string, value float64) map[string]any {
 
 func TestTrendsImportJSONIdempotentEvidenceAndSearch(t *testing.T) {
 	db := trendsTestOpenDB(t)
+	gdsoEnsureMarket(t, db, "US")
 	svc := trendsTestService(db)
 	request := trendsTestJSONRequest(t, TrendImportSource{
 		ID: "manual", Type: "user_provided",
@@ -220,6 +221,7 @@ func TestTrendsImportJSONIdempotentEvidenceAndSearch(t *testing.T) {
 
 func TestTrendsImportCSVPartialAndValidation(t *testing.T) {
 	db := trendsTestOpenDB(t)
+	gdsoEnsureMarket(t, db, "US")
 	svc := trendsTestService(db)
 	lines := [][]string{
 		{"kind", "keyword", "market", "observedAt", "periodStart", "periodEnd", "searchVolume", "trendIndex", "value"},
@@ -256,7 +258,7 @@ func TestTrendsImportCSVPartialAndValidation(t *testing.T) {
 		}
 	}
 	var trendID, fieldPath string
-	if err := db.QueryRow(`SELECT t.id, e.field_path FROM trend_observations t JOIN evidence e ON e.id = t.evidence_id`).Scan(&trendID, &fieldPath); err != nil {
+	if err := db.QueryRow(`SELECT t.id, e.field_path FROM trend_observations t JOIN trend_observation_evidence l ON l.trend_observation_id = t.id JOIN evidence e ON e.id = l.evidence_id`).Scan(&trendID, &fieldPath); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.HasPrefix(trendID, "tro-") || fieldPath != "trend.value" {
@@ -293,6 +295,7 @@ func TestTrendsImportCSVPartialAndValidation(t *testing.T) {
 
 func TestTrendsMarketViewConsensusRangeKeywordTrendsAndSeasonalityMixed(t *testing.T) {
 	db := trendsTestOpenDB(t)
+	gdsoEnsureMarket(t, db, "US")
 	svc := trendsTestService(db)
 	importSource := func(sourceID string, points ...map[string]any) {
 		request := trendsTestJSONRequest(t, TrendImportSource{ID: sourceID, Type: "third_party"}, []any{
@@ -432,6 +435,7 @@ func TestTrendsMarketViewConsensusRangeKeywordTrendsAndSeasonalityMixed(t *testi
 
 func TestTrendsDisjointSourceWindowsCoverageMismatch(t *testing.T) {
 	db := trendsTestOpenDB(t)
+	gdsoEnsureMarket(t, db, "US")
 	svc := trendsTestService(db)
 	for _, item := range []struct {
 		source string
@@ -487,6 +491,7 @@ func TestTrendsDisjointSourceWindowsCoverageMismatch(t *testing.T) {
 
 func TestTrendsSeasonalityInsufficientAndOK(t *testing.T) {
 	db := trendsTestOpenDB(t)
+	gdsoEnsureMarket(t, db, "US")
 	svc := trendsTestService(db)
 	source := TrendImportSource{ID: "manual", Type: "user_provided"}
 	monthly := make([]map[string]any, 0, 12)
@@ -560,14 +565,16 @@ func TestTrendsSeasonalityInsufficientAndOK(t *testing.T) {
 func trendsTestSeedEvidence(t *testing.T, db *sql.DB, id, metadataJSON string) {
 	t.Helper()
 	trendsTestExec(t, db, `
-		INSERT INTO evidence (id, source_type, source_id, collected_at, metadata_json)
-		VALUES (?, 'marketplace', 'test-source', '2026-12-01T00:00:00.000Z', ?)`, id, metadataJSON)
+		INSERT INTO evidence (id, source_type, source_id, collected_at, metadata_json, evidence_key, created_at)
+		VALUES (?, 'marketplace', 'test-source', '2026-12-01T00:00:00.000Z', ?, ?, '2026-12-01T00:00:00.000Z')`, id, metadataJSON, id)
 }
 
 func TestTrendsListingView(t *testing.T) {
 	db := trendsTestOpenDB(t)
+	gdsoEnsureProduct(t, db, "p1")
+	gdsoEnsurePlatform(t, db, "etsy")
 	trendsTestExec(t, db, `
-		INSERT INTO platform_listings (
+		INSERT INTO product_listings (
 			id, product_id, platform_id, external_id, url, title, first_seen_at, last_seen_at
 		) VALUES
 			('l1', 'p1', 'etsy', 'ext-1', 'https://example.test/l1', 'Mug', '2026-12-01T00:00:00.000Z', '2026-12-04T00:00:00.000Z'),
@@ -579,16 +586,23 @@ func TestTrendsListingView(t *testing.T) {
 	trendsTestSeedEvidence(t, db, "ev-4", `{"rankKind":"bestseller_rank"}`)
 	trendsTestSeedEvidence(t, db, "ev-5", `{"rankKind":"bestseller_rank"}`)
 	trendsTestExec(t, db, `
-		INSERT INTO listing_observations (
+		INSERT INTO product_listing_observations (
 			id, listing_id, observed_at, price, currency, review_count, rating, rank,
-			source_id, evidence_id, created_at
+			source_id, observation_key, created_at
 		) VALUES
-			('o1', 'l1', '2026-12-01T00:00:00.000Z', 10, 'USD', 10, 4.5, 3, 'etsy-browser', 'ev-1', '2026-12-01T00:00:00.000Z'),
-			('o2', 'l1', '2026-12-02T00:00:00.000Z', 12, 'USD', 15, 4.6, 2, 'etsy-browser', 'ev-2', '2026-12-02T00:00:00.000Z'),
-			('o3', 'l1', '2026-12-03T00:00:00.000Z', 99, 'USD', 99, 5, 1, 'etsy-browser', NULL, '2026-12-03T00:00:00.000Z'),
-			('o4', 'l2', '2026-12-01T00:00:00.000Z', 20, 'USD', 5, 4.2, 4, 'etsy-browser', 'ev-3', '2026-12-01T00:00:00.000Z'),
-			('o5', 'l3', '2026-12-01T00:00:00.000Z', 9, 'USD', 2, NULL, 3, 'etsy-browser', 'ev-4', '2026-12-01T00:00:00.000Z'),
-			('o6', 'l3', '2026-12-02T00:00:00.000Z', 8, 'EUR', 3, NULL, 2, 'etsy-browser', 'ev-5', '2026-12-02T00:00:00.000Z')`)
+			('o1', 'l1', '2026-12-01T00:00:00.000Z', 10, 'USD', 10, 4.5, 3, 'etsy-browser', 'obs-o1', '2026-12-01T00:00:00.000Z'),
+			('o2', 'l1', '2026-12-02T00:00:00.000Z', 12, 'USD', 15, 4.6, 2, 'etsy-browser', 'obs-o2', '2026-12-02T00:00:00.000Z'),
+			('o3', 'l1', '2026-12-03T00:00:00.000Z', 99, 'USD', 99, 5, 1, 'etsy-browser', 'obs-o3', '2026-12-03T00:00:00.000Z'),
+			('o4', 'l2', '2026-12-01T00:00:00.000Z', 20, 'USD', 5, 4.2, 4, 'etsy-browser', 'obs-o4', '2026-12-01T00:00:00.000Z'),
+			('o5', 'l3', '2026-12-01T00:00:00.000Z', 9, 'USD', 2, NULL, 3, 'etsy-browser', 'obs-o5', '2026-12-01T00:00:00.000Z'),
+			('o6', 'l3', '2026-12-02T00:00:00.000Z', 8, 'EUR', 3, NULL, 2, 'etsy-browser', 'obs-o6', '2026-12-02T00:00:00.000Z')`)
+	trendsTestExec(t, db, `
+		INSERT INTO product_listing_observation_evidence (observation_id, evidence_id, field_path, created_at) VALUES
+			('o1', 'ev-1', 'observation', '2026-12-01T00:00:00.000Z'),
+			('o2', 'ev-2', 'observation', '2026-12-02T00:00:00.000Z'),
+			('o4', 'ev-3', 'observation', '2026-12-01T00:00:00.000Z'),
+			('o5', 'ev-4', 'observation', '2026-12-01T00:00:00.000Z'),
+			('o6', 'ev-5', 'observation', '2026-12-02T00:00:00.000Z')`)
 
 	svc := trendsTestService(db)
 	view, err := svc.GetListingView(TrendListingViewInput{ListingID: "l1"})
@@ -602,7 +616,7 @@ func TestTrendsListingView(t *testing.T) {
 		t.Fatalf("listing top warnings = %v", view.Warnings)
 	}
 	l1 := view.Listings[0]
-	if l1.Status != "ok" || l1.Listing.ID != "l1" || l1.Listing.Platform != "etsy" || l1.Listing.ExternalID != "ext-1" {
+	if l1.Status != "ok" || l1.Listing.ID != "l1" || l1.Listing.PlatformID != "etsy" || l1.Listing.ExternalID != "ext-1" {
 		t.Fatalf("l1 = %+v", l1)
 	}
 	if l1.Listing.Title == nil || *l1.Listing.Title != "Mug" {
@@ -681,6 +695,7 @@ func TestTrendsListingView(t *testing.T) {
 
 func TestTrendsListSourcesAndSearchNormalization(t *testing.T) {
 	db := trendsTestOpenDB(t)
+	gdsoEnsureMarket(t, db, "US")
 	trendsTestExec(t, db, `
 		INSERT INTO platforms (id, name, display_name, enabled, created_at) VALUES
 			('amazon', 'amazon', 'Amazon', 0, '2026-01-01T00:00:00.000Z'),

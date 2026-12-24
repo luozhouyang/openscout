@@ -11,7 +11,7 @@ import (
 // SellerRecord mirrors a persisted sellers row.
 type SellerRecord struct {
 	ID               string
-	Platform         string
+	PlatformID       string
 	ExternalID       string
 	Name             *string
 	Country          *string
@@ -41,10 +41,11 @@ type SellerStats struct {
 
 // SellerSummary is the joined listing seller summary shape.
 type SellerSummary struct {
-	ID      string
-	Name    *string
-	ShopURL *string
-	LogoURL *string
+	ID         string
+	PlatformID *string
+	Name       *string
+	ShopURL    *string
+	LogoURL    *string
 }
 
 // Sellers provides read access to persisted seller rows.
@@ -101,13 +102,13 @@ func (r *Sellers) Get(ctx context.Context, id string) (*SellerRecord, error) {
 		profileUpdatedAt, metadataJSON                sql.NullString
 	)
 	err := r.db.QueryRowContext(ctx, `
-		SELECT id, platform, external_id, name, country, shop_url, logo_url,
+		SELECT id, platform_id, external_id, name, country, shop_url, logo_url,
 		       banner_url, description, announcement, location, currency,
 		       sales_count, review_count, rating, follower_count, listing_count,
 		       joined_year, profile_updated_at, metadata_json
 		  FROM sellers
 		 WHERE id = ?`, id).Scan(
-		&record.ID, &record.Platform, &record.ExternalID, &name, &country,
+		&record.ID, &record.PlatformID, &record.ExternalID, &name, &country,
 		&shopURL, &logoURL, &bannerURL, &description, &announcement, &location,
 		&currency, &salesCount, &reviewCount, &rating, &followerCount,
 		&listingCount, &joinedYear, &profileUpdatedAt, &metadataJSON,
@@ -145,7 +146,7 @@ func (r *Sellers) StatsForSeller(ctx context.Context, sellerID string) (SellerSt
 	}
 	var listingCount int64
 	if err := r.db.QueryRowContext(ctx,
-		"SELECT COUNT(*) FROM platform_listings WHERE seller_id = ?", sellerID,
+		"SELECT COUNT(*) FROM product_listings WHERE seller_id = ?", sellerID,
 	).Scan(&listingCount); err != nil {
 		return SellerStats{}, fmt.Errorf("count seller listings: %w", err)
 	}
@@ -156,7 +157,7 @@ func (r *Sellers) StatsForSeller(ctx context.Context, sellerID string) (SellerSt
 	if err := r.db.QueryRowContext(ctx, `
 		SELECT COUNT(*), AVG(r.rating)
 		  FROM reviews AS r
-		  JOIN platform_listings AS l ON l.id = r.listing_id
+		  JOIN product_listings AS l ON l.id = r.listing_id
 		 WHERE l.seller_id = ?`, sellerID,
 	).Scan(&totalReviews, &average); err != nil {
 		return SellerStats{}, fmt.Errorf("aggregate seller reviews: %w", err)
@@ -192,24 +193,25 @@ func (r *Sellers) FindSummaries(ctx context.Context, ids []string) (map[string]S
 	}
 	placeholders, args := stringPlaceholders(unique)
 	rows, err := r.db.QueryContext(ctx,
-		"SELECT id, name, shop_url, logo_url FROM sellers WHERE id IN ("+placeholders+")", args...)
+		"SELECT id, platform_id, name, shop_url, logo_url FROM sellers WHERE id IN ("+placeholders+")", args...)
 	if err != nil {
 		return nil, fmt.Errorf("find seller summaries: %w", err)
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var (
-			id                  string
-			name, shop, logoURL sql.NullString
+			id                              string
+			platformID, name, shop, logoURL sql.NullString
 		)
-		if err := rows.Scan(&id, &name, &shop, &logoURL); err != nil {
+		if err := rows.Scan(&id, &platformID, &name, &shop, &logoURL); err != nil {
 			return nil, fmt.Errorf("scan seller summary: %w", err)
 		}
 		out[id] = SellerSummary{
-			ID:      id,
-			Name:    nullStringPtr(name),
-			ShopURL: nullStringPtr(shop),
-			LogoURL: nullStringPtr(logoURL),
+			ID:         id,
+			PlatformID: nullStringPtr(platformID),
+			Name:       nullStringPtr(name),
+			ShopURL:    nullStringPtr(shop),
+			LogoURL:    nullStringPtr(logoURL),
 		}
 	}
 	if err := rows.Err(); err != nil {

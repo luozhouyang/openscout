@@ -26,6 +26,7 @@ type KeywordObservationRecord struct {
 	TrendIndex   *float64
 	SourceID     string
 	EvidenceID   *string
+	EvidenceIDs  []string
 }
 
 // TrendObservationRecord mirrors a trend_observations row.
@@ -37,6 +38,7 @@ type TrendObservationRecord struct {
 	Value       float64
 	SourceID    string
 	EvidenceID  *string
+	EvidenceIDs []string
 }
 
 // KeywordEstimateRecord mirrors a keyword_metric_estimates row.
@@ -55,6 +57,7 @@ type KeywordEstimateRecord struct {
 	Method      string
 	Confidence  *float64
 	EvidenceID  *string
+	EvidenceIDs []string
 	CreatedAt   string
 }
 
@@ -75,6 +78,7 @@ type KeywordSerpResultRecord struct {
 	Rating            *float64
 	ReviewCount       *int
 	EvidenceID        *string
+	EvidenceIDs       []string
 }
 
 // KeywordSerpSnapshotRecord mirrors a keyword_serp_snapshots row with results.
@@ -88,6 +92,7 @@ type KeywordSerpSnapshotRecord struct {
 	SourceTaskID *string
 	PageIndex    *int
 	EvidenceID   *string
+	EvidenceIDs  []string
 	CreatedAt    string
 	Results      []KeywordSerpResultRecord
 }
@@ -378,7 +383,7 @@ func (r *Keywords) ListSummaryPage(ctx context.Context, input KeywordListQuery) 
 		  FROM keywords k
 		  LEFT JOIN keyword_serp_snapshots s ON s.keyword_id = k.id
 		  LEFT JOIN keyword_serp_results r ON r.snapshot_id = s.id
-		  LEFT JOIN platform_listings pl ON pl.id = r.listing_id
+		  LEFT JOIN product_listings pl ON pl.id = r.listing_id
 		  `+where+`
 		 GROUP BY k.id, k.term, k.normalized_term, k.market_id
 		 ORDER BY CASE WHEN MAX(s.observed_at) IS NULL THEN 1 ELSE 0 END ASC,
@@ -425,24 +430,29 @@ func (r *Keywords) ListSummaryPage(ctx context.Context, input KeywordListQuery) 
 	return KeywordSummaryPage{Items: items, Total: total}, nil
 }
 
-const keywordObservationSelect = `id, keyword_id, observed_at, search_volume, trend_index, source_id, evidence_id`
+const keywordObservationSelect = `ko.id, ko.keyword_id, ko.observed_at, ko.search_volume,
+	ko.trend_index, ko.source_id,
+	(SELECT GROUP_CONCAT(DISTINCT e.evidence_id)
+	   FROM keyword_observation_evidence e
+	  WHERE e.keyword_observation_id = ko.id) AS evidence_ids`
 
 func scanKeywordObservation(scanner interface{ Scan(...any) error }) (KeywordObservationRecord, error) {
 	var (
 		record       KeywordObservationRecord
 		searchVolume sql.NullInt64
 		trendIndex   sql.NullFloat64
-		evidenceID   sql.NullString
+		evidenceIDs  sql.NullString
 	)
 	if err := scanner.Scan(
 		&record.ID, &record.KeywordID, &record.ObservedAt, &searchVolume,
-		&trendIndex, &record.SourceID, &evidenceID,
+		&trendIndex, &record.SourceID, &evidenceIDs,
 	); err != nil {
 		return KeywordObservationRecord{}, err
 	}
 	record.SearchVolume = keywordNullInt(searchVolume)
 	record.TrendIndex = keywordNullFloat(trendIndex)
-	record.EvidenceID = nullStringPtr(evidenceID)
+	record.EvidenceIDs = parseEvidenceLinkIDs(evidenceIDs.String)
+	record.EvidenceID = primaryEvidenceLinkID(record.EvidenceIDs)
 	return record, nil
 }
 
@@ -510,14 +520,14 @@ func (r *Keywords) ListObservations(ctx context.Context, keywordIDs []string, li
 	if err := r.requireDB(); err != nil {
 		return nil, err
 	}
-	query := `SELECT ` + keywordObservationSelect + ` FROM keyword_observations`
+	query := `SELECT ` + keywordObservationSelect + ` FROM keyword_observations ko`
 	args := make([]any, 0, len(keywordIDs)+1)
 	if len(keywordIDs) > 0 {
 		placeholders, idArgs := stringPlaceholders(keywordIDs)
-		query += ` WHERE keyword_id IN (` + placeholders + `)`
+		query += ` WHERE ko.keyword_id IN (` + placeholders + `)`
 		args = append(args, idArgs...)
 	}
-	query += ` ORDER BY observed_at DESC, id ASC`
+	query += ` ORDER BY ko.observed_at DESC, ko.id ASC`
 	if limit > 0 {
 		query += ` LIMIT ?`
 		args = append(args, limit)
@@ -546,14 +556,18 @@ func (r *Keywords) ListTrends(ctx context.Context, keywordIDs []string, limit in
 	if err := r.requireDB(); err != nil {
 		return nil, err
 	}
-	query := `SELECT id, keyword_id, period_start, period_end, value, source_id, evidence_id FROM trend_observations`
+	query := `SELECT t.id, t.keyword_id, t.period_start, t.period_end, t.value, t.source_id,
+		(SELECT GROUP_CONCAT(DISTINCT e.evidence_id)
+		   FROM trend_observation_evidence e
+		  WHERE e.trend_observation_id = t.id) AS evidence_ids
+		FROM trend_observations t`
 	args := make([]any, 0, len(keywordIDs)+1)
 	if len(keywordIDs) > 0 {
 		placeholders, idArgs := stringPlaceholders(keywordIDs)
-		query += ` WHERE keyword_id IN (` + placeholders + `)`
+		query += ` WHERE t.keyword_id IN (` + placeholders + `)`
 		args = append(args, idArgs...)
 	}
-	query += ` ORDER BY period_start DESC, id ASC`
+	query += ` ORDER BY t.period_start DESC, t.id ASC`
 	if limit > 0 {
 		query += ` LIMIT ?`
 		args = append(args, limit)
@@ -566,16 +580,17 @@ func (r *Keywords) ListTrends(ctx context.Context, keywordIDs []string, limit in
 	out := make([]TrendObservationRecord, 0)
 	for rows.Next() {
 		var (
-			record     TrendObservationRecord
-			evidenceID sql.NullString
+			record      TrendObservationRecord
+			evidenceIDs sql.NullString
 		)
 		if err := rows.Scan(
 			&record.ID, &record.KeywordID, &record.PeriodStart, &record.PeriodEnd,
-			&record.Value, &record.SourceID, &evidenceID,
+			&record.Value, &record.SourceID, &evidenceIDs,
 		); err != nil {
 			return nil, fmt.Errorf("scan trend observation: %w", err)
 		}
-		record.EvidenceID = nullStringPtr(evidenceID)
+		record.EvidenceIDs = parseEvidenceLinkIDs(evidenceIDs.String)
+		record.EvidenceID = primaryEvidenceLinkID(record.EvidenceIDs)
 		out = append(out, record)
 	}
 	if err := rows.Err(); err != nil {
@@ -584,8 +599,13 @@ func (r *Keywords) ListTrends(ctx context.Context, keywordIDs []string, limit in
 	return out, nil
 }
 
-const keywordEstimateSelect = `id, keyword_id, platform_id, market_id, metric, value, unit,
-	period_start, period_end, observed_at, source_id, method, confidence, evidence_id, created_at`
+const keywordEstimateSelect = `e.id, e.keyword_id, e.platform_id, e.market_id, e.metric,
+	e.value, e.unit, e.period_start, e.period_end, e.observed_at, e.source_id,
+	e.method, e.confidence,
+	(SELECT GROUP_CONCAT(DISTINCT l.evidence_id)
+	   FROM keyword_metric_estimate_evidence l
+	  WHERE l.estimate_id = e.id) AS evidence_ids,
+	e.created_at`
 
 func scanKeywordEstimate(scanner interface{ Scan(...any) error }) (KeywordEstimateRecord, error) {
 	var (
@@ -593,12 +613,12 @@ func scanKeywordEstimate(scanner interface{ Scan(...any) error }) (KeywordEstima
 		platform, market, unit        sql.NullString
 		periodStart, periodEnd, obsAt sql.NullString
 		confidence                    sql.NullFloat64
-		evidence                      sql.NullString
+		evidenceIDs                   sql.NullString
 	)
 	if err := scanner.Scan(
 		&record.ID, &record.KeywordID, &platform, &market, &record.Metric,
 		&record.Value, &unit, &periodStart, &periodEnd, &obsAt,
-		&record.SourceID, &record.Method, &confidence, &evidence, &record.CreatedAt,
+		&record.SourceID, &record.Method, &confidence, &evidenceIDs, &record.CreatedAt,
 	); err != nil {
 		return KeywordEstimateRecord{}, err
 	}
@@ -609,7 +629,8 @@ func scanKeywordEstimate(scanner interface{ Scan(...any) error }) (KeywordEstima
 	record.PeriodEnd = nullStringPtr(periodEnd)
 	record.ObservedAt = nullStringPtr(obsAt)
 	record.Confidence = keywordNullFloat(confidence)
-	record.EvidenceID = nullStringPtr(evidence)
+	record.EvidenceIDs = parseEvidenceLinkIDs(evidenceIDs.String)
+	record.EvidenceID = primaryEvidenceLinkID(record.EvidenceIDs)
 	return record, nil
 }
 
@@ -623,11 +644,11 @@ func (r *Keywords) ListEstimatesByKeyword(ctx context.Context, keywordID string,
 	}
 	rows, err := r.db.QueryContext(ctx, `
 		SELECT `+keywordEstimateSelect+`
-		  FROM keyword_metric_estimates
-		 WHERE keyword_id = ?
-		 ORDER BY COALESCE(observed_at, period_end, period_start, created_at) DESC,
-		          created_at DESC,
-		          id ASC
+		  FROM keyword_metric_estimates e
+		 WHERE e.keyword_id = ?
+		 ORDER BY COALESCE(e.observed_at, e.period_end, e.period_start, e.created_at) DESC,
+		          e.created_at DESC,
+		          e.id ASC
 		 LIMIT ?`, keywordID, limit)
 	if err != nil {
 		return nil, fmt.Errorf("list keyword estimates: %w", err)
@@ -709,11 +730,15 @@ func (r *Keywords) ListSnapshots(ctx context.Context, keywordID string, limit in
 		limit = 20
 	}
 	rows, err := r.db.QueryContext(ctx, `
-		SELECT id, keyword_id, platform_id, market_id, query_text, observed_at,
-		       source_task_id, page_index, evidence_id, created_at
-		  FROM keyword_serp_snapshots
-		 WHERE keyword_id = ?
-		 ORDER BY observed_at DESC, created_at DESC, id ASC
+		SELECT s.id, s.keyword_id, s.platform_id, s.market_id, s.query_text, s.observed_at,
+		       s.source_task_id, s.page_index,
+		       (SELECT GROUP_CONCAT(DISTINCT e.evidence_id)
+		          FROM keyword_serp_snapshot_evidence e
+		         WHERE e.snapshot_id = s.id) AS evidence_ids,
+		       s.created_at
+		  FROM keyword_serp_snapshots s
+		 WHERE s.keyword_id = ?
+		 ORDER BY s.observed_at DESC, s.created_at DESC, s.id ASC
 		 LIMIT ?`, keywordID, limit)
 	if err != nil {
 		return nil, fmt.Errorf("list keyword snapshots: %w", err)
@@ -722,14 +747,15 @@ func (r *Keywords) ListSnapshots(ctx context.Context, keywordID string, limit in
 	snapshotIDs := make([]string, 0)
 	for rows.Next() {
 		var (
-			snapshot                   KeywordSerpSnapshotRecord
-			marketID, sourceTask, evID sql.NullString
-			pageIndex                  sql.NullInt64
+			snapshot             KeywordSerpSnapshotRecord
+			marketID, sourceTask sql.NullString
+			evidenceIDs          sql.NullString
+			pageIndex            sql.NullInt64
 		)
 		if err := rows.Scan(
 			&snapshot.ID, &snapshot.KeywordID, &snapshot.PlatformID, &marketID,
 			&snapshot.QueryText, &snapshot.ObservedAt, &sourceTask, &pageIndex,
-			&evID, &snapshot.CreatedAt,
+			&evidenceIDs, &snapshot.CreatedAt,
 		); err != nil {
 			rows.Close()
 			return nil, fmt.Errorf("scan keyword snapshot: %w", err)
@@ -737,7 +763,8 @@ func (r *Keywords) ListSnapshots(ctx context.Context, keywordID string, limit in
 		snapshot.MarketID = nullStringPtr(marketID)
 		snapshot.SourceTaskID = nullStringPtr(sourceTask)
 		snapshot.PageIndex = keywordNullInt(pageIndex)
-		snapshot.EvidenceID = nullStringPtr(evID)
+		snapshot.EvidenceIDs = parseEvidenceLinkIDs(evidenceIDs.String)
+		snapshot.EvidenceID = primaryEvidenceLinkID(snapshot.EvidenceIDs)
 		snapshot.Results = make([]KeywordSerpResultRecord, 0)
 		snapshots = append(snapshots, snapshot)
 		snapshotIDs = append(snapshotIDs, snapshot.ID)
@@ -753,12 +780,14 @@ func (r *Keywords) ListSnapshots(ctx context.Context, keywordID string, limit in
 
 	placeholders, args := stringPlaceholders(snapshotIDs)
 	resultRows, err := r.db.QueryContext(ctx, `
-		SELECT id, snapshot_id, position, page, result_type, listing_id, platform,
-		       listing_external_id, title, url, price, currency, rating, review_count,
-		       evidence_id
-		  FROM keyword_serp_results
-		 WHERE snapshot_id IN (`+placeholders+`)
-		 ORDER BY snapshot_id ASC, page ASC, position ASC, id ASC`, args...)
+		SELECT r.id, r.snapshot_id, r.position, r.page, r.result_type, r.listing_id, r.platform,
+		       r.listing_external_id, r.title, r.url, r.price, r.currency, r.rating, r.review_count,
+		       (SELECT GROUP_CONCAT(DISTINCT e.evidence_id)
+		          FROM keyword_serp_result_evidence e
+		         WHERE e.result_id = r.id) AS evidence_ids
+		  FROM keyword_serp_results r
+		 WHERE r.snapshot_id IN (`+placeholders+`)
+		 ORDER BY r.snapshot_id ASC, r.page ASC, r.position ASC, r.id ASC`, args...)
 	if err != nil {
 		return nil, fmt.Errorf("list keyword snapshot results: %w", err)
 	}
@@ -770,14 +799,14 @@ func (r *Keywords) ListSnapshots(ctx context.Context, keywordID string, limit in
 			result                          KeywordSerpResultRecord
 			page, reviewCount               sql.NullInt64
 			listingID, title, url, currency sql.NullString
-			evidenceID                      sql.NullString
+			evidenceIDs                     sql.NullString
 			price, rating                   sql.NullFloat64
 		)
 		if err := resultRows.Scan(
 			&result.ID, &result.SnapshotID, &result.Position, &page,
 			&result.ResultType, &listingID, &result.Platform,
 			&result.ListingExternalID, &title, &url, &price, &currency,
-			&rating, &reviewCount, &evidenceID,
+			&rating, &reviewCount, &evidenceIDs,
 		); err != nil {
 			return nil, fmt.Errorf("scan keyword snapshot result: %w", err)
 		}
@@ -789,7 +818,8 @@ func (r *Keywords) ListSnapshots(ctx context.Context, keywordID string, limit in
 		result.Currency = nullStringPtr(currency)
 		result.Rating = keywordNullFloat(rating)
 		result.ReviewCount = keywordNullInt(reviewCount)
-		result.EvidenceID = nullStringPtr(evidenceID)
+		result.EvidenceIDs = parseEvidenceLinkIDs(evidenceIDs.String)
+		result.EvidenceID = primaryEvidenceLinkID(result.EvidenceIDs)
 		bySnapshot[result.SnapshotID] = append(bySnapshot[result.SnapshotID], result)
 	}
 	if err := resultRows.Err(); err != nil {
@@ -827,7 +857,7 @@ func (r *Keywords) ListProductsForKeyword(ctx context.Context, keywordID string,
 		       GROUP_CONCAT(DISTINCT r.platform) AS platforms
 		  FROM keyword_serp_results r
 		  JOIN keyword_serp_snapshots s ON s.id = r.snapshot_id
-		  JOIN platform_listings pl ON pl.id = r.listing_id
+		  JOIN product_listings pl ON pl.id = r.listing_id
 		  JOIN products p ON p.id = pl.product_id
 		 WHERE s.keyword_id = ?
 		 GROUP BY pl.product_id, p.canonical_name
@@ -884,7 +914,11 @@ func (r *Keywords) ListObservedForProduct(ctx context.Context, productID string)
 		       COUNT(DISTINCT CASE WHEN r.result_type = 'sponsored' THEN r.snapshot_id END) AS sponsored_appearances,
 		       MAX(s.observed_at) AS last_seen_at,
 		       GROUP_CONCAT(DISTINCT r.platform) AS platforms,
-		       (SELECT s2.evidence_id
+		       (SELECT (SELECT e.evidence_id
+		                  FROM keyword_serp_snapshot_evidence e
+		                 WHERE e.snapshot_id = s2.id
+		                 ORDER BY e.evidence_id ASC, e.field_path ASC
+		                 LIMIT 1)
 		          FROM keyword_serp_results r2
 		          JOIN keyword_serp_snapshots s2 ON s2.id = r2.snapshot_id
 		         WHERE r2.listing_id = r.listing_id AND s2.keyword_id = s.keyword_id
@@ -893,7 +927,7 @@ func (r *Keywords) ListObservedForProduct(ctx context.Context, productID string)
 		  FROM keyword_serp_results r
 		  JOIN keyword_serp_snapshots s ON s.id = r.snapshot_id
 		  JOIN keywords k ON k.id = s.keyword_id
-		  JOIN platform_listings pl ON pl.id = r.listing_id
+		  JOIN product_listings pl ON pl.id = r.listing_id
 		 WHERE pl.product_id = ?
 		 GROUP BY s.keyword_id, k.term, k.market_id
 		 ORDER BY best_rank ASC, last_seen_at DESC, s.keyword_id ASC`, productID)
@@ -997,16 +1031,22 @@ func (r *Keywords) SaveMetricImportRow(ctx context.Context, evidence KeywordEvid
 		if strings.TrimSpace(metadata) == "" {
 			metadata = "{}"
 		}
+		createdAt := evidence.CollectedAt
+		if strings.TrimSpace(createdAt) == "" {
+			createdAt = estimate.CreatedAt
+		}
 		if _, err := tx.ExecContext(ctx, `
 			INSERT INTO evidence (
 				id, source_type, source_id, source_url, observed_at, collected_at,
-				field_path, raw_value, normalized_value, methodology, confidence, metadata_json
-			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				field_path, raw_value, normalized_value, methodology, confidence,
+				metadata_json, evidence_key, created_at
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			evidence.ID, evidence.SourceType, evidence.SourceID,
 			kwStringArg(evidence.SourceURL), kwStringArg(evidence.ObservedAt),
 			evidence.CollectedAt, kwStringArg(evidence.FieldPath),
 			kwStringArg(evidence.RawValue), kwStringArg(evidence.NormalizedValue),
 			kwStringArg(evidence.Methodology), kwFloatArg(evidence.Confidence), metadata,
+			evidence.ID, createdAt,
 		); err != nil {
 			return "", fmt.Errorf("insert keyword metric evidence: %w", err)
 		}
@@ -1015,22 +1055,25 @@ func (r *Keywords) SaveMetricImportRow(ctx context.Context, evidence KeywordEvid
 	}
 
 	existing, err := scanKeywordEstimate(tx.QueryRowContext(ctx,
-		`SELECT `+keywordEstimateSelect+` FROM keyword_metric_estimates WHERE id = ?`, estimate.ID))
+		`SELECT `+keywordEstimateSelect+` FROM keyword_metric_estimates e WHERE e.id = ?`, estimate.ID))
 	if errors.Is(err, sql.ErrNoRows) {
 		if _, err := tx.ExecContext(ctx, `
 			INSERT INTO keyword_metric_estimates (
 				id, keyword_id, platform_id, market_id, metric, value, unit,
 				period_start, period_end, observed_at, source_id, method,
-				confidence, evidence_id, created_at
-			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				confidence, created_at
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			estimate.ID, estimate.KeywordID, kwStringArg(estimate.PlatformID),
 			kwStringArg(estimate.MarketID), estimate.Metric, estimate.Value,
 			kwStringArg(estimate.Unit), kwStringArg(estimate.PeriodStart),
 			kwStringArg(estimate.PeriodEnd), kwStringArg(estimate.ObservedAt),
 			estimate.SourceID, estimate.Method, kwFloatArg(estimate.Confidence),
-			kwStringArg(estimate.EvidenceID), estimate.CreatedAt,
+			estimate.CreatedAt,
 		); err != nil {
 			return "", fmt.Errorf("insert keyword metric estimate: %w", err)
+		}
+		if err := replaceKeywordEstimateEvidence(ctx, tx, estimate, evidence); err != nil {
+			return "", err
 		}
 		if err := tx.Commit(); err != nil {
 			return "", fmt.Errorf("save keyword metric: commit: %w", err)
@@ -1070,19 +1113,46 @@ func (r *Keywords) SaveMetricImportRow(ctx context.Context, evidence KeywordEvid
 		UPDATE keyword_metric_estimates
 		   SET keyword_id = ?, platform_id = ?, market_id = ?, metric = ?, value = ?,
 		       unit = ?, period_start = ?, period_end = ?, observed_at = ?,
-		       source_id = ?, method = ?, confidence = ?, evidence_id = ?, created_at = ?
+		       source_id = ?, method = ?, confidence = ?, created_at = ?
 		 WHERE id = ?`,
 		estimate.KeywordID, kwStringArg(estimate.PlatformID), kwStringArg(estimate.MarketID),
 		estimate.Metric, estimate.Value, kwStringArg(estimate.Unit),
 		kwStringArg(estimate.PeriodStart), kwStringArg(estimate.PeriodEnd),
 		kwStringArg(estimate.ObservedAt), estimate.SourceID, estimate.Method,
-		kwFloatArg(estimate.Confidence), kwStringArg(estimate.EvidenceID),
-		createdAt, estimate.ID,
+		kwFloatArg(estimate.Confidence), createdAt, estimate.ID,
 	); err != nil {
 		return "", fmt.Errorf("update keyword metric estimate: %w", err)
+	}
+	if err := replaceKeywordEstimateEvidence(ctx, tx, estimate, evidence); err != nil {
+		return "", err
 	}
 	if err := tx.Commit(); err != nil {
 		return "", fmt.Errorf("save keyword metric: commit: %w", err)
 	}
 	return "updated", nil
+}
+
+func replaceKeywordEstimateEvidence(ctx context.Context, tx *sql.Tx, estimate KeywordEstimateRecord, evidence KeywordEvidenceRecord) error {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM keyword_metric_estimate_evidence WHERE estimate_id = ?`, estimate.ID); err != nil {
+		return fmt.Errorf("clear keyword metric evidence link: %w", err)
+	}
+	if estimate.EvidenceID == nil || strings.TrimSpace(*estimate.EvidenceID) == "" {
+		return nil
+	}
+	fieldPath := "keyword.metric"
+	if evidence.FieldPath != nil && strings.TrimSpace(*evidence.FieldPath) != "" {
+		fieldPath = strings.TrimSpace(*evidence.FieldPath)
+	}
+	createdAt := estimate.CreatedAt
+	if strings.TrimSpace(createdAt) == "" {
+		createdAt = evidence.CollectedAt
+	}
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO keyword_metric_estimate_evidence (estimate_id, evidence_id, field_path, created_at)
+		VALUES (?, ?, ?, ?)`,
+		estimate.ID, strings.TrimSpace(*estimate.EvidenceID), fieldPath, createdAt,
+	); err != nil {
+		return fmt.Errorf("insert keyword metric evidence link: %w", err)
+	}
+	return nil
 }

@@ -1,4 +1,4 @@
-import type { PlatformListing } from '@openscout/contracts';
+import type { ProductListing } from '@openscout/contracts';
 import { Button } from '@openscout/ui/components/button';
 
 import { EmptyState } from '../../../components/empty-state';
@@ -9,12 +9,12 @@ import { MISSING_VALUE } from '../format';
 import { sellerDisplayName } from '../seller-display';
 import type { SellerSelection } from './seller-drawer';
 
-function groupByPlatform(listings: readonly PlatformListing[]): Map<string, PlatformListing[]> {
-  const groups = new Map<string, PlatformListing[]>();
+function groupByPlatform(listings: readonly ProductListing[]): Map<string, ProductListing[]> {
+  const groups = new Map<string, ProductListing[]>();
   for (const listing of listings) {
-    const current = groups.get(listing.platform);
+    const current = groups.get(listing.platformId);
     if (current === undefined) {
-      groups.set(listing.platform, [listing]);
+      groups.set(listing.platformId, [listing]);
     } else {
       current.push(listing);
     }
@@ -53,7 +53,7 @@ export function ListingsDrawer({
   }
   return (
     <div className="flex flex-col gap-4">
-      {[...groupByPlatform(listingsData as unknown as PlatformListing[])].map(
+      {[...groupByPlatform(listingsData as unknown as ProductListing[])].map(
         ([platform, listings]) => (
           <section key={platform} className="flex flex-col gap-2">
             <h3 className="text-sm font-medium">

@@ -1,6 +1,6 @@
 import type { TaskStatus } from '@openscout/contracts';
 
-import { ResearchService } from '../../lib/bindings';
+import { TaskService } from '../../lib/bindings';
 
 export type TaskAction = 'start' | 'pause' | 'resume' | 'cancel' | 'retry' | 'rerun' | 'continue';
 
@@ -58,23 +58,23 @@ export function marketplaceActions(status: TaskStatus): readonly TaskAction[] {
 export async function runTaskAction(action: TaskAction, taskId: string): Promise<void> {
   switch (action) {
     case 'start':
-      await ResearchService.Start({ id: taskId });
+      await TaskService.Start({ id: taskId });
       return;
     case 'pause':
-      await ResearchService.Pause({ id: taskId });
+      await TaskService.Pause({ id: taskId });
       return;
     case 'resume':
-      await ResearchService.Resume({ id: taskId });
+      await TaskService.Resume({ id: taskId });
       return;
     case 'cancel':
-      await ResearchService.Cancel({ id: taskId });
+      await TaskService.Cancel({ id: taskId });
       return;
     case 'retry':
     case 'continue':
-      await ResearchService.Retry({ id: taskId, mode: 'resume' });
+      await TaskService.Retry({ id: taskId, mode: 'resume' });
       return;
     case 'rerun':
-      await ResearchService.Retry({ id: taskId, mode: 'rerun' });
+      await TaskService.Retry({ id: taskId, mode: 'rerun' });
       return;
   }
 }

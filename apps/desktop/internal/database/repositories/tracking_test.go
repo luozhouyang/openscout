@@ -16,6 +16,10 @@ func TestTrackingRepositorySettingsAndObservations(t *testing.T) {
 		t.Fatalf("GetSettings missing error = %v, want sql.ErrNoRows", err)
 	}
 
+	gdsoEnsureProduct(t, db, "p1", "provisional", "watch")
+	gdsoEnsureListing(t, db, "l1", "p1", "etsy", "ext-l1", "L1", "2026-01-01T00:00:00.000Z")
+	gdsoEnsureListing(t, db, "other", "", "etsy", "ext-other", "Other", "2026-01-01T00:00:00.000Z")
+	gdsoExec(t, db, `INSERT INTO tasks (id, type, name, status, created_at, updated_at) VALUES ('task-1', 'tracking.refresh', 'Refresh', 'queued', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')`)
 	primary := "l1"
 	started := "2026-01-01T00:00:00.000Z"
 	cadence := "daily"
@@ -99,12 +103,12 @@ func TestTrackingRepositorySettingsAndObservations(t *testing.T) {
 	}
 
 	for _, stmt := range []string{
-		`INSERT INTO listing_observations (id, listing_id, observed_at, price, currency, review_count, rating, stock_status, source_id, created_at)
-		 VALUES ('o2', 'l1', '2026-01-02T00:00:00.000Z', 8.5, 'USD', 15, 4.5, 'low_stock', 'src', '2026-01-02T00:00:00.000Z')`,
-		`INSERT INTO listing_observations (id, listing_id, observed_at, source_id, created_at)
-		 VALUES ('o1', 'l1', '2026-01-01T00:00:00.000Z', 'src', '2026-01-01T00:00:00.000Z')`,
-		`INSERT INTO listing_observations (id, listing_id, observed_at, price, currency, review_count, rating, stock_status, source_id, created_at)
-		 VALUES ('o3', 'other', '2026-01-03T00:00:00.000Z', 1, 'USD', 1, 1, 'in_stock', 'src', '2026-01-03T00:00:00.000Z')`,
+		`INSERT INTO product_listing_observations (id, listing_id, observed_at, price, currency, review_count, rating, stock_status, source_id, observation_key, created_at)
+		 VALUES ('o2', 'l1', '2026-01-02T00:00:00.000Z', 8.5, 'USD', 15, 4.5, 'low_stock', 'src', 'key-o2', '2026-01-02T00:00:00.000Z')`,
+		`INSERT INTO product_listing_observations (id, listing_id, observed_at, source_id, observation_key, created_at)
+		 VALUES ('o1', 'l1', '2026-01-01T00:00:00.000Z', 'src', 'key-o1', '2026-01-01T00:00:00.000Z')`,
+		`INSERT INTO product_listing_observations (id, listing_id, observed_at, price, currency, review_count, rating, stock_status, source_id, observation_key, created_at)
+		 VALUES ('o3', 'other', '2026-01-03T00:00:00.000Z', 1, 'USD', 1, 1, 'in_stock', 'src', 'key-o3', '2026-01-03T00:00:00.000Z')`,
 	} {
 		if _, err := db.Exec(stmt); err != nil {
 			t.Fatalf("seed observation: %v", err)

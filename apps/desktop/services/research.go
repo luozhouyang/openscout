@@ -41,6 +41,12 @@ type TaskEnqueuer interface {
 	Insert(ctx context.Context, args river.JobArgs, opts *river.InsertOpts) (*rivertype.JobInsertResult, error)
 }
 
+// taskQueueEnqueuer is the optional task-aware enqueue surface implemented by
+// *taskengine.Engine so jobs are attached to a task attempt transactionally.
+type taskQueueEnqueuer interface {
+	QueueTask(ctx context.Context, taskID string, args river.JobArgs, opts *river.InsertOpts) (*rivertype.JobInsertResult, error)
+}
+
 // ResearchTimeRange mirrors ResearchTimeRangeSchema.
 type ResearchTimeRange struct {
 	From string `json:"from,omitempty"`
@@ -285,6 +291,8 @@ func researchNormalizeStatus(status string) string {
 		return "waiting_for_browser"
 	case "paused":
 		return "paused"
+	case "cancel_requested":
+		return "cancel_requested"
 	case "blocked":
 		return "blocked"
 	case "completed":
@@ -322,7 +330,7 @@ func researchStoredStatuses(status string) []string {
 
 func researchValidStatus(status string) bool {
 	switch strings.TrimSpace(status) {
-	case "pending", "running", "waiting_for_browser", "paused",
+	case "pending", "running", "waiting_for_browser", "paused", "cancel_requested",
 		"retry_scheduled", "blocked", "completed", "partial", "failed", "cancelled":
 		return true
 	default:
@@ -490,7 +498,16 @@ func (s *ResearchService) enqueueCollection(ctx context.Context, taskID string) 
 	if s.enqueuer == nil {
 		return nil, nil
 	}
-	result, err := s.enqueuer.Insert(ctx, taskengine.CollectionJobArgs{TaskID: taskID}, nil)
+	args := taskengine.CollectionJobArgs{TaskID: taskID}
+	var (
+		result *rivertype.JobInsertResult
+		err    error
+	)
+	if queue, ok := s.enqueuer.(taskQueueEnqueuer); ok {
+		result, err = queue.QueueTask(ctx, taskID, args, nil)
+	} else {
+		result, err = s.enqueuer.Insert(ctx, args, nil)
+	}
 	if err != nil {
 		return nil, internalError(err)
 	}
@@ -884,6 +901,10 @@ func (s *ResearchService) Pause(input ResearchIDInput) (ResearchTask, error) {
 	if err := s.saveTask(ctx, task); err != nil {
 		return ResearchTask{}, err
 	}
+	if _, err := s.dispatchTaskCommand(ctx, id, taskengine.CommandTypePause,
+		map[string]any{"reason": "user_pause"}); err != nil {
+		return ResearchTask{}, internalError(err)
+	}
 	if err := s.appendEvent(ctx, id, "info", "progress", message, "pause", nil); err != nil {
 		return ResearchTask{}, err
 	}
@@ -939,6 +960,10 @@ func (s *ResearchService) Resume(input ResearchIDInput) (ResearchTask, error) {
 	if err := s.saveTask(ctx, task); err != nil {
 		return ResearchTask{}, err
 	}
+	if _, err := s.dispatchTaskCommand(ctx, id, taskengine.CommandTypeResume,
+		map[string]any{"reason": "user_resume"}); err != nil {
+		return ResearchTask{}, internalError(err)
+	}
 	if err := s.appendEvent(ctx, id, "info", "resumed", message, "resume", nil); err != nil {
 		return ResearchTask{}, err
 	}
@@ -976,6 +1001,14 @@ func (s *ResearchService) Cancel(input ResearchIDInput) (ResearchTask, error) {
 			return ResearchTask{}, err
 		}
 		task = reloaded
+		// When cancel commands were persisted for active executions the task
+		// stays cancel_requested until extension ACK or command timeout.
+		if researchNormalizeStatus(task.Status) == "cancel_requested" {
+			if s.engine != nil {
+				_ = s.engine.EmitResearchTaskUpdated(ctx, id)
+			}
+			return s.toResearchTask(task), nil
+		}
 	} else if task.Status != "cancelled" {
 		task.Status = "cancelled"
 		if task.CompletedAt == nil {
@@ -1088,10 +1121,9 @@ func (s *ResearchService) Retry(input ResearchRetryInput) (ResearchTask, error) 
 		}
 		if mode == "rerun" {
 			platform := strings.TrimPrefix(step.Name, researchCollectionStepPrefix)
-			extensionTaskID := id + "::" + platform
 			if _, err := s.db.ExecContext(ctx,
-				"DELETE FROM collection_result_chunks WHERE task_id = ? OR task_id = ?",
-				id, extensionTaskID); err != nil {
+				"DELETE FROM collection_result_batches WHERE task_id = ? AND platform = ?",
+				id, platform); err != nil {
 				return ResearchTask{}, internalError(err)
 			}
 		}
@@ -1219,8 +1251,8 @@ func (s *ResearchService) RerunStep(input ResearchRerunStepInput) (ResearchTaskS
 	if isCollectStep {
 		platform := strings.TrimPrefix(target.Name, researchCollectionStepPrefix)
 		if _, err := s.db.ExecContext(ctx,
-			"DELETE FROM collection_result_chunks WHERE task_id = ? OR task_id = ?",
-			taskID, taskID+"::"+platform); err != nil {
+			"DELETE FROM collection_result_batches WHERE task_id = ? AND platform = ?",
+			taskID, platform); err != nil {
 			return ResearchTaskStep{}, internalError(err)
 		}
 	}
@@ -1361,7 +1393,7 @@ type reviewListingRow struct {
 func (s *ResearchService) loadListingForReviews(ctx context.Context, listingID string) (reviewListingRow, bool, error) {
 	var row reviewListingRow
 	err := s.db.QueryRowContext(ctx, `SELECT l.id, l.product_id, l.platform_id, l.title, l.url, p.name
-		FROM platform_listings l LEFT JOIN platforms p ON p.id = l.platform_id
+		FROM product_listings l LEFT JOIN platforms p ON p.id = l.platform_id
 		WHERE l.id = ?`, listingID).Scan(
 		&row.ListingID, &row.ProductID, &row.PlatformID, &row.Title, &row.URL, &row.PlatformName,
 	)

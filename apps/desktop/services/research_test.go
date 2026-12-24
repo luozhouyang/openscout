@@ -5,12 +5,12 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"path/filepath"
 	"testing"
 
 	"github.com/luozhouyang/openscout/apps/desktop/internal/apperr"
 	"github.com/luozhouyang/openscout/apps/desktop/internal/database"
+	"github.com/luozhouyang/openscout/apps/desktop/internal/database/repositories"
 	"github.com/luozhouyang/openscout/apps/desktop/internal/taskengine"
 )
 
@@ -33,6 +33,69 @@ func mustExecResearchTest(t *testing.T, db *sql.DB, query string, args ...any) {
 	if _, err := db.Exec(query, args...); err != nil {
 		t.Fatalf("exec %s: %v", query, err)
 	}
+}
+
+func seedResearchTaskRecord(t *testing.T, db *sql.DB, rec repositories.ResearchTaskRecord) {
+	t.Helper()
+	repo := repositories.NewResearch(db)
+	if err := repo.CreateTask(context.Background(), rec); err != nil {
+		t.Fatalf("seed task %s: %v", rec.ID, err)
+	}
+}
+
+func seedResearchStepRecord(t *testing.T, db *sql.DB, rec repositories.ResearchTaskStepRecord) {
+	t.Helper()
+	repo := repositories.NewResearch(db)
+	if err := repo.CreateStep(context.Background(), rec); err != nil {
+		t.Fatalf("seed step %s: %v", rec.ID, err)
+	}
+}
+
+func seedResearchBatch(t *testing.T, db *sql.DB, batchID, taskID, platform, now string) {
+	t.Helper()
+	var attemptID, executionID string
+	if err := db.QueryRow(`SELECT id FROM task_attempts WHERE task_id = ? ORDER BY attempt_number DESC LIMIT 1`, taskID).Scan(&attemptID); err != nil {
+		t.Fatalf("seed batch attempt: %v", err)
+	}
+	err := db.QueryRow(`SELECT id FROM task_executions WHERE task_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1`, taskID).Scan(&executionID)
+	if errors.Is(err, sql.ErrNoRows) {
+		executionID = "exec-" + taskID
+		mustExecResearchTest(t, db, `INSERT INTO task_executions (
+			id, task_id, attempt_id, execution_type, platform, collector_type, status, created_at, updated_at
+		) VALUES (?, ?, ?, 'collection', ?, 'search', 'running', ?, ?)`, executionID, taskID, attemptID, platform, now, now)
+	} else if err != nil {
+		t.Fatalf("seed batch execution: %v", err)
+	}
+	mustExecResearchTest(t, db, `INSERT INTO collection_result_batches (
+		id, task_id, attempt_id, execution_id, platform, collector_type, action,
+		page_index, chunk_index, schema_version, record_count, payload_bytes,
+		warnings_json, is_final, payload_json, payload_hash, status, retry_count,
+		received_at, processed_at
+	) VALUES (?, ?, ?, ?, ?, 'search', 'search', 0, 0, 1, 0, 2, '[]', 0, '{}', 'hash', 'processed', 1, ?, ?)`,
+		batchID, taskID, attemptID, executionID, platform, now, now)
+	mustExecResearchTest(t, db, `INSERT INTO collection_raw_records (
+		id, batch_id, task_id, attempt_id, execution_id, platform, collector_type, action,
+		record_index, schema_version, raw_data_json, content_hash, created_at
+	) VALUES (?, ?, ?, ?, ?, ?, 'search', 'search', 0, 1, '{}', 'rhash', ?)`,
+		"raw-"+batchID, batchID, taskID, attemptID, executionID, platform, now)
+}
+
+func countResearchBatches(t *testing.T, db *sql.DB, taskID string) int {
+	t.Helper()
+	var n int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM collection_result_batches WHERE task_id = ?`, taskID).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func countResearchRawRecords(t *testing.T, db *sql.DB, taskID string) int {
+	t.Helper()
+	var n int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM collection_raw_records WHERE task_id = ?`, taskID).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
 }
 
 func requireResearchAppErr(t *testing.T, err error, want string) *apperr.Error {
@@ -142,15 +205,15 @@ func TestResearchServiceCreateListGet(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mustExecResearchTest(t, db, `INSERT INTO task_jobs (id, kind, name, status, payload_json, progress, created_at)
-		VALUES (?, 'research.collection', 'No mode legacy', 'pending', ?, 0, ?)`,
+	mustExecResearchTest(t, db, `INSERT INTO tasks (id, type, name, status, payload_json, progress, created_at, updated_at)
+		VALUES (?, 'research.collection', 'No mode legacy', 'pending', ?, 0, ?, ?)`,
 		"legacy-1", `{"input":{"goal":"Legacy","platforms":["amazon"]},"platforms":["amazon"]}`,
-		"2025-12-01T00:00:00.000Z")
-	mustExecResearchTest(t, db, `INSERT INTO task_jobs (id, kind, name, status, payload_json, progress, created_at)
-		VALUES ('tracking-1', 'tracking_refresh', 'Track', 'queued', '{}', 0, '2026-01-01T00:00:00.000Z')`)
+		"2025-12-01T00:00:00.000Z", "2025-12-01T00:00:00.000Z")
+	mustExecResearchTest(t, db, `INSERT INTO tasks (id, type, name, status, payload_json, progress, created_at, updated_at)
+		VALUES ('tracking-1', 'tracking_refresh', 'Track', 'queued', '{}', 0, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')`)
 	// Give the rows deterministic timestamps so ordering is stable across fast runs.
-	mustExecResearchTest(t, db, `UPDATE task_jobs SET status = 'queued', created_at = '2026-02-01T00:00:00.000Z' WHERE id = ?`, linkTask.ID)
-	mustExecResearchTest(t, db, `UPDATE task_jobs SET created_at = '2026-01-15T00:00:00.000Z' WHERE id = ?`, task.ID)
+	mustExecResearchTest(t, db, `UPDATE tasks SET status = 'queued', created_at = '2026-02-01T00:00:00.000Z' WHERE id = ?`, linkTask.ID)
+	mustExecResearchTest(t, db, `UPDATE tasks SET created_at = '2026-01-15T00:00:00.000Z' WHERE id = ?`, task.ID)
 
 	all, err := svc.List(ResearchListInput{Limit: 10})
 	if err != nil {
@@ -245,17 +308,23 @@ func TestResearchServiceCreateListGet(t *testing.T) {
 		t.Fatal("expected deleted=true")
 	}
 	var count int
-	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM task_jobs WHERE id = ?", task.ID).Scan(&count); err != nil {
+	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM tasks WHERE id = ?", task.ID).Scan(&count); err != nil {
 		t.Fatal(err)
 	}
 	if count != 0 {
 		t.Fatalf("task row still exists")
 	}
-	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM task_job_steps WHERE job_id = ?", task.ID).Scan(&count); err != nil {
+	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM task_execution_events WHERE task_id = ? AND event_type = 'task.step'", task.ID).Scan(&count); err != nil {
 		t.Fatal(err)
 	}
 	if count != 0 {
-		t.Fatalf("steps still exist")
+		t.Fatalf("step events still exist")
+	}
+	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM task_attempts WHERE task_id = ?", task.ID).Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 0 {
+		t.Fatalf("attempt rows still exist")
 	}
 	deletedAgain, err := svc.Delete(ResearchIDInput{ID: task.ID})
 	if err != nil {
@@ -366,19 +435,30 @@ func TestResearchServiceRetryRerunStepAndChunks(t *testing.T) {
 
 	createFailed := func(taskID, stepID string) {
 		t.Helper()
-		mustExecResearchTest(t, db, `INSERT INTO task_jobs (id, kind, name, status, payload_json, progress, attempt_count, created_at)
-			VALUES (?, 'collection', 'Retry me', 'failed', ?, 0.4, 1, ?)`,
-			taskID, `{"input":{"goal":"Retry me","platforms":["etsy"],"mode":"search"},"platforms":["etsy"]}`, now)
-		mustExecResearchTest(t, db, `INSERT INTO task_job_steps (id, job_id, name, status, output_json, error, error_code, retry_count, created_at)
-			VALUES (?, ?, 'collect_marketplace:etsy', 'failed', '{"old":true}', 'boom', 'E_BOOM', 0, ?)`,
-			stepID, taskID, now)
-		mustExecResearchTest(t, db, `INSERT INTO task_job_steps (id, job_id, name, status, retry_count, created_at)
-			VALUES (?, ?, 'normalize', 'pending', 0, ?)`, stepID+"-n", taskID, now)
+		seedResearchTaskRecord(t, db, repositories.ResearchTaskRecord{
+			ID:           taskID,
+			Kind:         "collection",
+			Name:         "Retry me",
+			Status:       "failed",
+			PayloadJSON:  `{"input":{"goal":"Retry me","platforms":["etsy"],"mode":"search"},"platforms":["etsy"]}`,
+			Progress:     0.4,
+			AttemptCount: 1,
+			CreatedAt:    now,
+		})
+		output := `{"old":true}`
+		errMsg := "boom"
+		errCode := "E_BOOM"
+		seedResearchStepRecord(t, db, repositories.ResearchTaskStepRecord{
+			ID: stepID, TaskID: taskID, Name: "collect_marketplace:etsy", Status: "failed",
+			OutputJSON: &output, Error: &errMsg, ErrorCode: &errCode, RetryCount: 0, CreatedAt: now,
+		})
+		seedResearchStepRecord(t, db, repositories.ResearchTaskStepRecord{
+			ID: stepID + "-n", TaskID: taskID, Name: "normalize", Status: "pending", RetryCount: 0, CreatedAt: now,
+		})
 	}
 
 	createFailed("retry-1", "step-1")
-	mustExecResearchTest(t, db, `INSERT INTO collection_result_chunks (id, task_id, page_index, chunk_index, payload, hash, created_at)
-		VALUES ('chunk-1', 'retry-1::etsy', 0, 0, '{}', 'h', ?)`, now)
+	seedResearchBatch(t, db, "chunk-1", "retry-1", "etsy", now)
 
 	retried, err := svc.Retry(ResearchRetryInput{ID: "retry-1", Mode: "resume"})
 	if err != nil {
@@ -398,20 +478,18 @@ func TestResearchServiceRetryRerunStepAndChunks(t *testing.T) {
 		detail.Steps[0].Error != "" || detail.Steps[0].Output != nil {
 		t.Fatalf("retried step = %+v", detail.Steps[0])
 	}
-	var chunks int
-	if err := db.QueryRow(`SELECT count(*) FROM collection_result_chunks WHERE task_id = 'retry-1::etsy'`).Scan(&chunks); err != nil {
-		t.Fatal(err)
+	if chunks := countResearchBatches(t, db, "retry-1"); chunks != 1 {
+		t.Fatalf("resume purged batches: count=%d", chunks)
 	}
-	if chunks != 1 {
-		t.Fatalf("resume purged chunks: count=%d", chunks)
+	if raws := countResearchRawRecords(t, db, "retry-1"); raws != 1 {
+		t.Fatalf("resume purged raw records: count=%d", raws)
 	}
 	// Re-running an already pending task is rejected by retry.
 	_, err = svc.Retry(ResearchRetryInput{ID: "retry-1", Mode: "resume"})
 	requireResearchAppErr(t, err, apperr.CodeInvalidInput)
 
 	createFailed("retry-2", "step-2")
-	mustExecResearchTest(t, db, `INSERT INTO collection_result_chunks (id, task_id, page_index, chunk_index, payload, hash, created_at)
-		VALUES ('chunk-2', 'retry-2::etsy', 0, 0, '{}', 'h2', ?)`, now)
+	seedResearchBatch(t, db, "chunk-2", "retry-2", "etsy", now)
 	rerun, err := svc.Retry(ResearchRetryInput{ID: "retry-2", Mode: "rerun"})
 	if err != nil {
 		t.Fatal(err)
@@ -419,19 +497,18 @@ func TestResearchServiceRetryRerunStepAndChunks(t *testing.T) {
 	if rerun.Status != "waiting_for_browser" {
 		t.Fatalf("rerun retry status = %q", rerun.Status)
 	}
-	if err := db.QueryRow(`SELECT count(*) FROM collection_result_chunks WHERE task_id = 'retry-2::etsy'`).Scan(&chunks); err != nil {
-		t.Fatal(err)
+	if chunks := countResearchBatches(t, db, "retry-2"); chunks != 0 {
+		t.Fatalf("rerun did not purge batches: count=%d", chunks)
 	}
-	if chunks != 0 {
-		t.Fatalf("rerun did not purge chunks: count=%d", chunks)
+	if raws := countResearchRawRecords(t, db, "retry-2"); raws != 0 {
+		t.Fatalf("rerun did not purge raw records: count=%d", raws)
 	}
 	_, err = svc.Retry(ResearchRetryInput{ID: "retry-2", Mode: "bogus"})
 	requireResearchAppErr(t, err, apperr.CodeInvalidInput)
 
 	// RerunStep resets a failed step and purges its platform chunks.
 	createFailed("rerun-step-1", "step-r1")
-	mustExecResearchTest(t, db, `INSERT INTO collection_result_chunks (id, task_id, page_index, chunk_index, payload, hash, created_at)
-		VALUES ('chunk-r1', 'rerun-step-1::etsy', 0, 0, '{}', 'hr', ?)`, now)
+	seedResearchBatch(t, db, "chunk-r1", "rerun-step-1", "etsy", now)
 	step, err := svc.RerunStep(ResearchRerunStepInput{TaskID: "rerun-step-1", StepID: "step-r1"})
 	if err != nil {
 		t.Fatal(err)
@@ -439,11 +516,11 @@ func TestResearchServiceRetryRerunStepAndChunks(t *testing.T) {
 	if step.Status != "pending" || step.RetryCount != 1 || step.Error != "" || step.Output != nil {
 		t.Fatalf("rerun step = %+v", step)
 	}
-	if err := db.QueryRow(`SELECT count(*) FROM collection_result_chunks WHERE task_id = 'rerun-step-1::etsy'`).Scan(&chunks); err != nil {
-		t.Fatal(err)
+	if chunks := countResearchBatches(t, db, "rerun-step-1"); chunks != 0 {
+		t.Fatalf("rerunStep did not purge batches: count=%d", chunks)
 	}
-	if chunks != 0 {
-		t.Fatalf("rerunStep did not purge chunks: count=%d", chunks)
+	if raws := countResearchRawRecords(t, db, "rerun-step-1"); raws != 0 {
+		t.Fatalf("rerunStep did not purge raw records: count=%d", raws)
 	}
 	task, err := svc.Get(ResearchIDInput{ID: "rerun-step-1"})
 	if err != nil {
@@ -468,7 +545,7 @@ func TestResearchServiceCollectReviews(t *testing.T) {
 		VALUES ('platform-etsy', 'etsy', 'Etsy', 1, ?)`, now)
 	mustExecResearchTest(t, db, `INSERT INTO products (id, canonical_name, created_at, updated_at)
 		VALUES ('product-1', 'Mug', ?, ?)`, now, now)
-	mustExecResearchTest(t, db, `INSERT INTO platform_listings (
+	mustExecResearchTest(t, db, `INSERT INTO product_listings (
 		id, product_id, platform_id, external_id, url, title, image_urls_json, attributes_json, first_seen_at, last_seen_at
 		) VALUES ('listing-1', 'product-1', 'platform-etsy', 'ext-1', 'https://www.etsy.com/listing/1', 'Mug Listing', '[]', '{}', ?, ?)`, now, now)
 
@@ -492,7 +569,7 @@ func TestResearchServiceCollectReviews(t *testing.T) {
 	requireResearchAppErr(t, err, apperr.CodeInvalidInput)
 	mustExecResearchTest(t, db, `INSERT INTO products (id, canonical_name, created_at, updated_at)
 		VALUES ('product-2', 'Other', ?, ?)`, now, now)
-	mustExecResearchTest(t, db, `INSERT INTO platform_listings (
+	mustExecResearchTest(t, db, `INSERT INTO product_listings (
 		id, product_id, platform_id, external_id, url, title, image_urls_json, attributes_json, first_seen_at, last_seen_at
 		) VALUES ('listing-2', 'product-2', 'platform-etsy', 'ext-2', '', 'No URL', '[]', '{}', ?, ?)`, now, now)
 	_, err = svc.CollectReviews(ResearchCollectReviewsInput{ProductID: "product-2", ListingID: "listing-2"})
@@ -501,7 +578,7 @@ func TestResearchServiceCollectReviews(t *testing.T) {
 		t.Fatalf("context = %+v", appErr.Context)
 	}
 
-	mustExecResearchTest(t, db, `INSERT INTO platform_listings (
+	mustExecResearchTest(t, db, `INSERT INTO product_listings (
 		id, product_id, platform_id, external_id, url, title, image_urls_json, attributes_json, first_seen_at, last_seen_at
 		) VALUES ('listing-3', NULL, 'platform-etsy', 'ext-3', 'https://www.etsy.com/listing/3', 'Standalone Mug', '[]', '{}', ?, ?)`, now, now)
 	direct, err := svc.CollectListingReviews(ResearchCollectListingReviewsInput{ListingID: "listing-3"})
@@ -549,7 +626,7 @@ func TestResearchServiceWithEngineEnqueuesJob(t *testing.T) {
 		t.Fatalf("started = %+v", started)
 	}
 	var riverID sql.NullInt64
-	if err := db.QueryRow(`SELECT river_job_id FROM task_jobs WHERE id = ?`, task.ID).Scan(&riverID); err != nil {
+	if err := db.QueryRow(`SELECT river_job_id FROM task_attempts WHERE task_id = ? ORDER BY attempt_number DESC LIMIT 1`, task.ID).Scan(&riverID); err != nil {
 		t.Fatal(err)
 	}
 	if !riverID.Valid || riverID.Int64 <= 0 {
@@ -602,22 +679,19 @@ func TestResearchDeleteTasksRemovesExecutionRecordsAndKeepsCapturedData(t *testi
 		t.Fatal(err)
 	}
 
-	for index, taskID := range []string{first.ID, second.ID} {
-		mustExecResearchTest(t, db, `INSERT INTO collection_result_chunks (
-			id, task_id, page_index, chunk_index, payload, hash, created_at
-		) VALUES (?, ?, 0, 0, '[]', 'hash', ?)`, "chunk-"+taskID, taskID, "2026-12-17T00:00:00.000Z")
-		mustExecResearchTest(t, db, `INSERT INTO research_reports (
-			id, task_id, format, file_path, generated_at, created_at
-		) VALUES (?, ?, 'json', '/tmp/report.json', ?, ?)`, fmt.Sprintf("report-%d", index), taskID, "2026-12-17T00:00:00.000Z", "2026-12-17T00:00:00.000Z")
+	for _, taskID := range []string{first.ID, second.ID} {
+		seedResearchBatch(t, db, "chunk-"+taskID, taskID, "etsy", "2026-12-17T00:00:00.000Z")
 	}
 
 	now := "2026-12-17T00:00:00.000Z"
-	mustExecResearchTest(t, db, `INSERT INTO platform_listings (
+	mustExecResearchTest(t, db, `INSERT INTO platforms (id, name, display_name, enabled, created_at)
+		VALUES ('platform-etsy', 'etsy', 'Etsy', 1, ?)`, now)
+	mustExecResearchTest(t, db, `INSERT INTO product_listings (
 		id, platform_id, external_id, url, title, image_urls_json, attributes_json, first_seen_at, last_seen_at
 	) VALUES ('listing-keep', 'platform-etsy', 'ext-keep', 'https://www.etsy.com/listing/1', 'Keep me', '[]', '{}', ?, ?)`, now, now)
-	mustExecResearchTest(t, db, `INSERT INTO listing_observations (
-		id, listing_id, observed_at, source_id, created_at
-	) VALUES ('obs-keep', 'listing-keep', ?, 'source-1', ?)`, now, now)
+	mustExecResearchTest(t, db, `INSERT INTO product_listing_observations (
+		id, listing_id, observed_at, source_id, observation_key, created_at
+	) VALUES ('obs-keep', 'listing-keep', ?, 'source-1', 'obs-key-keep', ?)`, now, now)
 
 	result, err := svc.DeleteTasks(ResearchDeleteTasksInput{IDs: []string{first.ID, second.ID, first.ID, "missing"}})
 	if err != nil {
@@ -627,7 +701,10 @@ func TestResearchDeleteTasksRemovesExecutionRecordsAndKeepsCapturedData(t *testi
 		t.Fatalf("deleted = %d, want 2", result.Deleted)
 	}
 
-	for _, table := range []string{"task_jobs", "task_job_events", "task_job_steps", "collection_result_chunks", "research_reports", "river_job"} {
+	for _, table := range []string{
+		"tasks", "task_attempts", "task_executions", "task_execution_events",
+		"task_execution_commands", "collection_result_batches", "collection_raw_records", "river_job",
+	} {
 		var count int
 		if err := db.QueryRow("SELECT COUNT(*) FROM " + table).Scan(&count); err != nil {
 			t.Fatalf("count %s: %v", table, err)
@@ -637,10 +714,10 @@ func TestResearchDeleteTasksRemovesExecutionRecordsAndKeepsCapturedData(t *testi
 		}
 	}
 	var listings, observations int
-	if err := db.QueryRow("SELECT COUNT(*) FROM platform_listings WHERE id = 'listing-keep'").Scan(&listings); err != nil {
+	if err := db.QueryRow("SELECT COUNT(*) FROM product_listings WHERE id = 'listing-keep'").Scan(&listings); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.QueryRow("SELECT COUNT(*) FROM listing_observations WHERE id = 'obs-keep'").Scan(&observations); err != nil {
+	if err := db.QueryRow("SELECT COUNT(*) FROM product_listing_observations WHERE id = 'obs-keep'").Scan(&observations); err != nil {
 		t.Fatal(err)
 	}
 	if listings != 1 || observations != 1 {

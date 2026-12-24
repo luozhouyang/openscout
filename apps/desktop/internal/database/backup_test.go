@@ -31,7 +31,7 @@ func TestBackup(t *testing.T) {
 		INSERT INTO platforms (id, name, display_name, enabled, created_at)
 		VALUES ('p1', 'etsy', 'Etsy', 1, '2026-01-01T00:00:00.000Z');
 		INSERT INTO products (id, canonical_name, product_type, attributes_json, status, decision, created_at, updated_at)
-		VALUES ('prod-1', 'Canvas Wall Art', 'unknown', '{}', 'active', 'undecided', '2026-01-01T00:00:00.000Z', '2026-01-02T00:00:00.000Z');
+		VALUES ('prod-1', 'Canvas Wall Art', 'unknown', '{}', 'provisional', 'undecided', '2026-01-01T00:00:00.000Z', '2026-01-02T00:00:00.000Z');
 	`); err != nil {
 		t.Fatal(err)
 	}
@@ -91,32 +91,5 @@ func TestBackupExistingTarget(t *testing.T) {
 	}
 	if _, statErr := os.Stat(target); statErr != nil {
 		t.Fatal(statErr)
-	}
-}
-
-func TestBackupLegacyFixtureData(t *testing.T) {
-	db, err := Open(copyLegacyFixture(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	if err := Migrate(db); err != nil {
-		t.Fatal(err)
-	}
-	target := filepath.Join(t.TempDir(), "legacy-backup.db")
-	if err := Backup(context.Background(), db, target); err != nil {
-		t.Fatal(err)
-	}
-	backup, err := Open(target)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer backup.Close()
-	var count int
-	if err := backup.QueryRow(`SELECT count(*) FROM products`).Scan(&count); err != nil {
-		t.Fatal(err)
-	}
-	if count != 2 {
-		t.Fatalf("backup products = %d, want 2", count)
 	}
 }

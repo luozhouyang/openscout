@@ -8,7 +8,7 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wailsio/runtime";
+import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Create } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -19,5 +19,10 @@ import * as $models from "./models.js";
  * without ads support return capability_unavailable unchanged.
  */
 export function GetAdMetrics(input: $models.OpsAdMetricsInput): $CancellablePromise<$models.OpsAdMetricsResult> {
-    return $Call.ByID(1031413696, input);
+    return $Call.ByID(1031413696, input).then(($result: any) => {
+        return $$createType0($result);
+    });
 }
+
+// Private type creation functions
+const $$createType0 = $models.OpsAdMetricsResult.createFrom;

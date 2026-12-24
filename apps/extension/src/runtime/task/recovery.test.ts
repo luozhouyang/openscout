@@ -2,8 +2,10 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { taskDefaults } from './model.ts';
 
 import { CheckpointStore } from '../../host/storage/checkpoint-store.ts';
+import { ExecutionStore } from '../../host/storage/execution-store.ts';
 import { TaskStore } from '../../host/storage/task-store.ts';
 import { CheckpointManager } from './checkpoints.ts';
+import { deriveExecutionId } from './execution-model.ts';
 import { recoverInterruptedTasks } from './recovery.ts';
 
 const NOW = '2026-12-07T00:00:00.000Z';
@@ -164,5 +166,196 @@ describe('recoverInterruptedTasks', () => {
 
     expect(await manager.latestPage('task-1')).toBe(3);
     expect((await checkpoints.get('task-1'))?.cursor).toBe('page:3');
+  });
+
+  it('recovers from a v2 execution checkpoint when no legacy checkpoint exists', async () => {
+    const executions = await ExecutionStore.open('recovery-test');
+    const taskId = 'task-v2-checkpoint';
+    const attemptId = 'attempt-v2-checkpoint';
+    const executionId = deriveExecutionId(taskId, attemptId);
+    await store.put({
+      ...taskDefaults(),
+      taskId,
+      status: 'running',
+      platform: 'etsy',
+      action: 'search',
+      url: 'https://www.etsy.com/search?q=mug',
+      attemptId,
+      recordsCollected: 0,
+      updatedAt: NOW,
+    });
+    await executions.put({
+      executionId,
+      taskId,
+      attemptId,
+      executionType: 'extension',
+      taskKind: 'collection',
+      platform: 'etsy',
+      collectorType: 'search',
+      status: 'running',
+      sessionId: '',
+      input: {},
+      config: {},
+      resultBatchIds: [],
+      createdAt: NOW,
+      updatedAt: NOW,
+      checkpoint: {
+        version: 1,
+        sequence: 4,
+        currentPage: 4,
+        currentCursor: 'page:4',
+        collectedCount: 7,
+        lastSuccessfulPage: 3,
+        updatedAt: '2026-12-07T00:05:00.000Z',
+      },
+    });
+
+    const summary = await recoverInterruptedTasks({
+      store,
+      checkpoints,
+      executions,
+      now: () => NOW,
+    });
+
+    expect(summary.recovered).toHaveLength(1);
+    expect(summary.withCheckpoint).toEqual([taskId]);
+    expect(summary.resumePages).toEqual({ [taskId]: 4 });
+    expect(await store.get(taskId)).toMatchObject({
+      status: 'accepted',
+      checkpoint: 'page:4',
+    });
+    expect(await checkpoints.get(taskId)).toMatchObject({
+      cursor: 'page:4',
+      pageIndex: 4,
+    });
+    const execution = await executions.get(executionId);
+    expect(execution).toMatchObject({
+      status: 'accepted',
+      checkpoint: { sequence: 4, currentCursor: 'page:4', collectedCount: 7 },
+    });
+  });
+
+  it('prefers a newer v2 checkpoint over a stale legacy checkpoint', async () => {
+    const executions = await ExecutionStore.open('recovery-test');
+    const taskId = 'task-v2-newer';
+    const attemptId = 'attempt-v2-newer';
+    await store.put({
+      ...taskDefaults(),
+      taskId,
+      status: 'running',
+      platform: 'etsy',
+      action: 'search',
+      checkpoint: 'page:1',
+      recordsCollected: 2,
+      updatedAt: '2026-12-07T00:01:00.000Z',
+    });
+    await checkpoints.save({
+      taskId,
+      updatedAt: '2026-12-07T00:01:00.000Z',
+      cursor: 'page:1',
+      pageIndex: 1,
+    });
+    await executions.put({
+      executionId: deriveExecutionId(taskId, attemptId),
+      taskId,
+      attemptId,
+      executionType: 'extension',
+      taskKind: 'collection',
+      platform: 'etsy',
+      collectorType: 'search',
+      status: 'running',
+      sessionId: '',
+      input: {},
+      config: {},
+      resultBatchIds: [],
+      createdAt: '2026-12-07T00:01:00.000Z',
+      updatedAt: '2026-12-07T00:05:00.000Z',
+      checkpoint: {
+        version: 1,
+        sequence: 5,
+        currentPage: 5,
+        currentCursor: 'page:5',
+        collectedCount: 9,
+        lastSuccessfulPage: 4,
+        updatedAt: '2026-12-07T00:05:00.000Z',
+      },
+    });
+
+    const summary = await recoverInterruptedTasks({
+      store,
+      checkpoints,
+      executions,
+      now: () => NOW,
+    });
+
+    expect(summary.resumePages).toEqual({ [taskId]: 5 });
+    expect(await store.get(taskId)).toMatchObject({
+      status: 'accepted',
+      checkpoint: 'page:5',
+    });
+    expect(await checkpoints.get(taskId)).toMatchObject({
+      cursor: 'page:5',
+      pageIndex: 5,
+    });
+  });
+
+  it('keeps a newer legacy checkpoint when the v2 mirror is stale', async () => {
+    const executions = await ExecutionStore.open('recovery-test');
+    const taskId = 'task-legacy-newer';
+    const attemptId = 'attempt-legacy-newer';
+    await store.put({
+      ...taskDefaults(),
+      taskId,
+      status: 'running',
+      platform: 'etsy',
+      action: 'search',
+      checkpoint: 'page:6',
+      recordsCollected: 10,
+      updatedAt: '2026-12-07T00:09:00.000Z',
+    });
+    await checkpoints.save({
+      taskId,
+      updatedAt: '2026-12-07T00:09:00.000Z',
+      cursor: 'page:6',
+      pageIndex: 6,
+    });
+    await executions.put({
+      executionId: deriveExecutionId(taskId, attemptId),
+      taskId,
+      attemptId,
+      executionType: 'extension',
+      taskKind: 'collection',
+      platform: 'etsy',
+      collectorType: 'search',
+      status: 'running',
+      sessionId: '',
+      input: {},
+      config: {},
+      resultBatchIds: [],
+      createdAt: '2026-12-07T00:01:00.000Z',
+      updatedAt: '2026-12-07T00:02:00.000Z',
+      checkpoint: {
+        version: 1,
+        sequence: 2,
+        currentPage: 2,
+        currentCursor: 'page:2',
+        collectedCount: 3,
+        lastSuccessfulPage: 1,
+        updatedAt: '2026-12-07T00:02:00.000Z',
+      },
+    });
+
+    const summary = await recoverInterruptedTasks({
+      store,
+      checkpoints,
+      executions,
+      now: () => NOW,
+    });
+
+    expect(summary.resumePages).toEqual({ [taskId]: 6 });
+    expect(await store.get(taskId)).toMatchObject({
+      status: 'accepted',
+      checkpoint: 'page:6',
+    });
   });
 });

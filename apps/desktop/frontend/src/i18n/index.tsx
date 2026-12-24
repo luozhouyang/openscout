@@ -10,6 +10,7 @@ import {
 
 import * as collectionMessages from './messages/collection';
 import * as commonMessages from './messages/common';
+import * as comparisonMessages from './messages/comparison';
 import * as discoveryMessages from './messages/discovery';
 import * as extensionMessages from './messages/extension';
 import * as integrationsMessages from './messages/integrations';
@@ -25,7 +26,6 @@ import * as opsStoresMessages from './messages/opsStores';
 import * as opsSuppliersMessages from './messages/opsSuppliers';
 import * as productsMessages from './messages/products';
 import * as profitMessages from './messages/profit';
-import * as reportsMessages from './messages/reports';
 import * as settingsMessages from './messages/settings';
 import * as socialMessages from './messages/social';
 import * as sourcingMessages from './messages/sourcing';
@@ -58,6 +58,7 @@ interface NamespaceMessages {
 const NAMESPACES: Record<string, NamespaceMessages> = {
   common: commonMessages,
   collection: collectionMessages,
+  comparison: comparisonMessages,
   discovery: discoveryMessages,
   extension: extensionMessages,
   integrations: integrationsMessages,
@@ -73,7 +74,6 @@ const NAMESPACES: Record<string, NamespaceMessages> = {
   products: productsMessages,
   profit: profitMessages,
   sourcing: sourcingMessages,
-  reports: reportsMessages,
   settings: settingsMessages,
   listings: listingsMessages,
   social: socialMessages,

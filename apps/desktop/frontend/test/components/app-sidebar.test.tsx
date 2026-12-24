@@ -33,26 +33,29 @@ describe('sidebar navigation', () => {
     expect(OPS_NAV_ITEMS.every((item) => item.title.startsWith('ops.nav.'))).toBe(true);
   });
 
-  it('keeps eight selection entries including keywords after products', () => {
+  it('keeps eight selection entries with compare beside products', () => {
     expect(NAV_ITEMS).toBe(SELECTION_NAV_ITEMS);
     expect(SELECTION_NAV_ITEMS.map((item) => item.to)).toEqual([
       '/dashboard',
       '/discovery/opportunities',
       '/products',
+      '/compare',
       '/keywords',
       '/tracking',
       '/suppliers',
-      '/reports',
       '/collection',
     ]);
-    expect(SELECTION_NAV_ITEMS[3]?.title).toBe('keywords.nav.title');
+    expect(SELECTION_NAV_ITEMS[3]?.title).toBe('comparison.nav.title');
+    expect(SELECTION_NAV_ITEMS[4]?.title).toBe('keywords.nav.title');
     expect(SETTINGS_NAV_ITEM.to).toBe('/settings/platforms');
   });
 
-  it('keeps discovery, products and settings active on child paths', () => {
+  it('keeps discovery, products, compare and settings active on child paths', () => {
     expect(isNavItemActive(SELECTION_NAV_ITEMS[1]!, '/discovery/opportunities')).toBe(true);
     expect(isNavItemActive(SELECTION_NAV_ITEMS[2]!, '/products/p1')).toBe(true);
-    expect(isNavItemActive(SELECTION_NAV_ITEMS[3]!, '/keywords')).toBe(true);
+    expect(isNavItemActive(SELECTION_NAV_ITEMS[3]!, '/compare')).toBe(true);
+    expect(isNavItemActive(SELECTION_NAV_ITEMS[4]!, '/keywords')).toBe(true);
+    expect(findNavItem('/compare')?.to).toBe('/compare');
     expect(findNavItem('/keywords')?.to).toBe('/keywords');
     expect(isNavItemActive(SETTINGS_NAV_ITEM, '/settings/database')).toBe(true);
   });

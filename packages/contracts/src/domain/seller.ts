@@ -19,7 +19,7 @@ import {
  */
 export const SellerSchema = z.object({
   id: IdSchema,
-  platform: z.string().min(1),
+  platformId: z.string().min(1),
   externalId: z.string().min(1),
   name: z.string().max(500).optional(),
   country: z.string().max(200).optional(),

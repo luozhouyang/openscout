@@ -21,7 +21,7 @@ const provenance = {
 
 const post = {
   id: 'reddit:abc123',
-  platform: 'reddit',
+  platformId: 'reddit',
   externalId: 'abc123',
   kind: 'thread',
   url: 'https://www.reddit.com/r/demo/comments/abc123/demo/',
@@ -54,7 +54,7 @@ const signal = {
   id: 'signal-1',
   subjectType: 'listing',
   subjectId: 'listing-1',
-  platform: 'reddit',
+  platformId: 'reddit',
   signalType: 'demand',
   confidence: 0.7,
   sampleSize: 42,
@@ -98,7 +98,7 @@ describe('SocialPostSchema', () => {
       text: 'Long discussion body',
       language: 'en',
       author: {
-        platform: 'reddit',
+        platformId: 'reddit',
         externalId: 'user-1',
         handle: 'demo',
         followerCount: 120,
@@ -126,7 +126,7 @@ describe('SocialPostSchema', () => {
     expect(SocialPostSchema.safeParse(withoutExternalId).success).toBe(false);
     expect(SocialPostSchema.safeParse(withoutUrl).success).toBe(false);
     expect(SocialPostSchema.safeParse({ ...post, url: 'not-a-url' }).success).toBe(false);
-    expect(SocialPostSchema.safeParse({ ...post, platform: 'myspace' }).success).toBe(false);
+    expect(SocialPostSchema.safeParse({ ...post, platformId: 'myspace' }).success).toBe(false);
   });
 
   it('bounds quality flags', () => {
@@ -140,7 +140,7 @@ describe('SocialCommentSchema', () => {
     const comment = {
       id: 'reddit:comment-1',
       postId: 'reddit:abc123',
-      platform: 'reddit' as const,
+      platformId: 'reddit' as const,
       externalId: 'comment-1',
       text: 'This broke after two weeks.',
       engagement: { likeCount: 3 },
@@ -157,7 +157,7 @@ describe('SocialCommentSchema', () => {
     const { text: _text, ...withoutText } = {
       id: 'reddit:comment-1',
       postId: 'reddit:abc123',
-      platform: 'reddit' as const,
+      platformId: 'reddit' as const,
       externalId: 'comment-1',
       text: 'text',
       engagement: {},
@@ -180,7 +180,7 @@ describe('SocialProvenanceSchema', () => {
 describe('SocialTrendPointSchema', () => {
   it('parses a trend point with only required fields', () => {
     const parsed = SocialTrendPointSchema.parse({
-      platform: 'pinterest',
+      platformId: 'pinterest',
       term: 'cottagecore',
       kind: 'keyword',
       observedAt: collectedAt,
@@ -194,7 +194,7 @@ describe('SocialTrendPointSchema', () => {
 
   it('rejects unknown trend kinds and non-numeric values', () => {
     const base = {
-      platform: 'pinterest',
+      platformId: 'pinterest',
       term: 'cottagecore',
       observedAt: collectedAt,
       provenance,
@@ -232,8 +232,8 @@ describe('SocialSignalSchema', () => {
   });
 
   it('accepts a cross-platform aggregate with platform "*"', () => {
-    expect(SocialSignalSchema.parse({ ...signal, platform: '*' }).platform).toBe('*');
-    expect(SocialSignalSchema.safeParse({ ...signal, platform: 'myspace' }).success).toBe(false);
+    expect(SocialSignalSchema.parse({ ...signal, platformId: '*' }).platformId).toBe('*');
+    expect(SocialSignalSchema.safeParse({ ...signal, platformId: 'myspace' }).success).toBe(false);
   });
 
   it('requires evidence ids and a positive sample size', () => {

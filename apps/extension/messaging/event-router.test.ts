@@ -123,4 +123,50 @@ describe('EventRouter', () => {
 
     expect(received).toEqual(['collect.task']);
   });
+
+  it('routes valid v2 BusinessEnvelope frames to the dispatcher', () => {
+    const router = new EventRouter();
+    const received: string[] = [];
+    router.subscribeExecution('dispatcher', (message) => {
+      received.push(message.messageType);
+    });
+    const business = {
+      protocolVersion: 2,
+      messageId: 'msg-1',
+      messageType: 'task.pause',
+      taskId: 'task-1',
+      attemptId: 'attempt-1',
+      executionId: 'exec-1',
+      timestamp: TIMESTAMP,
+      payload: { commandId: 'cmd-1' },
+    };
+
+    expect(router.routeExecution(business)).toMatchObject({
+      ok: true,
+      target: 'dispatcher',
+      envelope: { messageType: 'task.pause', taskId: 'task-1' },
+    });
+    expect(router.dispatchExecution(business).ok).toBe(true);
+    expect(received).toEqual(['task.pause']);
+  });
+
+  it('drops malformed and unknown v2 BusinessEnvelope frames with stable codes', () => {
+    const router = new EventRouter();
+    expect(router.routeExecution({ protocolVersion: 2 })).toEqual({
+      ok: false,
+      code: 'invalid-envelope',
+    });
+    expect(
+      router.routeExecution({
+        protocolVersion: 2,
+        messageId: 'msg-1',
+        messageType: 'unknown.type',
+        taskId: 'task-1',
+        attemptId: 'attempt-1',
+        executionId: 'exec-1',
+        timestamp: TIMESTAMP,
+        payload: {},
+      }),
+    ).toEqual({ ok: false, code: 'unknown-type' });
+  });
 });

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   INTEGRATIONS_NAV_ITEM,
@@ -6,9 +6,15 @@ import {
   OPS_NAV_ITEMS,
   SETTINGS_NAV_ITEM,
 } from '../../src/components/app-sidebar';
+import { ComparePage } from '../../src/routes/compare';
 import { KeywordsPage } from '../../src/routes/keywords';
 import { NotFoundPage } from '../../src/routes/not-found';
 import { readHashPath, readProductId, resolveRoute } from '../../src/app/router';
+
+vi.mock('../../src/lib/bindings', async () => {
+  const { createBindingsMock } = await import('../../src/test-support/bindings-mock');
+  return createBindingsMock(() => Promise.resolve(undefined));
+});
 
 const ALL_NAV_ITEMS = [...OPS_NAV_ITEMS, ...NAV_ITEMS, INTEGRATIONS_NAV_ITEM, SETTINGS_NAV_ITEM];
 
@@ -77,6 +83,11 @@ describe('navigation/route parity', () => {
     expect(resolveRoute('/listings')).not.toBe(resolveRoute('/collection'));
   });
 
+  it('routes /compare to the product comparison page', () => {
+    expect(resolveRoute('/compare')).toBe(ComparePage);
+    expect(resolveRoute(readHashPath('#/compare?ids=a,b,c'))).toBe(ComparePage);
+  });
+
   it('routes /keywords to the keyword workspace page', () => {
     expect(resolveRoute('/keywords')).toBe(KeywordsPage);
   });
@@ -117,6 +128,10 @@ describe('navigation/route parity', () => {
 
   it('falls back to NotFound for unmatched paths', () => {
     expect(resolveRoute(readHashPath('#/does-not-exist'))).toBe(NotFoundPage);
+  });
+
+  it('does not register the removed reports page', () => {
+    expect(resolveRoute('/reports')).toBe(NotFoundPage);
   });
 
   it('does not register removed Agent settings paths', () => {

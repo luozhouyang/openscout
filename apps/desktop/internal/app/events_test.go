@@ -133,7 +133,6 @@ func TestEventNames(t *testing.T) {
 		"research.task.updated":           EventResearchTaskUpdated,
 		"research.task.progress":          EventResearchTaskProgress,
 		"products.reviewAnalysis.updated": EventProductReviewAnalysisUpdated,
-		"research.run.updated":            EventResearchRunUpdated,
 		"social.capture.updated":          EventSocialCaptureUpdated,
 		"extension.pairingRequest":        EventExtensionPairingRequest,
 		"extension.statusChanged":         EventExtensionStatus,

@@ -24,8 +24,8 @@ func CalculateProfit(input ProfitCalculationInput, opts ...CalculateProfitOption
 	requiresConfiguration := feeRuleRequiresConfiguration(input.FeeRule)
 	if requiresConfiguration && !options.AllowPlaceholderFeeRules {
 		return ProfitCalculationResultWithDiagnostics{}, &FeeRuleRequiresConfigurationError{
-			Platform: input.FeeRule.Platform,
-			Market:   input.FeeRule.Market,
+			Platform: input.FeeRule.PlatformID,
+			Market:   input.FeeRule.MarketID,
 		}
 	}
 
@@ -82,9 +82,9 @@ func CalculateProfit(input ProfitCalculationInput, opts ...CalculateProfitOption
 	if requiresConfiguration {
 		warnings = append(warnings, ProfitCalculationWarning{
 			Code:     WarningFeeRuleRequiresConfiguration,
-			Message:  fmt.Sprintf("Fee rule for platform %q, market %q requires configuration; results are based on placeholder rates.", feeRule.Platform, feeRule.Market),
-			Platform: feeRule.Platform,
-			Market:   feeRule.Market,
+			Message:  fmt.Sprintf("Fee rule for platform %q, market %q requires configuration; results are based on placeholder rates.", feeRule.PlatformID, feeRule.MarketID),
+			Platform: feeRule.PlatformID,
+			Market:   feeRule.MarketID,
 		})
 	}
 

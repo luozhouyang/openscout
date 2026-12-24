@@ -32,6 +32,15 @@ export const EvidenceSchema = z.object({
   methodology: z.string().optional(),
   confidence: ConfidenceSchema.optional(),
   metadata: JsonObjectSchema,
+  // Optional collection provenance persisted alongside the evidence row.
+  platform: IdSchema.optional(),
+  executionId: IdSchema.optional(),
+  batchId: IdSchema.optional(),
+  rawRecordId: IdSchema.optional(),
+  collectorVersion: z.string().min(1).optional(),
+  schemaVersion: z.string().min(1).optional(),
+  evidenceKey: z.string().min(1).optional(),
+  createdAt: IsoDateSchema.optional(),
 });
 
 export type Evidence = z.infer<typeof EvidenceSchema>;

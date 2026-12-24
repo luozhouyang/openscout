@@ -23,7 +23,7 @@ type SellerStatsOutput struct {
 // SellerDetailOutput mirrors SellerDetailSchema.
 type SellerDetailOutput struct {
 	ID               string             `json:"id"`
-	Platform         string             `json:"platform"`
+	PlatformID       string             `json:"platformId"`
 	ExternalID       string             `json:"externalId"`
 	Name             *string            `json:"name,omitempty"`
 	Country          *string            `json:"country,omitempty"`
@@ -83,7 +83,7 @@ func (s *SellersService) Get(input SellerIDInput) (SellerDetailOutput, error) {
 	}
 	return SellerDetailOutput{
 		ID:               record.ID,
-		Platform:         record.Platform,
+		PlatformID:       record.PlatformID,
 		ExternalID:       record.ExternalID,
 		Name:             record.Name,
 		Country:          record.Country,

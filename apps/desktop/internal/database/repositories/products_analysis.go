@@ -10,7 +10,7 @@ import (
 )
 
 // ProductAnalysisObservation is a listing observation projection that keeps
-// the evidence id used by product analysis and observed trend calculations.
+// the linked evidence ids used by product analysis and observed trend calculations.
 type ListingRatingDistributionBucket struct {
 	Rating int      `json:"rating"`
 	Ratio  *float64 `json:"ratio,omitempty"`
@@ -25,7 +25,7 @@ type ProductAnalysisObservation struct {
 	Currency           *string
 	ReviewCount        *int
 	Rating             *float64
-	EvidenceID         *string
+	EvidenceIDs        []string
 	RatingDistribution []ListingRatingDistributionBucket
 }
 
@@ -36,12 +36,12 @@ func scanAnalysisObservation(scanner interface{ Scan(...any) error }) (ProductAn
 		currency         sql.NullString
 		reviewCount      sql.NullInt64
 		rating           sql.NullFloat64
-		evidenceID       sql.NullString
+		evidenceIDsJSON  sql.NullString
 		distributionJSON sql.NullString
 	)
 	if err := scanner.Scan(
 		&record.ID, &record.ListingID, &record.ObservedAt, &price, &currency,
-		&reviewCount, &rating, &evidenceID, &distributionJSON,
+		&reviewCount, &rating, &evidenceIDsJSON, &distributionJSON,
 	); err != nil {
 		return ProductAnalysisObservation{}, err
 	}
@@ -58,7 +58,7 @@ func scanAnalysisObservation(scanner interface{ Scan(...any) error }) (ProductAn
 		v := rating.Float64
 		record.Rating = &v
 	}
-	record.EvidenceID = nullStringPtr(evidenceID)
+	record.EvidenceIDs = parseStringList(evidenceIDsJSON.String)
 	if distributionJSON.Valid && strings.TrimSpace(distributionJSON.String) != "" {
 		var buckets []ListingRatingDistributionBucket
 		if err := json.Unmarshal([]byte(distributionJSON.String), &buckets); err == nil {
@@ -77,11 +77,17 @@ func (r *Products) ListObservationsForListings(ctx context.Context, listingIDs [
 	}
 	placeholders, args := stringPlaceholders(ids)
 	rows, err := r.db.QueryContext(ctx, `
-		SELECT id, listing_id, observed_at, price, currency, review_count, rating, evidence_id,
-		       rating_distribution_json
-		  FROM listing_observations
-		 WHERE listing_id IN (`+placeholders+`)
-		 ORDER BY observed_at ASC, id ASC`, args...)
+		SELECT o.id, o.listing_id, o.observed_at, o.price, o.currency, o.review_count, o.rating,
+		       (SELECT json_group_array(evidence_id) FROM (
+		          SELECT DISTINCT link.evidence_id AS evidence_id
+		            FROM product_listing_observation_evidence link
+		           WHERE link.observation_id = o.id
+		           ORDER BY link.evidence_id ASC
+		       )) AS evidence_ids_json,
+		       o.rating_distribution_json
+		  FROM product_listing_observations o
+		 WHERE o.listing_id IN (`+placeholders+`)
+		 ORDER BY o.observed_at ASC, o.id ASC`, args...)
 	if err != nil {
 		return nil, fmt.Errorf("list observations for listings: %w", err)
 	}
@@ -110,24 +116,24 @@ type ProductReviewRecord struct {
 	Country     *string
 	CreatedAt   string
 	CollectedAt string
-	EvidenceID  *string
+	EvidenceIDs []string
 }
 
 func scanProductReview(scanner interface{ Scan(...any) error }) (ProductReviewRecord, error) {
 	var (
 		record            ProductReviewRecord
 		language, country sql.NullString
-		evidenceID        sql.NullString
+		evidenceIDsJSON   sql.NullString
 	)
 	if err := scanner.Scan(
 		&record.ID, &record.ListingID, &record.Rating, &record.Content,
-		&language, &country, &record.CreatedAt, &record.CollectedAt, &evidenceID,
+		&language, &country, &record.CreatedAt, &record.CollectedAt, &evidenceIDsJSON,
 	); err != nil {
 		return ProductReviewRecord{}, err
 	}
 	record.Language = nullStringPtr(language)
 	record.Country = nullStringPtr(country)
-	record.EvidenceID = nullStringPtr(evidenceID)
+	record.EvidenceIDs = parseStringList(evidenceIDsJSON.String)
 	return record, nil
 }
 
@@ -140,11 +146,17 @@ func (r *Products) ListReviewsByListingIDs(ctx context.Context, listingIDs []str
 	}
 	placeholders, args := stringPlaceholders(ids)
 	rows, err := r.db.QueryContext(ctx, `
-		SELECT id, listing_id, rating, content, language, country,
-		       created_at, collected_at, evidence_id
-		  FROM reviews
-		 WHERE listing_id IN (`+placeholders+`)
-		 ORDER BY created_at DESC, id ASC`, args...)
+		SELECT r.id, r.listing_id, r.rating, r.content, r.language, r.country,
+		       r.created_at, r.collected_at,
+		       (SELECT json_group_array(evidence_id) FROM (
+		          SELECT DISTINCT link.evidence_id AS evidence_id
+		            FROM review_evidence link
+		           WHERE link.review_id = r.id
+		           ORDER BY link.evidence_id ASC
+		       )) AS evidence_ids_json
+		  FROM reviews r
+		 WHERE r.listing_id IN (`+placeholders+`)
+		 ORDER BY r.created_at DESC, r.id ASC`, args...)
 	if err != nil {
 		return nil, fmt.Errorf("list reviews by listings: %w", err)
 	}
@@ -166,7 +178,7 @@ func (r *Products) ListReviewsByListingIDs(ctx context.Context, listingIDs []str
 // ProductReviewPageRecord is a review joined to its listing context.
 type ProductReviewPageRecord struct {
 	ProductReviewRecord
-	Platform     string
+	PlatformID   string
 	ListingTitle string
 	ListingURL   string
 }
@@ -177,16 +189,22 @@ func (r *Products) ListReviewsByProduct(ctx context.Context, productID string, l
 	if err := r.db.QueryRowContext(ctx, `
 		SELECT COUNT(*)
 		  FROM reviews r
-		  JOIN platform_listings l ON l.id = r.listing_id
+		  JOIN product_listings l ON l.id = r.listing_id
 		 WHERE l.product_id = ?`, productID).Scan(&total); err != nil {
 		return nil, 0, fmt.Errorf("count product reviews: %w", err)
 	}
 	rows, err := r.db.QueryContext(ctx, `
 		SELECT r.id, r.listing_id, r.rating, r.content, r.language, r.country,
-		       r.created_at, r.collected_at, r.evidence_id,
+		       r.created_at, r.collected_at,
+		       (SELECT json_group_array(evidence_id) FROM (
+		          SELECT DISTINCT link.evidence_id AS evidence_id
+		            FROM review_evidence link
+		           WHERE link.review_id = r.id
+		           ORDER BY link.evidence_id ASC
+		       )) AS evidence_ids_json,
 		       l.platform_id, l.title, l.url
 		  FROM reviews r
-		  JOIN platform_listings l ON l.id = r.listing_id
+		  JOIN product_listings l ON l.id = r.listing_id
 		 WHERE l.product_id = ?
 		 ORDER BY r.created_at DESC, r.id ASC
 		 LIMIT ? OFFSET ?`, productID, limit, offset)
@@ -197,19 +215,20 @@ func (r *Products) ListReviewsByProduct(ctx context.Context, productID string, l
 	out := make([]ProductReviewPageRecord, 0)
 	for rows.Next() {
 		var (
-			record                      ProductReviewPageRecord
-			language, country, evidence sql.NullString
+			record            ProductReviewPageRecord
+			language, country sql.NullString
+			evidenceIDsJSON   sql.NullString
 		)
 		if err := rows.Scan(
 			&record.ID, &record.ListingID, &record.Rating, &record.Content,
-			&language, &country, &record.CreatedAt, &record.CollectedAt, &evidence,
-			&record.Platform, &record.ListingTitle, &record.ListingURL,
+			&language, &country, &record.CreatedAt, &record.CollectedAt, &evidenceIDsJSON,
+			&record.PlatformID, &record.ListingTitle, &record.ListingURL,
 		); err != nil {
 			return nil, 0, fmt.Errorf("scan product review page: %w", err)
 		}
 		record.Language = nullStringPtr(language)
 		record.Country = nullStringPtr(country)
-		record.EvidenceID = nullStringPtr(evidence)
+		record.EvidenceIDs = parseStringList(evidenceIDsJSON.String)
 		out = append(out, record)
 	}
 	if err := rows.Err(); err != nil {
@@ -226,16 +245,22 @@ func (r *Products) ListReviewsByListing(ctx context.Context, listingID string, l
 	if err := r.db.QueryRowContext(ctx, `
 		SELECT COUNT(*)
 		  FROM reviews r
-		  JOIN platform_listings l ON l.id = r.listing_id
+		  JOIN product_listings l ON l.id = r.listing_id
 		 WHERE r.listing_id = ?`, listingID).Scan(&total); err != nil {
 		return nil, 0, fmt.Errorf("count listing reviews: %w", err)
 	}
 	rows, err := r.db.QueryContext(ctx, `
 		SELECT r.id, r.listing_id, r.rating, r.content, r.language, r.country,
-		       r.created_at, r.collected_at, r.evidence_id,
+		       r.created_at, r.collected_at,
+		       (SELECT json_group_array(evidence_id) FROM (
+		          SELECT DISTINCT link.evidence_id AS evidence_id
+		            FROM review_evidence link
+		           WHERE link.review_id = r.id
+		           ORDER BY link.evidence_id ASC
+		       )) AS evidence_ids_json,
 		       l.platform_id, l.title, l.url
 		  FROM reviews r
-		  JOIN platform_listings l ON l.id = r.listing_id
+		  JOIN product_listings l ON l.id = r.listing_id
 		 WHERE r.listing_id = ?
 		 ORDER BY r.created_at DESC, r.id ASC
 		 LIMIT ? OFFSET ?`, listingID, limit, offset)
@@ -246,19 +271,20 @@ func (r *Products) ListReviewsByListing(ctx context.Context, listingID string, l
 	out := make([]ProductReviewPageRecord, 0)
 	for rows.Next() {
 		var (
-			record                      ProductReviewPageRecord
-			language, country, evidence sql.NullString
+			record            ProductReviewPageRecord
+			language, country sql.NullString
+			evidenceIDsJSON   sql.NullString
 		)
 		if err := rows.Scan(
 			&record.ID, &record.ListingID, &record.Rating, &record.Content,
-			&language, &country, &record.CreatedAt, &record.CollectedAt, &evidence,
-			&record.Platform, &record.ListingTitle, &record.ListingURL,
+			&language, &country, &record.CreatedAt, &record.CollectedAt, &evidenceIDsJSON,
+			&record.PlatformID, &record.ListingTitle, &record.ListingURL,
 		); err != nil {
 			return nil, 0, fmt.Errorf("scan listing review page: %w", err)
 		}
 		record.Language = nullStringPtr(language)
 		record.Country = nullStringPtr(country)
-		record.EvidenceID = nullStringPtr(evidence)
+		record.EvidenceIDs = parseStringList(evidenceIDsJSON.String)
 		out = append(out, record)
 	}
 	if err := rows.Err(); err != nil {
@@ -380,7 +406,7 @@ type ListingSuggestionRecord struct {
 func (r *Products) ListListingSuggestions(ctx context.Context) ([]ListingSuggestionRecord, error) {
 	rows, err := r.db.QueryContext(ctx, `
 		SELECT id, title
-		  FROM platform_listings
+		  FROM product_listings
 		 ORDER BY last_seen_at DESC, id ASC`)
 	if err != nil {
 		return nil, fmt.Errorf("list listing suggestions: %w", err)
@@ -412,8 +438,8 @@ func (r *Products) ListingsByIDs(ctx context.Context, ids []string) ([]ProductLi
 		SELECT l.id, l.product_id, l.platform_id, l.market_id, l.external_id, l.url, l.title,
 		       l.description, l.price, l.currency, l.seller_id, l.category,
 		       l.image_urls_json, l.attributes_json, l.first_seen_at, l.last_seen_at,
-		       s.id, s.platform, s.name, s.shop_url, s.logo_url
-		  FROM platform_listings l
+		       s.id, s.platform_id, s.name, s.shop_url, s.logo_url
+		  FROM product_listings l
 		  LEFT JOIN sellers s ON s.id = l.seller_id
 		 WHERE l.id IN (`+placeholders+`)
 		 ORDER BY l.last_seen_at DESC, l.id ASC`, args...)
@@ -431,7 +457,7 @@ func (r *Products) ListingsByIDs(ctx context.Context, ids []string) ([]ProductLi
 			sellerIDv, sellerPlatform, sellerName, shopURL, logoURL  sql.NullString
 		)
 		if err := rows.Scan(
-			&l.ID, &productIDv, &l.Platform, &marketID, &l.ExternalID, &l.URL, &l.Title,
+			&l.ID, &productIDv, &l.PlatformID, &marketID, &l.ExternalID, &l.URL, &l.Title,
 			&desc, &price, &currency, &sellerID, &category,
 			&imageJSON, &attributesJSON, &l.FirstSeenAt, &l.LastSeenAt,
 			&sellerIDv, &sellerPlatform, &sellerName, &shopURL, &logoURL,
@@ -452,11 +478,11 @@ func (r *Products) ListingsByIDs(ctx context.Context, ids []string) ([]ProductLi
 		l.Attributes = parseJSONObject(attributesJSON.String)
 		if sellerIDv.Valid {
 			l.Seller = &ListingSellerRecord{
-				ID:       sellerIDv.String,
-				Platform: nullStringPtr(sellerPlatform),
-				Name:     nullStringPtr(sellerName),
-				ShopURL:  nullStringPtr(shopURL),
-				LogoURL:  nullStringPtr(logoURL),
+				ID:         sellerIDv.String,
+				PlatformID: nullStringPtr(sellerPlatform),
+				Name:       nullStringPtr(sellerName),
+				ShopURL:    nullStringPtr(shopURL),
+				LogoURL:    nullStringPtr(logoURL),
 			}
 		}
 		out = append(out, l)
@@ -559,45 +585,106 @@ func (r *Products) ListReviewAnalysisJobsByListingIDs(ctx context.Context, listi
 	return out, nil
 }
 
-// CollectionChunkAnalysisRecord is a raw collection chunk payload for backfill.
-type CollectionChunkAnalysisRecord struct {
-	ID         string
-	TaskID     string
-	PageIndex  int
-	ChunkIndex int
-	Payload    string
+// BackfillTaskRecord is a persisted collection task projection for keyword backfill.
+type BackfillTaskRecord struct {
+	ID          string
+	PayloadJSON string
 }
 
-// ListCollectionChunksForTaskPrefix returns chunks whose task_id starts with
-// "<taskID>::", mirroring the extension task id convention.
-func (r *Products) ListCollectionChunksForTaskPrefix(ctx context.Context, taskID string) ([]CollectionChunkAnalysisRecord, error) {
-	pattern := escapeAnalysisLike(taskID+"::") + "%"
+// ListBackfillCollectionTasks returns collection tasks newest first for keyword backfill.
+func (r *Products) ListBackfillCollectionTasks(ctx context.Context) ([]BackfillTaskRecord, error) {
 	rows, err := r.db.QueryContext(ctx, `
-		SELECT id, task_id, page_index, chunk_index, payload
-		  FROM collection_result_chunks
-		 WHERE task_id LIKE ? ESCAPE '\'
-		 ORDER BY page_index ASC, chunk_index ASC`, pattern)
+		SELECT id,
+		       CASE
+		         WHEN TRIM(payload_json) <> '' AND TRIM(payload_json) <> '{}' THEN payload_json
+		         ELSE input_json
+		       END AS payload_json
+		  FROM tasks
+		 WHERE type = 'collection'
+		 ORDER BY created_at DESC, id ASC`)
 	if err != nil {
-		return nil, fmt.Errorf("list collection chunks for task %q: %w", taskID, err)
+		return nil, fmt.Errorf("list collection tasks for backfill: %w", err)
 	}
 	defer rows.Close()
-	out := make([]CollectionChunkAnalysisRecord, 0)
+	out := make([]BackfillTaskRecord, 0)
 	for rows.Next() {
-		var record CollectionChunkAnalysisRecord
-		if err := rows.Scan(&record.ID, &record.TaskID, &record.PageIndex, &record.ChunkIndex, &record.Payload); err != nil {
-			return nil, fmt.Errorf("scan collection chunk: %w", err)
+		var record BackfillTaskRecord
+		if err := rows.Scan(&record.ID, &record.PayloadJSON); err != nil {
+			return nil, fmt.Errorf("scan collection task for backfill: %w", err)
 		}
 		out = append(out, record)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("list collection chunks for task %q: %w", taskID, err)
+		return nil, fmt.Errorf("list collection tasks for backfill: %w", err)
 	}
 	return out, nil
 }
 
-func escapeAnalysisLike(value string) string {
-	replacer := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
-	return replacer.Replace(value)
+// CollectionBatchAnalysisRecord is a persisted collection result batch with its raw records.
+type CollectionBatchAnalysisRecord struct {
+	ID           string
+	TaskID       string
+	Platform     string
+	Action       string
+	PageURL      string
+	ExtractedAt  string
+	WarningsJSON string
+	PayloadJSON  string
+	Records      []string
+}
+
+// ListCollectionBatchesForTask returns result batches and their raw records for one task.
+func (r *Products) ListCollectionBatchesForTask(ctx context.Context, taskID string) ([]CollectionBatchAnalysisRecord, error) {
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT id, task_id, platform, COALESCE(action, ''), COALESCE(page_url, ''),
+		       COALESCE(extracted_at, collected_at, ''), COALESCE(warnings_json, '[]'),
+		       COALESCE(payload_json, '')
+		  FROM collection_result_batches
+		 WHERE task_id = ?
+		 ORDER BY page_index ASC, chunk_index ASC`, taskID)
+	if err != nil {
+		return nil, fmt.Errorf("list collection batches for task %q: %w", taskID, err)
+	}
+	defer rows.Close()
+	out := make([]CollectionBatchAnalysisRecord, 0)
+	indexByID := map[string]int{}
+	for rows.Next() {
+		var record CollectionBatchAnalysisRecord
+		if err := rows.Scan(&record.ID, &record.TaskID, &record.Platform, &record.Action,
+			&record.PageURL, &record.ExtractedAt, &record.WarningsJSON, &record.PayloadJSON); err != nil {
+			return nil, fmt.Errorf("scan collection batch: %w", err)
+		}
+		record.Records = make([]string, 0)
+		indexByID[record.ID] = len(out)
+		out = append(out, record)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list collection batches for task %q: %w", taskID, err)
+	}
+	rawRows, err := r.db.QueryContext(ctx, `
+		SELECT batch_id, raw_data_json
+		  FROM collection_raw_records
+		 WHERE task_id = ?
+		 ORDER BY batch_id ASC, record_index ASC`, taskID)
+	if err != nil {
+		return nil, fmt.Errorf("list collection raw records for task %q: %w", taskID, err)
+	}
+	defer rawRows.Close()
+	for rawRows.Next() {
+		var batchID, rawData string
+		if err := rawRows.Scan(&batchID, &rawData); err != nil {
+			return nil, fmt.Errorf("scan collection raw record: %w", err)
+		}
+		idx, ok := indexByID[batchID]
+		if !ok {
+			continue
+		}
+		out[idx].Records = append(out[idx].Records, rawData)
+	}
+	if err := rawRows.Err(); err != nil {
+		return nil, fmt.Errorf("list collection raw records for task %q: %w", taskID, err)
+	}
+	return out, nil
 }
 
 // BackfillListingRecord is the listing projection used by keyword backfill.
@@ -618,7 +705,7 @@ func (r *Products) FindListingByPlatformExternal(ctx context.Context, platformID
 	)
 	err := r.db.QueryRowContext(ctx, `
 		SELECT id, platform_id, external_id, title, product_id
-		  FROM platform_listings
+		  FROM product_listings
 		 WHERE platform_id = ? AND external_id = ?
 		 LIMIT 1`, platformID, externalID).Scan(
 		&record.ID, &record.PlatformID, &record.ExternalID, &record.Title, &productID,
@@ -714,8 +801,9 @@ func (r *Products) PromotedProductID(ctx context.Context, opportunityID string) 
 	return &productID, nil
 }
 
-// PromoteOpportunity creates a confirmed product, links it to the opportunity
-// as promoted and inherits niche keyword/listing links in one transaction.
+// PromoteOpportunity creates a product, links it to the opportunity as promoted
+// and inherits niche keyword/listing links in one transaction. A confirmed
+// product must own at least one product listing before commit.
 func (r *Products) PromoteOpportunity(ctx context.Context, p Product, opportunityID string, nicheID *string, now string) error {
 	if p.ProductType == "" {
 		p.ProductType = "unknown"
@@ -724,7 +812,7 @@ func (r *Products) PromoteOpportunity(ctx context.Context, p Product, opportunit
 		p.AttributesJSON = "{}"
 	}
 	if p.Status == "" {
-		p.Status = "confirmed"
+		p.Status = "provisional"
 	}
 	if p.Decision == "" {
 		p.Decision = "undecided"
@@ -769,11 +857,20 @@ func (r *Products) PromoteOpportunity(ctx context.Context, p Product, opportunit
 			)
 			SELECT ?, nl.listing_id, 'inherited', 'confirmed', NULL, ?, ?
 			  FROM niche_listings nl
-			  JOIN platform_listings l ON l.id = nl.listing_id
+			  JOIN product_listings l ON l.id = nl.listing_id
 			 WHERE nl.niche_id = ?
 			   AND (l.product_id IS NULL OR l.product_id <> ?)
 			ON CONFLICT(product_id, listing_id) DO NOTHING`, p.ID, now, now, id, p.ID); err != nil {
 			return fmt.Errorf("promote opportunity: inherit listings: %w", err)
+		}
+	}
+	if p.Status == "confirmed" {
+		hasListing, err := productHasListingTx(ctx, tx, p.ID)
+		if err != nil {
+			return fmt.Errorf("promote opportunity: verify listing: %w", err)
+		}
+		if !hasListing {
+			return ErrProductConfirmedWithoutListing
 		}
 	}
 	if err := tx.Commit(); err != nil {

@@ -24,11 +24,6 @@ export const ExtensionStatusChanged = "extension.statusChanged";
 export const ProductsReviewAnalysisUpdated = "products.reviewAnalysis.updated";
 
 /**
- * Name of the custom event "research.run.updated".
- */
-export const ResearchRunUpdated = "research.run.updated";
-
-/**
  * Name of the custom event "research.task.progress".
  */
 export const ResearchTaskProgress = "research.task.progress";
@@ -42,6 +37,16 @@ export const ResearchTaskUpdated = "research.task.updated";
  * Name of the custom event "social.capture.updated".
  */
 export const SocialCaptureUpdated = "social.capture.updated";
+
+/**
+ * Name of the custom event "task.progress".
+ */
+export const TaskProgress = "task.progress";
+
+/**
+ * Name of the custom event "task.updated".
+ */
+export const TaskUpdated = "task.updated";
 
 /**
  * Name of the custom event "update.statusChanged".

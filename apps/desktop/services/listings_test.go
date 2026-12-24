@@ -24,24 +24,38 @@ func openListingsServiceTestDB(t *testing.T) *sql.DB {
 	return db
 }
 
+func seedListingsPlatforms(t *testing.T, db *sql.DB, now string) {
+	t.Helper()
+	for _, platform := range []struct{ id, name, display string }{
+		{"etsy", "etsy", "Etsy"},
+		{"amazon", "amazon", "Amazon"},
+	} {
+		if _, err := db.Exec(`INSERT INTO platforms (id, name, display_name, enabled, created_at)
+			VALUES (?, ?, ?, 1, ?)`, platform.id, platform.name, platform.display, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestListingsServicePlatformOptionsUsesPersistedListings(t *testing.T) {
 	db := openListingsServiceTestDB(t)
 	now := "2026-12-18T00:00:00.000Z"
-	if _, err := db.Exec(`INSERT INTO platform_listings (
+	seedListingsPlatforms(t, db, now)
+	if _, err := db.Exec(`INSERT INTO product_listings (
 		id, platform_id, external_id, url, title, image_urls_json, attributes_json,
 		first_seen_at, last_seen_at
 	) VALUES (?, ?, ?, ?, ?, '[]', '{}', ?, ?)`,
 		"l1", "etsy", "e1", "https://etsy.example/1", "Ceramic mug", now, now); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Exec(`INSERT INTO platform_listings (
+	if _, err := db.Exec(`INSERT INTO product_listings (
 		id, platform_id, external_id, url, title, image_urls_json, attributes_json,
 		first_seen_at, last_seen_at
 	) VALUES (?, ?, ?, ?, ?, '[]', '{}', ?, ?)`,
 		"l2", "amazon", "a1", "https://amazon.example/1", "Travel mug", now, now); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Exec(`INSERT INTO platform_listings (
+	if _, err := db.Exec(`INSERT INTO product_listings (
 		id, platform_id, external_id, url, title, image_urls_json, attributes_json,
 		first_seen_at, last_seen_at
 	) VALUES (?, ?, ?, ?, ?, '[]', '{}', ?, ?)`,
@@ -68,29 +82,40 @@ func TestListingsServicePlatformOptionsUsesPersistedListings(t *testing.T) {
 func TestListingsServiceReviewSummaryAndReviews(t *testing.T) {
 	db := openListingsServiceTestDB(t)
 	now := "2026-12-18T00:00:00.000Z"
-	if _, err := db.Exec(`INSERT INTO platform_listings (
+	seedListingsPlatforms(t, db, now)
+	if _, err := db.Exec(`INSERT INTO product_listings (
 		id, platform_id, external_id, url, title, image_urls_json, attributes_json,
 		first_seen_at, last_seen_at
 	) VALUES (?, ?, ?, ?, ?, '[]', '{}', ?, ?)`,
 		"l1", "etsy", "e1", "https://etsy.example/1", "Ceramic mug", now, now); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Exec(`INSERT INTO listing_observations (
-		id, listing_id, observed_at, review_count, rating, rating_distribution_json, source_id, created_at
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		"o1", "l1", now, 13, 4.8, `[{"rating":5,"ratio":0.8,"count":10},{"rating":4,"ratio":0.2}]`, "etsy", now); err != nil {
+	if _, err := db.Exec(`INSERT INTO product_listing_observations (
+		id, listing_id, observed_at, review_count, rating, rating_distribution_json, source_id, observation_key, created_at
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		"o1", "l1", now, 13, 4.8, `[{"rating":5,"ratio":0.8,"count":10},{"rating":4,"ratio":0.2}]`, "etsy", "obs-l1", now); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec(`INSERT INTO reviews (
-		id, listing_id, external_id, rating, content, language, country, created_at, collected_at, evidence_id
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		"r1", "l1", "rev1", 5, "Great mug", "en", "US", now, now, "ev-r1"); err != nil {
+		id, listing_id, external_id, rating, content, language, country, created_at, collected_at
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		"r1", "l1", "rev1", 5, "Great mug", "en", "US", now, now); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec(`INSERT INTO reviews (
-		id, listing_id, external_id, rating, content, language, country, created_at, collected_at, evidence_id
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		"r2", "l1", "rev2", 4, "Nice glaze", "en", "US", "2026-12-17T00:00:00.000Z", now, "ev-r2"); err != nil {
+		id, listing_id, external_id, rating, content, language, country, created_at, collected_at
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		"r2", "l1", "rev2", 4, "Nice glaze", "en", "US", "2026-12-17T00:00:00.000Z", now); err != nil {
+		t.Fatal(err)
+	}
+	for _, evidenceID := range []string{"ev-r1", "ev-r2"} {
+		if _, err := db.Exec(`INSERT INTO evidence (id, source_type, source_id, collected_at, metadata_json, evidence_key, created_at)
+			VALUES (?, 'marketplace', 'l1', ?, '{}', ?, ?)`, evidenceID, now, evidenceID, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.Exec(`INSERT INTO review_evidence (review_id, evidence_id, field_path, created_at)
+		VALUES ('r1', 'ev-r1', 'content', ?), ('r2', 'ev-r2', 'content', ?)`, now, now); err != nil {
 		t.Fatal(err)
 	}
 
@@ -124,7 +149,7 @@ func TestListingsServiceReviewSummaryAndReviews(t *testing.T) {
 		t.Fatalf("listing review page = %+v", page)
 	}
 	item := page.Items[0]
-	if item.ID != "r1" || item.ListingID != "l1" || item.Platform != "etsy" ||
+	if item.ID != "r1" || item.ListingID != "l1" || item.PlatformID != "etsy" ||
 		item.ListingTitle != "Ceramic mug" || item.ListingURL != "https://etsy.example/1" ||
 		item.Content != "Great mug" || item.Language == nil || *item.Language != "en" ||
 		item.Country == nil || *item.Country != "US" {
@@ -155,8 +180,9 @@ func TestListingsServiceReviewSummaryAndReviews(t *testing.T) {
 func TestListingsServiceDeleteRemovesListingsAndDependents(t *testing.T) {
 	db := openListingsServiceTestDB(t)
 	now := "2026-12-18T00:00:00.000Z"
+	seedListingsPlatforms(t, db, now)
 	for _, id := range []string{"l1", "l2"} {
-		if _, err := db.Exec(`INSERT INTO platform_listings (
+		if _, err := db.Exec(`INSERT INTO product_listings (
 			id, platform_id, external_id, url, title, image_urls_json, attributes_json,
 			first_seen_at, last_seen_at
 		) VALUES (?, 'etsy', ?, ?, ?, '[]', '{}', ?, ?)`,
@@ -164,9 +190,9 @@ func TestListingsServiceDeleteRemovesListingsAndDependents(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := db.Exec(`INSERT INTO listing_observations (
-		id, listing_id, observed_at, source_id, created_at
-	) VALUES ('obs1', 'l1', ?, 'etsy', ?)`, now, now); err != nil {
+	if _, err := db.Exec(`INSERT INTO product_listing_observations (
+		id, listing_id, observed_at, source_id, observation_key, created_at
+	) VALUES ('obs1', 'l1', ?, 'etsy', 'obs-1', ?)`, now, now); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec(`INSERT INTO reviews (
@@ -189,9 +215,9 @@ func TestListingsServiceDeleteRemovesListingsAndDependents(t *testing.T) {
 		t.Fatalf("deleted = %d, want 1", result.Deleted)
 	}
 	checks := map[string]int{
-		"platform_listings WHERE id='l1'":                                        0,
-		"platform_listings WHERE id='l2'":                                        1,
-		"listing_observations WHERE listing_id='l1'":                             0,
+		"product_listings WHERE id='l1'":                                         0,
+		"product_listings WHERE id='l2'":                                         1,
+		"product_listing_observations WHERE listing_id='l1'":                     0,
 		"reviews WHERE listing_id='l1'":                                          0,
 		"product_matches WHERE source_listing_id='l1' OR target_listing_id='l1'": 0,
 	}

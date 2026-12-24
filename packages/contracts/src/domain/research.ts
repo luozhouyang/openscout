@@ -2,21 +2,7 @@ import { z } from 'zod';
 
 import { IdSchema, IsoDateSchema, NonNegativeIntSchema, UrlSchema } from '../schemas/primitives.ts';
 import { CollectionFailureSchema } from './collection-failure.ts';
-
-export const TaskStatusSchema = z.enum([
-  'pending',
-  'running',
-  'waiting_for_browser',
-  'paused',
-  'retry_scheduled',
-  'blocked',
-  'completed',
-  'partial',
-  'failed',
-  'cancelled',
-]);
-
-export type TaskStatus = z.infer<typeof TaskStatusSchema>;
+import { TaskStatusSchema } from './task-execution.ts';
 
 export const CompetitionPreferenceSchema = z.enum(['low', 'medium', 'high', 'any']);
 

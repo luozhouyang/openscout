@@ -70,7 +70,7 @@ const LISTINGS = [
   {
     id: 'l1',
     productId: 'p1',
-    platform: 'etsy',
+    platformId: 'etsy',
     externalId: '4490030147',
     url: 'https://www.etsy.com/listing/4490030147',
     title: 'Linen tote',
@@ -129,7 +129,7 @@ describe('ReviewSummaryDrawer review collection', () => {
     await user.click(screen.getByRole('button', { name: 'Collect reviews' }));
 
     await waitFor(() => {
-      expect(invokeIpcMock).toHaveBeenCalledWith('ResearchService.CollectReviews', {
+      expect(invokeIpcMock).toHaveBeenCalledWith('TaskService.CollectReviews', {
         productId: 'p1',
         listingId: 'l1',
       });

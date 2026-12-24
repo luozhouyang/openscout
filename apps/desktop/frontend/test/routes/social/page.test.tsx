@@ -31,7 +31,7 @@ vi.mock('../../../src/lib/bindings', async () => {
 
 const RUN: SocialCaptureRunSummary = {
   id: 'run-1',
-  platform: 'reddit',
+  platformId: 'reddit',
   mode: 'task',
   status: 'pending',
   subject: { type: 'keyword', id: 'keyword-1' },
@@ -45,7 +45,7 @@ const RUN: SocialCaptureRunSummary = {
 
 const POST: SocialPostSummary = {
   id: 'post-1',
-  platform: 'tiktok',
+  platformId: 'tiktok',
   externalId: 'tt-1',
   kind: 'video',
   url: 'https://www.tiktok.com/@example/video/1',

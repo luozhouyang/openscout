@@ -8,7 +8,7 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wailsio/runtime";
+import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Create } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -18,40 +18,59 @@ import * as $models from "./models.js";
  * DeleteQuote deletes one quote, reporting whether it existed.
  */
 export function DeleteQuote(input: $models.SourcingIDInput): $CancellablePromise<$models.SourcingDeleteOutput> {
-    return $Call.ByID(413305307, input);
+    return $Call.ByID(413305307, input).then(($result: any) => {
+        return $$createType0($result);
+    });
 }
 
 /**
  * DeleteSupplier deletes a supplier and its quotes, reporting whether it existed.
  */
 export function DeleteSupplier(input: $models.SourcingIDInput): $CancellablePromise<$models.SourcingDeleteOutput> {
-    return $Call.ByID(912942909, input);
+    return $Call.ByID(912942909, input).then(($result: any) => {
+        return $$createType0($result);
+    });
 }
 
 /**
  * GetQuotes returns quotes filtered by supplier and/or product.
  */
-export function GetQuotes(input: $models.SourcingGetQuotesInput): $CancellablePromise<$models.SupplierQuote[] | null> {
-    return $Call.ByID(3352269703, input);
+export function GetQuotes(input: $models.SourcingGetQuotesInput): $CancellablePromise<$models.SupplierQuote[]> {
+    return $Call.ByID(3352269703, input).then(($result: any) => {
+        return $$createType2($result);
+    });
 }
 
 /**
  * ListSuppliers returns filtered suppliers, newest first.
  */
-export function ListSuppliers(input: $models.SourcingListSuppliersInput): $CancellablePromise<$models.Supplier[] | null> {
-    return $Call.ByID(1280897635, input);
+export function ListSuppliers(input: $models.SourcingListSuppliersInput): $CancellablePromise<$models.Supplier[]> {
+    return $Call.ByID(1280897635, input).then(($result: any) => {
+        return $$createType4($result);
+    });
 }
 
 /**
  * SaveQuote creates or updates a quote for an existing supplier.
  */
 export function SaveQuote(input: $models.SourcingSaveQuoteInput): $CancellablePromise<$models.SupplierQuote> {
-    return $Call.ByID(3791434485, input);
+    return $Call.ByID(3791434485, input).then(($result: any) => {
+        return $$createType1($result);
+    });
 }
 
 /**
  * SaveSupplier creates or updates a supplier.
  */
 export function SaveSupplier(input: $models.SourcingSaveSupplierInput): $CancellablePromise<$models.Supplier> {
-    return $Call.ByID(2800380415, input);
+    return $Call.ByID(2800380415, input).then(($result: any) => {
+        return $$createType3($result);
+    });
 }
+
+// Private type creation functions
+const $$createType0 = $models.SourcingDeleteOutput.createFrom;
+const $$createType1 = $models.SupplierQuote.createFrom;
+const $$createType2 = $Create.Array($$createType1);
+const $$createType3 = $models.Supplier.createFrom;
+const $$createType4 = $Create.Array($$createType3);

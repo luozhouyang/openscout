@@ -5,11 +5,12 @@ import {
   CollectTaskPayloadSchema,
   CollectionEventSchema,
   CustomerSegmentSchema,
+  DashboardCollectionStatusSchema,
   EvidenceSchema,
   ExtensionStatusSchema,
   MessageEnvelopeSchema,
   OpportunityScoreSchema,
-  PlatformListingSchema,
+  ProductListingSchema,
   PlatformSchema,
   ProfitScenarioSchema,
   ResearchTaskSchema,
@@ -66,9 +67,9 @@ describe('contracts', () => {
 
   it('rejects negative listing price', () => {
     expect(() =>
-      PlatformListingSchema.parse({
+      ProductListingSchema.parse({
         id: 'listing-1',
-        platform: 'etsy',
+        platformId: 'etsy',
         externalId: '123',
         url: 'https://www.etsy.com/listing/123',
         title: 'Print',
@@ -237,5 +238,48 @@ describe('contracts', () => {
         updateRecommended: true,
       }),
     ).toMatchObject({ updateRecommended: true });
+  });
+
+  it('preserves optional evidence provenance fields and accepts legacy rows', () => {
+    const base = {
+      id: 'ev-1',
+      sourceType: 'marketplace' as const,
+      collectedAt: '2026-12-07T00:00:00.000Z',
+      metadata: {},
+    };
+    const legacy = EvidenceSchema.parse(base);
+    expect(legacy.platform).toBeUndefined();
+    expect(legacy.evidenceKey).toBeUndefined();
+
+    const evidence = EvidenceSchema.parse({
+      ...base,
+      platform: 'etsy',
+      executionId: 'exec-1',
+      batchId: 'batch-1',
+      rawRecordId: 'raw-1',
+      collectorVersion: '1.2.3',
+      schemaVersion: '1',
+      evidenceKey: 'evidence-key-1',
+      createdAt: '2026-12-07T00:00:01.000Z',
+    });
+    expect(evidence).toMatchObject({
+      platform: 'etsy',
+      executionId: 'exec-1',
+      batchId: 'batch-1',
+      rawRecordId: 'raw-1',
+      collectorVersion: '1.2.3',
+      schemaVersion: '1',
+      evidenceKey: 'evidence-key-1',
+      createdAt: '2026-12-07T00:00:01.000Z',
+    });
+  });
+
+  it('allows dashboard collection status without an observed connection', () => {
+    const status = DashboardCollectionStatusSchema.parse({
+      pendingTasks: 2,
+      activeTasks: 1,
+    });
+    expect(status.connected).toBeUndefined();
+    expect(status.activeTasks).toBe(1);
   });
 });

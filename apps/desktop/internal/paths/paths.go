@@ -11,7 +11,6 @@ type Paths struct {
 	Files       string
 	Images      string
 	Exports     string
-	Reports     string
 	Attachments string
 	Logs        string
 	Cache       string
@@ -43,7 +42,6 @@ func Resolve(goos string, env map[string]string, home string) Paths {
 		Files:       files,
 		Images:      filepath.Join(files, "product-images"),
 		Exports:     filepath.Join(files, "exports"),
-		Reports:     filepath.Join(files, "reports"),
 		Attachments: filepath.Join(files, "attachments"),
 		Logs:        filepath.Join(userData, "logs"),
 		Cache:       filepath.Join(userData, "cache"),
@@ -54,7 +52,7 @@ func Resolve(goos string, env map[string]string, home string) Paths {
 func Ensure(p Paths) error {
 	for _, dir := range []string{
 		p.UserData, p.Database, filepath.Join(p.Database, "backups"), p.Files, p.Images,
-		p.Exports, p.Reports, p.Attachments, p.Logs, p.Cache, p.Skills,
+		p.Exports, p.Attachments, p.Logs, p.Cache, p.Skills,
 	} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return err

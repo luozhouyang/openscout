@@ -95,6 +95,9 @@ func TestSourcingRepositorySuppliersAndQuotes(t *testing.T) {
 		t.Fatalf("page = %+v", page)
 	}
 
+	gdsoEnsureProduct(t, db, "p1", "provisional", "undecided")
+	gdsoEnsureProduct(t, db, "p2", "provisional", "undecided")
+	gdsoEnsureEvidence(t, db, "ev1")
 	quotes := []SupplierQuote{
 		{ID: "q1", SupplierID: "s1", ProductID: strPtrRepoTest("p1"), UnitPrice: 3.2, Currency: "USD", MinimumOrderQuantity: 100, LeadTimeDays: intPtrRepoTest(7), SourceURL: strPtrRepoTest("https://acme.example.com/q1"), EvidenceID: strPtrRepoTest("ev1"), CreatedAt: "2026-01-01T00:00:00.000Z"},
 		{ID: "q2", SupplierID: "s1", ProductID: strPtrRepoTest("p2"), UnitPrice: 2.5, Currency: "USD", MinimumOrderQuantity: 200, CreatedAt: "2026-01-02T00:00:00.000Z"},

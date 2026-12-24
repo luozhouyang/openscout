@@ -36,6 +36,7 @@ export function wrapService<T extends object>(service: T): T {
 }
 
 export const AIProviderService = wrapService(GeneratedServices.AIProviderService);
+export const ComparisonService = wrapService(GeneratedServices.ComparisonService);
 export const DashboardService = wrapService(GeneratedServices.DashboardService);
 export const DatabaseService = wrapService(GeneratedServices.DatabaseService);
 export const DiscoveryService = wrapService(GeneratedServices.DiscoveryService);
@@ -55,8 +56,9 @@ export const OpsSuppliersService = wrapService(GeneratedServices.OpsSuppliersSer
 export const PlatformsService = wrapService(GeneratedServices.PlatformsService);
 export const ProductsService = wrapService(GeneratedServices.ProductsService);
 export const ProfitService = wrapService(GeneratedServices.ProfitService);
-export const ReportsService = wrapService(GeneratedServices.ReportsService);
 export const ResearchService = wrapService(GeneratedServices.ResearchService);
+export const TaskService = wrapService(GeneratedServices.TaskService);
+export const TaskCommandService = wrapService(GeneratedServices.TaskCommandService);
 export const SellersService = wrapService(GeneratedServices.SellersService);
 export const SettingsService = wrapService(GeneratedServices.SettingsService);
 export const SocialService = wrapService(GeneratedServices.SocialService);

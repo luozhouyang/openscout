@@ -22,7 +22,6 @@ describe('TrackingNextActions', () => {
       { code: 'calculate_profit' },
       { code: 'confirm_competitors' },
       { code: 'open_entry_strategy' },
-      { code: 'open_report' },
     ]);
     expect(screen.getByRole('link', { name: 'Add keywords' })).toHaveAttribute(
       'href',
@@ -43,10 +42,6 @@ describe('TrackingNextActions', () => {
     expect(screen.getByRole('link', { name: 'Open entry strategy' })).toHaveAttribute(
       'href',
       '#/products/p1?tab=entry',
-    );
-    expect(screen.getByRole('link', { name: 'Open report' })).toHaveAttribute(
-      'href',
-      '#/products/p1?tab=reports',
     );
   });
 

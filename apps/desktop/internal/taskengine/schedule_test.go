@@ -114,7 +114,7 @@ func newSchedulerTestEngine(t *testing.T) (*Engine, *sql.DB) {
 func countTaskRows(t *testing.T, db *sql.DB) int {
 	t.Helper()
 	var n int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM task_jobs WHERE kind = ?`, KindTrackingRefresh).Scan(&n); err != nil {
+	if err := db.QueryRow(`SELECT COUNT(*) FROM tasks WHERE type = ?`, KindTrackingRefresh).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
 	return n
@@ -160,14 +160,14 @@ func TestScheduleDueOnce(t *testing.T) {
 
 	// The spawned task and River job must carry the same generated task id.
 	var taskID, payload string
-	if err := db.QueryRow(`SELECT id, payload_json FROM task_jobs WHERE kind = ?`, KindTrackingRefresh).Scan(&taskID, &payload); err != nil {
+	if err := db.QueryRow(`SELECT id, payload_json FROM tasks WHERE type = ?`, KindTrackingRefresh).Scan(&taskID, &payload); err != nil {
 		t.Fatal(err)
 	}
 	if taskID == "" || row.TaskID != taskID {
-		t.Fatalf("task id mismatch: task_jobs=%q settings=%q", taskID, row.TaskID)
+		t.Fatalf("task id mismatch: tasks=%q settings=%q", taskID, row.TaskID)
 	}
 	var riverJobID int64
-	if err := db.QueryRow(`SELECT river_job_id FROM task_jobs WHERE id = ?`, taskID).Scan(&riverJobID); err != nil {
+	if err := db.QueryRow(`SELECT river_job_id FROM task_attempts WHERE task_id = ? ORDER BY attempt_number DESC LIMIT 1`, taskID).Scan(&riverJobID); err != nil {
 		t.Fatal(err)
 	}
 	job, err := eng.JobGet(ctx, riverJobID)

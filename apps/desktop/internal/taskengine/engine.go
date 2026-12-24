@@ -26,6 +26,8 @@ var ErrTaskCancelled = errors.New("task cancelled")
 // handler; a task must never be reported as completed when nothing ran.
 var ErrHandlerNotConfigured = errors.New("taskengine: handler is not configured")
 
+const defaultReconcileInterval = 30 * time.Second
+
 type permanentTaskError struct {
 	err error
 }
@@ -51,11 +53,12 @@ func isPermanent(err error) bool {
 // engine. Nil domain handlers return ErrHandlerNotConfigured instead of
 // silently succeeding; the demo worker remains a no-op.
 type HandlerFuncs struct {
-	Collection      func(ctx context.Context, args CollectionJobArgs) error
-	SocialCapture   func(ctx context.Context, args SocialCaptureJobArgs) error
-	TrackingRefresh func(ctx context.Context, args TrackingRefreshJobArgs) error
-	ReviewAnalysis  func(ctx context.Context, args ReviewAnalysisJobArgs) error
-	Demo            func(ctx context.Context, args DemoJobArgs) error
+	Collection       func(ctx context.Context, args CollectionJobArgs) error
+	CollectionIngest func(ctx context.Context, args CollectionIngestJobArgs) error
+	SocialCapture    func(ctx context.Context, args SocialCaptureJobArgs) error
+	TrackingRefresh  func(ctx context.Context, args TrackingRefreshJobArgs) error
+	ReviewAnalysis   func(ctx context.Context, args ReviewAnalysisJobArgs) error
+	Demo             func(ctx context.Context, args DemoJobArgs) error
 }
 
 // Options configures the Engine. The zero value is valid and uses River
@@ -68,6 +71,20 @@ type Options struct {
 	FetchCooldown     time.Duration
 	FetchPollInterval time.Duration
 	JobTimeout        time.Duration
+
+	// CommandTransport sends persisted task commands to the browser extension.
+	CommandTransport CommandTransport
+	// CommandTimeout bounds how long a pending/sent command remains
+	// outstanding before reconciliation expires it. Defaults to 30s.
+	CommandTimeout time.Duration
+	// ExecutionHeartbeatTimeout bounds how long an execution may go without a
+	// heartbeat or lease before reconciliation marks it lost. Defaults to 60s.
+	ExecutionHeartbeatTimeout time.Duration
+	// ReconcileInterval controls the periodic command/execution reconciliation
+	// loop started by Start. Defaults to 30s; non-positive values also default.
+	ReconcileInterval time.Duration
+	// Now overrides the clock for command/reconciliation bookkeeping.
+	Now func() time.Time
 }
 
 // Engine owns the River client and the business task tables in the same
@@ -84,6 +101,16 @@ type Engine struct {
 
 	lifecycleMu sync.Mutex
 	started     bool
+
+	cmdMu            sync.RWMutex
+	commandTransport CommandTransport
+	commandTimeout   time.Duration
+	heartbeatTimeout time.Duration
+	now              func() time.Time
+
+	reconcileInterval time.Duration
+	reconcileCancel   context.CancelFunc
+	reconcileDone     chan struct{}
 }
 
 // New creates a task engine, applies River migrations, and registers workers.
@@ -126,11 +153,16 @@ func NewWithOptions(ctx context.Context, db *sql.DB, sink events.Sink, opts Opti
 	}
 
 	e := &Engine{
-		db:          db,
-		sink:        sink,
-		retryPolicy: retryPolicy,
-		attempts:    maxAttempts,
-		handlers:    opts.Handlers,
+		db:                db,
+		sink:              sink,
+		retryPolicy:       retryPolicy,
+		attempts:          maxAttempts,
+		handlers:          opts.Handlers,
+		commandTransport:  opts.CommandTransport,
+		commandTimeout:    opts.CommandTimeout,
+		heartbeatTimeout:  opts.ExecutionHeartbeatTimeout,
+		now:               opts.Now,
+		reconcileInterval: opts.ReconcileInterval,
 	}
 
 	workers := river.NewWorkers()
@@ -156,7 +188,46 @@ func NewWithOptions(ctx context.Context, db *sql.DB, sink events.Sink, opts Opti
 // DB returns the underlying SQLite pool.
 func (e *Engine) DB() *sql.DB { return e.db }
 
-// Start starts River's workers and maintenance services.
+// SetCommandTransport attaches (or replaces) the transport used to deliver
+// persisted task cancel/pause/resume commands to the browser extension.
+func (e *Engine) SetCommandTransport(transport CommandTransport) {
+	e.cmdMu.Lock()
+	e.commandTransport = transport
+	e.cmdMu.Unlock()
+}
+
+func (e *Engine) commandTransportSnapshot() CommandTransport {
+	e.cmdMu.RLock()
+	defer e.cmdMu.RUnlock()
+	return e.commandTransport
+}
+
+func (e *Engine) nowTime() time.Time {
+	if e != nil && e.now != nil {
+		return e.now().UTC()
+	}
+	return time.Now().UTC()
+}
+
+func (e *Engine) nowStamp() string {
+	return e.nowTime().Format(isoLayout)
+}
+
+func (e *Engine) commandTimeoutOrDefault() time.Duration {
+	if e != nil && e.commandTimeout > 0 {
+		return e.commandTimeout
+	}
+	return defaultCommandTimeout
+}
+
+func (e *Engine) heartbeatTimeoutOrDefault() time.Duration {
+	if e != nil && e.heartbeatTimeout > 0 {
+		return e.heartbeatTimeout
+	}
+	return defaultExecutionHeartbeatTimeout
+}
+
+// Start starts River's workers and the periodic reconciliation loop.
 func (e *Engine) Start(ctx context.Context) error {
 	e.lifecycleMu.Lock()
 	defer e.lifecycleMu.Unlock()
@@ -167,18 +238,67 @@ func (e *Engine) Start(ctx context.Context) error {
 		return fmt.Errorf("taskengine: start river: %w", err)
 	}
 	e.started = true
+	e.startReconcilerLocked()
 	return nil
 }
 
-// Stop gracefully stops River workers.
+// startReconcilerLocked launches the periodic reconcile loop. Caller holds
+// lifecycleMu.
+func (e *Engine) startReconcilerLocked() {
+	interval := e.reconcileInterval
+	if interval <= 0 {
+		interval = defaultReconcileInterval
+	}
+	loopCtx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	e.reconcileCancel = cancel
+	e.reconcileDone = done
+	go func() {
+		defer close(done)
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-loopCtx.Done():
+				return
+			case <-ticker.C:
+				timeout := interval
+				if timeout < 5*time.Second {
+					timeout = 5 * time.Second
+				}
+				reconcileCtx, reconcileCancel := context.WithTimeout(loopCtx, timeout)
+				_ = e.Reconcile(reconcileCtx, e.nowTime())
+				reconcileCancel()
+			}
+		}
+	}()
+}
+
+// Stop gracefully stops River workers and the reconciliation loop.
 func (e *Engine) Stop(ctx context.Context) error {
 	e.lifecycleMu.Lock()
 	defer e.lifecycleMu.Unlock()
 	if !e.started {
 		return nil
 	}
+	cancel := e.reconcileCancel
+	done := e.reconcileDone
+	e.reconcileCancel = nil
+	e.reconcileDone = nil
+	if cancel != nil {
+		cancel()
+	}
 	err := e.river.Stop(ctx)
 	e.started = false
+	if done != nil {
+		select {
+		case <-done:
+		case <-ctx.Done():
+			if err == nil {
+				err = ctx.Err()
+			}
+		}
+	}
 	if err != nil {
 		return fmt.Errorf("taskengine: stop river: %w", err)
 	}
@@ -192,6 +312,9 @@ func (e *Engine) SetHandlers(h HandlerFuncs) {
 	defer e.handlersMu.Unlock()
 	if h.Collection != nil {
 		e.handlers.Collection = h.Collection
+	}
+	if h.CollectionIngest != nil {
+		e.handlers.CollectionIngest = h.CollectionIngest
 	}
 	if h.SocialCapture != nil {
 		e.handlers.SocialCapture = h.SocialCapture

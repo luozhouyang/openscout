@@ -11,18 +11,18 @@ import (
 
 // ListingSellerRecord is the joined seller summary for a listing.
 type ListingSellerRecord struct {
-	ID       string
-	Platform *string
-	Name     *string
-	ShopURL  *string
-	LogoURL  *string
+	ID         string
+	PlatformID *string
+	Name       *string
+	ShopURL    *string
+	LogoURL    *string
 }
 
 // ProductListingRecord is a persisted platform listing joined to its seller.
 type ProductListingRecord struct {
 	ID          string
 	ProductID   *string
-	Platform    string
+	PlatformID  string
 	MarketID    *string
 	ExternalID  string
 	URL         string
@@ -55,7 +55,7 @@ type ProductCompetitorLinkRecord struct {
 	ProductID  string
 	ListingID  string
 	Title      string
-	Platform   string
+	PlatformID string
 	URL        string
 	Origin     string
 	Status     string
@@ -92,18 +92,26 @@ type ProductMatchWithProducts struct {
 
 // ProductEvidenceRecord mirrors the evidence table row.
 type ProductEvidenceRecord struct {
-	ID              string
-	SourceType      string
-	SourceID        *string
-	SourceURL       *string
-	ObservedAt      *string
-	CollectedAt     string
-	FieldPath       *string
-	RawValue        *string
-	NormalizedValue *string
-	Methodology     *string
-	Confidence      *float64
-	Metadata        map[string]any
+	ID               string
+	SourceType       string
+	SourceID         *string
+	SourceURL        *string
+	ObservedAt       *string
+	CollectedAt      string
+	FieldPath        *string
+	RawValue         *string
+	NormalizedValue  *string
+	Methodology      *string
+	Confidence       *float64
+	Metadata         map[string]any
+	Platform         *string
+	ExecutionID      *string
+	BatchID          *string
+	RawRecordID      *string
+	CollectorVersion *string
+	SchemaVersion    *string
+	EvidenceKey      string
+	CreatedAt        string
 }
 
 func parseStringList(raw string) []string {
@@ -134,8 +142,8 @@ func (r *Products) ListingsByProduct(ctx context.Context, productID string) ([]P
 		SELECT l.id, l.product_id, l.platform_id, l.market_id, l.external_id, l.url, l.title,
 		       l.description, l.price, l.currency, l.seller_id, l.category,
 		       l.image_urls_json, l.attributes_json, l.first_seen_at, l.last_seen_at,
-		       s.id, s.platform, s.name, s.shop_url, s.logo_url
-		  FROM platform_listings l
+		       s.id, s.platform_id, s.name, s.shop_url, s.logo_url
+		  FROM product_listings l
 		  LEFT JOIN sellers s ON s.id = l.seller_id
 		 WHERE l.product_id = ?
 		 ORDER BY l.last_seen_at DESC, l.id ASC`, productID)
@@ -153,7 +161,7 @@ func (r *Products) ListingsByProduct(ctx context.Context, productID string) ([]P
 			sellerIDv, sellerPlatform, sellerName, shopURL, logoURL  sql.NullString
 		)
 		if err := rows.Scan(
-			&l.ID, &productIDv, &l.Platform, &marketID, &l.ExternalID, &l.URL, &l.Title,
+			&l.ID, &productIDv, &l.PlatformID, &marketID, &l.ExternalID, &l.URL, &l.Title,
 			&desc, &price, &currency, &sellerID, &category,
 			&imageJSON, &attributesJSON, &l.FirstSeenAt, &l.LastSeenAt,
 			&sellerIDv, &sellerPlatform, &sellerName, &shopURL, &logoURL,
@@ -174,11 +182,11 @@ func (r *Products) ListingsByProduct(ctx context.Context, productID string) ([]P
 		l.Attributes = parseJSONObject(attributesJSON.String)
 		if sellerIDv.Valid {
 			l.Seller = &ListingSellerRecord{
-				ID:       sellerIDv.String,
-				Platform: nullStringPtr(sellerPlatform),
-				Name:     nullStringPtr(sellerName),
-				ShopURL:  nullStringPtr(shopURL),
-				LogoURL:  nullStringPtr(logoURL),
+				ID:         sellerIDv.String,
+				PlatformID: nullStringPtr(sellerPlatform),
+				Name:       nullStringPtr(sellerName),
+				ShopURL:    nullStringPtr(shopURL),
+				LogoURL:    nullStringPtr(logoURL),
 			}
 		}
 		out = append(out, l)
@@ -245,7 +253,7 @@ func (r *Products) CompetitorLinks(ctx context.Context, productID string) ([]Pro
 		SELECT pc.product_id, pc.listing_id, l.title, l.platform_id, l.url,
 		       pc.origin, pc.status, pc.confidence
 		  FROM product_competitors pc
-		  LEFT JOIN platform_listings l ON l.id = pc.listing_id
+		  LEFT JOIN product_listings l ON l.id = pc.listing_id
 		 WHERE pc.product_id = ?
 		 ORDER BY pc.created_at ASC, pc.listing_id ASC`, productID)
 	if err != nil {
@@ -270,7 +278,7 @@ func (r *Products) CompetitorLinks(ctx context.Context, productID string) ([]Pro
 			continue
 		}
 		l.Title = title.String
-		l.Platform = platform.String
+		l.PlatformID = platform.String
 		l.URL = url.String
 		if confidence.Valid {
 			v := confidence.Float64
@@ -333,7 +341,7 @@ func (r *Products) PendingMatchesForProduct(ctx context.Context, productID strin
 		SELECT DISTINCT m.id, m.source_listing_id, m.target_listing_id, m.match_type,
 		       m.confidence, m.matching_method, m.reviewed_at
 		  FROM product_matches m
-		  JOIN platform_listings l
+		  JOIN product_listings l
 		    ON l.id = m.source_listing_id OR l.id = m.target_listing_id
 		 WHERE l.product_id = ? AND m.reviewed_at IS NULL
 		 ORDER BY m.id ASC`, productID)
@@ -365,22 +373,31 @@ func (r *Products) PendingMatchesForProduct(ctx context.Context, productID strin
 func (r *Products) EvidenceIDsForProduct(ctx context.Context, productID string) ([]string, error) {
 	rows, err := r.db.QueryContext(ctx, `
 		SELECT evidence_id FROM (
-		  SELECT o.evidence_id AS evidence_id
-		    FROM platform_listings l
-		    JOIN listing_observations o ON o.listing_id = l.id
-		   WHERE l.product_id = ? AND o.evidence_id IS NOT NULL
+		  SELECT ple.evidence_id AS evidence_id
+		    FROM product_listings l
+		    JOIN product_listing_evidence ple ON ple.product_listing_id = l.id
+		   WHERE l.product_id = ?
 		  UNION
-		  SELECT r.evidence_id AS evidence_id
-		    FROM platform_listings l
+		  SELECT poe.evidence_id AS evidence_id
+		    FROM product_listings l
+		    JOIN product_listing_observations o ON o.listing_id = l.id
+		    JOIN product_listing_observation_evidence poe ON poe.observation_id = o.id
+		   WHERE l.product_id = ?
+		  UNION
+		  SELECT re.evidence_id AS evidence_id
+		    FROM product_listings l
 		    JOIN reviews r ON r.listing_id = l.id
-		   WHERE l.product_id = ? AND r.evidence_id IS NOT NULL
+		    JOIN review_evidence re ON re.review_id = r.id
+		   WHERE l.product_id = ?
 		  UNION
-		  SELECT spl.evidence_id AS evidence_id
-		    FROM platform_listings l
+		  SELECT sple.evidence_id AS evidence_id
+		    FROM product_listings l
 		    JOIN social_post_listings spl ON spl.listing_id = l.id
-		   WHERE l.product_id = ? AND spl.evidence_id IS NOT NULL
+		    JOIN social_post_listing_evidence sple
+		      ON sple.post_id = spl.post_id AND sple.listing_id = spl.listing_id
+		   WHERE l.product_id = ?
 		)
-		ORDER BY evidence_id ASC`, productID, productID, productID)
+		ORDER BY evidence_id ASC`, productID, productID, productID, productID)
 	if err != nil {
 		return nil, fmt.Errorf("list evidence ids for product %q: %w", productID, err)
 	}
@@ -412,7 +429,9 @@ func (r *Products) EvidenceByIDs(ctx context.Context, ids []string) ([]ProductEv
 	}
 	rows, err := r.db.QueryContext(ctx, `
 		SELECT id, source_type, source_id, source_url, observed_at, collected_at,
-		       field_path, raw_value, normalized_value, methodology, confidence, metadata_json
+		       field_path, raw_value, normalized_value, methodology, confidence, metadata_json,
+		       platform, execution_id, batch_id, raw_record_id, collector_version, schema_version,
+		       evidence_key, created_at
 		  FROM evidence
 		 WHERE id IN (`+strings.Join(placeholders, ", ")+`)`, args...)
 	if err != nil {
@@ -428,9 +447,14 @@ func (r *Products) EvidenceByIDs(ctx context.Context, ids []string) ([]ProductEv
 			methodology                          sql.NullString
 			confidence                           sql.NullFloat64
 			metadataJSON                         sql.NullString
+			platform, executionID, batchID       sql.NullString
+			rawRecordID, collectorVersion        sql.NullString
+			schemaVersion                        sql.NullString
 		)
 		if err := rows.Scan(&e.ID, &e.SourceType, &sourceID, &sourceURL, &observedAt, &e.CollectedAt,
-			&fieldPath, &rawValue, &normalizedValue, &methodology, &confidence, &metadataJSON); err != nil {
+			&fieldPath, &rawValue, &normalizedValue, &methodology, &confidence, &metadataJSON,
+			&platform, &executionID, &batchID, &rawRecordID, &collectorVersion, &schemaVersion,
+			&e.EvidenceKey, &e.CreatedAt); err != nil {
 			return nil, fmt.Errorf("scan evidence: %w", err)
 		}
 		e.SourceID = nullStringPtr(sourceID)
@@ -445,6 +469,12 @@ func (r *Products) EvidenceByIDs(ctx context.Context, ids []string) ([]ProductEv
 			e.Confidence = &v
 		}
 		e.Metadata = parseJSONObject(metadataJSON.String)
+		e.Platform = nullStringPtr(platform)
+		e.ExecutionID = nullStringPtr(executionID)
+		e.BatchID = nullStringPtr(batchID)
+		e.RawRecordID = nullStringPtr(rawRecordID)
+		e.CollectorVersion = nullStringPtr(collectorVersion)
+		e.SchemaVersion = nullStringPtr(schemaVersion)
 		out = append(out, e)
 	}
 	if err := rows.Err(); err != nil {
@@ -480,8 +510,8 @@ func (r *Products) ListPendingMatchPairs(ctx context.Context, limit int) ([]Prod
 		       m.confidence, m.matching_method, m.reviewed_at,
 		       sl.product_id, tl.product_id
 		  FROM product_matches m
-		  JOIN platform_listings sl ON sl.id = m.source_listing_id
-		  JOIN platform_listings tl ON tl.id = m.target_listing_id
+		  JOIN product_listings sl ON sl.id = m.source_listing_id
+		  JOIN product_listings tl ON tl.id = m.target_listing_id
 		 WHERE m.reviewed_at IS NULL
 		 ORDER BY m.created_at ASC, m.id ASC
 		 LIMIT ?`, limit)
@@ -510,8 +540,8 @@ func (r *Products) GetMatchWithProducts(ctx context.Context, id string) (*Produc
 		       m.confidence, m.matching_method, m.reviewed_at,
 		       sl.product_id, tl.product_id
 		  FROM product_matches m
-		  LEFT JOIN platform_listings sl ON sl.id = m.source_listing_id
-		  LEFT JOIN platform_listings tl ON tl.id = m.target_listing_id
+		  LEFT JOIN product_listings sl ON sl.id = m.source_listing_id
+		  LEFT JOIN product_listings tl ON tl.id = m.target_listing_id
 		 WHERE m.id = ?`, id)
 	m, err := scanMatchWithProducts(row)
 	if err != nil {

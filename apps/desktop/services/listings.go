@@ -21,8 +21,8 @@ type ListingsListInput struct {
 
 // ListingsListResult mirrors ListingsListResultSchema.
 type ListingsListResult struct {
-	Items []PlatformListing `json:"items"`
-	Total int               `json:"total"`
+	Items []ProductListing `json:"items"`
+	Total int              `json:"total"`
 }
 
 // ListingPlatformOption is a real platform filter option derived from persisted listings.
@@ -87,10 +87,11 @@ func listingSellerSummaryFromRepo(summary *repositories.SellerSummary) *ListingS
 		return nil
 	}
 	return &ListingSellerSummary{
-		ID:      summary.ID,
-		Name:    summary.Name,
-		ShopURL: summary.ShopURL,
-		LogoURL: summary.LogoURL,
+		ID:         summary.ID,
+		PlatformID: summary.PlatformID,
+		Name:       summary.Name,
+		ShopURL:    summary.ShopURL,
+		LogoURL:    summary.LogoURL,
 	}
 }
 
@@ -119,7 +120,7 @@ func (s *ListingsService) List(input ListingsListInput) (ListingsListResult, err
 	if err != nil {
 		return ListingsListResult{}, internalError(err)
 	}
-	items := make([]PlatformListing, 0, len(page.Items))
+	items := make([]ProductListing, 0, len(page.Items))
 	for _, item := range page.Items {
 		record := item.Listing
 		imageURLs := record.ImageURLs
@@ -130,10 +131,10 @@ func (s *ListingsService) List(input ListingsListInput) (ListingsListResult, err
 		if attributes == nil {
 			attributes = map[string]any{}
 		}
-		items = append(items, PlatformListing{
+		items = append(items, ProductListing{
 			ID:          record.ID,
 			ProductID:   record.ProductID,
-			Platform:    record.PlatformID,
+			PlatformID:  record.PlatformID,
 			MarketID:    record.MarketID,
 			ExternalID:  record.ExternalID,
 			URL:         record.URL,
@@ -175,7 +176,7 @@ func (s *ListingsService) ListPlatforms() ([]ListingPlatformOption, error) {
 
 func (s *ListingsService) requireListing(ctx context.Context, listingID string) error {
 	var exists int
-	err := s.db.QueryRowContext(ctx, "SELECT 1 FROM platform_listings WHERE id = ?", listingID).Scan(&exists)
+	err := s.db.QueryRowContext(ctx, "SELECT 1 FROM product_listings WHERE id = ?", listingID).Scan(&exists)
 	if err == nil {
 		return nil
 	}
@@ -237,7 +238,7 @@ func (s *ListingsService) ListReviews(input ListingReviewsInput) (ProductReviewL
 		item := ProductReviewItem{
 			ID:           record.ID,
 			ListingID:    record.ListingID,
-			Platform:     record.Platform,
+			PlatformID:   record.PlatformID,
 			ListingTitle: record.ListingTitle,
 			ListingURL:   record.ListingURL,
 			Rating:       record.Rating,

@@ -79,8 +79,8 @@ describe('PlatformSettings', () => {
     expect(screen.getByText('已启用 1/2')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '停用 Etsy' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '启用 Temu' })).toBeInTheDocument();
-    expect(within(status).getByText(/已允许采集和研究运行请求该平台/)).toBeInTheDocument();
-    expect(within(status).getByText(/采集和研究运行不会请求该平台/)).toBeInTheDocument();
+    expect(within(status).getByText(/已允许采集和分析任务请求该平台/)).toBeInTheDocument();
+    expect(within(status).getByText(/采集和分析任务不会请求该平台/)).toBeInTheDocument();
 
     expect(screen.getByText('连接器能力矩阵')).toBeInTheDocument();
     expect(screen.getByText('卖家详情')).toBeInTheDocument();

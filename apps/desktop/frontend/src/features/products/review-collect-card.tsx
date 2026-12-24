@@ -1,5 +1,5 @@
-import { ResearchService } from '../../lib/bindings';
-import type { PlatformListing } from '@openscout/contracts';
+import { TaskService } from '../../lib/bindings';
+import type { ProductListing } from '@openscout/contracts';
 import { Alert, AlertDescription, AlertTitle } from '@openscout/ui/components/alert';
 import { Button } from '@openscout/ui/components/button';
 import {
@@ -20,7 +20,7 @@ import { useT } from '../../i18n';
 
 export interface ReviewCollectCardProps {
   productId: string;
-  listings: readonly PlatformListing[] | undefined;
+  listings: readonly ProductListing[] | undefined;
   /** The product detail query is still loading its listings. */
   listingsLoading?: boolean;
   /** Drawers stack the listing picker above the action button. */
@@ -65,7 +65,7 @@ export function ReviewCollectCard({
 
   // A task may finish while the user stays on the panel/drawer. Settle the
   // button only for this card's task, then let the caller refetch its data.
-  useWailsEvent('research.task.updated', (task) => {
+  useWailsEvent('task.updated', (task) => {
     if (task.input?.mode !== 'reviews' || task.id !== taskId) {
       return;
     }
@@ -91,7 +91,7 @@ export function ReviewCollectCard({
     setTaskId(undefined);
     void (async () => {
       try {
-        const task = await ResearchService.CollectReviews({
+        const task = await TaskService.CollectReviews({
           productId,
           listingId: selectedListingId,
         });
@@ -130,7 +130,7 @@ export function ReviewCollectCard({
               value={selectedListingId}
               options={listings.map((listing) => ({
                 value: listing.id,
-                label: `${listing.platform} · ${listing.title}`,
+                label: `${listing.platformId} · ${listing.title}`,
               }))}
               onValueChange={(value) => {
                 setSelectedListingId(value);

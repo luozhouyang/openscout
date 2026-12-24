@@ -84,7 +84,7 @@ describe('trend contracts', () => {
       listings: [
         {
           status: 'insufficient_data',
-          listing: { id: 'l1', platform: 'etsy', externalId: '123' },
+          listing: { id: 'l1', platformId: 'etsy', externalId: '123' },
           series: [],
           coverage: { observationCount: 0 },
           warnings: ['needs_at_least_two_observations'],

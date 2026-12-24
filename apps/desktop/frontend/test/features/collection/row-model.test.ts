@@ -35,7 +35,7 @@ const FAILURE = {
 
 const RUN: SocialCaptureRunSummary = {
   id: 'run-1',
-  platform: 'tiktok',
+  platformId: 'tiktok',
   mode: 'task',
   status: 'completed',
   query: '#ceramicmug',

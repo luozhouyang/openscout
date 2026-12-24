@@ -8,7 +8,7 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wailsio/runtime";
+import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Create } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -21,7 +21,9 @@ import * as $models from "./models.js";
  * renamed into place so a failure cannot corrupt an existing destination.
  */
 export function Backup(input: $models.DatabaseBackupInput): $CancellablePromise<$models.DatabaseBackupResult> {
-    return $Call.ByID(2610539447, input);
+    return $Call.ByID(2610539447, input).then(($result: any) => {
+        return $$createType0($result);
+    });
 }
 
 /**
@@ -29,5 +31,11 @@ export function Backup(input: $models.DatabaseBackupInput): $CancellablePromise<
  * mode.
  */
 export function GetInfo(): $CancellablePromise<$models.DatabaseInfo> {
-    return $Call.ByID(2119762779);
+    return $Call.ByID(2119762779).then(($result: any) => {
+        return $$createType1($result);
+    });
 }
+
+// Private type creation functions
+const $$createType0 = $models.DatabaseBackupResult.createFrom;
+const $$createType1 = $models.DatabaseInfo.createFrom;

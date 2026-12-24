@@ -1,18 +1,35 @@
-import type { MessageEnvelope, SessionCollectPayload } from '@openscout/contracts';
+import {
+  ExecutionEnvelopeSchema,
+  ResultBatchSchema,
+  type BusinessEnvelope,
+  type MessageEnvelope,
+  type SessionCollectPayload,
+} from '@openscout/contracts';
 import { AppError } from '@openscout/shared';
 import { describe, expect, it, vi } from 'vitest';
 import { taskDefaults } from './src/runtime/task/model.ts';
 
-import { defaultPlatformStatusTable } from './src/platforms/status.ts';
+import { defaultPlatformStatusTable, type PlatformStatusTable } from './src/platforms/status.ts';
 import { CheckpointStore } from './src/host/storage/checkpoint-store.ts';
 import type { TaskRecord } from './src/host/storage/db.ts';
+import { ExecutionStore } from './src/host/storage/execution-store.ts';
+import { ResultBatchStore } from './src/host/storage/result-batch-store.ts';
 import { ResultStore } from './src/host/storage/result-store.ts';
 import { TaskStore } from './src/host/storage/task-store.ts';
+import {
+  deriveExecutionId,
+  deriveResultBatchId,
+  resultBatchIdempotencyKey,
+} from './src/runtime/task/execution-model.ts';
 import type { ChannelClient, ChannelClientStatus } from './messaging/channel-client';
 import { OutboundMessenger } from './messaging/outbound';
 import { INTERNAL_MESSAGE_TYPE, type ExtensionState } from './messaging/internal';
 import { toPageResult } from './src/runtime/task/page-runtime.ts';
-import { TaskDispatcher, type ExtractPageInput } from './src/runtime/task/dispatcher.ts';
+import {
+  TaskDispatcher,
+  type ExtractPageInput,
+  type PageExtractor,
+} from './src/runtime/task/dispatcher.ts';
 import {
   canSendSessionEnvelopes,
   collectionTabPolicy,
@@ -507,10 +524,12 @@ interface DesktopRuntimeSeams {
   connection: ChannelClientStatus;
   store: TaskStore;
   results: ResultStore;
+  executions: ExecutionStore;
+  resultBatches: ResultBatchStore;
   tasks: TaskDispatcher;
   messenger: OutboundMessenger;
   scheduler: { kick(): Promise<void>; release(taskId: string): Promise<void> };
-  platformStatus: { load(): Promise<ReturnType<typeof defaultPlatformStatusTable>> };
+  platformStatus: { load(): Promise<PlatformStatusTable> };
   pacing: { clearRequiresUser(platform: string): Promise<void> };
   scheduleRunner: { recordOutcome(task: TaskRecord): Promise<boolean> };
   snapshot(): Promise<ExtensionState>;
@@ -536,7 +555,11 @@ function desktopEnvelope(
   };
 }
 
-async function createDesktopRuntime() {
+async function createDesktopRuntime(
+  options: {
+    extract?: PageExtractor;
+  } = {},
+) {
   const runtime = new ExtensionRuntime({
     createChannel: () => new FakeChannelClient() as unknown as ChannelClient,
   });
@@ -553,6 +576,10 @@ async function createDesktopRuntime() {
   await results.clear();
   const checkpoints = await CheckpointStore.open('background-runtime-test');
   await checkpoints.clear();
+  const executions = await ExecutionStore.open('background-runtime-test');
+  await executions.clear();
+  const resultBatches = await ResultBatchStore.open('background-runtime-test');
+  await resultBatches.clear();
   const seams = runtime as unknown as DesktopRuntimeSeams;
   seams.started = Promise.resolve();
   seams.initialized = false;
@@ -560,6 +587,8 @@ async function createDesktopRuntime() {
   seams.channelClient = client as unknown as ChannelClient;
   seams.store = store;
   seams.results = results;
+  seams.executions = executions;
+  seams.resultBatches = resultBatches;
   seams.messenger = messenger;
   seams.scheduler = { kick: async () => undefined, release: async () => undefined };
   seams.platformStatus = { load: async () => defaultPlatformStatusTable() };
@@ -573,20 +602,24 @@ async function createDesktopRuntime() {
     store,
     results,
     checkpoints,
+    executions,
+    resultBatches,
+    ...(options.extract === undefined ? {} : { extract: options.extract }),
     now: () => RUNTIME_TIMESTAMP,
     onChange,
-    onResult: (outcome) => {
+    onResult: (outcome, batch) => {
       if (outcome.task !== undefined) {
-        messenger.collectResult(outcome.record);
+        seams.messenger?.sendResult(outcome.record, outcome.task, batch);
       }
     },
   });
   const internals = runtime as unknown as {
     handleDesktopMessage(envelope: MessageEnvelope): Promise<void>;
+    handleDesktopExecutionMessage(envelope: BusinessEnvelope): Promise<void>;
     replayPersistedResults(): Promise<void>;
     startTask(task: TaskRecord): void;
   };
-  return { runtime, seams, internals, sent, store, results, messenger };
+  return { runtime, seams, internals, sent, store, results, executions, resultBatches, messenger };
 }
 
 describe('collection task protocol handling', () => {
@@ -1235,5 +1268,549 @@ describe('startup replay', () => {
       chunkIndex: 1,
       records: [{ platform: 'etsy', externalId: 'chunk-1' }],
     });
+  });
+});
+
+describe('command acknowledgement loop', () => {
+  it('replies with task.pause.ack and treats a duplicate commandId idempotently', async () => {
+    const { internals, sent, store } = await createDesktopRuntime();
+    const taskId = 'task-pause-ack';
+    await store.put({
+      ...taskDefaults(),
+      taskId,
+      status: 'running',
+      platform: 'etsy',
+      action: 'search',
+      url: 'https://www.etsy.com/search?q=mug',
+      recordsCollected: 0,
+      updatedAt: RUNTIME_TIMESTAMP,
+    });
+    const command = desktopEnvelope(
+      'collect.pause',
+      {
+        taskId,
+        commandId: 'cmd-pause-1',
+        attemptId: 'attempt-1',
+        executionId: 'exec-1',
+      },
+      taskId,
+    );
+
+    await internals.handleDesktopMessage(command);
+    const acks = sent.filter((message) => message.type === 'task.pause.ack');
+    expect(acks).toHaveLength(1);
+    expect(acks[0]?.payload).toMatchObject({
+      commandId: 'cmd-pause-1',
+      commandType: 'pause',
+      status: 'accepted',
+    });
+    expect((await store.get(taskId))?.status).toBe('paused');
+
+    await internals.handleDesktopMessage(command);
+    const allAcks = sent.filter((message) => message.type === 'task.pause.ack');
+    expect(allAcks).toHaveLength(2);
+    expect(allAcks[1]?.payload).toMatchObject({
+      commandId: 'cmd-pause-1',
+      commandType: 'pause',
+      status: 'accepted',
+    });
+    expect((await store.get(taskId))?.status).toBe('paused');
+  });
+
+  it('acknowledges collect.resume and collect.cancel with stable commandIds', async () => {
+    const { internals, sent, store } = await createDesktopRuntime();
+    const resumeId = 'task-resume-ack';
+    await store.put({
+      ...taskDefaults(),
+      taskId: resumeId,
+      status: 'paused',
+      platform: 'etsy',
+      action: 'search',
+      url: 'https://www.etsy.com/search?q=mug',
+      recordsCollected: 0,
+      updatedAt: RUNTIME_TIMESTAMP,
+    });
+    await internals.handleDesktopMessage(
+      desktopEnvelope('collect.resume', { taskId: resumeId, commandId: 'cmd-resume-1' }, resumeId),
+    );
+    const resumeAcks = sent.filter((message) => message.type === 'task.resume.ack');
+    expect(resumeAcks).toHaveLength(1);
+    expect(resumeAcks[0]?.payload).toMatchObject({
+      commandId: 'cmd-resume-1',
+      commandType: 'resume',
+      status: 'accepted',
+    });
+    expect((await store.get(resumeId))?.status).toBe('accepted');
+
+    const cancelId = 'task-cancel-ack';
+    await store.put({
+      ...taskDefaults(),
+      taskId: cancelId,
+      status: 'accepted',
+      platform: 'etsy',
+      action: 'search',
+      url: 'https://www.etsy.com/search?q=mug',
+      recordsCollected: 0,
+      updatedAt: RUNTIME_TIMESTAMP,
+    });
+    const cancel = desktopEnvelope(
+      'collect.cancel',
+      { taskId: cancelId, commandId: 'cmd-cancel-1' },
+      cancelId,
+    );
+    await internals.handleDesktopMessage(cancel);
+    const cancelAcks = sent.filter((message) => message.type === 'task.cancel.ack');
+    expect(cancelAcks).toHaveLength(1);
+    expect(cancelAcks[0]?.payload).toMatchObject({
+      commandId: 'cmd-cancel-1',
+      commandType: 'cancel',
+      status: 'accepted',
+    });
+    expect((await store.get(cancelId))?.status).toBe('cancelled');
+
+    await internals.handleDesktopMessage(cancel);
+    const repeated = sent.filter((message) => message.type === 'task.cancel.ack');
+    expect(repeated).toHaveLength(2);
+    expect(repeated[1]?.payload).toMatchObject({
+      commandId: 'cmd-cancel-1',
+      commandType: 'cancel',
+      status: 'accepted',
+    });
+  });
+
+  it('handles a v2 task.pause envelope and replies with a v2 ACK when negotiated', async () => {
+    const { internals, seams, store } = await createDesktopRuntime();
+    const v2Sent: Array<MessageEnvelope | BusinessEnvelope> = [];
+    const client = {
+      status: {
+        status: 'connected',
+        featuresSeen: true,
+        features: ['task-execution-v2', 'result-batch-v2', 'checkpoint-sync-v1'],
+      },
+      send: (envelope: MessageEnvelope | BusinessEnvelope) => {
+        v2Sent.push(envelope);
+      },
+    } as unknown as ChannelClient;
+    seams.messenger = new OutboundMessenger(client, () => RUNTIME_TIMESTAMP);
+    const taskId = 'task-v2-pause';
+    await store.put({
+      ...taskDefaults(),
+      taskId,
+      status: 'running',
+      platform: 'etsy',
+      action: 'search',
+      url: 'https://www.etsy.com/search?q=mug',
+      recordsCollected: 0,
+      updatedAt: RUNTIME_TIMESTAMP,
+    });
+
+    await internals.handleDesktopExecutionMessage({
+      protocolVersion: 2,
+      messageId: 'msg-v2-1',
+      messageType: 'task.pause',
+      taskId,
+      attemptId: 'attempt-v2',
+      executionId: 'exec-v2',
+      timestamp: RUNTIME_TIMESTAMP,
+      payload: { commandId: 'cmd-v2-1', type: 'pause' },
+    });
+
+    const v2Acks = v2Sent.filter(
+      (message) => 'protocolVersion' in message && message.protocolVersion === 2,
+    );
+    expect(v2Acks).toHaveLength(1);
+    expect(v2Acks[0]).toMatchObject({
+      protocolVersion: 2,
+      messageType: 'task.pause.ack',
+      taskId,
+      attemptId: 'attempt-v2',
+      executionId: 'exec-v2',
+      payload: {
+        commandId: 'cmd-v2-1',
+        commandType: 'pause',
+        status: 'accepted',
+      },
+    });
+    expect((await store.get(taskId))?.status).toBe('paused');
+  });
+});
+
+const V2_FEATURES = ['task-execution-v2', 'result-batch-v2', 'checkpoint-sync-v1'];
+
+function v2Channel(sent: Array<MessageEnvelope | BusinessEnvelope>): ChannelClient {
+  return {
+    status: {
+      status: 'connected',
+      featuresSeen: true,
+      features: V2_FEATURES,
+    },
+    send: (envelope: MessageEnvelope | BusinessEnvelope) => {
+      sent.push(envelope);
+    },
+  } as unknown as ChannelClient;
+}
+
+function isResultBatchEnvelope(
+  envelope: MessageEnvelope | BusinessEnvelope,
+): envelope is BusinessEnvelope {
+  return (
+    'protocolVersion' in envelope &&
+    envelope.protocolVersion === 2 &&
+    envelope.messageType === 'result.batch'
+  );
+}
+
+describe('v2 dispatch conversion', () => {
+  it('accepts task.dispatch and execution.dispatch through collect.task handling', async () => {
+    for (const messageType of ['task.dispatch', 'execution.dispatch'] as const) {
+      const { internals, sent, store, executions } = await createDesktopRuntime();
+      const taskId = `task-${messageType.replace('.', '-')}`;
+      const attemptId = `attempt-${messageType.replace('.', '-')}`;
+      const executionId = deriveExecutionId(taskId, attemptId);
+
+      await internals.handleDesktopExecutionMessage({
+        protocolVersion: 2,
+        messageId: `msg-${messageType}`,
+        messageType,
+        taskId,
+        attemptId,
+        executionId,
+        timestamp: RUNTIME_TIMESTAMP,
+        payload: {
+          executionType: 'extension',
+          platform: 'etsy',
+          collectorType: 'etsy.search',
+          input: {
+            action: 'search',
+            query: 'mug',
+            url: 'https://www.etsy.com/search?q=mug',
+            maxItems: 5,
+          },
+          config: {
+            mode: 'start',
+            maxPages: 2,
+            expectedAuthState: 'authenticated',
+          },
+        },
+      });
+
+      expect(await store.get(taskId)).toMatchObject({
+        status: 'accepted',
+        platform: 'etsy',
+        action: 'search',
+        query: 'mug',
+        url: 'https://www.etsy.com/search?q=mug',
+        maxItems: 5,
+        maxPages: 2,
+        expectedAuthState: 'authenticated',
+        attemptId,
+      });
+      const accepted = sent.filter((message) => message.type === 'task.accepted');
+      expect(accepted).toHaveLength(1);
+      expect(accepted[0]?.payload).toMatchObject({
+        taskId,
+        attemptId,
+        acceptedAt: RUNTIME_TIMESTAMP,
+      });
+      expect(await executions.get(executionId)).toMatchObject({
+        executionId,
+        taskId,
+        attemptId,
+        platform: 'etsy',
+        collectorType: 'search',
+        status: 'accepted',
+      });
+    }
+  });
+
+  it('drops a v2 dispatch whose collectorType maps to no collect action', async () => {
+    const { internals, store } = await createDesktopRuntime();
+    const taskId = 'task-v2-invalid-collector';
+    const attemptId = 'attempt-v2-invalid-collector';
+
+    await internals.handleDesktopExecutionMessage({
+      protocolVersion: 2,
+      messageId: 'msg-invalid-collector',
+      messageType: 'execution.dispatch',
+      taskId,
+      attemptId,
+      executionId: deriveExecutionId(taskId, attemptId),
+      timestamp: RUNTIME_TIMESTAMP,
+      payload: {
+        executionType: 'extension',
+        platform: 'etsy',
+        collectorType: 'etsy.unsupported_collector',
+        input: { url: 'https://www.etsy.com/search?q=mug' },
+        config: {},
+      },
+    });
+
+    expect(await store.get(taskId)).toBeUndefined();
+  });
+});
+
+describe('v2 result batch delivery', () => {
+  it('emits result.batch when negotiated with derived execution identity and fields', async () => {
+    const { seams, executions, resultBatches } = await createDesktopRuntime({
+      extract: async () => ({
+        records: [{ platform: 'etsy', externalId: 'r1' }],
+        pageUrl: 'https://www.etsy.com/search?q=mug',
+        extractedAt: RUNTIME_TIMESTAMP,
+        done: true,
+      }),
+    });
+    const v2Sent: Array<MessageEnvelope | BusinessEnvelope> = [];
+    seams.messenger = new OutboundMessenger(v2Channel(v2Sent), () => RUNTIME_TIMESTAMP);
+    const taskId = 'task-v2-result-emit';
+    const attemptId = 'attempt-v2-result-emit';
+    const executionId = deriveExecutionId(taskId, attemptId);
+
+    const task = await seams.tasks.accept({
+      taskId,
+      platform: 'etsy',
+      action: 'search',
+      query: 'mug',
+      url: 'https://www.etsy.com/search?q=mug',
+      attemptId,
+    });
+    await seams.tasks.run(task.taskId);
+
+    const envelopes = v2Sent.filter(isResultBatchEnvelope);
+    expect(envelopes).toHaveLength(1);
+    const envelope = envelopes[0];
+    if (envelope === undefined) {
+      throw new Error('expected a result.batch envelope');
+    }
+    expect(ExecutionEnvelopeSchema.safeParse(envelope).success).toBe(true);
+    const payload = ResultBatchSchema.parse(envelope.payload);
+    expect(envelope).toMatchObject({
+      protocolVersion: 2,
+      messageType: 'result.batch',
+      taskId,
+      attemptId,
+      executionId,
+      timestamp: RUNTIME_TIMESTAMP,
+    });
+    expect(payload).toMatchObject({
+      batchId: deriveResultBatchId(executionId, 0, 0),
+      taskId,
+      attemptId,
+      executionId,
+      platform: 'etsy',
+      collectorType: 'search',
+      action: 'search',
+      pageIndex: 0,
+      chunkIndex: 0,
+      isFinal: true,
+      recordCount: 1,
+      records: [{ platform: 'etsy', externalId: 'r1' }],
+      pageUrl: 'https://www.etsy.com/search?q=mug',
+      extractedAt: RUNTIME_TIMESTAMP,
+      collectedAt: expect.any(String),
+      schemaVersion: 1,
+      createdAt: expect.any(String),
+    });
+    expect(payload).not.toHaveProperty('legacyResultId');
+    expect(await resultBatches.getByKey(executionId, 0, 0)).toMatchObject({
+      batchId: payload.batchId,
+      legacyResultId: `${taskId}:0:0`,
+    });
+    expect((await executions.get(executionId))?.resultBatchIds).toContain(payload.batchId);
+  });
+
+  it('acknowledges a v2 batch and its legacy result, skipping it on replay', async () => {
+    const { internals, seams, results, resultBatches, store } = await createDesktopRuntime();
+    const v2Sent: Array<MessageEnvelope | BusinessEnvelope> = [];
+    seams.messenger = new OutboundMessenger(v2Channel(v2Sent), () => RUNTIME_TIMESTAMP);
+    const taskId = 'task-v2-ack';
+    const attemptId = 'attempt-v2-ack';
+    const executionId = deriveExecutionId(taskId, attemptId);
+    await store.put({
+      ...taskDefaults(),
+      taskId,
+      status: 'completed',
+      platform: 'etsy',
+      action: 'search',
+      url: 'https://www.etsy.com/search?q=mug',
+      attemptId,
+      recordsCollected: 2,
+      resultCount: 2,
+      updatedAt: RUNTIME_TIMESTAMP,
+    });
+    for (const chunkIndex of [0, 1]) {
+      await results.ingest({
+        taskId,
+        platform: 'etsy',
+        pageUrl: 'https://www.etsy.com/search?q=mug',
+        records: [{ id: chunkIndex }],
+        extractedAt: RUNTIME_TIMESTAMP,
+        pageIndex: 0,
+        chunkIndex,
+        warnings: [],
+      });
+      await resultBatches.ingest({
+        batchId: deriveResultBatchId(executionId, 0, chunkIndex),
+        legacyResultId: `${taskId}:0:${chunkIndex}`,
+        taskId,
+        attemptId,
+        executionId,
+        platform: 'etsy',
+        collectorType: 'search',
+        action: 'search',
+        pageIndex: 0,
+        chunkIndex,
+        records: [{ id: chunkIndex }],
+        pageUrl: 'https://www.etsy.com/search?q=mug',
+        extractedAt: RUNTIME_TIMESTAMP,
+        createdAt: RUNTIME_TIMESTAMP,
+        receivedAt: RUNTIME_TIMESTAMP,
+      });
+    }
+
+    await internals.handleDesktopExecutionMessage({
+      protocolVersion: 2,
+      messageId: 'msg-v2-ack',
+      messageType: 'result.batch.ack',
+      taskId,
+      attemptId,
+      executionId,
+      timestamp: RUNTIME_TIMESTAMP,
+      payload: {
+        batchId: deriveResultBatchId(executionId, 0, 0),
+        idempotencyKey: resultBatchIdempotencyKey(executionId, 0, 0),
+        status: 'accepted',
+        receivedAt: '2026-12-16T00:01:00.000Z',
+      },
+    });
+
+    expect(await resultBatches.getByKey(executionId, 0, 0)).toMatchObject({
+      ackedAt: '2026-12-16T00:01:00.000Z',
+      deliveredAt: '2026-12-16T00:01:00.000Z',
+    });
+    expect((await results.get(`${taskId}:0:0`))?.deliveredAt).toBe('2026-12-16T00:01:00.000Z');
+    expect((await results.get(`${taskId}:0:1`))?.deliveredAt).toBeUndefined();
+
+    v2Sent.length = 0;
+    await internals.replayPersistedResults();
+    const replayed = v2Sent.filter(isResultBatchEnvelope);
+    expect(replayed).toHaveLength(1);
+    const payload = ResultBatchSchema.parse(replayed[0]?.payload);
+    expect(payload).toMatchObject({
+      taskId,
+      attemptId,
+      executionId,
+      pageIndex: 0,
+      chunkIndex: 1,
+    });
+  });
+
+  it('retries retryable rejections and stops after a permanent rejection', async () => {
+    const { internals, seams, results, resultBatches, store } = await createDesktopRuntime();
+    const v2Sent: Array<MessageEnvelope | BusinessEnvelope> = [];
+    seams.messenger = new OutboundMessenger(v2Channel(v2Sent), () => RUNTIME_TIMESTAMP);
+    const taskId = 'task-v2-reject';
+    const attemptId = 'attempt-v2-reject';
+    const executionId = deriveExecutionId(taskId, attemptId);
+    const batchId = deriveResultBatchId(executionId, 0, 0);
+    await store.put({
+      ...taskDefaults(),
+      taskId,
+      status: 'completed',
+      platform: 'etsy',
+      action: 'search',
+      url: 'https://www.etsy.com/search?q=mug',
+      attemptId,
+      recordsCollected: 1,
+      resultCount: 1,
+      updatedAt: RUNTIME_TIMESTAMP,
+    });
+    await results.ingest({
+      taskId,
+      platform: 'etsy',
+      pageUrl: 'https://www.etsy.com/search?q=mug',
+      records: [{ id: 1 }],
+      extractedAt: RUNTIME_TIMESTAMP,
+      pageIndex: 0,
+      chunkIndex: 0,
+      warnings: [],
+    });
+    await resultBatches.ingest({
+      batchId,
+      legacyResultId: `${taskId}:0:0`,
+      taskId,
+      attemptId,
+      executionId,
+      platform: 'etsy',
+      collectorType: 'search',
+      action: 'search',
+      pageIndex: 0,
+      chunkIndex: 0,
+      records: [{ id: 1 }],
+      pageUrl: 'https://www.etsy.com/search?q=mug',
+      extractedAt: RUNTIME_TIMESTAMP,
+      createdAt: RUNTIME_TIMESTAMP,
+      receivedAt: RUNTIME_TIMESTAMP,
+    });
+
+    await internals.handleDesktopExecutionMessage({
+      protocolVersion: 2,
+      messageId: 'msg-v2-reject-retry',
+      messageType: 'result.batch.reject',
+      taskId,
+      attemptId,
+      executionId,
+      timestamp: RUNTIME_TIMESTAMP,
+      payload: {
+        batchId,
+        code: 'TEMPORARY',
+        message: 'desktop busy',
+        retryable: true,
+      },
+    });
+
+    let batch = await resultBatches.get(batchId);
+    expect(batch).toMatchObject({
+      lastRejectCode: 'TEMPORARY',
+      lastRejectMessage: 'desktop busy',
+      rejectCount: 1,
+    });
+    expect(batch?.ackedAt).toBeUndefined();
+    expect(batch?.diagnostics?.[0]).toMatchObject({
+      batchId,
+      reason: 'TEMPORARY: desktop busy',
+      retryable: true,
+    });
+    expect((await results.get(`${taskId}:0:0`))?.deliveredAt).toBeUndefined();
+
+    v2Sent.length = 0;
+    await internals.replayPersistedResults();
+    expect(v2Sent.filter(isResultBatchEnvelope)).toHaveLength(1);
+
+    await internals.handleDesktopExecutionMessage({
+      protocolVersion: 2,
+      messageId: 'msg-v2-reject-terminal',
+      messageType: 'result.batch.reject',
+      taskId,
+      attemptId,
+      executionId,
+      timestamp: RUNTIME_TIMESTAMP,
+      payload: {
+        batchId,
+        code: 'INVALID_BATCH',
+        message: 'payload rejected',
+        retryable: false,
+      },
+    });
+
+    batch = await resultBatches.get(batchId);
+    expect(batch?.ackedAt).toBeDefined();
+    expect(batch?.deliveredAt).toBeDefined();
+    expect(batch?.rejectedAt).toBeDefined();
+    expect(batch?.diagnostics).toHaveLength(2);
+    expect((await results.get(`${taskId}:0:0`))?.deliveredAt).toBeDefined();
+
+    v2Sent.length = 0;
+    await internals.replayPersistedResults();
+    expect(v2Sent.filter(isResultBatchEnvelope)).toHaveLength(0);
   });
 });

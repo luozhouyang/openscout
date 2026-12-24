@@ -117,22 +117,32 @@ func TestRuntimeCollectionTaskEndToEnd(t *testing.T) {
 	}
 
 	taskFrame := readWSJSON(t, conn)
-	if taskFrame["type"] != "collect.task" {
-		t.Fatalf("expected collect.task, got %v", taskFrame)
+	if taskFrame["messageType"] != "execution.dispatch" || taskFrame["protocolVersion"] != float64(2) {
+		t.Fatalf("expected v2 execution.dispatch, got %v", taskFrame)
+	}
+	extTaskID, _ := taskFrame["taskId"].(string)
+	attemptID, _ := taskFrame["attemptId"].(string)
+	executionID, _ := taskFrame["executionId"].(string)
+	if extTaskID != created.ID+"::etsy" || attemptID == "" || executionID == "" {
+		t.Fatalf("unexpected execution.dispatch envelope: %v", taskFrame)
 	}
 	payload, ok := taskFrame["payload"].(map[string]any)
 	if !ok {
-		t.Fatalf("collect.task payload missing: %v", taskFrame)
+		t.Fatalf("execution.dispatch payload missing: %v", taskFrame)
 	}
-	extTaskID, _ := payload["taskId"].(string)
-	if extTaskID != created.ID+"::etsy" || payload["platform"] != "etsy" || payload["action"] != "search" {
-		t.Fatalf("unexpected collect.task payload: %v", payload)
+	input, _ := payload["input"].(map[string]any)
+	config, _ := payload["config"].(map[string]any)
+	if payload["executionType"] != "extension" || payload["platform"] != "etsy" ||
+		payload["collectorType"] != "search" || payload["action"] != "search" {
+		t.Fatalf("unexpected execution.dispatch payload: %v", payload)
 	}
-	if payload["url"] != "https://www.etsy.com/us-en/search?q=ceramic+mug" {
-		t.Fatalf("unexpected search url: %v", payload["url"])
+	if input["action"] != "search" || input["query"] != "ceramic mug" ||
+		input["url"] != "https://www.etsy.com/us-en/search?q=ceramic+mug" ||
+		input["marketId"] != "US" || input["expectedCurrency"] != "USD" {
+		t.Fatalf("unexpected execution.dispatch input: %v", input)
 	}
-	if payload["marketId"] != "US" || payload["expectedCurrency"] != "USD" {
-		t.Fatalf("unexpected market payload: %v", payload)
+	if config["mode"] != "start" || config["attemptId"] != attemptID {
+		t.Fatalf("unexpected execution.dispatch config: %v", config)
 	}
 
 	writeWSJSON(t, conn, map[string]any{
@@ -148,19 +158,24 @@ func TestRuntimeCollectionTaskEndToEnd(t *testing.T) {
 			"acceptedAt": time.Now().UTC().Format(time.RFC3339),
 		},
 	})
+	batchID := "batch-e2e-1"
 	writeWSJSON(t, conn, map[string]any{
-		"id":            "res-1",
-		"version":       "1",
-		"type":          "collect.result",
-		"timestamp":     time.Now().UTC().Format(time.RFC3339),
-		"source":        "extension",
-		"target":        "desktop",
-		"correlationId": extTaskID,
+		"protocolVersion": 2,
+		"messageId":       "msg-result-1",
+		"messageType":     "result.batch",
+		"taskId":          extTaskID,
+		"attemptId":       attemptID,
+		"executionId":     executionID,
+		"timestamp":       time.Now().UTC().Format(time.RFC3339),
 		"payload": map[string]any{
-			"taskId":   extTaskID,
-			"platform": "etsy",
-			"action":   "search",
-			"pageUrl":  "https://www.etsy.com/search?q=ceramic+mug",
+			"batchId":       batchID,
+			"taskId":        extTaskID,
+			"attemptId":     attemptID,
+			"executionId":   executionID,
+			"platform":      "etsy",
+			"collectorType": "search",
+			"action":        "search",
+			"pageUrl":       "https://www.etsy.com/search?q=ceramic+mug",
 			"records": []any{
 				map[string]any{
 					"externalId": "987654321",
@@ -170,16 +185,24 @@ func TestRuntimeCollectionTaskEndToEnd(t *testing.T) {
 					"images":     []any{"https://i.etsystatic.com/mug.jpg"},
 				},
 			},
-			"extractedAt": time.Now().UTC().Format(time.RFC3339),
-			"warnings":    []any{},
-			"pageIndex":   0,
-			"chunkIndex":  0,
-			"totalChunks": 1,
+			"extractedAt":   time.Now().UTC().Format(time.RFC3339),
+			"warnings":      []any{},
+			"pageIndex":     0,
+			"chunkIndex":    0,
+			"totalChunks":   1,
+			"isFinal":       true,
+			"schemaVersion": 1,
+			"createdAt":     time.Now().UTC().Format(time.RFC3339),
 		},
 	})
 	ack := readWSJSON(t, conn)
-	if ack["type"] != "collect.result.ack" {
-		t.Fatalf("expected collect.result.ack, got %v", ack)
+	if ack["messageType"] != "result.batch.ack" || ack["protocolVersion"] != float64(2) {
+		t.Fatalf("expected v2 result.batch.ack, got %v", ack)
+	}
+	ackPayload, _ := ack["payload"].(map[string]any)
+	if ackPayload["batchId"] != batchID || ackPayload["idempotencyKey"] != executionID+":0:0" ||
+		ackPayload["status"] != "accepted" || ackPayload["receivedAt"] == nil {
+		t.Fatalf("unexpected result.batch.ack payload: %v", ackPayload)
 	}
 	writeWSJSON(t, conn, map[string]any{
 		"id":            "evt-completed",
@@ -216,8 +239,18 @@ func TestRuntimeCollectionTaskEndToEnd(t *testing.T) {
 			t.Fatalf("step %s status = %s, want completed", step.Name, step.Status)
 		}
 	}
+	var processedBatches, rawRecords int
+	if err := a.DB().QueryRow("SELECT COUNT(*) FROM collection_result_batches WHERE status = 'processed'").Scan(&processedBatches); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.DB().QueryRow("SELECT COUNT(*) FROM collection_raw_records").Scan(&rawRecords); err != nil {
+		t.Fatal(err)
+	}
+	if processedBatches != 1 || rawRecords != 1 {
+		t.Fatalf("batches=%d rawRecords=%d, want 1/1", processedBatches, rawRecords)
+	}
 	var title string
-	if err := a.DB().QueryRow("SELECT title FROM platform_listings WHERE platform_id='etsy' AND external_id='987654321'").Scan(&title); err != nil {
+	if err := a.DB().QueryRow("SELECT title FROM product_listings WHERE platform_id='etsy' AND external_id='987654321'").Scan(&title); err != nil {
 		t.Fatalf("query persisted listing: %v", err)
 	}
 	if title != "Glazed Ceramic Mug" {

@@ -4,6 +4,7 @@ import { ErrorBoundary } from '../components/error-boundary';
 import { SettingsLayout } from '../components/settings-layout';
 import { RootLayout } from '../routes/__root';
 import { CollectionPage } from '../routes/collection/page';
+import { ComparePage } from '../routes/compare';
 import { DashboardPage } from '../routes/dashboard';
 import { DiscoveryPage } from '../routes/discovery';
 import { KeywordsPage } from '../routes/keywords';
@@ -17,7 +18,7 @@ import { OpsStoresRoute } from '../routes/ops/stores';
 import { OpsSuppliersRoute } from '../routes/ops/suppliers';
 import { ProductDetailPage } from '../routes/product-detail';
 import { ProductsPage } from '../routes/products';
-import { ReportsPage } from '../routes/reports';
+import { ProfitCalculatorPage } from '../routes/profit';
 import { AboutSettingsPage } from '../routes/settings/about';
 import { AiProvidersSettingsPage } from '../routes/settings/ai-providers';
 import { DatabaseSettingsPage } from '../routes/settings/database';
@@ -59,10 +60,10 @@ const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/discovery/market': DiscoveryPage,
   '/discovery/social': DiscoveryPage,
   '/products': ProductsPage,
+  '/compare': ComparePage,
   '/keywords': KeywordsPage,
   '/tracking': TrackingPage,
   '/suppliers': SourcingPage,
-  '/reports': ReportsPage,
   '/collection': CollectionPage,
   '/integrations': IntegrationsPage,
   '/settings/general': GeneralSettingsPage,
@@ -72,7 +73,8 @@ const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/settings/database': DatabaseSettingsPage,
   '/settings/about': AboutSettingsPage,
   '/listings': ListingsRoutePage,
-  '/profit': () => <RedirectTo to="/products" />,
+  '/profit': ProfitCalculatorPage,
+  '/profit-calculator': ProfitCalculatorPage,
   '/sourcing': () => <RedirectTo to="/suppliers" />,
   '/social': () => <RedirectTo to="/discovery/social" />,
 };

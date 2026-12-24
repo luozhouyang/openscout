@@ -1,8 +1,4 @@
-import type {
-  PlatformListing,
-  ProductReviewItem,
-  ProductReviewSummary,
-} from '@openscout/contracts';
+import type { ProductListing, ProductReviewItem, ProductReviewSummary } from '@openscout/contracts';
 import { Alert, AlertDescription, AlertTitle } from '@openscout/ui/components/alert';
 import { Button } from '@openscout/ui/components/button';
 import { Star } from 'lucide-react';
@@ -24,7 +20,7 @@ import { ReviewRatingDistribution } from './review-rating-distribution';
 
 export interface ProductReviewsPanelProps {
   productId: string;
-  listings: readonly PlatformListing[];
+  listings: readonly ProductListing[];
 }
 
 /**

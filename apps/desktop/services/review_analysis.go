@@ -150,13 +150,10 @@ func (c *ReviewAnalysisCoordinator) enqueueListing(ctx context.Context, listingI
 		return internalError(errors.New("review analysis task engine is not configured"))
 	}
 	taskID := newReviewAnalysisTaskID()
-	if err := c.products.UpsertReviewAnalysisJobQueued(ctx, listingID, taskID, now); err != nil {
-		return internalError(err)
-	}
 	title := listingID
 	if c.db != nil {
 		var storedTitle string
-		if queryErr := c.db.QueryRowContext(ctx, "SELECT title FROM platform_listings WHERE id = ?", listingID).Scan(&storedTitle); queryErr == nil && strings.TrimSpace(storedTitle) != "" {
+		if queryErr := c.db.QueryRowContext(ctx, "SELECT title FROM product_listings WHERE id = ?", listingID).Scan(&storedTitle); queryErr == nil && strings.TrimSpace(storedTitle) != "" {
 			title = storedTitle
 		}
 	}
@@ -181,6 +178,11 @@ func (c *ReviewAnalysisCoordinator) enqueueListing(ctx context.Context, listingI
 		}
 		c.emit([]string{listingID}, "failed", now)
 		return internalError(createErr)
+	}
+	// review_analysis_jobs.task_id references tasks(id), so the task row must
+	// exist before the queued job row links to it.
+	if err := c.products.UpsertReviewAnalysisJobQueued(ctx, listingID, taskID, now); err != nil {
+		return internalError(err)
 	}
 	c.emit([]string{listingID}, "queued", now)
 	return nil

@@ -8,7 +8,7 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wailsio/runtime";
+import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Create } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -19,7 +19,9 @@ import * as $models from "./models.js";
  * safe to call when no channel server is configured.
  */
 export function GetStatus(): $CancellablePromise<$models.ExtensionStatus> {
-    return $Call.ByID(3251026603);
+    return $Call.ByID(3251026603).then(($result: any) => {
+        return $$createType0($result);
+    });
 }
 
 /**
@@ -28,19 +30,31 @@ export function GetStatus(): $CancellablePromise<$models.ExtensionStatus> {
  * frontend opens ExtensionStoreURL itself.
  */
 export function OpenStorePage(): $CancellablePromise<$models.OpenStorePageOutput> {
-    return $Call.ByID(1385975079);
+    return $Call.ByID(1385975079).then(($result: any) => {
+        return $$createType1($result);
+    });
 }
 
 /**
  * RespondPairing approves or denies a pending pairing request.
  */
 export function RespondPairing(input: $models.RespondPairingInput): $CancellablePromise<$models.RespondPairingOutput> {
-    return $Call.ByID(1930681104, input);
+    return $Call.ByID(1930681104, input).then(($result: any) => {
+        return $$createType2($result);
+    });
 }
 
 /**
  * RevokePairing revokes the current pairing and clears persisted state.
  */
 export function RevokePairing(): $CancellablePromise<$models.RevokePairingOutput> {
-    return $Call.ByID(1224016863);
+    return $Call.ByID(1224016863).then(($result: any) => {
+        return $$createType3($result);
+    });
 }
+
+// Private type creation functions
+const $$createType0 = $models.ExtensionStatus.createFrom;
+const $$createType1 = $models.OpenStorePageOutput.createFrom;
+const $$createType2 = $models.RespondPairingOutput.createFrom;
+const $$createType3 = $models.RevokePairingOutput.createFrom;

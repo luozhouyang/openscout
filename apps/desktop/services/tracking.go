@@ -21,6 +21,9 @@ const (
 	trackingErrorTaskInterrupted       = "tracking_refresh_task_interrupted"
 	trackingErrorTaskMissing           = "tracking_refresh_task_missing"
 	trackingErrorStartFailed           = "tracking_refresh_start_failed"
+	trackingErrorCollectorUnavailable  = "tracking_refresh_collector_unavailable"
+	trackingErrorRefreshFailed         = "tracking_refresh_failed"
+	trackingErrorListingMissing        = "tracking_refresh_listing_missing"
 )
 
 // TrackingListInput mirrors TrackingListInputSchema.
@@ -151,10 +154,26 @@ type TrackingRefreshEnqueuer interface {
 	GetTask(ctx context.Context, taskID string) (*taskengine.TaskRecord, error)
 }
 
+// TrackingListingRefreshInput identifies the listing a tracking task refreshes.
+type TrackingListingRefreshInput struct {
+	TaskID     string
+	ProductID  string
+	ListingID  string
+	PlatformID string
+	URL        string
+}
+
+// TrackingListingRefresher performs one actual listing refresh, typically by
+// dispatching a collection request to the browser extension collector.
+type TrackingListingRefresher interface {
+	RefreshListing(ctx context.Context, input TrackingListingRefreshInput) error
+}
+
 // TrackingServiceOptions configures a TrackingService.
 type TrackingServiceOptions struct {
 	DB        *sql.DB
 	Enqueuer  TrackingRefreshEnqueuer
+	Refresher TrackingListingRefresher
 	Connected func() bool
 	Now       func() time.Time
 	NewTaskID func() string
@@ -166,6 +185,7 @@ type TrackingService struct {
 	products  *repositories.Products
 	tracking  *repositories.Tracking
 	enqueuer  TrackingRefreshEnqueuer
+	refresher TrackingListingRefresher
 	connected func() bool
 	now       func() time.Time
 	newID     func() string
@@ -202,6 +222,7 @@ func NewTrackingServiceWithOptions(opts TrackingServiceOptions) *TrackingService
 		products:  repositories.NewProducts(opts.DB),
 		tracking:  repositories.NewTracking(opts.DB),
 		enqueuer:  opts.Enqueuer,
+		refresher: opts.Refresher,
 		connected: connected,
 		now:       nowFn,
 		newID:     newID,
@@ -595,6 +616,134 @@ func (s *TrackingService) Refresh(input TrackingRefreshInput) (TrackingRefreshRe
 	return TrackingRefreshResult{Status: "started", TaskID: task.ID}, nil
 }
 
+// HandleRefreshTask is the task engine handler for tracking_refresh jobs. It
+// executes one real listing refresh through the configured collector and
+// records the outcome on product_tracking_settings. Without a paired extension
+// or configured collector it fails explicitly instead of reporting success.
+func (s *TrackingService) HandleRefreshTask(ctx context.Context, args taskengine.TrackingRefreshJobArgs) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if s == nil || s.db == nil || s.products == nil || s.tracking == nil {
+		return taskengine.Permanent(errors.New("tracking refresh: service is not configured"))
+	}
+	productID := strings.TrimSpace(args.ProductID)
+	if productID == "" {
+		return taskengine.Permanent(invalidInput("productId is required"))
+	}
+	if _, err := s.requireTracked(ctx, productID); err != nil {
+		return taskengine.Permanent(err)
+	}
+	existing, err := s.tracking.GetSettings(ctx, productID)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("tracking refresh: load settings for %s: %w", productID, err)
+	}
+	if errors.Is(err, sql.ErrNoRows) {
+		existing = nil
+	}
+	cadence := "manual"
+	if existing != nil && strings.TrimSpace(existing.Cadence) != "" {
+		cadence = existing.Cadence
+	}
+	listings, err := s.products.ListingsByProduct(ctx, productID)
+	if err != nil {
+		return fmt.Errorf("tracking refresh: list listings for %s: %w", productID, err)
+	}
+	var preferred *string
+	if listingID := strings.TrimSpace(args.ListingID); listingID != "" {
+		preferred = &listingID
+	} else if existing != nil {
+		preferred = existing.PrimaryListingID
+	}
+	listing := trackingPickPrimaryListing(listings, preferred)
+	now := s.now()
+	taskID := strings.TrimSpace(args.TaskID)
+	if listing == nil {
+		recordErr := s.saveRefreshSettings(ctx, productID, "", taskID, cadence, "failed",
+			trackingErrorListingMissing, existing, now, trackingPlusMinutes(now, 30))
+		base := invalidInput("TRACKING_NO_LISTING: product " + productID + " has no listing")
+		if recordErr != nil {
+			return taskengine.Permanent(errors.Join(base, recordErr))
+		}
+		return taskengine.Permanent(base)
+	}
+	if !s.connected() {
+		recordErr := s.saveRefreshSettings(ctx, productID, listing.ID, taskID, cadence, "failed",
+			trackingErrorExtensionDisconnected, existing, now, trackingPlusMinutes(now, 15))
+		base := fmt.Errorf("tracking refresh %s: %s", productID, trackingErrorExtensionDisconnected)
+		if recordErr != nil {
+			return taskengine.Permanent(errors.Join(base, recordErr))
+		}
+		return taskengine.Permanent(base)
+	}
+	if s.refresher == nil {
+		recordErr := s.saveRefreshSettings(ctx, productID, listing.ID, taskID, cadence, "failed",
+			trackingErrorCollectorUnavailable, existing, now, trackingPlusMinutes(now, 15))
+		base := fmt.Errorf("tracking refresh %s: %s", productID, trackingErrorCollectorUnavailable)
+		if recordErr != nil {
+			return taskengine.Permanent(errors.Join(base, recordErr))
+		}
+		return taskengine.Permanent(base)
+	}
+	if err := s.refresher.RefreshListing(ctx, TrackingListingRefreshInput{
+		TaskID:     taskID,
+		ProductID:  productID,
+		ListingID:  listing.ID,
+		PlatformID: listing.PlatformID,
+		URL:        listing.URL,
+	}); err != nil {
+		recordErr := s.saveRefreshSettings(ctx, productID, listing.ID, taskID, cadence, "failed",
+			trackingErrorRefreshFailed, existing, now, trackingPlusMinutes(now, 30))
+		base := fmt.Errorf("tracking refresh %s: %w", listing.ID, err)
+		if recordErr != nil {
+			return taskengine.Permanent(errors.Join(base, recordErr))
+		}
+		return taskengine.Permanent(base)
+	}
+	var nextAt time.Time
+	if next, ok := taskengine.NextCadenceAt(cadence, now); ok {
+		nextAt = next
+	}
+	if err := s.saveRefreshSettings(ctx, productID, listing.ID, taskID, cadence, "completed",
+		"", existing, now, nextAt); err != nil {
+		return fmt.Errorf("tracking refresh: record success for %s: %w", productID, err)
+	}
+	return nil
+}
+
+func (s *TrackingService) saveRefreshSettings(
+	ctx context.Context,
+	productID, listingID, taskID, cadence, status, errCode string,
+	existing *repositories.TrackingSettings,
+	now, next time.Time,
+) error {
+	upsert := repositories.TrackingSettingsUpsert{
+		ProductID:         productID,
+		Cadence:           &cadence,
+		LastRefreshStatus: trackingStringPatch(trackingStringPtr(status)),
+		NextRefreshAt:     trackingNextRefreshPatch(cadence, next),
+	}
+	if listingID != "" {
+		upsert.PrimaryListingID = trackingStringPatch(trackingStringPtr(listingID))
+	}
+	if taskID != "" {
+		upsert.LastRefreshTaskID = trackingStringPatch(trackingStringPtr(taskID))
+	}
+	if status == "completed" {
+		upsert.LastRefreshAt = trackingStringPatch(trackingStringPtr(trackingISO(now)))
+		upsert.LastRefreshError = repositories.StringPatch{Set: true, Value: nil}
+	} else {
+		upsert.LastRefreshError = trackingStringPatch(trackingStringPtr(errCode))
+	}
+	if existing == nil || existing.StartedAt == nil || strings.TrimSpace(*existing.StartedAt) == "" {
+		upsert.StartedAt = trackingStringPatch(trackingStringPtr(trackingISO(now)))
+	}
+	if _, err := s.tracking.UpsertSettings(ctx, upsert, trackingISO(now)); err != nil {
+		return internalError(err)
+	}
+	return nil
+}
+
 func (s *TrackingService) recordFailure(ctx context.Context, productID string, now time.Time, cadence string, taskID string) (TrackingRefreshResult, error) {
 	message := trackingErrorStartFailed
 	patch := repositories.TrackingSettingsUpsert{
@@ -768,7 +917,7 @@ func (s *TrackingService) buildTracked(ctx context.Context, summary repositories
 		primary = &TrackingPrimaryListing{
 			ID:         listing.ID,
 			Title:      listing.Title,
-			PlatformID: listing.Platform,
+			PlatformID: listing.PlatformID,
 			URL:        listing.URL,
 		}
 	}
@@ -844,7 +993,7 @@ func (s *TrackingService) deriveNextActions(ctx context.Context, productID, deci
 	return actions, nil
 }
 
-func trackingComputeDelta(previous, current repositories.ListingObservation, warnings *trackingWarningCollector) *TrackingDelta {
+func trackingComputeDelta(previous, current repositories.ProductListingObservation, warnings *trackingWarningCollector) *TrackingDelta {
 	delta := &TrackingDelta{}
 	if previous.Price != nil && current.Price != nil {
 		prevCurrency := ""

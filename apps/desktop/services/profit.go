@@ -160,8 +160,8 @@ func profitInputToMap(input profit.ProfitCalculationInput) map[string]any {
 
 	rule := input.FeeRule
 	ruleMap := map[string]any{
-		"platform":      rule.Platform,
-		"market":        rule.Market,
+		"platformId":    rule.PlatformID,
+		"marketId":      rule.MarketID,
 		"effectiveFrom": rule.EffectiveFrom,
 	}
 	if rule.EffectiveTo != "" {
@@ -441,11 +441,11 @@ func profitValidateCalculationInput(input profit.ProfitCalculationInput) error {
 		return profitInvalid("costs.currency", "costs.currency is required")
 	}
 	rule := input.FeeRule
-	if strings.TrimSpace(rule.Platform) == "" {
-		return profitInvalid("feeRule.platform", "feeRule.platform is required")
+	if strings.TrimSpace(rule.PlatformID) == "" {
+		return profitInvalid("feeRule.platformId", "feeRule.platformId is required")
 	}
-	if strings.TrimSpace(rule.Market) == "" {
-		return profitInvalid("feeRule.market", "feeRule.market is required")
+	if strings.TrimSpace(rule.MarketID) == "" {
+		return profitInvalid("feeRule.marketId", "feeRule.marketId is required")
 	}
 	for _, entry := range []struct {
 		field string
@@ -591,9 +591,9 @@ func (s *ProfitService) CalculatePlatformFees(input profit.ProfitCalculationInpu
 	if requiresConfiguration {
 		warnings = append(warnings, profit.ProfitCalculationWarning{
 			Code:     profit.WarningFeeRuleRequiresConfiguration,
-			Message:  fmt.Sprintf("Fee rule for platform %q, market %q requires configuration; results are based on placeholder rates.", rule.Platform, rule.Market),
-			Platform: rule.Platform,
-			Market:   rule.Market,
+			Message:  fmt.Sprintf("Fee rule for platform %q, market %q requires configuration; results are based on placeholder rates.", rule.PlatformID, rule.MarketID),
+			Platform: rule.PlatformID,
+			Market:   rule.MarketID,
 		})
 	}
 	return PlatformFeeSummary{

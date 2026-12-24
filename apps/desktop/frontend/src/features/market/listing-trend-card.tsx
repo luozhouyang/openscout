@@ -131,7 +131,7 @@ function ListingTrendViewCard({ view }: { view: ListingTrendView }) {
           {view.listing.title ?? view.listing.externalId}
         </CardTitle>
         <CardDescription>
-          {view.listing.platform} · {view.listing.externalId}
+          {view.listing.platformId} · {view.listing.externalId}
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">

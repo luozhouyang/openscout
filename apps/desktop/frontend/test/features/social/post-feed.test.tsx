@@ -27,7 +27,7 @@ vi.mock('../../../src/lib/bindings', async () => {
 
 const POST: SocialPostSummary = {
   id: 'post-1',
-  platform: 'tiktok',
+  platformId: 'tiktok',
   externalId: 'tt-1',
   kind: 'video',
   url: 'https://www.tiktok.com/@example/video/1',
@@ -41,7 +41,7 @@ const POST: SocialPostSummary = {
 const COMMENT: SocialCommentSummary = {
   id: 'comment-1',
   postId: 'post-1',
-  platform: 'tiktok',
+  platformId: 'tiktok',
   externalId: 'comment-ext-1',
   text: 'The handle broke after a week.',
   authorHandle: 'buyer',

@@ -75,6 +75,43 @@ func TestOpenPragmasAndEscapedPath(t *testing.T) {
 	}
 }
 
+func TestOpenEnforcesForeignKeys(t *testing.T) {
+	db, err := Open(filepath.Join(t.TempDir(), "fk.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	if _, err := db.Exec(`
+		CREATE TABLE parent (id TEXT PRIMARY KEY NOT NULL);
+		CREATE TABLE child (
+			id TEXT PRIMARY KEY NOT NULL,
+			parent_id TEXT NOT NULL REFERENCES parent(id) ON DELETE CASCADE
+		);
+	`); err != nil {
+		t.Fatalf("create tables: %v", err)
+	}
+	if _, err := db.Exec(`INSERT INTO child (id, parent_id) VALUES ('c1', 'missing')`); err == nil {
+		t.Fatal("expected foreign key violation for missing parent")
+	}
+	if _, err := db.Exec(`
+		INSERT INTO parent (id) VALUES ('p1');
+		INSERT INTO child (id, parent_id) VALUES ('c1', 'p1');
+	`); err != nil {
+		t.Fatalf("insert valid rows: %v", err)
+	}
+	if _, err := db.Exec(`DELETE FROM parent WHERE id = 'p1'`); err != nil {
+		t.Fatalf("delete parent: %v", err)
+	}
+	var children int
+	if err := db.QueryRow(`SELECT count(*) FROM child`).Scan(&children); err != nil {
+		t.Fatal(err)
+	}
+	if children != 0 {
+		t.Fatalf("children after cascade delete = %d, want 0", children)
+	}
+}
+
 func TestOpenRejectsEmptyPath(t *testing.T) {
 	if _, err := Open("   "); err == nil {
 		t.Fatal("expected error for empty path")

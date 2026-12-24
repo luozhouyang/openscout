@@ -3,7 +3,7 @@ import type {
   ListingSellerSummary,
   ListingsListInput,
   ListingsListResult,
-  PlatformListing,
+  ProductListing,
 } from '@openscout/contracts';
 import { Alert, AlertDescription, AlertTitle } from '@openscout/ui/components/alert';
 import { Badge } from '@openscout/ui/components/badge';
@@ -109,7 +109,7 @@ function SellerCell({
   listing,
   onOpen,
 }: {
-  listing: PlatformListing;
+  listing: ProductListing;
   onOpen: (seller: ListingSellerSummary) => void;
 }) {
   const t = useT();
@@ -139,7 +139,7 @@ function SellerCell({
  * Collected-listings panel.
  *
  * It renders exactly the rows persisted by the collection pipeline (extension
- * quick adds and desktop collection runs share `platform_listings`); it never
+ * quick adds and desktop collection runs share `product_listings`); it never
  * invents sample products. Filters and the search run in the main process so
  * the total stays correct beyond the first page.
  */
@@ -153,7 +153,7 @@ export function ListingsPanel() {
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | undefined>(undefined);
   const [drawerTarget, setDrawerTarget] = useState<EntityDrawerTarget | null>(null);
-  const [selectedListing, setSelectedListing] = useState<PlatformListing | null>(null);
+  const [selectedListing, setSelectedListing] = useState<ProductListing | null>(null);
 
   const platformsQuery = useBindingQuery(['listings', 'platforms'], () =>
     ListingsService.ListPlatforms(),
@@ -468,7 +468,7 @@ export function ListingsPanel() {
                     </TableCell>
                     <TableCell>
                       <Badge variant="outline">
-                        {platformLabel(platformOptions, listing.platform)}
+                        {platformLabel(platformOptions, listing.platformId)}
                       </Badge>
                     </TableCell>
                     <TableCell className="tabular-nums">
@@ -547,7 +547,7 @@ export function ListingsPanel() {
       <ListingDetailDrawer
         listing={selectedListing}
         platformName={
-          selectedListing === null ? '' : platformLabel(platformOptions, selectedListing.platform)
+          selectedListing === null ? '' : platformLabel(platformOptions, selectedListing.platformId)
         }
         onClose={() => setSelectedListing(null)}
       />

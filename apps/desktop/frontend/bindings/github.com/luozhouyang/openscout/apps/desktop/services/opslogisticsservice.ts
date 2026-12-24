@@ -8,7 +8,7 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wailsio/runtime";
+import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Create } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -19,7 +19,9 @@ import * as $models from "./models.js";
  * providers. No request or quote rows are persisted.
  */
 export function CreateQuoteRequest(input: $models.OpsQuoteRequestInput): $CancellablePromise<$models.OpsQuoteResult> {
-    return $Call.ByID(1193392242, input);
+    return $Call.ByID(1193392242, input).then(($result: any) => {
+        return $$createType0($result);
+    });
 }
 
 /**
@@ -27,5 +29,11 @@ export function CreateQuoteRequest(input: $models.OpsQuoteRequestInput): $Cancel
  * never persisted locally and failures are surfaced to the caller.
  */
 export function PushFulfillment(input: $models.OpsPushFulfillmentInput): $CancellablePromise<$models.OpsFulfillmentResult> {
-    return $Call.ByID(2908316011, input);
+    return $Call.ByID(2908316011, input).then(($result: any) => {
+        return $$createType1($result);
+    });
 }
+
+// Private type creation functions
+const $$createType0 = $models.OpsQuoteResult.createFrom;
+const $$createType1 = $models.OpsFulfillmentResult.createFrom;

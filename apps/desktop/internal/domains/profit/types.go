@@ -24,8 +24,8 @@ type ProductCostProfile struct {
 // PlatformFeeRule mirrors packages/contracts PlatformFeeRule and also carries
 // the optional versioned-rule provenance fields used by the built-in catalog.
 type PlatformFeeRule struct {
-	Platform            string           `json:"platform"`
-	Market              string           `json:"market"`
+	PlatformID          string           `json:"platformId"`
+	MarketID            string           `json:"marketId"`
 	EffectiveFrom       string           `json:"effectiveFrom"`
 	EffectiveTo         string           `json:"effectiveTo,omitempty"`
 	TransactionFeeRate  *decimal.Decimal `json:"transactionFeeRate,omitempty"`

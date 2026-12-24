@@ -10,7 +10,7 @@ import {
 import { KeywordSourceKindSchema } from './keyword.ts';
 import {
   ListingSellerSummarySchema,
-  PlatformListingSchema,
+  ProductListingSchema,
   ProductMatchSchema,
   ProductSchema,
   RatingDistributionBucketSchema,
@@ -108,7 +108,7 @@ export const ProductCompetitorLinkSchema = z.object({
   productId: IdSchema,
   listingId: IdSchema,
   title: z.string().min(1),
-  platform: z.string().min(1),
+  platformId: z.string().min(1),
   url: z.string().min(1),
   origin: ProductLinkOriginSchema,
   status: ProductLinkStatusSchema,
@@ -128,7 +128,7 @@ export type ProductOpportunityLink = z.infer<typeof ProductOpportunityLinkSchema
 
 export const ProductDetailSchema = z.object({
   product: ProductRecordSchema,
-  listings: z.array(PlatformListingSchema),
+  listings: z.array(ProductListingSchema),
   keywords: z.array(ProductKeywordLinkSchema),
   competitors: z.array(ProductCompetitorLinkSchema),
   opportunities: z.array(ProductOpportunityLinkSchema),
@@ -501,7 +501,7 @@ export type ProductReviewSummary = z.infer<typeof ProductReviewSummarySchema>;
 export const ProductReviewItemSchema = z.object({
   id: IdSchema,
   listingId: IdSchema,
-  platform: z.string().min(1),
+  platformId: z.string().min(1),
   listingTitle: z.string().min(1),
   listingUrl: z.string().min(1),
   rating: z.number().min(0).max(5),

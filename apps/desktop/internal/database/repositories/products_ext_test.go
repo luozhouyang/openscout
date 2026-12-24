@@ -25,7 +25,7 @@ func seedProductGraph(t *testing.T, db *sql.DB) {
 			AttributesJSON: `{"color":"blue"}`, Status: "provisional", Decision: "watch",
 			CreatedAt: "2026-01-01T00:00:00.000Z", UpdatedAt: "2026-01-04T00:00:00.000Z"},
 		{ID: "p2", CanonicalName: "Beta Lamp", ProductType: "unknown", AttributesJSON: "{}",
-			Status: "confirmed", Decision: "pursue",
+			Status: "provisional", Decision: "pursue",
 			CreatedAt: "2026-01-01T00:00:00.000Z", UpdatedAt: "2026-01-03T00:00:00.000Z"},
 		{ID: "p3", CanonicalName: "Archived Box", ProductType: "unknown", AttributesJSON: "{}",
 			Status: "archived", Decision: "reject",
@@ -41,30 +41,33 @@ func seedProductGraph(t *testing.T, db *sql.DB) {
 	if err := NewPlatforms(db).Create(ctx, Platform{ID: "platform-amazon", Name: "amazon", DisplayName: "Amazon", Enabled: true, CreatedAt: now}); err != nil {
 		t.Fatal(err)
 	}
-	mustExec(t, db, `INSERT INTO sellers (id, platform, external_id, name, shop_url, logo_url, created_at, updated_at)
+	mustExec(t, db, `INSERT INTO markets (id, country_code, name, currency, language, created_at)
+		VALUES (?, ?, ?, ?, ?, ?)`, "US", "US", "United States", "USD", "en", now)
+	mustExec(t, db, `INSERT INTO sellers (id, platform_id, external_id, name, shop_url, logo_url, created_at, updated_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, "s1", "platform-etsy", "ext-s1", "Seller One", "https://shop.example", "https://logo.example/x.png", now, now)
-	mustExec(t, db, `INSERT INTO platform_listings (
+	mustExec(t, db, `INSERT INTO product_listings (
 		id, product_id, platform_id, market_id, external_id, url, title, description, price, currency,
 		seller_id, category, image_urls_json, attributes_json, first_seen_at, last_seen_at
 	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		"l1", "p1", "platform-etsy", "US", "ext-l1", "https://example/l1", "Alpha Mug Listing", "listing desc",
 		19.5, "USD", "s1", "mugs", `["https://img.example/1.jpg"]`, `{"size":"large"}`,
 		"2026-01-01T00:00:00.000Z", "2026-01-04T00:00:00.000Z")
-	mustExec(t, db, `INSERT INTO platform_listings (
+	mustExec(t, db, `INSERT INTO product_listings (
 		id, product_id, platform_id, external_id, url, title, description, price, currency,
 		image_urls_json, attributes_json, first_seen_at, last_seen_at
 	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		"l2", "p1", "platform-amazon", "ext-l2", "https://example/l2", "Alpha Mug Amazon", nil,
 		25, "USD", `[]`, `{}`, "2026-01-02T00:00:00.000Z", "2026-01-05T00:00:00.000Z")
-	mustExec(t, db, `INSERT INTO platform_listings (
+	mustExec(t, db, `INSERT INTO product_listings (
 		id, product_id, platform_id, external_id, url, title, image_urls_json, attributes_json, first_seen_at, last_seen_at
 	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		"l3", "p2", "platform-etsy", "ext-l3", "https://example/l3", "Beta Lamp Listing",
 		`[]`, `{}`, "2026-01-02T00:00:00.000Z", "2026-01-03T00:00:00.000Z")
-	mustExec(t, db, `INSERT INTO listing_observations (id, listing_id, observed_at, price, currency, review_count, rating, source_id, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, "o1", "l1", "2026-01-04T00:00:00.000Z", 19.5, "USD", 10, 4.5, "src", now)
-	mustExec(t, db, `INSERT INTO listing_observations (id, listing_id, observed_at, price, currency, review_count, rating, source_id, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, "o2", "l2", "2026-01-05T00:00:00.000Z", 25, "USD", 5, 4.0, "src", now)
+	mustExec(t, db, `UPDATE products SET status = 'confirmed' WHERE id = 'p2'`)
+	mustExec(t, db, `INSERT INTO product_listing_observations (id, listing_id, observed_at, price, currency, review_count, rating, source_id, observation_key, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, "o1", "l1", "2026-01-04T00:00:00.000Z", 19.5, "USD", 10, 4.5, "src", "obs-l1", now)
+	mustExec(t, db, `INSERT INTO product_listing_observations (id, listing_id, observed_at, price, currency, review_count, rating, source_id, observation_key, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, "o2", "l2", "2026-01-05T00:00:00.000Z", 25, "USD", 5, 4.0, "src", "obs-l2", now)
 	mustExec(t, db, `INSERT INTO keywords (id, term, normalized_term, market_id, created_at) VALUES (?, ?, ?, ?, ?)`,
 		"k1", "ceramic mug", "ceramic mug", "US", now)
 	mustExec(t, db, `INSERT INTO keywords (id, term, normalized_term, market_id, created_at) VALUES (?, ?, ?, ?, ?)`,
@@ -81,9 +84,10 @@ func seedProductGraph(t *testing.T, db *sql.DB) {
 		VALUES (?, ?, ?, ?)`, "p1", "opp1", "manual", now)
 	mustExec(t, db, `INSERT INTO profit_scenarios (id, name, input_json, result_json, product_id, created_at)
 		VALUES (?, ?, ?, ?, ?, ?)`, "ps1", "Scenario", "{}", `{"netMargin":0.35}`, "p1", now)
-	mustExec(t, db, `INSERT INTO evidence (id, source_type, source_id, collected_at, metadata_json)
-		VALUES (?, ?, ?, ?, ?)`, "ev1", "listing", "l1", now, `{"k":"v"}`)
-	mustExec(t, db, `UPDATE listing_observations SET evidence_id = 'ev1' WHERE id = 'o1'`)
+	mustExec(t, db, `INSERT INTO evidence (id, source_type, source_id, collected_at, metadata_json, evidence_key, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?)`, "ev1", "marketplace", "l1", now, `{"k":"v"}`, "ev1", now)
+	mustExec(t, db, `INSERT INTO product_listing_observation_evidence (observation_id, evidence_id, field_path, created_at)
+		VALUES (?, ?, ?, ?)`, "o1", "ev1", "rating", now)
 	mustExec(t, db, `INSERT INTO product_matches (id, source_listing_id, target_listing_id, match_type, confidence, matching_method, created_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?)`, "m1", "l1", "l3", "same_product", 0.77, "attribute", now)
 }
@@ -277,12 +281,13 @@ func TestProductsUpdateNullableAndDeleteCleanup(t *testing.T) {
 		t.Fatalf("Get deleted p1 err = %v", err)
 	}
 	for _, query := range []string{
-		`SELECT COUNT(*) FROM platform_listings WHERE product_id = 'p1'`,
+		`SELECT COUNT(*) FROM product_listings WHERE product_id = 'p1'`,
 		`SELECT COUNT(*) FROM product_keywords WHERE product_id = 'p1'`,
 		`SELECT COUNT(*) FROM product_opportunities WHERE product_id = 'p1'`,
 		`SELECT COUNT(*) FROM product_tracking_settings WHERE product_id = 'p1'`,
 		`SELECT COUNT(*) FROM profit_scenarios WHERE product_id = 'p1'`,
-		`SELECT COUNT(*) FROM listing_observations WHERE listing_id IN ('l1','l2')`,
+		`SELECT COUNT(*) FROM product_listing_observations WHERE listing_id IN ('l1','l2')`,
+		`SELECT COUNT(*) FROM product_listing_observation_evidence WHERE observation_id IN ('o1','o2')`,
 		`SELECT COUNT(*) FROM product_matches WHERE id = 'm1'`,
 	} {
 		var n int
@@ -312,6 +317,9 @@ func TestProductDetailQueriesAndLinks(t *testing.T) {
 	if listings[0].ID != "l2" || listings[1].ID != "l1" {
 		t.Fatalf("listing order = %s,%s", listings[0].ID, listings[1].ID)
 	}
+	if listings[0].PlatformID != "platform-amazon" || listings[1].PlatformID != "platform-etsy" {
+		t.Fatalf("listing platform ids = %q,%q", listings[0].PlatformID, listings[1].PlatformID)
+	}
 	if listings[1].Seller == nil || listings[1].Seller.Name == nil || *listings[1].Seller.Name != "Seller One" {
 		t.Fatalf("seller summary = %+v", listings[1].Seller)
 	}
@@ -326,36 +334,27 @@ func TestProductDetailQueriesAndLinks(t *testing.T) {
 	if len(keywords) != 1 || keywords[0].Term != "ceramic mug" || keywords[0].SourceKind != "manual" || len(warnings) != 0 {
 		t.Fatalf("keyword links = %+v warnings=%v", keywords, warnings)
 	}
-	// A dangling link is skipped with a warning.
-	mustExec(t, db, `INSERT INTO product_keywords (product_id, keyword_id, origin, status, source_kind, created_at)
-		VALUES ('p1', 'missing-k', 'derived', 'proposed', 'search_query', ?)`, now)
-	keywords, warnings, err = repo.KeywordLinks(ctx, "p1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(keywords) != 1 || len(warnings) != 1 {
-		t.Fatalf("dangling keyword links=%+v warnings=%v", keywords, warnings)
+	// Dangling keyword links cannot exist under the foreign keys.
+	if _, err := db.Exec(`INSERT INTO product_keywords (product_id, keyword_id, origin, status, source_kind, created_at)
+		VALUES ('p1', 'missing-k', 'derived', 'proposed', 'search_query', ?)`, now); err == nil {
+		t.Fatal("expected dangling keyword link insert to fail")
 	}
 
-	// Competitor and opportunity links plus missing-target warnings.
+	// Competitor and opportunity links joined to their targets.
 	mustExec(t, db, `INSERT INTO product_competitors (product_id, listing_id, origin, status, confidence, created_at)
 		VALUES ('p1', 'l3', 'manual', 'proposed', 0.5, ?)`, now)
-	mustExec(t, db, `INSERT INTO product_competitors (product_id, listing_id, origin, status, created_at)
-		VALUES ('p1', 'missing-l', 'manual', 'proposed', ?)`, now)
 	competitors, warnings, err := repo.CompetitorLinks(ctx, "p1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(competitors) != 1 || competitors[0].Title != "Beta Lamp Listing" || competitors[0].Platform != "platform-etsy" || len(warnings) != 1 {
+	if len(competitors) != 1 || competitors[0].Title != "Beta Lamp Listing" || competitors[0].PlatformID != "platform-etsy" || len(warnings) != 0 {
 		t.Fatalf("competitors = %+v warnings=%v", competitors, warnings)
 	}
-	mustExec(t, db, `INSERT INTO product_opportunities (product_id, opportunity_id, origin, created_at)
-		VALUES ('p1', 'opp-missing', 'manual', ?)`, now)
 	opps, warnings, err := repo.OpportunityLinks(ctx, "p1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(opps) != 1 || opps[0].Name != "Mug Opportunity" || opps[0].Score == nil || *opps[0].Score != 0.8 || len(warnings) != 1 {
+	if len(opps) != 1 || opps[0].Name != "Mug Opportunity" || opps[0].Score == nil || *opps[0].Score != 0.8 || len(warnings) != 0 {
 		t.Fatalf("opportunities = %+v warnings=%v", opps, warnings)
 	}
 
@@ -459,6 +458,14 @@ func TestProductsMergeAndMatchListing(t *testing.T) {
 	if err := repo.SetListingProduct(ctx, "l3", "p4"); err != nil {
 		t.Fatal(err)
 	}
+	mustExec(t, db, `INSERT INTO opportunity_dimension_assessments (
+		opportunity_id, product_id, dimension, score, confidence, evidence_ids_json, method, assessed_at, updated_at
+	) VALUES ('opp1', 'p1', 'growth', 60, 0.6, '[]', 'rule', ?, ?), ('opp1', 'p4', 'growth', 70, 0.7, '[]', 'rule', ?, ?),
+	         ('opp1', 'p1', 'demand', 55, 0.5, '[]', 'rule', ?, ?), ('opp1', 'p4', 'demand', 80, 0.8, '[]', 'rule', ?, ?)`,
+		"2026-01-01T00:00:00.000Z", "2026-01-01T00:00:00.000Z",
+		"2026-02-01T00:00:00.000Z", "2026-02-01T00:00:00.000Z",
+		"2026-03-01T00:00:00.000Z", "2026-03-01T00:00:00.000Z",
+		"2026-02-01T00:00:00.000Z", "2026-02-01T00:00:00.000Z")
 	mustExec(t, db, `INSERT INTO product_keywords (product_id, keyword_id, origin, status, source_kind, confidence, created_at)
 		VALUES ('p4', 'k1', 'manual', 'proposed', 'manual', 0.2, ?)`, now)
 	if err := repo.Merge(ctx, "p1", []string{"p4"}, now); err != nil {
@@ -499,6 +506,149 @@ func TestProductsMergeAndMatchListing(t *testing.T) {
 	}
 	if len(pairs) != 0 {
 		t.Fatalf("pending pairs after merge = %+v", pairs)
+	}
+	var growthScore, demandScore float64
+	if err := db.QueryRow(`SELECT score FROM opportunity_dimension_assessments
+		WHERE opportunity_id = 'opp1' AND product_id = 'p1' AND dimension = 'growth'`).Scan(&growthScore); err != nil {
+		t.Fatal(err)
+	}
+	if growthScore != 70 {
+		t.Fatalf("merged growth score = %v, want 70", growthScore)
+	}
+	if err := db.QueryRow(`SELECT score FROM opportunity_dimension_assessments
+		WHERE opportunity_id = 'opp1' AND product_id = 'p1' AND dimension = 'demand'`).Scan(&demandScore); err != nil {
+		t.Fatal(err)
+	}
+	if demandScore != 55 {
+		t.Fatalf("merged demand score = %v, want 55", demandScore)
+	}
+	var sourceAssessments int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM opportunity_dimension_assessments WHERE product_id = 'p4'`).Scan(&sourceAssessments); err != nil {
+		t.Fatal(err)
+	}
+	if sourceAssessments != 0 {
+		t.Fatalf("source dimension assessments = %d, want 0", sourceAssessments)
+	}
+}
+
+func TestProductsRejectConfirmedWithoutListing(t *testing.T) {
+	db := openTestDB(t)
+	repo := NewProducts(db)
+	ctx := context.Background()
+	now := "2026-03-01T00:00:00.000Z"
+
+	err := repo.Create(ctx, Product{
+		ID: "p-confirmed", CanonicalName: "No Listing", ProductType: "unknown", AttributesJSON: "{}",
+		Status: "confirmed", Decision: "undecided", CreatedAt: now, UpdatedAt: now,
+	})
+	if !errors.Is(err, ErrProductConfirmedWithoutListing) {
+		t.Fatalf("Create confirmed error = %v, want ErrProductConfirmedWithoutListing", err)
+	}
+	if _, err := repo.Get(ctx, "p-confirmed"); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("rejected product persisted: %v", err)
+	}
+	if err := repo.Create(ctx, Product{
+		ID: "p-provisional", CanonicalName: "No Listing", ProductType: "unknown", AttributesJSON: "{}",
+		Status: "provisional", Decision: "undecided", CreatedAt: now, UpdatedAt: now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	confirmed := "confirmed"
+	if _, err := repo.Update(ctx, "p-provisional", ProductPatch{Status: &confirmed}, now); !errors.Is(err, ErrProductConfirmedWithoutListing) {
+		t.Fatalf("Update confirmed error = %v, want ErrProductConfirmedWithoutListing", err)
+	}
+	got, err := repo.Get(ctx, "p-provisional")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != "provisional" {
+		t.Fatalf("rejected update status = %q, want provisional", got.Status)
+	}
+}
+
+func TestEvidenceLinkWritersAndDeleteCascade(t *testing.T) {
+	db := openTestDB(t)
+	ctx := context.Background()
+	now := "2026-04-01T00:00:00.000Z"
+	mustExec(t, db, `INSERT INTO platforms (id, name, display_name, enabled, created_at)
+		VALUES ('etsy', 'etsy', 'Etsy', 1, ?)`, now)
+	mustExec(t, db, `INSERT INTO products (id, canonical_name, product_type, attributes_json, status, decision, created_at, updated_at)
+		VALUES ('p1', 'Mug', 'unknown', '{}', 'provisional', 'undecided', ?, ?)`, now, now)
+	mustExec(t, db, `INSERT INTO sellers (id, platform_id, external_id, created_at, updated_at)
+		VALUES ('s1', 'etsy', 'shop-1', ?, ?)`, now, now)
+	mustExec(t, db, `INSERT INTO product_listings (id, product_id, platform_id, external_id, url, title, first_seen_at, last_seen_at)
+		VALUES ('l1', 'p1', 'etsy', 'e1', 'https://e.test/l1', 'Mug', ?, ?)`, now, now)
+	mustExec(t, db, `INSERT INTO product_listing_observations (id, listing_id, observed_at, source_id, observation_key, created_at)
+		VALUES ('o1', 'l1', ?, 'etsy', 'obs-1', ?)`, now, now)
+	mustExec(t, db, `INSERT INTO seller_observations (id, seller_id, observed_at, listing_count, total_review_count, average_rating, source_id, observation_key, created_at)
+		VALUES ('so1', 's1', ?, 1, 2, 4.5, 'etsy', 'sobs-1', ?)`, now, now)
+	mustExec(t, db, `INSERT INTO reviews (id, listing_id, external_id, rating, content, created_at, collected_at)
+		VALUES ('r1', 'l1', 'rev-1', 5, 'Nice', ?, ?)`, now, now)
+	mustExec(t, db, `INSERT INTO evidence (id, source_type, source_id, collected_at, metadata_json, evidence_key, created_at)
+		VALUES ('ev1', 'marketplace', 'l1', ?, '{}', 'key-1', ?)`, now, now)
+
+	repo := NewEvidence(db)
+	if err := repo.LinkProductListingEvidence(ctx, EvidenceEntityLink{
+		EntityID: "l1", EvidenceID: "ev1", FieldPath: "title", ObservedAt: &now, Role: "primary", CreatedAt: now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.LinkProductListingObservationEvidence(ctx, EvidenceEntityLink{
+		EntityID: "o1", EvidenceID: "ev1", FieldPath: "price", CreatedAt: now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.LinkSellerObservationEvidence(ctx, EvidenceEntityLink{
+		EntityID: "so1", EvidenceID: "ev1", FieldPath: "average_rating", CreatedAt: now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.LinkReviewEvidence(ctx, EvidenceEntityLink{
+		EntityID: "r1", EvidenceID: "ev1", FieldPath: "content", CreatedAt: now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := repo.Get(ctx, "ev1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.EvidenceKey != "key-1" || got.CreatedAt != now {
+		t.Fatalf("evidence provenance = %+v", got)
+	}
+	for _, table := range []string{
+		"product_listing_evidence", "product_listing_observation_evidence",
+		"seller_observation_evidence", "review_evidence",
+	} {
+		var count int
+		if err := db.QueryRow(`SELECT COUNT(*) FROM ` + table + ` WHERE evidence_id = 'ev1'`).Scan(&count); err != nil {
+			t.Fatal(err)
+		}
+		if count != 1 {
+			t.Fatalf("%s links = %d, want 1", table, count)
+		}
+	}
+
+	mustExec(t, db, `DELETE FROM product_listings WHERE id = 'l1'`)
+	for _, table := range []string{
+		"product_listing_evidence", "product_listing_observation_evidence", "review_evidence",
+	} {
+		var count int
+		if err := db.QueryRow(`SELECT COUNT(*) FROM ` + table).Scan(&count); err != nil {
+			t.Fatal(err)
+		}
+		if count != 0 {
+			t.Fatalf("%s rows after listing delete = %d, want 0", table, count)
+		}
+	}
+	var sellerLinks, evidenceRows int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM seller_observation_evidence`).Scan(&sellerLinks); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(`SELECT COUNT(*) FROM evidence WHERE id = 'ev1'`).Scan(&evidenceRows); err != nil {
+		t.Fatal(err)
+	}
+	if sellerLinks != 1 || evidenceRows != 1 {
+		t.Fatalf("seller links/evidence after listing delete = %d/%d, want 1/1", sellerLinks, evidenceRows)
 	}
 }
 

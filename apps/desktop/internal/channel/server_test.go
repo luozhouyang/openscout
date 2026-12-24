@@ -177,3 +177,21 @@ func TestServerStopClosesConnections(t *testing.T) {
 		t.Fatal("expected connection to be closed by server stop")
 	}
 }
+
+func TestServerSupportsFeature(t *testing.T) {
+	s := NewServer(Options{
+		Host:     "127.0.0.1",
+		Version:  "0.2.0",
+		Features: []string{FeatureTaskExecutionV2},
+	})
+	if !s.SupportsFeature(FeatureTaskExecutionV2) {
+		t.Fatal("expected negotiated feature to be reported")
+	}
+	if s.SupportsFeature(FeatureResultBatchV2) {
+		t.Fatal("unexpected unnegotiated feature")
+	}
+	var nilServer *Server
+	if nilServer.SupportsFeature(FeatureTaskExecutionV2) {
+		t.Fatal("nil server must not report features")
+	}
+}
