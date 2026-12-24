@@ -6,13 +6,15 @@ export const REDDIT_MANIFEST: PlatformManifest = {
   kind: 'social',
   hosts: ['reddit.com'],
   matches: ['https://www.reddit.com/*'],
+  // Social search/detail/comments capabilities are declared by the adapter;
+  // these entries cover the platform operations implemented by RedditPageDriver.
   capabilities: {
-    'social.searchDiscussions': true,
     'social.normalizeResponse': true,
     'social.extractDomSnapshot': true,
   },
   routes: {
-    'social.searchDiscussions': [{ transport: 'http', priority: 1 }],
+    'social.normalizeResponse': [{ transport: 'http', priority: 1 }],
+    'social.extractDomSnapshot': [{ transport: 'page', priority: 1 }],
   },
   extractorVersion: '1.0.0',
 };

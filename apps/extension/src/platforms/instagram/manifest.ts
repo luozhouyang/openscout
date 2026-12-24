@@ -6,7 +6,14 @@ export const PLATFORM_MANIFEST: PlatformManifest = {
   kind: 'social',
   hosts: ['instagram.com'],
   matches: ['https://*.instagram.com/*'],
-  capabilities: {},
-  routes: {},
+  // Social capture capabilities come from createInstagramAdapter(); this
+  // manifest declares the shared platform driver's operation surface.
+  capabilities: {
+    'social.normalizeResponse': true,
+    'social.extractDomSnapshot': false,
+  },
+  routes: {
+    'social.normalizeResponse': [{ transport: 'http', priority: 1 }],
+  },
   extractorVersion: '1.0.0',
 };
