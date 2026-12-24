@@ -155,6 +155,7 @@ const FAILURE_CODE_KEYS: Readonly<Record<string, string>> = {
   CAPTCHA: 'collection.tasks.detail.failureCode.captcha',
   FORBIDDEN: 'collection.tasks.detail.failureCode.forbidden',
   BLOCKED: 'collection.tasks.detail.failureCode.blocked',
+  LOGIN_REQUIRED: 'collection.tasks.detail.failureCode.loginRequired',
   EXTENSION_DISCONNECTED: 'collection.tasks.detail.failureCode.extensionDisconnected',
   AUTH_STATE_MISMATCH: 'collection.tasks.detail.failureCode.authMismatch',
   INVALID_INPUT: 'collection.tasks.detail.failureCode.invalidInput',

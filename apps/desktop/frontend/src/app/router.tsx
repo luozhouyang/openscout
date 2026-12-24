@@ -28,6 +28,7 @@ import { GeneralSettingsPage } from '../routes/settings/general';
 import { PlatformsSettingsPage } from '../routes/settings/platforms';
 import { SourcingPage } from '../routes/sourcing';
 import { TrackingPage } from '../routes/tracking';
+import { MarketWatchPage } from '../routes/watch';
 
 const DEFAULT_PATH = '/dashboard';
 
@@ -63,6 +64,7 @@ const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/compare': ComparePage,
   '/keywords': KeywordsPage,
   '/tracking': TrackingPage,
+  '/watch': MarketWatchPage,
   '/suppliers': SourcingPage,
   '/collection': CollectionPage,
   '/integrations': IntegrationsPage,

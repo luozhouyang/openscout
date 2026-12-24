@@ -29,6 +29,7 @@ const (
 	StatusCancelRequested = "cancel_requested"
 	StatusCompleted       = "completed"
 	StatusPartial         = "partial"
+	StatusBlocked         = "blocked"
 	StatusFailed          = "failed"
 	StatusCancelled       = "cancelled"
 )

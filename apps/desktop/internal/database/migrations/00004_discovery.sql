@@ -270,7 +270,51 @@ CREATE TABLE keyword_metric_estimate_evidence (
 CREATE INDEX idx_keyword_metric_estimate_evidence_evidence
   ON keyword_metric_estimate_evidence (evidence_id, field_path);
 
+CREATE TABLE market_watch_targets (
+  id TEXT PRIMARY KEY NOT NULL,
+  target_type TEXT NOT NULL
+    CHECK (target_type IN ('product', 'listing', 'keyword', 'niche', 'seller')),
+  target_id TEXT NOT NULL,
+  label TEXT NOT NULL,
+  cadence TEXT NOT NULL DEFAULT 'manual'
+    CHECK (cadence IN ('manual', 'daily', 'weekly')),
+  status TEXT NOT NULL DEFAULT 'active'
+    CHECK (status IN ('active', 'paused')),
+  last_checked_at TEXT,
+  next_check_at TEXT,
+  last_check_status TEXT,
+  last_error TEXT,
+  last_snapshot_json TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE (target_type, target_id)
+);
+
+CREATE INDEX idx_market_watch_targets_due
+  ON market_watch_targets (status, cadence, next_check_at);
+CREATE INDEX idx_market_watch_targets_target
+  ON market_watch_targets (target_type, target_id);
+
+CREATE TABLE market_watch_events (
+  id TEXT PRIMARY KEY NOT NULL,
+  target_id TEXT NOT NULL
+    REFERENCES market_watch_targets (id) ON DELETE CASCADE,
+  event_type TEXT NOT NULL,
+  field TEXT,
+  previous_value TEXT,
+  current_value TEXT,
+  summary TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX idx_market_watch_events_target_time
+  ON market_watch_events (target_id, created_at DESC, id ASC);
+CREATE INDEX idx_market_watch_events_created_at
+  ON market_watch_events (created_at DESC, id ASC);
+
 -- +goose Down
+DROP TABLE IF EXISTS market_watch_events;
+DROP TABLE IF EXISTS market_watch_targets;
 DROP TABLE IF EXISTS keyword_metric_estimate_evidence;
 DROP TABLE IF EXISTS keyword_serp_result_evidence;
 DROP TABLE IF EXISTS keyword_serp_snapshot_evidence;

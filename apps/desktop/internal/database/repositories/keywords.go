@@ -117,6 +117,16 @@ type KeywordSummaryPage struct {
 	Total int
 }
 
+// KeywordCooccurrenceRecord aggregates shared product and listing
+// co-occurrence between two keywords.
+type KeywordCooccurrenceRecord struct {
+	KeywordID      string
+	Term           string
+	MarketID       *string
+	SharedProducts int
+	SharedListings int
+}
+
 // KeywordProductRankRecord aggregates a product's rank under one keyword.
 type KeywordProductRankRecord struct {
 	ProductID            string
@@ -831,6 +841,146 @@ func (r *Keywords) ListSnapshots(ctx context.Context, keywordID string, limit in
 		}
 	}
 	return snapshots, nil
+}
+
+// ListCooccurrenceForKeyword returns keywords sharing products or SERP
+// listings with the selected keyword. Counts come from persisted links only.
+func (r *Keywords) ListCooccurrenceForKeyword(ctx context.Context, keywordID string, limit int) ([]KeywordCooccurrenceRecord, error) {
+	if err := r.requireDB(); err != nil {
+		return nil, err
+	}
+	if limit <= 0 {
+		limit = 20
+	}
+	type pair struct {
+		keywordID string
+		term      string
+		marketID  *string
+		products  int
+		listings  int
+	}
+	byID := map[string]*pair{}
+	ensure := func(row KeywordCooccurrenceRecord) *pair {
+		existing, ok := byID[row.KeywordID]
+		if !ok {
+			existing = &pair{
+				keywordID: row.KeywordID,
+				term:      row.Term,
+				marketID:  row.MarketID,
+			}
+			byID[row.KeywordID] = existing
+		}
+		return existing
+	}
+
+	productRows, err := r.db.QueryContext(ctx, `
+		SELECT k.id, k.term, k.market_id, COUNT(DISTINCT pk2.product_id) AS shared_products
+		  FROM product_keywords pk1
+		  JOIN product_keywords pk2
+		    ON pk2.product_id = pk1.product_id
+		   AND pk2.keyword_id != pk1.keyword_id
+		   AND pk2.status != 'ignored'
+		  JOIN keywords k ON k.id = pk2.keyword_id
+		 WHERE pk1.keyword_id = ?
+		   AND pk1.status != 'ignored'
+		 GROUP BY k.id, k.term, k.market_id
+		 ORDER BY shared_products DESC, k.term ASC, k.id ASC
+		 LIMIT ?`, keywordID, limit)
+	if err != nil {
+		return nil, fmt.Errorf("list product co-occurrence for keyword: %w", err)
+	}
+	for productRows.Next() {
+		var (
+			row      KeywordCooccurrenceRecord
+			marketID sql.NullString
+		)
+		if err := productRows.Scan(&row.KeywordID, &row.Term, &marketID, &row.SharedProducts); err != nil {
+			_ = productRows.Close()
+			return nil, fmt.Errorf("scan product co-occurrence: %w", err)
+		}
+		row.MarketID = nullStringPtr(marketID)
+		entry := ensure(row)
+		entry.products = row.SharedProducts
+	}
+	if err := productRows.Close(); err != nil {
+		return nil, fmt.Errorf("close product co-occurrence rows: %w", err)
+	}
+	if err := productRows.Err(); err != nil {
+		return nil, fmt.Errorf("list product co-occurrence for keyword: %w", err)
+	}
+
+	listingRows, err := r.db.QueryContext(ctx, `
+		SELECT k.id, k.term, k.market_id, COUNT(DISTINCT r2.listing_id) AS shared_listings
+		  FROM keyword_serp_results r1
+		  JOIN keyword_serp_snapshots s1 ON s1.id = r1.snapshot_id
+		  JOIN keyword_serp_results r2
+		    ON r2.listing_id = r1.listing_id
+		   AND r2.id != r1.id
+		  JOIN keyword_serp_snapshots s2
+		    ON s2.id = r2.snapshot_id
+		   AND s2.keyword_id != s1.keyword_id
+		  JOIN keywords k ON k.id = s2.keyword_id
+		 WHERE s1.keyword_id = ?
+		   AND r1.listing_id IS NOT NULL
+		 GROUP BY k.id, k.term, k.market_id
+		 ORDER BY shared_listings DESC, k.term ASC, k.id ASC
+		 LIMIT ?`, keywordID, limit)
+	if err != nil {
+		return nil, fmt.Errorf("list listing co-occurrence for keyword: %w", err)
+	}
+	for listingRows.Next() {
+		var (
+			row      KeywordCooccurrenceRecord
+			marketID sql.NullString
+		)
+		if err := listingRows.Scan(&row.KeywordID, &row.Term, &marketID, &row.SharedListings); err != nil {
+			_ = listingRows.Close()
+			return nil, fmt.Errorf("scan listing co-occurrence: %w", err)
+		}
+		row.MarketID = nullStringPtr(marketID)
+		entry := ensure(row)
+		entry.listings = row.SharedListings
+	}
+	if err := listingRows.Close(); err != nil {
+		return nil, fmt.Errorf("close listing co-occurrence rows: %w", err)
+	}
+	if err := listingRows.Err(); err != nil {
+		return nil, fmt.Errorf("list listing co-occurrence for keyword: %w", err)
+	}
+
+	entries := make([]*pair, 0, len(byID))
+	for _, entry := range byID {
+		if entry.products == 0 && entry.listings == 0 {
+			continue
+		}
+		entries = append(entries, entry)
+	}
+	sort.Slice(entries, func(i, j int) bool {
+		if entries[i].products != entries[j].products {
+			return entries[i].products > entries[j].products
+		}
+		if entries[i].listings != entries[j].listings {
+			return entries[i].listings > entries[j].listings
+		}
+		if entries[i].term != entries[j].term {
+			return entries[i].term < entries[j].term
+		}
+		return entries[i].keywordID < entries[j].keywordID
+	})
+	if len(entries) > limit {
+		entries = entries[:limit]
+	}
+	out := make([]KeywordCooccurrenceRecord, 0, len(entries))
+	for _, entry := range entries {
+		out = append(out, KeywordCooccurrenceRecord{
+			KeywordID:      entry.keywordID,
+			Term:           entry.term,
+			MarketID:       entry.marketID,
+			SharedProducts: entry.products,
+			SharedListings: entry.listings,
+		})
+	}
+	return out, nil
 }
 
 // ListProductsForKeyword aggregates products observed under one keyword.

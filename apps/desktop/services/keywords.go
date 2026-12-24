@@ -131,14 +131,51 @@ type KeywordProductRank struct {
 	Platforms            []string `json:"platforms"`
 }
 
+// KeywordRelatedTerm mirrors KeywordRelatedTermSchema.
+type KeywordRelatedTerm struct {
+	KeywordID      string  `json:"keywordId"`
+	Term           string  `json:"term"`
+	MarketID       *string `json:"marketId,omitempty"`
+	SharedProducts int     `json:"sharedProducts"`
+	SharedListings int     `json:"sharedListings"`
+}
+
+// KeywordCluster mirrors KeywordClusterSchema.
+type KeywordCluster struct {
+	Label  string   `json:"label"`
+	Terms  []string `json:"terms"`
+	Method string   `json:"method"`
+}
+
+// KeywordIntent mirrors KeywordIntentSchema.
+type KeywordIntent struct {
+	Value        string   `json:"value"`
+	Method       string   `json:"method"`
+	MatchedTerms []string `json:"matchedTerms"`
+}
+
+// KeywordTrendSummary mirrors KeywordTrendSummarySchema.
+type KeywordTrendSummary struct {
+	Direction     string   `json:"direction"`
+	Method        string   `json:"method"`
+	PointCount    int      `json:"pointCount"`
+	LatestValue   *float64 `json:"latestValue,omitempty"`
+	PreviousValue *float64 `json:"previousValue,omitempty"`
+	Delta         *float64 `json:"delta,omitempty"`
+}
+
 // KeywordDetail mirrors KeywordDetailSchema.
 type KeywordDetail struct {
-	Keyword      Keyword                 `json:"keyword"`
-	Snapshots    []KeywordSerpSnapshot   `json:"snapshots"`
-	Products     []KeywordProductRank    `json:"products"`
-	Observations []KeywordObservation    `json:"observations"`
-	TrendPoints  []TrendObservation      `json:"trendPoints"`
-	Estimates    []KeywordMetricEstimate `json:"estimates"`
+	Keyword         Keyword                 `json:"keyword"`
+	Snapshots       []KeywordSerpSnapshot   `json:"snapshots"`
+	Products        []KeywordProductRank    `json:"products"`
+	Observations    []KeywordObservation    `json:"observations"`
+	TrendPoints     []TrendObservation      `json:"trendPoints"`
+	Estimates       []KeywordMetricEstimate `json:"estimates"`
+	RelatedKeywords []KeywordRelatedTerm    `json:"relatedKeywords"`
+	Clusters        []KeywordCluster        `json:"clusters"`
+	Intent          *KeywordIntent          `json:"intent,omitempty"`
+	TrendSummary    *KeywordTrendSummary    `json:"trendSummary,omitempty"`
 }
 
 // ProductKeywordInsight mirrors ProductKeywordInsightSchema.
@@ -676,6 +713,10 @@ func (s *KeywordsService) Get(input KeywordIDInput) (KeywordDetail, error) {
 	if err != nil {
 		return KeywordDetail{}, internalError(err)
 	}
+	cooccurrences, err := repo.ListCooccurrenceForKeyword(ctx, id, 20)
+	if err != nil {
+		return KeywordDetail{}, internalError(err)
+	}
 	observationDTOs := make([]KeywordObservation, 0, len(observations))
 	for _, observation := range observations {
 		observationDTOs = append(observationDTOs, observationFromRecord(observation))
@@ -688,14 +729,228 @@ func (s *KeywordsService) Get(input KeywordIDInput) (KeywordDetail, error) {
 	for _, estimate := range estimates {
 		estimateDTOs = append(estimateDTOs, estimateFromRecord(estimate))
 	}
+	related := make([]KeywordRelatedTerm, 0, len(cooccurrences))
+	for _, item := range cooccurrences {
+		related = append(related, KeywordRelatedTerm{
+			KeywordID:      item.KeywordID,
+			Term:           item.Term,
+			MarketID:       item.MarketID,
+			SharedProducts: item.SharedProducts,
+			SharedListings: item.SharedListings,
+		})
+	}
+	intent := keywordIntentForTerm(record.Term)
+	trendSummary := keywordTrendSummaryFor(observationDTOs, trendDTOs)
 	return KeywordDetail{
-		Keyword:      keywordFromRecord(*record),
-		Snapshots:    snapshotsFromRecords(snapshots),
-		Products:     productRanksFromRecords(products),
-		Observations: observationDTOs,
-		TrendPoints:  trendDTOs,
-		Estimates:    estimateDTOs,
+		Keyword:         keywordFromRecord(*record),
+		Snapshots:       snapshotsFromRecords(snapshots),
+		Products:        productRanksFromRecords(products),
+		Observations:    observationDTOs,
+		TrendPoints:     trendDTOs,
+		Estimates:       estimateDTOs,
+		RelatedKeywords: related,
+		Clusters:        keywordClustersFor(related, record.Term),
+		Intent:          &intent,
+		TrendSummary:    &trendSummary,
 	}, nil
+}
+
+var keywordIntentHeuristics = []struct {
+	value string
+	terms []string
+}{
+	{
+		value: "transactional",
+		terms: []string{"buy", "cheap", "for sale", "sale", "discount", "deal", "coupon", "wholesale", "price", "free shipping"},
+	},
+	{
+		value: "commercial",
+		terms: []string{"best", "top", "review", "reviews", "vs", "compare", "comparison", "alternative", "alternatives"},
+	},
+	{
+		value: "informational",
+		terms: []string{"how", "what", "why", "guide", "tips", "ideas", "diy", "tutorial", "meaning"},
+	},
+	{
+		value: "navigational",
+		terms: []string{"amazon", "etsy", "temu", "walmart", "target", "official", "login"},
+	},
+}
+
+// keywordIntentForTerm classifies a term with a deterministic token heuristic.
+// It is deliberately a heuristic, not a claim about actual search intent.
+func keywordIntentForTerm(term string) KeywordIntent {
+	lower := " " + strings.ToLower(strings.Join(keywords.KeywordTokens(term), " ")) + " "
+	for _, category := range keywordIntentHeuristics {
+		matched := make([]string, 0)
+		for _, candidate := range category.terms {
+			if strings.Contains(lower, " "+strings.ToLower(candidate)+" ") {
+				if len(matched) == 0 || matched[len(matched)-1] != candidate {
+					matched = append(matched, candidate)
+				}
+			}
+		}
+		if len(matched) > 0 {
+			return KeywordIntent{Value: category.value, Method: "token_heuristic_v1", MatchedTerms: matched}
+		}
+	}
+	return KeywordIntent{Value: "unknown", Method: "token_heuristic_v1", MatchedTerms: []string{}}
+}
+
+func keywordClustersFor(related []KeywordRelatedTerm, targetTerm string) []KeywordCluster {
+	if len(related) == 0 {
+		return make([]KeywordCluster, 0)
+	}
+	type clusterItem struct {
+		id   string
+		term string
+	}
+	items := []clusterItem{{id: "__target__", term: targetTerm}}
+	termByID := make(map[string]string, len(related)+1)
+	termByID["__target__"] = targetTerm
+	for _, item := range related {
+		termByID[item.KeywordID] = item.Term
+		items = append(items, clusterItem{id: item.KeywordID, term: item.Term})
+	}
+	tokenIDs := map[string][]string{}
+	for _, item := range items {
+		seenTokens := map[string]struct{}{}
+		for _, token := range keywords.KeywordTokens(item.term) {
+			if _, seen := seenTokens[token]; seen {
+				continue
+			}
+			seenTokens[token] = struct{}{}
+			tokenIDs[token] = append(tokenIDs[token], item.id)
+		}
+	}
+	tokens := make([]string, 0, len(tokenIDs))
+	for token, ids := range tokenIDs {
+		if len(ids) >= 2 {
+			tokens = append(tokens, token)
+		}
+	}
+	sort.Slice(tokens, func(i, j int) bool {
+		if len(tokenIDs[tokens[i]]) != len(tokenIDs[tokens[j]]) {
+			return len(tokenIDs[tokens[i]]) > len(tokenIDs[tokens[j]])
+		}
+		return tokens[i] < tokens[j]
+	})
+	assigned := map[string]struct{}{}
+	clusters := make([]KeywordCluster, 0)
+	for _, token := range tokens {
+		terms := make([]string, 0)
+		for _, keywordID := range tokenIDs[token] {
+			if _, already := assigned[keywordID]; already {
+				continue
+			}
+			assigned[keywordID] = struct{}{}
+			terms = append(terms, termByID[keywordID])
+		}
+		if len(terms) < 2 {
+			continue
+		}
+		sort.Strings(terms)
+		clusters = append(clusters, KeywordCluster{
+			Label:  token,
+			Terms:  terms,
+			Method: "token_overlap_v1",
+		})
+		if len(clusters) >= 5 {
+			break
+		}
+	}
+	return clusters
+}
+
+func keywordTrendDirection(latest, previous float64) (string, float64) {
+	delta := latest - previous
+	threshold := math.Abs(previous) * 0.02
+	if threshold < 0.000001 {
+		threshold = 0.000001
+	}
+	switch {
+	case delta > threshold:
+		return "rising", delta
+	case delta < -threshold:
+		return "declining", delta
+	default:
+		return "stable", delta
+	}
+}
+
+// keywordTrendSummaryFor derives a direction only from persisted points. It
+// prefers trend observations, then falls back to trend-index observations.
+func keywordTrendSummaryFor(observations []KeywordObservation, trendPoints []TrendObservation) KeywordTrendSummary {
+	points := append([]TrendObservation(nil), trendPoints...)
+	sort.Slice(points, func(i, j int) bool {
+		left := keywordParseTimestamp(points[i].PeriodStart)
+		right := keywordParseTimestamp(points[j].PeriodStart)
+		if left != right {
+			return left > right
+		}
+		return points[i].ID < points[j].ID
+	})
+	if len(points) >= 2 {
+		latest, previous := points[0].Value, points[1].Value
+		direction, delta := keywordTrendDirection(latest, previous)
+		return KeywordTrendSummary{
+			Direction:     direction,
+			Method:        "trend_observations",
+			PointCount:    len(points),
+			LatestValue:   &latest,
+			PreviousValue: &previous,
+			Delta:         &delta,
+		}
+	}
+	if len(points) == 1 {
+		latest := points[0].Value
+		return KeywordTrendSummary{
+			Direction:   "unknown",
+			Method:      "trend_observations",
+			PointCount:  1,
+			LatestValue: &latest,
+		}
+	}
+	indexPoints := make([]KeywordObservation, 0)
+	for _, observation := range observations {
+		if observation.TrendIndex != nil {
+			indexPoints = append(indexPoints, observation)
+		}
+	}
+	sort.Slice(indexPoints, func(i, j int) bool {
+		left := keywordParseTimestamp(indexPoints[i].ObservedAt)
+		right := keywordParseTimestamp(indexPoints[j].ObservedAt)
+		if left != right {
+			return left > right
+		}
+		return indexPoints[i].ID < indexPoints[j].ID
+	})
+	if len(indexPoints) >= 2 {
+		latest, previous := *indexPoints[0].TrendIndex, *indexPoints[1].TrendIndex
+		direction, delta := keywordTrendDirection(latest, previous)
+		return KeywordTrendSummary{
+			Direction:     direction,
+			Method:        "keyword_observations",
+			PointCount:    len(indexPoints),
+			LatestValue:   &latest,
+			PreviousValue: &previous,
+			Delta:         &delta,
+		}
+	}
+	if len(indexPoints) == 1 {
+		latest := *indexPoints[0].TrendIndex
+		return KeywordTrendSummary{
+			Direction:   "unknown",
+			Method:      "keyword_observations",
+			PointCount:  1,
+			LatestValue: &latest,
+		}
+	}
+	return KeywordTrendSummary{
+		Direction:  "unknown",
+		Method:     "insufficient_data",
+		PointCount: 0,
+	}
 }
 
 // GetKeyword is an alias for Get.

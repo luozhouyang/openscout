@@ -186,6 +186,40 @@ export const KeywordProductRankSchema = z.object({
 });
 export type KeywordProductRank = z.infer<typeof KeywordProductRankSchema>;
 
+/** A keyword that frequently co-occurs with the selected term. */
+export const KeywordRelatedTermSchema = z.object({
+  keywordId: IdSchema,
+  term: z.string().min(1),
+  marketId: IdSchema.optional(),
+  sharedProducts: NonNegativeIntSchema,
+  sharedListings: NonNegativeIntSchema,
+});
+export type KeywordRelatedTerm = z.infer<typeof KeywordRelatedTermSchema>;
+
+export const KeywordClusterSchema = z.object({
+  label: z.string().min(1),
+  terms: z.array(z.string().min(1)).min(2),
+  method: z.literal('token_overlap_v1'),
+});
+export type KeywordCluster = z.infer<typeof KeywordClusterSchema>;
+
+export const KeywordIntentSchema = z.object({
+  value: z.enum(['transactional', 'commercial', 'informational', 'navigational', 'unknown']),
+  method: z.literal('token_heuristic_v1'),
+  matchedTerms: z.array(z.string().min(1)),
+});
+export type KeywordIntent = z.infer<typeof KeywordIntentSchema>;
+
+export const KeywordTrendSummarySchema = z.object({
+  direction: z.enum(['rising', 'stable', 'declining', 'unknown']),
+  method: z.enum(['trend_observations', 'keyword_observations', 'insufficient_data']),
+  pointCount: NonNegativeIntSchema,
+  latestValue: NonNegativeNumberSchema.optional(),
+  previousValue: NonNegativeNumberSchema.optional(),
+  delta: z.number().optional(),
+});
+export type KeywordTrendSummary = z.infer<typeof KeywordTrendSummarySchema>;
+
 export const KeywordDetailSchema = z.object({
   keyword: KeywordSchema,
   snapshots: z.array(KeywordSerpSnapshotSchema),
@@ -193,6 +227,11 @@ export const KeywordDetailSchema = z.object({
   observations: z.array(KeywordObservationSchema),
   trendPoints: z.array(TrendObservationSchema),
   estimates: z.array(KeywordMetricEstimateSchema),
+  /** Persisted product/SERP co-occurrence; absent in legacy payloads. */
+  relatedKeywords: z.array(KeywordRelatedTermSchema).optional(),
+  clusters: z.array(KeywordClusterSchema).optional(),
+  intent: KeywordIntentSchema.optional(),
+  trendSummary: KeywordTrendSummarySchema.optional(),
 });
 export type KeywordDetail = z.infer<typeof KeywordDetailSchema>;
 

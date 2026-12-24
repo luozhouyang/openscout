@@ -723,3 +723,46 @@ func TestRefreshListingDispatchesV2AndCompletes(t *testing.T) {
 		t.Fatalf("refresh execution status = %q, want completed", status)
 	}
 }
+
+func TestRunCollectionReturnsNeedsUserOnCaptcha(t *testing.T) {
+	runner, repo, db, transport, taskID := setupCollectionTask(t)
+	transport.onSend = func(env channel.MessageEnvelope) {
+		if env.Type != "collect.task" {
+			return
+		}
+		go func() {
+			_ = runner.HandleTaskEvent(context.Background(), envelope("task.failed", map[string]any{
+				"taskId":    env.CorrelationID,
+				"error":     "Complete captcha",
+				"errorCode": "CAPTCHA",
+				"failure": map[string]any{
+					"code":    "CAPTCHA",
+					"kind":    "needs_user",
+					"message": "Complete captcha",
+				},
+			}))
+		}()
+	}
+	err := runner.RunCollection(context.Background(), taskengine.CollectionJobArgs{TaskID: taskID})
+	if err == nil {
+		t.Fatal("expected captcha error")
+	}
+	var needsUser *taskengine.NeedsUserError
+	if !errors.As(err, &needsUser) || needsUser.Code != "CAPTCHA" {
+		t.Fatalf("expected NeedsUserError CAPTCHA, got %T %v", err, err)
+	}
+	steps, listErr := repo.ListSteps(context.Background(), taskID)
+	if listErr != nil {
+		t.Fatal(listErr)
+	}
+	if steps[0].Status != "failed" || steps[0].ErrorCode == nil || *steps[0].ErrorCode != "CAPTCHA" {
+		t.Fatalf("failed step = %+v", steps[0])
+	}
+	var blockedEvents int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM task_execution_events WHERE task_id = ? AND event_type = 'blocked'`, taskID).Scan(&blockedEvents); err != nil {
+		t.Fatal(err)
+	}
+	if blockedEvents != 1 {
+		t.Fatalf("blocked events = %d, want 1", blockedEvents)
+	}
+}

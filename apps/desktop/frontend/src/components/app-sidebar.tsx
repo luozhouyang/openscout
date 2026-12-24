@@ -17,6 +17,7 @@ import {
   Boxes,
   Compass,
   Database,
+  Eye,
   Gauge,
   GitCompareArrows,
   LayoutDashboard,
@@ -77,6 +78,7 @@ export const SELECTION_NAV_ITEMS: readonly NavItem[] = [
   { title: 'comparison.nav.title', to: '/compare', icon: GitCompareArrows },
   { title: 'keywords.nav.title', to: '/keywords', icon: Tags, activePrefix: '/keywords' },
   { title: 'common.nav.tracking', to: '/tracking', icon: Activity },
+  { title: 'watch.nav.title', to: '/watch', icon: Eye },
   { title: 'common.nav.suppliers', to: '/suppliers', icon: PackageSearch },
   { title: 'common.nav.collection', to: '/collection', icon: Database },
 ];

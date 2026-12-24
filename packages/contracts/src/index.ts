@@ -18,6 +18,7 @@ export * from './domain/platform.ts';
 export * from './domain/platforms.ts';
 export * from './domain/product.ts';
 export * from './domain/product-comparison.ts';
+export * from './domain/product-intelligence.ts';
 export * from './domain/product-workspace.ts';
 export * from './domain/profit.ts';
 export * from './domain/research.ts';
@@ -29,6 +30,7 @@ export * from './domain/supplier.ts';
 export * from './domain/task-execution.ts';
 export * from './domain/tracking.ts';
 export * from './domain/trend.ts';
+export * from './domain/watch.ts';
 export { TrendDirectionSchema, type TrendDirection } from './domain/trend.ts';
 
 export * from './messaging/channel.ts';

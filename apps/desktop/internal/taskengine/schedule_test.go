@@ -531,3 +531,24 @@ func dueTaskFromRow(t *testing.T, db *sql.DB, productID string, now time.Time) D
 		NextRunAt: now.Add(-time.Minute).Format(isoLayout),
 	}
 }
+
+func TestScheduleRunsExtraTickWithoutDueRows(t *testing.T) {
+	eng, _ := newSchedulerTestEngine(t)
+	provider := newFakeDueProvider()
+	now := time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC)
+	sched := NewSchedulerWithOptions(eng, SchedulerOptions{
+		Provider: provider,
+		Clock:    func() time.Time { return now },
+	})
+	calls := 0
+	sched.SetExtraTick(func(context.Context) error {
+		calls++
+		return nil
+	})
+	if err := sched.Tick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 1 || provider.listCalls != 1 {
+		t.Fatalf("extra tick calls = %d, listCalls = %d", calls, provider.listCalls)
+	}
+}

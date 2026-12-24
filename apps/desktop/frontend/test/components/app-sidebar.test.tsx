@@ -33,7 +33,7 @@ describe('sidebar navigation', () => {
     expect(OPS_NAV_ITEMS.every((item) => item.title.startsWith('ops.nav.'))).toBe(true);
   });
 
-  it('keeps eight selection entries with compare beside products', () => {
+  it('keeps nine selection entries with compare beside products', () => {
     expect(NAV_ITEMS).toBe(SELECTION_NAV_ITEMS);
     expect(SELECTION_NAV_ITEMS.map((item) => item.to)).toEqual([
       '/dashboard',
@@ -42,6 +42,7 @@ describe('sidebar navigation', () => {
       '/compare',
       '/keywords',
       '/tracking',
+      '/watch',
       '/suppliers',
       '/collection',
     ]);

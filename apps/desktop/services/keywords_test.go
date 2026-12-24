@@ -613,3 +613,67 @@ func TestKeywordsServiceImportMetricsJSONCSVAndIdempotence(t *testing.T) {
 		}
 	}
 }
+
+func TestKeywordsServiceIntelligence(t *testing.T) {
+	db := openKeywordsServiceTestDB(t)
+	seedKeywordsGraph(t, db)
+	now := "2026-12-01T00:00:00.000Z"
+	mustExecKeywordsTest(t, db, `INSERT INTO keywords (id, term, normalized_term, market_id, created_at) VALUES ('k4', 'linen bag', 'linen bag', 'US', ?)`, now)
+	mustExecKeywordsTest(t, db, `INSERT INTO product_keywords (product_id, keyword_id, origin, status, source_kind, created_at) VALUES ('p1', 'k1', 'manual', 'confirmed', 'manual', ?)`, now)
+	mustExecKeywordsTest(t, db, `INSERT INTO product_keywords (product_id, keyword_id, origin, status, source_kind, created_at) VALUES ('p1', 'k2', 'manual', 'confirmed', 'manual', ?)`, now)
+	mustExecKeywordsTest(t, db, `INSERT INTO product_keywords (product_id, keyword_id, origin, status, source_kind, created_at) VALUES ('p1', 'k4', 'manual', 'confirmed', 'manual', ?)`, now)
+	mustExecKeywordsTest(t, db, `INSERT INTO keyword_serp_snapshots (id, keyword_id, platform_id, market_id, query_text, observed_at, created_at) VALUES ('s4', 'k4', 'etsy', 'US', 'linen bag query', '2026-12-05T00:00:00.000Z', ?)`, now)
+	mustExecKeywordsTest(t, db, `INSERT INTO keyword_serp_results (id, snapshot_id, position, result_type, listing_id, platform, listing_external_id, title, created_at) VALUES ('r4', 's4', 1, 'organic', 'l1', 'etsy', '123', 'Linen bag', ?)`, now)
+
+	svc := NewKeywordsService(db)
+	detail, err := svc.Get(KeywordIDInput{ID: "k1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(detail.RelatedKeywords) != 2 {
+		t.Fatalf("related keywords = %+v", detail.RelatedKeywords)
+	}
+	if detail.RelatedKeywords[0].KeywordID != "k4" ||
+		detail.RelatedKeywords[0].SharedProducts != 1 ||
+		detail.RelatedKeywords[0].SharedListings != 1 {
+		t.Fatalf("top related = %+v", detail.RelatedKeywords[0])
+	}
+	if detail.RelatedKeywords[1].KeywordID != "k2" || detail.RelatedKeywords[1].SharedListings != 0 {
+		t.Fatalf("second related = %+v", detail.RelatedKeywords[1])
+	}
+	if len(detail.Clusters) != 1 || detail.Clusters[0].Label != "linen" || len(detail.Clusters[0].Terms) != 2 {
+		t.Fatalf("clusters = %+v", detail.Clusters)
+	}
+	if detail.Intent == nil || detail.Intent.Method != "token_heuristic_v1" || detail.Intent.Value != "unknown" {
+		t.Fatalf("intent = %+v", detail.Intent)
+	}
+	if detail.TrendSummary == nil || detail.TrendSummary.Direction != "rising" ||
+		detail.TrendSummary.Method != "trend_observations" || detail.TrendSummary.PointCount != 2 {
+		t.Fatalf("trend summary = %+v", detail.TrendSummary)
+	}
+	if detail.TrendSummary.LatestValue == nil || *detail.TrendSummary.LatestValue != 88.5 ||
+		detail.TrendSummary.PreviousValue == nil || *detail.TrendSummary.PreviousValue != 70 ||
+		detail.TrendSummary.Delta == nil || math.Abs(*detail.TrendSummary.Delta-18.5) > 1e-9 {
+		t.Fatalf("trend values = %+v", detail.TrendSummary)
+	}
+
+	raw, _ := json.Marshal(detail)
+	for _, key := range []string{
+		`"relatedKeywords"`, `"keywordId":"k4"`, `"sharedProducts":1`, `"sharedListings":1`,
+		`"clusters"`, `"method":"token_overlap_v1"`, `"intent"`, `"trendSummary"`, `"direction":"rising"`,
+	} {
+		if !strings.Contains(string(raw), key) {
+			t.Fatalf("intelligence JSON missing %s: %s", key, raw)
+		}
+	}
+
+	if got := keywordIntentForTerm("cheap ceramic coffee mug"); got.Value != "transactional" {
+		t.Fatalf("transactional intent = %+v", got)
+	}
+	if got := keywordIntentForTerm("best ceramic coffee mug review"); got.Value != "commercial" {
+		t.Fatalf("commercial intent = %+v", got)
+	}
+	if got := keywordIntentForTerm("how to make ceramic mug"); got.Value != "informational" {
+		t.Fatalf("informational intent = %+v", got)
+	}
+}

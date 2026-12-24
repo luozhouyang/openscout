@@ -87,6 +87,7 @@ type Scheduler struct {
 	connected func() bool
 	clock     func() time.Time
 	onError   func(error)
+	extraTick func(context.Context) error
 
 	tickMu      sync.Mutex
 	lifecycleMu sync.Mutex
@@ -123,6 +124,17 @@ func NewSchedulerWithOptions(e *Engine, opts SchedulerOptions) *Scheduler {
 		clock:     clock,
 		onError:   opts.OnError,
 	}
+}
+
+// SetExtraTick registers an additional idempotent job run with each tick.
+// The market-watch service uses it to detect persisted changes on cadence.
+func (s *Scheduler) SetExtraTick(fn func(context.Context) error) {
+	if s == nil {
+		return
+	}
+	s.tickMu.Lock()
+	s.extraTick = fn
+	s.tickMu.Unlock()
 }
 
 // Start performs an immediate due check (catching up the startup window),
@@ -207,9 +219,6 @@ func (s *Scheduler) Tick(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("taskengine: list due tracking tasks: %w", err)
 	}
-	if len(due) == 0 {
-		return nil
-	}
 
 	connected := true
 	if s.connected != nil {
@@ -285,6 +294,11 @@ func (s *Scheduler) Tick(ctx context.Context) error {
 					errs = append(errs, fmt.Errorf("taskengine: release tracking claim for %s: %w", task.ProductID, releaseErr))
 				}
 			}
+		}
+	}
+	if s.extraTick != nil {
+		if err := s.extraTick(ctx); err != nil {
+			errs = append(errs, fmt.Errorf("taskengine: extra tick: %w", err))
 		}
 	}
 	return errors.Join(errs...)

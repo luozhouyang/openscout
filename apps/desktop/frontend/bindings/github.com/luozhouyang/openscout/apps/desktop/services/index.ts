@@ -12,6 +12,7 @@ import * as IntegrationsService from "./integrationsservice.js";
 import * as KeywordsService from "./keywordsservice.js";
 import * as ListingsService from "./listingsservice.js";
 import * as MarketService from "./marketservice.js";
+import * as MarketWatchService from "./marketwatchservice.js";
 import * as OpportunitiesService from "./opportunitiesservice.js";
 import * as OpsAdsService from "./opsadsservice.js";
 import * as OpsLogisticsService from "./opslogisticsservice.js";
@@ -20,9 +21,9 @@ import * as OpsProductsService from "./opsproductsservice.js";
 import * as OpsStoresService from "./opsstoresservice.js";
 import * as OpsSuppliersService from "./opssuppliersservice.js";
 import * as PlatformsService from "./platformsservice.js";
+import * as ProductIntelligenceService from "./productintelligenceservice.js";
 import * as ProductsService from "./productsservice.js";
 import * as ProfitService from "./profitservice.js";
-import * as ResearchService from "./researchservice.js";
 import * as SellersService from "./sellersservice.js";
 import * as SettingsService from "./settingsservice.js";
 import * as SocialService from "./socialservice.js";
@@ -44,6 +45,7 @@ export {
     KeywordsService,
     ListingsService,
     MarketService,
+    MarketWatchService,
     OpportunitiesService,
     OpsAdsService,
     OpsLogisticsService,
@@ -52,9 +54,9 @@ export {
     OpsStoresService,
     OpsSuppliersService,
     PlatformsService,
+    ProductIntelligenceService,
     ProductsService,
     ProfitService,
-    ResearchService,
     SellersService,
     SettingsService,
     SocialService,
@@ -134,8 +136,10 @@ export {
     IntegrationTestConnectionResult,
     IntegrationToggleInput,
     Keyword,
+    KeywordCluster,
     KeywordDetail,
     KeywordIDInput,
+    KeywordIntent,
     KeywordListResult,
     KeywordMetricEstimate,
     KeywordMetricImportRequest,
@@ -143,11 +147,17 @@ export {
     KeywordMetricImportSource,
     KeywordObservation,
     KeywordProductRank,
+    KeywordRelatedTerm,
     KeywordSerpResult,
     KeywordSerpSnapshot,
     KeywordSummary,
+    KeywordTrendSummary,
     KeywordsListInput,
     ListProductMatchesInput,
+    ListingOptimizationInput,
+    ListingOptimizationIssue,
+    ListingOptimizationMetrics,
+    ListingOptimizationResult,
     ListingPlatformOption,
     ListingReviewAnalysisInput,
     ListingReviewSummaryInput,
@@ -228,6 +238,10 @@ export {
     PlatformSetEnabledInput,
     PlatformUpdateInput,
     PriceRange,
+    PricingCompetitor,
+    PricingIntelligenceInput,
+    PricingIntelligenceResult,
+    PricingOwnPrice,
     PricingStrategy,
     ProductBackfillKeywordsResult,
     ProductComparisonItem,
@@ -412,6 +426,17 @@ export {
     TrendsTrendObservation,
     TrendsTrendObservationsInput,
     UpdateInstallResult,
+    WatchCheckAllResult,
+    WatchCheckResult,
+    WatchCreateInput,
+    WatchDeleteResult,
+    WatchEvent,
+    WatchEventsInput,
+    WatchIdInput,
+    WatchListInput,
+    WatchListResult,
+    WatchTarget,
+    WatchUpdateInput,
     WindowSettings,
     WindowSettingsUpdateInput
 } from "./models.js";

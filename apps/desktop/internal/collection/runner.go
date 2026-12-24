@@ -579,6 +579,14 @@ func (r *Runner) RunCollection(ctx context.Context, args taskengine.CollectionJo
 			_ = r.repo.FinishExecution(ctx, executionID, execStatus, code, message, r.timestamp())
 			r.markStepFailed(ctx, step, message, code, outcome.failure)
 			err := fmt.Errorf("collection: %s: %s", platform, message)
+			if userCode, needsUser := needsUserFailure(code, outcome.failure); needsUser {
+				r.addEvent(ctx, args.TaskID, "error", "blocked", message,
+					stepName, userCode, nil, payload.Input.URL, map[string]any{
+						"platform": platform,
+						"code":     userCode,
+					})
+				return taskengine.NeedsUser(err, userCode, outcome.failure)
+			}
 			if permanentExtensionFailure(code) {
 				return taskengine.Permanent(err)
 			}
@@ -626,6 +634,35 @@ func (r *Runner) RunCollection(ctx context.Context, args taskengine.CollectionJo
 	_ = r.engine.UpdateTaskProgress(ctx, args.TaskID, 1, "completed",
 		fmt.Sprintf("Collection completed with %d records", totalRecords))
 	return nil
+}
+
+func needsUserFailure(code string, failure json.RawMessage) (string, bool) {
+	upper := strings.ToUpper(strings.TrimSpace(code))
+	switch upper {
+	case "CAPTCHA", "FORBIDDEN", "BLOCKED", "LOGIN_REQUIRED", "AUTH_STATE_MISMATCH":
+		return upper, true
+	}
+	if len(failure) == 0 || !json.Valid(failure) {
+		return "", false
+	}
+	var parsed struct {
+		Kind string `json:"kind"`
+		Code string `json:"code"`
+	}
+	if err := json.Unmarshal(failure, &parsed); err != nil {
+		return "", false
+	}
+	if strings.TrimSpace(parsed.Kind) != "needs_user" && parsed.Kind != "needsUser" {
+		return "", false
+	}
+	normalized := strings.ToUpper(strings.TrimSpace(parsed.Code))
+	if normalized == "" {
+		normalized = upper
+	}
+	if normalized == "" {
+		normalized = "NEEDS_USER"
+	}
+	return normalized, true
 }
 
 func permanentExtensionFailure(code string) bool {

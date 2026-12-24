@@ -122,10 +122,10 @@ func run() error {
 		Analysis: reviewAnalysisCoordinator,
 	})
 	comparisonService := services.NewComparisonService(desktopApp.DB())
+	productIntelligenceService := services.NewProductIntelligenceService(desktopApp.DB())
 	platformsService := services.NewPlatformsService(desktopApp.DB())
 	profitService := services.NewProfitService(desktopApp.DB())
 	sourcingService := services.NewSourcingService(desktopApp.DB())
-	researchService := services.NewResearchService(desktopApp.DB(), desktopApp.TaskEngine())
 	taskService := services.NewTaskService(desktopApp.DB(), desktopApp.TaskEngine())
 	taskCommandService := services.NewTaskCommandService(desktopApp.TaskEngine())
 	settingsService := services.NewSettingsServiceWithOptions(services.SettingsServiceOptions{
@@ -159,6 +159,10 @@ func run() error {
 			return desktopApp.Channel() == nil || desktopApp.Channel().Status().Connected
 		},
 	})
+	marketWatchService := services.NewMarketWatchService(desktopApp.DB())
+	if scheduler := desktopApp.Scheduler(); scheduler != nil {
+		scheduler.SetExtraTick(marketWatchService.Tick)
+	}
 	opsTokenStore := secureStore
 	opsRegistry := integration.NewRegistry(
 		integration.NewEtsyAdapter(nil, "https://openapi.etsy.com"),
@@ -278,11 +282,12 @@ func run() error {
 			application.NewService(databaseService),
 			application.NewService(productsService),
 			application.NewService(comparisonService),
+			application.NewService(productIntelligenceService),
 			application.NewService(platformsService),
 			application.NewService(profitService),
 			application.NewService(sourcingService),
 			application.NewService(trackingService),
-			application.NewService(researchService),
+			application.NewService(marketWatchService),
 			application.NewService(taskService),
 			application.NewService(taskCommandService),
 			application.NewService(settingsService),

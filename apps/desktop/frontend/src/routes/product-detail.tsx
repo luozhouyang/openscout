@@ -23,6 +23,7 @@ import { ProductDetailHeader } from '../features/products/product-detail-header'
 import { EntityDrawer, type EntityDrawerTarget } from '../features/products/entity-drawer';
 import { ProductEvidencePanel } from '../features/products/product-evidence-panel';
 import { ProductKeywordsTab } from '../features/products/product-keywords-tab';
+import { ProductOptimizationTab } from '../features/products/product-optimization-tab';
 import { ProductOverview } from '../features/products/product-overview';
 import { ProductQuotesPanel } from '../features/products/product-quotes-panel';
 import { ProductReviewsPanel } from '../features/products/product-reviews-panel';
@@ -41,6 +42,7 @@ export type TabKey =
   | 'customer'
   | 'profit'
   | 'entry'
+  | 'optimization'
   | 'social';
 
 const TABS: readonly { key: TabKey; labelKey: string }[] = [
@@ -52,6 +54,7 @@ const TABS: readonly { key: TabKey; labelKey: string }[] = [
   { key: 'customer', labelKey: 'products.detail.tabs.customer' },
   { key: 'profit', labelKey: 'products.detail.tabs.profit' },
   { key: 'entry', labelKey: 'products.detail.tabs.entry' },
+  { key: 'optimization', labelKey: 'products.detail.tabs.optimization' },
   { key: 'social', labelKey: 'products.detail.tabs.social' },
 ];
 
@@ -234,6 +237,8 @@ export function ProductDetailPage({ productId }: ProductDetailPageProps = {}) {
         );
       case 'entry':
         return <EntryStrategyTab productId={product.product.id} marketId={marketId} />;
+      case 'optimization':
+        return <ProductOptimizationTab productId={product.product.id} />;
       case 'social':
         return (
           <div className="flex flex-col gap-4">

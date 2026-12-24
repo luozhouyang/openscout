@@ -3,6 +3,7 @@ import type {
   KeywordMetricEstimate,
   KeywordObservation,
   KeywordProductRank,
+  KeywordRelatedTerm,
   KeywordSerpResult,
   KeywordSerpSnapshot,
   TrendObservation,
@@ -125,6 +126,122 @@ function SnapshotResultsTable({ results }: { results: readonly KeywordSerpResult
         </TableBody>
       </Table>
     </div>
+  );
+}
+
+function RelatedKeywordsSection({ related }: { related: readonly KeywordRelatedTerm[] }) {
+  const t = useT();
+  return (
+    <section className="flex flex-col gap-3">
+      <div className="flex flex-col gap-1">
+        <h3 className="text-sm font-medium text-foreground">
+          {t('keywords.detail.related.title')}
+        </h3>
+        <p className="text-xs text-muted-foreground">{t('keywords.detail.related.description')}</p>
+      </div>
+      {related.length === 0 ? (
+        <EmptyState title={t('keywords.detail.related.empty')} className="py-6" />
+      ) : (
+        <div className="overflow-x-auto rounded-lg border border-border">
+          <Table aria-label={t('keywords.detail.related.aria')}>
+            <TableHeader>
+              <TableRow>
+                <TableHead>{t('keywords.detail.related.term')}</TableHead>
+                <TableHead>{t('keywords.detail.related.market')}</TableHead>
+                <TableHead className="text-right">
+                  {t('keywords.detail.related.sharedProducts')}
+                </TableHead>
+                <TableHead className="text-right">
+                  {t('keywords.detail.related.sharedListings')}
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {related.map((item) => (
+                <TableRow key={item.keywordId}>
+                  <TableCell className="font-medium">{item.term}</TableCell>
+                  <TableCell>{item.marketId ?? MISSING_VALUE}</TableCell>
+                  <TableCell className="text-right tabular-nums">{item.sharedProducts}</TableCell>
+                  <TableCell className="text-right tabular-nums">{item.sharedListings}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function KeywordIntelligenceSection({ detail }: { detail: KeywordDetail }) {
+  const t = useT();
+  const intent = detail.intent;
+  const trend = detail.trendSummary;
+  const clusters = detail.clusters ?? [];
+  if (intent === undefined && trend === undefined && clusters.length === 0) {
+    return null;
+  }
+  return (
+    <section className="flex flex-col gap-3 rounded-lg border border-border p-3">
+      <h3 className="text-sm font-medium text-foreground">
+        {t('keywords.detail.intelligence.title')}
+      </h3>
+      <div className="flex flex-wrap gap-2">
+        {intent === undefined ? null : (
+          <Badge variant="outline">
+            {t('keywords.detail.intelligence.intent')}:{' '}
+            {t(`keywords.detail.intent.${intent.value}`)}
+          </Badge>
+        )}
+        {trend !== undefined && trend.direction !== 'unknown' ? (
+          <Badge variant="outline">
+            {t('keywords.detail.intelligence.trend')}:{' '}
+            {t(`keywords.detail.trend.${trend.direction}`)}
+          </Badge>
+        ) : null}
+        {trend?.latestValue === undefined ? null : (
+          <Badge variant="secondary">
+            {t('keywords.detail.intelligence.latestTrend')}: {trend.latestValue.toFixed(2)}
+          </Badge>
+        )}
+      </div>
+      {intent !== undefined && intent.matchedTerms.length > 0 ? (
+        <p className="text-xs text-muted-foreground">
+          {t('keywords.detail.intelligence.matchedTerms', {
+            terms: intent.matchedTerms.join(', '),
+          })}{' '}
+          {t('keywords.detail.intelligence.heuristicNote')}
+        </p>
+      ) : null}
+      {trend === undefined || trend.method === 'insufficient_data' ? (
+        <p className="text-xs text-muted-foreground">
+          {t('keywords.detail.intelligence.trendInsufficient')}
+        </p>
+      ) : (
+        <p className="text-xs text-muted-foreground">
+          {t('keywords.detail.intelligence.trendDetail', {
+            method: trend.method,
+            count: trend.pointCount,
+            delta: trend.delta === undefined ? MISSING_VALUE : trend.delta.toFixed(2),
+          })}
+        </p>
+      )}
+      {clusters.length === 0 ? null : (
+        <div className="flex flex-col gap-2">
+          <h4 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+            {t('keywords.detail.clusters.title')}
+          </h4>
+          <ul className="flex flex-col gap-1">
+            {clusters.map((cluster) => (
+              <li key={cluster.label} className="flex flex-wrap items-center gap-1 text-xs">
+                <Badge variant="secondary">{cluster.label}</Badge>
+                <span className="text-muted-foreground">{cluster.terms.join(', ')}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -414,6 +531,8 @@ function DetailBody({ detail }: { detail: KeywordDetail }) {
           <Badge variant="outline">{detail.keyword.marketId}</Badge>
         )}
       </div>
+      <KeywordIntelligenceSection detail={detail} />
+      <RelatedKeywordsSection related={detail.relatedKeywords ?? []} />
       <SerpSection snapshots={detail.snapshots} />
       <ObservedProductsSection products={detail.products} />
       <MetricsSection detail={detail} />

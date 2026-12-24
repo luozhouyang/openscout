@@ -32,6 +32,7 @@ var expectedBusinessTables = []string{
 	"keyword_serp_snapshots", "keyword_serp_results", "keyword_metric_estimates",
 	"niche_keywords", "niche_listings", "opportunities", "opportunity_scores",
 	"opportunity_evidence", "opportunity_dimension_assessments", "product_opportunities",
+	"market_watch_targets", "market_watch_events",
 	"discovery_runs", "keyword_observation_evidence", "trend_observation_evidence",
 	"keyword_serp_snapshot_evidence", "keyword_serp_result_evidence",
 	"keyword_metric_estimate_evidence",
@@ -140,8 +141,8 @@ func assertCleanSchemaTables(t *testing.T, db *sql.DB) {
 	if !slices.Equal(business, wantBusiness) {
 		t.Fatalf("business tables mismatch:\n got (%d): %v\nwant (%d): %v", len(business), business, len(wantBusiness), wantBusiness)
 	}
-	if len(business) != 72 {
-		t.Fatalf("business table count = %d, want 72", len(business))
+	if len(business) != 74 {
+		t.Fatalf("business table count = %d, want 74", len(business))
 	}
 
 	wantVirtual := append([]string(nil), expectedFTSVirtualTables...)

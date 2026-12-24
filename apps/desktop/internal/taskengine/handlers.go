@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/rivertype"
@@ -193,6 +194,45 @@ func (e *Engine) runTaskJob(
 	if getErr == nil && isTerminalTaskStatus(current.Status) {
 		// Task convergence already decided a terminal state from persisted
 		// evidence; a late handler error must not rewind it into retrying.
+		_ = e.EmitResearchTaskUpdated(ctx, taskID)
+		return river.JobCancel(runErr)
+	}
+	if needsUser, ok := asNeedsUser(runErr); ok {
+		code := strings.TrimSpace(needsUser.Code)
+		if code == "" {
+			code = "NEEDS_USER"
+		}
+		now := nowISO()
+		failureJSON := needsUser.Failure
+		if len(failureJSON) == 0 || !json.Valid(failureJSON) {
+			raw, _ := json.Marshal(map[string]any{
+				"code":      code,
+				"kind":      "needs_user",
+				"message":   runErr.Error(),
+				"retryable": false,
+				"attempt":   job.Attempt,
+				"at":        now,
+			})
+			failureJSON = raw
+		}
+		if _, err := e.db.ExecContext(ctx, `
+			UPDATE tasks
+			SET status = ?, completed_at = NULL, next_attempt_at = NULL,
+				last_failure_json = ?, error_code = ?, error_message = ?,
+				last_activity_at = ?, heartbeat_at = ?, updated_at = ?
+			WHERE id = ?`,
+			StatusBlocked, string(failureJSON), code, runErr.Error(),
+			now, now, now, taskID); err != nil {
+			return fmt.Errorf("taskengine: mark task blocked: %w", err)
+		}
+		if resolvedAttempt != "" {
+			if _, err := e.db.ExecContext(ctx, `
+				UPDATE task_attempts
+				SET status = ?, error_code = ?, error_message = ?
+				WHERE id = ?`, StatusBlocked, code, runErr.Error(), resolvedAttempt); err != nil {
+				return fmt.Errorf("taskengine: mark attempt blocked: %w", err)
+			}
+		}
 		_ = e.EmitResearchTaskUpdated(ctx, taskID)
 		return river.JobCancel(runErr)
 	}
