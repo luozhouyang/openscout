@@ -174,9 +174,9 @@ export function AppSidebar({ path }: AppSidebarProps) {
   return (
     <Sidebar collapsible="icon">
       <SidebarHeader>
-        <div className="flex items-center gap-2 px-1 py-1">
-          <div className="flex size-8 shrink-0 items-center justify-center rounded-md bg-primary text-xs font-semibold text-primary-foreground">
-            PI
+        <div className="flex items-center gap-2 px-1 py-2">
+          <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary text-xs font-bold tracking-wide text-primary-foreground shadow-sm">
+            OS
           </div>
           <div className="flex min-w-0 flex-col group-data-[collapsible=icon]:hidden">
             <span className="truncate text-sm font-semibold leading-tight">
@@ -202,7 +202,12 @@ export function AppSidebar({ path }: AppSidebarProps) {
       </SidebarContent>
       <SidebarSeparator />
       <SidebarFooter>
-        <NavMenu items={[INTEGRATIONS_NAV_ITEM, SETTINGS_NAV_ITEM]} path={path} />
+        <SidebarGroup>
+          <SidebarGroupLabel>{t('common.sidebar.system')}</SidebarGroupLabel>
+          <SidebarGroupContent>
+            <NavMenu items={[INTEGRATIONS_NAV_ITEM, SETTINGS_NAV_ITEM]} path={path} />
+          </SidebarGroupContent>
+        </SidebarGroup>
       </SidebarFooter>
       <SidebarRail />
     </Sidebar>

@@ -16,6 +16,7 @@ import {
   ChevronRight,
   CircleAlert,
   Download,
+  GitCompareArrows,
   GitMerge,
   RefreshCw,
   Trash2,
@@ -536,6 +537,10 @@ export function ProductsPage() {
                 <Badge variant="secondary">{pendingTotal}</Badge>
               </Button>
             )}
+            <a className={buttonVariants({ variant: 'outline', size: 'sm' })} href="#/compare">
+              <GitCompareArrows aria-hidden="true" />
+              {t('products.header.compare')}
+            </a>
             <a
               className={buttonVariants({ variant: 'outline', size: 'sm' })}
               href="#/tracking?stage=watch"

@@ -20,7 +20,7 @@ import { ANALYSIS_WARNING_KEYS } from './analysis/analysis-ui';
 import { redactFailureReason } from '../../components/task-diagnostics';
 import { useT } from '../../i18n';
 
-import { MISSING_VALUE, confidenceLabel, formatDate } from './format';
+import { MISSING_VALUE, confidenceLabel, formatDate, formatMargin } from './format';
 import { KeywordLinksCard } from './keyword-links-card';
 import { OpportunityLinksCard } from './opportunity-links-card';
 import { ProductListingsTable } from './product-listings-table';
@@ -87,8 +87,70 @@ export function ProductOverview({ detail, onChanged, onOpenSeller }: ProductOver
     })();
   };
 
+  const snapshotMetrics: readonly { label: string; value: string | number }[] = [
+    {
+      label: t('products.detail.hero.opportunityScore'),
+      value: detail.summary.opportunityScore ?? MISSING_VALUE,
+    },
+    {
+      label: t('products.detail.hero.profitMargin'),
+      value: formatMargin(detail.summary.profitMargin),
+    },
+    {
+      label: t('products.detail.hero.listings'),
+      value: detail.summary.listingCount,
+    },
+    {
+      label: t('products.detail.hero.reviews'),
+      value: detail.summary.reviewCount ?? MISSING_VALUE,
+    },
+    {
+      label: t('products.detail.hero.rating'),
+      value:
+        detail.summary.averageRating === undefined
+          ? MISSING_VALUE
+          : detail.summary.averageRating.toFixed(1),
+    },
+    {
+      label: t('products.detail.hero.reviewCoverage'),
+      value: confidenceLabel(detail.summary.reviewCoverage),
+    },
+    {
+      label: t('products.detail.overview.snapshot.evidence'),
+      value: detail.evidenceIds.length,
+    },
+    {
+      label: t('products.detail.overview.snapshot.warnings'),
+      value: detail.warnings.length,
+    },
+  ];
+
   return (
     <div className="flex flex-col gap-6">
+      <Card size="sm">
+        <CardHeader>
+          <CardTitle>{t('products.detail.overview.snapshot.title')}</CardTitle>
+          <CardDescription>{t('products.detail.overview.snapshot.description')}</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-8">
+            {snapshotMetrics.map((metric) => (
+              <div
+                key={metric.label}
+                className="flex flex-col gap-1 rounded-lg border border-border bg-background/60 px-3 py-2"
+              >
+                <dt className="truncate text-[11px] font-medium text-muted-foreground">
+                  {metric.label}
+                </dt>
+                <dd className="truncate text-sm font-semibold tabular-nums text-foreground">
+                  {metric.value}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </CardContent>
+      </Card>
+
       <Card>
         <CardHeader>
           <CardTitle>{t('products.detail.header.details')}</CardTitle>

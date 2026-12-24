@@ -10,9 +10,11 @@ import {
 import type { DashboardCounts, Opportunity, ResearchTask } from '@openscout/contracts';
 import {
   Activity,
+  Boxes,
   ChartNoAxesCombined,
   CircleAlert,
   Compass,
+  Database,
   FlaskConical,
   Plug,
   Sparkles,
@@ -54,20 +56,17 @@ export interface DashboardSummaryData {
   warnings?: readonly string[];
 }
 
-interface DashboardSummaryProps {
-  summary: DashboardSummaryData;
-}
-
 interface SummaryCardProps {
   title: string;
   description: string;
   icon: LucideIcon;
   children: ReactNode;
+  className?: string;
 }
 
-function SummaryCard({ title, description, icon: Icon, children }: SummaryCardProps) {
+function SummaryCard({ title, description, icon: Icon, children, className }: SummaryCardProps) {
   return (
-    <Card size="sm" className="min-h-40">
+    <Card size="sm" className={className ?? 'min-h-40'}>
       <CardHeader>
         <div className="flex items-center gap-2">
           <span className="flex size-7 items-center justify-center rounded-md bg-muted text-muted-foreground">
@@ -88,42 +87,31 @@ function EmptyMessage({ children }: { children: ReactNode }) {
   return <p className="text-sm text-muted-foreground">{children}</p>;
 }
 
-function CountsGrid({ counts }: { counts: DashboardCounts | undefined }) {
-  const t = useT();
-  if (counts === undefined) {
-    return <EmptyMessage>{t('common.dashboard.counts.unavailable')}</EmptyMessage>;
-  }
-  const entries: ReadonlyArray<[string, number | undefined]> = [
-    ['products', counts.products],
-    ['listings', counts.listings],
-    ['opportunities', counts.opportunities],
-    ['collectionTasks', counts.researchTasks],
-    ['platforms', counts.platforms],
-    ['sellers', counts.sellers],
-    ['reviews', counts.reviews],
-    ['provisionalProducts', counts.provisionalProducts],
-    ['pendingMerges', counts.pendingMerges],
-    ['watchProducts', counts.watchProducts],
-    ['pursueProducts', counts.pursueProducts],
-  ];
+function KpiCard({
+  label,
+  value,
+  icon: Icon,
+  emphasized = false,
+}: {
+  label: string;
+  value: number | undefined;
+  icon: LucideIcon;
+  emphasized?: boolean;
+}) {
   return (
-    <dl className="grid grid-cols-2 gap-3">
-      {entries.map(([key, value]) => (
-        <div
-          key={key}
-          className={key === 'products' || key === 'listings' ? 'col-span-2' : undefined}
-        >
-          <dt className="text-xs text-muted-foreground">{t(`common.dashboard.counts.${key}`)}</dt>
-          <dd className="text-lg font-semibold text-foreground">
-            {value === undefined ? (
-              <span className="text-sm font-normal text-muted-foreground">—</span>
-            ) : (
-              value
-            )}
-          </dd>
+    <Card size="sm" className={emphasized ? 'bg-card shadow-xs' : undefined}>
+      <CardContent className="flex items-center justify-between gap-3 py-3">
+        <div className="min-w-0">
+          <p className="truncate text-xs font-medium text-muted-foreground">{label}</p>
+          <p className="mt-1 text-2xl font-semibold tabular-nums text-foreground">
+            {value === undefined ? <span className="text-muted-foreground">—</span> : value}
+          </p>
         </div>
-      ))}
-    </dl>
+        <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+          <Icon aria-hidden="true" className="size-4" />
+        </span>
+      </CardContent>
+    </Card>
   );
 }
 
@@ -258,8 +246,84 @@ function CollectionStatus({ status }: { status: DashboardCollectionStatus | unde
   );
 }
 
-/** Six-section dashboard surface. All values come from the IPC payload. */
-export function DashboardSummary({ summary }: DashboardSummaryProps) {
+const PRIMARY_COUNTS: ReadonlyArray<{
+  key: keyof DashboardCounts;
+  icon: LucideIcon;
+}> = [
+  { key: 'products', icon: Boxes },
+  { key: 'listings', icon: Database },
+  { key: 'opportunities', icon: Compass },
+  { key: 'researchTasks', icon: Activity },
+];
+
+const SECONDARY_COUNTS: ReadonlyArray<keyof DashboardCounts> = [
+  'platforms',
+  'sellers',
+  'reviews',
+  'provisionalProducts',
+  'pendingMerges',
+  'watchProducts',
+  'pursueProducts',
+];
+
+/** Top-of-page KPI strip backed exclusively by `dashboard.getSummary`. */
+export function DashboardKpis({ summary }: { summary: DashboardSummaryData }) {
+  const t = useT();
+  const counts = summary.counts;
+  return (
+    <section aria-labelledby="dashboard-counts-title" className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-end justify-between gap-2">
+        <div>
+          <h2 id="dashboard-counts-title" className="text-base font-semibold text-foreground">
+            {t('common.dashboard.counts.title')}
+          </h2>
+          <p className="text-sm text-muted-foreground">
+            {t('common.dashboard.counts.description')}
+          </p>
+        </div>
+      </div>
+      {counts === undefined ? (
+        <Card size="sm">
+          <CardContent className="py-3">
+            <EmptyMessage>{t('common.dashboard.counts.unavailable')}</EmptyMessage>
+          </CardContent>
+        </Card>
+      ) : (
+        <>
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            {PRIMARY_COUNTS.map(({ key, icon }) => (
+              <KpiCard
+                key={key}
+                label={t(`common.dashboard.counts.${key}`)}
+                value={counts[key]}
+                icon={icon}
+                emphasized
+              />
+            ))}
+          </div>
+          <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+            {SECONDARY_COUNTS.map((key) => (
+              <div
+                key={key}
+                className="flex items-center justify-between gap-2 rounded-lg border border-border bg-card px-3 py-2"
+              >
+                <span className="text-xs text-muted-foreground">
+                  {t(`common.dashboard.counts.${key}`)}
+                </span>
+                <span className="text-sm font-semibold tabular-nums text-foreground">
+                  {counts[key] === undefined ? '—' : counts[key]}
+                </span>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
+/** Activity, opportunity signals and collection status below the KPI strip. */
+export function DashboardActivity({ summary }: { summary: DashboardSummaryData }) {
   const t = useT();
   const newOpportunities = summary.newOpportunities ?? summary.topOpportunities ?? [];
   const warnings = summary.warnings ?? [];
@@ -285,15 +349,7 @@ export function DashboardSummary({ summary }: DashboardSummaryProps) {
         </Alert>
       ) : null}
 
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-        <SummaryCard
-          title={t('common.dashboard.counts.title')}
-          description={t('common.dashboard.counts.description')}
-          icon={ChartNoAxesCombined}
-        >
-          <CountsGrid counts={summary.counts} />
-        </SummaryCard>
-
+      <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
         <SummaryCard
           title={t('common.dashboard.cards.recentResearch.title')}
           description={t('common.dashboard.cards.recentResearch.description')}
@@ -319,6 +375,14 @@ export function DashboardSummary({ summary }: DashboardSummaryProps) {
             items={newOpportunities}
             emptyMessage={t('common.dashboard.cards.opportunities.empty')}
           />
+        </SummaryCard>
+
+        <SummaryCard
+          title={t('common.dashboard.cards.collection.title')}
+          description={t('common.dashboard.cards.collection.description')}
+          icon={summary.collectionStatus?.connected === true ? Activity : Plug}
+        >
+          <CollectionStatus status={summary.collectionStatus} />
         </SummaryCard>
 
         <SummaryCard
@@ -352,14 +416,6 @@ export function DashboardSummary({ summary }: DashboardSummaryProps) {
             items={summary.profitableOpportunities ?? []}
             emptyMessage={t('common.dashboard.cards.profit.empty')}
           />
-        </SummaryCard>
-
-        <SummaryCard
-          title={t('common.dashboard.cards.collection.title')}
-          description={t('common.dashboard.cards.collection.description')}
-          icon={summary.collectionStatus?.connected === true ? Activity : Plug}
-        >
-          <CollectionStatus status={summary.collectionStatus} />
         </SummaryCard>
       </div>
     </div>

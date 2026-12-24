@@ -2,7 +2,29 @@
 
 :root {
   --app-titlebar-height: 44px;
-  --success: var(--chart-2);
+  --success: oklch(0.62 0.15 155);
+  --warning: oklch(0.78 0.15 75);
+  --background: oklch(0.985 0.003 255);
+  --sidebar: oklch(0.975 0.006 255);
+  --primary: oklch(0.45 0.11 255);
+  --primary-foreground: oklch(0.985 0 0);
+  --ring: oklch(0.55 0.08 255);
+  --sidebar-primary: oklch(0.45 0.11 255);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-ring: oklch(0.55 0.08 255);
+}
+
+.dark {
+  --success: oklch(0.72 0.15 155);
+  --warning: oklch(0.78 0.14 75);
+  --background: oklch(0.17 0.008 255);
+  --sidebar: oklch(0.2 0.01 255);
+  --primary: oklch(0.72 0.1 255);
+  --primary-foreground: oklch(0.16 0.01 255);
+  --ring: oklch(0.62 0.08 255);
+  --sidebar-primary: oklch(0.72 0.1 255);
+  --sidebar-primary-foreground: oklch(0.16 0.01 255);
+  --sidebar-ring: oklch(0.62 0.08 255);
 }
 
 @theme inline {

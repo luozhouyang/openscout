@@ -303,7 +303,12 @@ export function ProductDetailPage({ productId }: ProductDetailPageProps = {}) {
         />
       ) : (
         <>
-          <ProductDetailHeader product={detail.product} onChanged={refetch} />
+          <ProductDetailHeader
+            product={detail.product}
+            summary={detail.summary}
+            listings={detail.listings}
+            onChanged={refetch}
+          />
           <Tabs
             value={tab}
             onValueChange={(value) => {

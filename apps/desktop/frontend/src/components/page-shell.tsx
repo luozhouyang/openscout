@@ -18,8 +18,12 @@ interface PageShellProps {
  */
 export function PageShell({ children, className }: PageShellProps) {
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto p-6">
-      <div className={cn('flex min-h-full flex-col gap-6', className)}>{children}</div>
+    <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
+      <div
+        className={cn('mx-auto flex min-h-full w-full max-w-[1600px] flex-col gap-6', className)}
+      >
+        {children}
+      </div>
     </div>
   );
 }

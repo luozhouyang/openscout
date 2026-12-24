@@ -1,4 +1,7 @@
+import { cn } from '@openscout/ui/lib/utils';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@openscout/ui/components/tabs';
+import { Compass, Layers, MessageCircle, TrendingUp } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 import { PageHeader } from '../../components/page-header';
@@ -19,6 +22,38 @@ const TAB_KEYS: Record<DiscoveryTabValue, string> = {
   market: 'discovery.page.tabs.market',
   social: 'discovery.page.tabs.social',
 };
+
+const DISCOVERY_CATEGORIES: readonly {
+  value: DiscoveryTabValue;
+  icon: LucideIcon;
+  titleKey: string;
+  descriptionKey: string;
+}[] = [
+  {
+    value: 'opportunities',
+    icon: Compass,
+    titleKey: 'discovery.page.categories.opportunities.title',
+    descriptionKey: 'discovery.page.categories.opportunities.description',
+  },
+  {
+    value: 'niches',
+    icon: Layers,
+    titleKey: 'discovery.page.categories.niches.title',
+    descriptionKey: 'discovery.page.categories.niches.description',
+  },
+  {
+    value: 'market',
+    icon: TrendingUp,
+    titleKey: 'discovery.page.categories.market.title',
+    descriptionKey: 'discovery.page.categories.market.description',
+  },
+  {
+    value: 'social',
+    icon: MessageCircle,
+    titleKey: 'discovery.page.categories.social.title',
+    descriptionKey: 'discovery.page.categories.social.description',
+  },
+];
 
 function isDiscoveryTab(value: unknown): value is DiscoveryTabValue {
   return typeof value === 'string' && TAB_VALUES.includes(value as DiscoveryTabValue);
@@ -87,6 +122,46 @@ export function DiscoveryPage() {
   return (
     <PageShell>
       <PageHeader title={t('discovery.page.title')} description={t('discovery.page.description')} />
+
+      <div
+        role="group"
+        aria-label={t('discovery.page.categories.aria')}
+        className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"
+      >
+        {DISCOVERY_CATEGORIES.map((category) => {
+          const Icon = category.icon;
+          const active = tab === category.value;
+          return (
+            <button
+              key={category.value}
+              type="button"
+              aria-pressed={active}
+              onClick={() => {
+                changeTab(category.value);
+              }}
+              className={cn(
+                'flex flex-col items-start gap-2 rounded-xl border p-4 text-left transition-colors',
+                active
+                  ? 'border-primary/60 bg-primary/5 shadow-xs'
+                  : 'border-border bg-card hover:border-primary/40 hover:bg-muted/40',
+              )}
+            >
+              <span
+                className={cn(
+                  'flex size-8 items-center justify-center rounded-lg',
+                  active ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground',
+                )}
+              >
+                <Icon aria-hidden="true" className="size-4" />
+              </span>
+              <span className="text-sm font-semibold text-foreground">{t(category.titleKey)}</span>
+              <span className="text-xs leading-5 text-muted-foreground">
+                {t(category.descriptionKey)}
+              </span>
+            </button>
+          );
+        })}
+      </div>
 
       <Tabs
         value={tab}

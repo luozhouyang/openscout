@@ -15,6 +15,15 @@ export const zh: Record<string, string> = {
   'page.title': '发现',
   'page.description': '在同一处浏览机会池、新兴细分、市场与趋势、社媒信号。',
   'page.tabs.aria': '发现视图',
+  'page.categories.aria': '发现分类',
+  'page.categories.opportunities.title': '机会候选',
+  'page.categories.opportunities.description': '按证据覆盖与机会评分筛选候选产品。',
+  'page.categories.niches.title': '新兴细分市场',
+  'page.categories.niches.description': '从本地已采集 Listing 聚类出高增长细分。',
+  'page.categories.market.title': '市场与趋势',
+  'page.categories.market.description': '查看价格分布、需求趋势与竞争结构。',
+  'page.categories.social.title': '社媒信号',
+  'page.categories.social.description': '查看用户讨论、痛点和跨平台信号。',
   'page.tabs.niches': '细分市场',
   'page.tabs.opportunities': '机会',
   'page.tabs.market': '市场与趋势',
@@ -246,6 +255,19 @@ export const en: Record<string, string> = {
   'page.description':
     'Browse opportunities, emerging niches, markets & trends, and social signals in one place.',
   'page.tabs.aria': 'Discovery views',
+  'page.categories.aria': 'Discovery categories',
+  'page.categories.opportunities.title': 'Opportunity candidates',
+  'page.categories.opportunities.description':
+    'Filter candidate products by evidence coverage and opportunity score.',
+  'page.categories.niches.title': 'Emerging niches',
+  'page.categories.niches.description':
+    'Cluster locally collected listings into high-growth niches.',
+  'page.categories.market.title': 'Market & trends',
+  'page.categories.market.description':
+    'Inspect price distribution, demand trends and competition structure.',
+  'page.categories.social.title': 'Social signals',
+  'page.categories.social.description':
+    'Review user discussions, pain points and cross-platform signals.',
   'page.tabs.niches': 'Niches',
   'page.tabs.opportunities': 'Opportunities',
   'page.tabs.market': 'Market & trends',

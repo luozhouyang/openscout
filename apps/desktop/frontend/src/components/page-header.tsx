@@ -45,7 +45,10 @@ export function PageHeader({
             </span>
           )}
           <h1
-            className={cn('text-2xl font-semibold tracking-tight text-foreground', titleClassName)}
+            className={cn(
+              'text-2xl font-semibold tracking-tight text-foreground lg:text-3xl',
+              titleClassName,
+            )}
           >
             {title ?? t('common.pageHeader.untitled')}
           </h1>

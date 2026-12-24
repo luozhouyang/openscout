@@ -1,13 +1,14 @@
 import { Alert, AlertDescription, AlertTitle } from '@openscout/ui/components/alert';
 import { Badge } from '@openscout/ui/components/badge';
-import { Button } from '@openscout/ui/components/button';
+import { Button, buttonVariants } from '@openscout/ui/components/button';
 import { Skeleton } from '@openscout/ui/components/skeleton';
-import { CircleAlert } from 'lucide-react';
+import { Boxes, CircleAlert, Compass, Database, GitCompareArrows } from 'lucide-react';
 
 import { PageHeader } from '../components/page-header';
 import { PageShell } from '../components/page-shell';
 import {
-  DashboardSummary,
+  DashboardActivity,
+  DashboardKpis,
   type DashboardSummaryData,
 } from '../features/dashboard/dashboard-summary';
 import { ProductCards } from '../features/dashboard/product-cards';
@@ -72,11 +73,32 @@ export function DashboardPage() {
         title={t('common.dashboard.title')}
         description={t('common.dashboard.description')}
         actions={
-          unavailable ? (
-            <Badge variant="destructive">{code ?? t('common.dashboard.badge.unavailable')}</Badge>
-          ) : summary.available ? null : (
-            <Badge variant="outline">{t('common.dashboard.badge.noData')}</Badge>
-          )
+          <>
+            <a
+              className={buttonVariants({ variant: 'default', size: 'sm' })}
+              href="#/discovery/opportunities"
+            >
+              <Compass aria-hidden="true" />
+              {t('common.dashboard.quick.discover')}
+            </a>
+            <a className={buttonVariants({ variant: 'outline', size: 'sm' })} href="#/products">
+              <Boxes aria-hidden="true" />
+              {t('common.dashboard.quick.library')}
+            </a>
+            <a className={buttonVariants({ variant: 'outline', size: 'sm' })} href="#/collection">
+              <Database aria-hidden="true" />
+              {t('common.dashboard.quick.collection')}
+            </a>
+            <a className={buttonVariants({ variant: 'outline', size: 'sm' })} href="#/compare">
+              <GitCompareArrows aria-hidden="true" />
+              {t('common.dashboard.quick.compare')}
+            </a>
+            {unavailable ? (
+              <Badge variant="destructive">{code ?? t('common.dashboard.badge.unavailable')}</Badge>
+            ) : summary.available ? null : (
+              <Badge variant="outline">{t('common.dashboard.badge.noData')}</Badge>
+            )}
+          </>
         }
       />
 
@@ -107,9 +129,20 @@ export function DashboardPage() {
       {isLoading && data === undefined ? (
         <LoadingDashboard />
       ) : (
-        <div className="flex flex-col gap-4">
-          <ProductCards />
-          <DashboardSummary summary={summary} />
+        <div className="flex flex-col gap-6">
+          <DashboardKpis summary={summary} />
+          <section aria-labelledby="dashboard-continue-title" className="flex flex-col gap-3">
+            <div>
+              <h2 id="dashboard-continue-title" className="text-base font-semibold text-foreground">
+                {t('common.dashboard.continue.title')}
+              </h2>
+              <p className="text-sm text-muted-foreground">
+                {t('common.dashboard.continue.description')}
+              </p>
+            </div>
+            <ProductCards />
+          </section>
+          <DashboardActivity summary={summary} />
         </div>
       )}
     </PageShell>

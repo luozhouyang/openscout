@@ -1,7 +1,7 @@
 /** Ops workspace copy: navigation, overview, and shared state labels. */
 export const zh: Record<string, string> = {
-  'nav.group': '运营工作台',
-  'nav.selectionGroup': '选品工作台',
+  'nav.group': 'OPS 运营',
+  'nav.selectionGroup': '选品分析',
 
   'nav.overview': '概览',
   'nav.stores': '店铺',
@@ -61,8 +61,8 @@ export const zh: Record<string, string> = {
 };
 
 export const en: Record<string, string> = {
-  'nav.group': 'Ops Workspace',
-  'nav.selectionGroup': 'Sourcing Workspace',
+  'nav.group': 'OPS',
+  'nav.selectionGroup': 'Product Analysis',
 
   'nav.overview': 'Overview',
   'nav.stores': 'Stores',
