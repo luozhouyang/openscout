@@ -362,28 +362,8 @@ function assertNotBlocked(document: Document): void {
 }
 
 /**
- * Resolves a declared next-page link, accepting only same-platform https URLs.
- * Most Temu search pages scroll instead of paginating, so this is usually
- * absent and the adapter falls back to scroll mode.
+ * Normalizes the page URL used as the record provenance source.
  */
-function nextSearchUrl(document: Document): string | undefined {
-  const raw = readHref(document, TEMU_SELECTORS.search.nextPage);
-  const resolved = resolveUrl(raw, document.baseURI);
-  if (resolved === undefined) {
-    return undefined;
-  }
-
-  try {
-    const url = new URL(resolved);
-    if (url.protocol !== 'https:' || !isTemuHostname(url.hostname)) {
-      return undefined;
-    }
-    return url.toString();
-  } catch {
-    return undefined;
-  }
-}
-
 function resolvePageUrl(document: Document): string {
   const actual = resolveUrl(document.URL, BASE_URL);
   if (actual !== undefined) {
@@ -1605,11 +1585,9 @@ export class TemuAdapter implements PlatformAdapter {
       warnings.push('No search result records could be built from the page');
     }
 
-    const nextUrl = nextSearchUrl(document);
-    return {
-      ...buildResult(listings, sourceUrl, warnings, completenessFrom(checks)),
-      ...(nextUrl === undefined ? {} : { nextUrl }),
-    };
+    // Temu search uses incremental scrolling; a stray next link in the page
+    // must not turn the task runner into document-level pagination.
+    return buildResult(listings, sourceUrl, warnings, completenessFrom(checks));
   }
 
   searchPagination(document: Document): SearchPagination {

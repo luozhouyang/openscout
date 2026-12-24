@@ -1,5 +1,12 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+import { JSDOM } from 'jsdom';
 import { describe, expect, it } from 'vitest';
 
+import { etsyAdapter } from '../../platforms/etsy/adapter.ts';
+import { TASK_DRIVERS } from '../../platforms/registry.ts';
+import { temuAdapter } from '../../platforms/temu/adapter.ts';
 import { runAmazonPlatformCollect } from './platform-task.ts';
 
 interface CapturedRequest {
@@ -43,6 +50,57 @@ function runWithFakeDriver(input: {
     liveUrl: input.url,
   }).then((outcome) => ({ outcome, captured }));
 }
+
+function marketplaceFixture(platform: 'etsy' | 'temu', name: string): Document {
+  const root = [process.cwd(), resolve(process.cwd(), '../..')]
+    .map((cwd) => resolve(cwd, 'tests/fixtures/marketplace', platform))
+    .find((candidate) => existsSync(candidate));
+  if (root === undefined) {
+    throw new Error(`${platform} fixture directory was not found`);
+  }
+  const url =
+    platform === 'etsy'
+      ? 'https://www.etsy.com/search?q=ceramic%20mug'
+      : 'https://www.temu.com/search_result.html?search_key=ceramic%20mug';
+  return new JSDOM(readFileSync(resolve(root, name), 'utf8'), { url }).window.document;
+}
+
+describe('runAmazonPlatformCollect with real marketplace drivers', () => {
+  it.each([
+    ['etsy', 'search.html', 6],
+    ['temu', 'search.html', 4],
+  ] as const)(
+    'runs the registered %s search driver from the live document',
+    async (platform, fixture, minimum) => {
+      const document = marketplaceFixture(platform, fixture);
+      const adapter = platform === 'etsy' ? etsyAdapter : temuAdapter;
+      const driver = TASK_DRIVERS.get(platform);
+      if (driver === undefined) {
+        throw new Error(`missing ${platform} task driver`);
+      }
+      const url = document.URL;
+      const outcome = await runAmazonPlatformCollect({
+        getDriver: (requested) => (requested === platform ? (driver as never) : undefined),
+        request: {
+          platform,
+          action: 'search',
+          url,
+          query: 'ceramic mug',
+        },
+        detection: { adapter, page: adapter.detectPage(url, document) },
+        document,
+        adapter,
+        liveUrl: url,
+      });
+
+      expect(outcome.ok).toBe(true);
+      if (outcome.ok) {
+        expect(outcome.result.data.length).toBeGreaterThanOrEqual(minimum);
+        expect(outcome.result.sourceUrl).toBeTruthy();
+      }
+    },
+  );
+});
 
 describe('runAmazonPlatformCollect', () => {
   it('parses Etsy search queries from the URL query string', async () => {

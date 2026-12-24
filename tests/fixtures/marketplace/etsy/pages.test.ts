@@ -468,7 +468,7 @@ describe('EtsyAdapter live detail markup', () => {
     expect(result.completeness).toBe(1);
     const listing = result.data[0];
     expect(listing).toMatchObject({
-      platform: 'etsy',
+      platformId: 'etsy',
       externalId: '9100000001',
       title: 'Handmade Ceramic Mug',
       url: 'https://www.etsy.com/listing/9100000001',
@@ -492,7 +492,7 @@ describe('EtsyAdapter live detail markup', () => {
     expect(result.data).toHaveLength(1);
     const listing = result.data[0];
     expect(listing).toMatchObject({
-      platform: 'etsy',
+      platformId: 'etsy',
       externalId: '4365102303',
       title: 'Handmade Ceramic Sponge Holder, Soap Dish with Drain Holes',
       price: 56.8,
@@ -720,7 +720,7 @@ describe('EtsyAdapter shop extraction', () => {
     expect(result?.completeness).toBe(1);
     expect(result?.warnings).toEqual([]);
     expect(result?.data[0]).toMatchObject({
-      platform: 'etsy',
+      platformId: 'etsy',
       externalId: 'FernAndInkStudio',
       name: 'FernAndInkStudio',
       country: 'United States',
@@ -741,7 +741,7 @@ describe('EtsyAdapter shop extraction', () => {
     const seller = result?.data[0];
 
     expect(seller).toMatchObject({
-      platform: 'etsy',
+      platformId: 'etsy',
       externalId: 'BZceramics',
       name: 'BZceramics',
       shopUrl: 'https://www.etsy.com/shop/BZceramics',

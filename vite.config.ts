@@ -57,7 +57,11 @@ export default defineConfig({
             'apps/extension/**',
             'packages/ui/**',
           ],
-          include: ['tests/setup/**/*.test.ts', 'tools/**/*.test.ts'],
+          include: [
+            'tests/setup/**/*.test.ts',
+            'tests/fixtures/**/*.test.ts',
+            'tools/**/*.test.ts',
+          ],
         },
       },
       {

@@ -10,8 +10,10 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/shopspring/decimal"
 
 	"github.com/luozhouyang/openscout/apps/desktop/internal/database/repositories"
+	"github.com/luozhouyang/openscout/apps/desktop/internal/domains/profit"
 	"github.com/luozhouyang/openscout/apps/desktop/internal/paths"
 	"github.com/luozhouyang/openscout/apps/desktop/services"
 )
@@ -178,11 +180,37 @@ func TestRuntimeCollectionTaskEndToEnd(t *testing.T) {
 			"pageUrl":       "https://www.etsy.com/search?q=ceramic+mug",
 			"records": []any{
 				map[string]any{
-					"externalId": "987654321",
-					"title":      "Glazed Ceramic Mug",
-					"url":        "https://www.etsy.com/listing/987654321/glazed-ceramic-mug",
-					"price":      map[string]any{"amount": 19.9, "currency": "USD"},
-					"images":     []any{"https://i.etsystatic.com/mug.jpg"},
+					"externalId":  "987654321",
+					"title":       "Glazed Ceramic Mug",
+					"url":         "https://www.etsy.com/listing/987654321/glazed-ceramic-mug",
+					"price":       map[string]any{"amount": 19.9, "currency": "USD"},
+					"rating":      4.8,
+					"reviewCount": 120,
+					"category":    "Mugs",
+					"seller":      map[string]any{"externalId": "seller-clay", "name": "Clay Studio"},
+					"images":      []any{"https://i.etsystatic.com/mug.jpg"},
+				},
+				map[string]any{
+					"externalId":  "987654322",
+					"title":       "Ceramic Mug Blue",
+					"url":         "https://www.etsy.com/listing/987654322/ceramic-mug-blue",
+					"price":       map[string]any{"amount": 24.5, "currency": "USD"},
+					"rating":      4.6,
+					"reviewCount": 80,
+					"category":    "Mugs",
+					"seller":      map[string]any{"externalId": "seller-clay", "name": "Clay Studio"},
+					"images":      []any{"https://i.etsystatic.com/mug-blue.jpg"},
+				},
+				map[string]any{
+					"externalId":  "987654323",
+					"title":       "Ceramic Mug Green",
+					"url":         "https://www.etsy.com/listing/987654323/ceramic-mug-green",
+					"price":       map[string]any{"amount": 21.0, "currency": "USD"},
+					"rating":      4.7,
+					"reviewCount": 64,
+					"category":    "Mugs",
+					"seller":      map[string]any{"externalId": "seller-clay", "name": "Clay Studio"},
+					"images":      []any{"https://i.etsystatic.com/mug-green.jpg"},
 				},
 			},
 			"extractedAt":   time.Now().UTC().Format(time.RFC3339),
@@ -246,8 +274,8 @@ func TestRuntimeCollectionTaskEndToEnd(t *testing.T) {
 	if err := a.DB().QueryRow("SELECT COUNT(*) FROM collection_raw_records").Scan(&rawRecords); err != nil {
 		t.Fatal(err)
 	}
-	if processedBatches != 1 || rawRecords != 1 {
-		t.Fatalf("batches=%d rawRecords=%d, want 1/1", processedBatches, rawRecords)
+	if processedBatches != 1 || rawRecords != 3 {
+		t.Fatalf("batches=%d rawRecords=%d, want 1/3", processedBatches, rawRecords)
 	}
 	var title string
 	if err := a.DB().QueryRow("SELECT title FROM product_listings WHERE platform_id='etsy' AND external_id='987654321'").Scan(&title); err != nil {
@@ -255,5 +283,122 @@ func TestRuntimeCollectionTaskEndToEnd(t *testing.T) {
 	}
 	if title != "Glazed Ceramic Mug" {
 		t.Fatalf("unexpected listing title: %q", title)
+	}
+
+	// Etsy vertical slice: collection -> Product Library -> Product Workspace
+	// -> analysis -> comparison -> profit. Reports were intentionally removed.
+	products := services.NewProductsService(a.DB())
+	backfill, err := products.BackfillKeywords(services.BackfillKeywordsInput{})
+	if err != nil {
+		t.Fatalf("BackfillKeywords: %v", err)
+	}
+	if backfill.TasksScanned != 1 || backfill.TasksWithChunks != 1 || backfill.ListingsScanned != 3 ||
+		backfill.KeywordsCreated != 1 || backfill.LinksCreated != 3 || backfill.LinksConfirmed != 3 {
+		t.Fatalf("unexpected backfill result: %+v", backfill)
+	}
+
+	productRows, err := a.DB().Query(`SELECT id FROM products ORDER BY id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var productIDs []string
+	for productRows.Next() {
+		var id string
+		if err := productRows.Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		productIDs = append(productIDs, id)
+	}
+	if err := productRows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if err := productRows.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if len(productIDs) != 3 {
+		t.Fatalf("products created = %d, want 3", len(productIDs))
+	}
+
+	workspace, err := products.GetProduct(services.ProductIDInput{ID: productIDs[0]})
+	if err != nil {
+		t.Fatalf("GetProduct: %v", err)
+	}
+	if len(workspace.Listings) != 1 || len(workspace.Keywords) == 0 || len(workspace.EvidenceIDs) == 0 {
+		t.Fatalf("incomplete product workspace: listings=%d keywords=%d evidence=%d",
+			len(workspace.Listings), len(workspace.Keywords), len(workspace.EvidenceIDs))
+	}
+	evidence, err := products.GetProductEvidence(services.GetProductEvidenceInput{
+		ProductID: productIDs[0],
+		Limit:     20,
+	})
+	if err != nil {
+		t.Fatalf("GetProductEvidence: %v", err)
+	}
+	if len(evidence) == 0 {
+		t.Fatal("expected persisted Etsy evidence in the product workspace")
+	}
+
+	now := time.Now().UTC()
+	demand, err := products.GetDemandAnalysis(services.GetDemandAnalysisInput{
+		ProductID: productIDs[0],
+		MarketID:  "US",
+		Period: services.ProductPeriod{
+			Start: now.Add(-time.Hour).Format(time.RFC3339),
+			End:   now.Add(time.Hour).Format(time.RFC3339),
+		},
+	})
+	if err != nil {
+		t.Fatalf("GetDemandAnalysis: %v", err)
+	}
+	if demand.MarketID != "US" || demand.Status == "" {
+		t.Fatalf("unexpected demand analysis: %+v", demand)
+	}
+
+	profitSvc := services.NewProfitService(a.DB())
+	scenario, err := profitSvc.SaveScenario(services.ProfitSaveScenarioInput{
+		ProductID: productIDs[0],
+		Name:      "Etsy base case",
+		Input: profit.ProfitCalculationInput{
+			SellingPrice: decimal.NewFromInt(30),
+			Quantity:     1,
+			Costs: profit.ProductCostProfile{
+				PurchaseCost: decimal.NewFromInt(8),
+				Currency:     "USD",
+			},
+			FeeRule: profit.PlatformFeeRule{
+				PlatformID:    "etsy",
+				MarketID:      "US",
+				EffectiveFrom: "2026-01-01T00:00:00.000Z",
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("SaveScenario: %v", err)
+	}
+	if scenario.Result.NetMargin.IsZero() {
+		t.Fatalf("unexpected profit result: %+v", scenario.Result)
+	}
+
+	comparison, err := services.NewComparisonService(a.DB()).Compare(services.ComparisonInput{
+		ProductIDs: productIDs,
+	})
+	if err != nil {
+		t.Fatalf("Compare: %v", err)
+	}
+	if len(comparison.Items) != 3 || comparison.Summary.ProductCount != 3 {
+		t.Fatalf("comparison = %+v, want 3 products", comparison.Summary)
+	}
+	var comparedProfit bool
+	for _, item := range comparison.Items {
+		if item.Product.ID != productIDs[0] {
+			continue
+		}
+		if item.Profit == nil || item.Profit.NetMargin.IsZero() {
+			t.Fatalf("comparison missing profit for %s: %+v", productIDs[0], item)
+		}
+		comparedProfit = true
+	}
+	if !comparedProfit {
+		t.Fatalf("product %s absent from comparison", productIDs[0])
 	}
 }

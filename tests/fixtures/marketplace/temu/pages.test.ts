@@ -417,7 +417,7 @@ describe('TemuAdapter product detail extraction', () => {
     expect(result.data).toHaveLength(1);
     const detail = result.data[0];
     expect(detail).toMatchObject({
-      platform: 'temu',
+      platformId: 'temu',
       externalId: '601099500002',
       title: 'Handmade Speckled Ceramic Mug, 12 oz',
       url: 'https://www.temu.com/goods/601099500002.html',
@@ -460,7 +460,7 @@ describe('TemuAdapter seller extraction', () => {
     const seller = result.data[0];
     expect(seller).toMatchObject({
       id: `temu-seller-${SELLER_ID}`,
-      platform: 'temu',
+      platformId: 'temu',
       externalId: SELLER_ID,
       name: 'TG SpeakerPop',
       shopUrl: 'https://www.temu.com/sg/tg-speakerpop-m-634418221025002.html',

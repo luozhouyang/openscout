@@ -23,8 +23,6 @@ export interface SelectorMap {
     sellerId: Selector;
     /** Positive sponsored/ad markers only; absence never means organic. */
     sponsored: Selector;
-    /** Link to the next search results document, when Temu renders one. */
-    nextPage: Selector;
     /** Scrollable results container for infinite-scroll search pages. */
     scrollContainer: Selector;
   };
@@ -150,7 +148,6 @@ export const TEMU_SELECTORS = {
       '[aria-label="Ad"]',
       '[aria-label="Sponsored"]',
     ],
-    nextPage: ['a[rel="next"]', '[data-testid="next-page"]'],
     scrollContainer: ['#main', '[data-testid="search-results"]', 'main'],
   },
   product: {

@@ -12,6 +12,7 @@ import {
   type PlatformRequest,
   type PlatformResult,
   type PlatformStatus,
+  type SearchPagination,
 } from '@openscout/contracts';
 import { isAppError } from '@openscout/shared';
 
@@ -48,6 +49,7 @@ export interface MarketplacePageAdapterLike {
     warnings: string[];
     completeness: number;
   }>;
+  searchPagination?(document: Document): SearchPagination;
 }
 
 /**
@@ -107,9 +109,12 @@ export class MarketplacePageTaskRunner {
         host,
         async (doc) => {
           const result = await adapter.extractSearchResults(doc);
+          const pagination = adapter.searchPagination?.(doc);
+          const nextUrl =
+            pagination !== undefined && pagination.mode !== 'next' ? undefined : result.nextUrl;
           return {
             items: result.data,
-            nextUrl: result.nextUrl,
+            nextUrl,
             warnings: result.warnings,
             completeness: result.completeness,
           };
