@@ -151,6 +151,20 @@ describe('YouTube adapter identity', () => {
 });
 
 describe('YouTube search fixture replay', () => {
+  it('accepts embedded ytInitialData on a results page', async () => {
+    const fixture = await loadSearchFixture();
+    const result = adapter.normalize({
+      url: pageUrl,
+      pageUrl,
+      body: fixture.body,
+      capturedAt: fixture.capturedAt,
+      source: 'embedded',
+    });
+
+    expect(result.warnings).toEqual([]);
+    expect(result.posts.length).toBeGreaterThan(0);
+    expect(result.comments).toEqual([]);
+  });
   it('maps every captured videoRenderer to a schema-valid post', async () => {
     const fixture = await loadSearchFixture();
     const renderers = collectVideoRenderers(fixture.body);

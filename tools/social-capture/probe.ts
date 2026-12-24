@@ -9,11 +9,13 @@ import { createPinterestAdapter } from '../../apps/extension/src/platforms/pinte
 import { createTiktokAdapter } from '../../apps/extension/src/platforms/tiktok/adapter.ts';
 import type {
   SocialAdapterCapabilities,
+  SocialObservationSource,
   SocialPageKind,
   SocialPlatformAdapter,
 } from '@openscout/contracts';
 import { createXAdapter } from '../../apps/extension/src/platforms/x/adapter.ts';
 import { createYoutubeAdapter } from '../../apps/extension/src/platforms/youtube/adapter.ts';
+import { readEmbeddedSnapshot } from '../../apps/extension/src/runtime/social/snapshot.ts';
 
 /**
  * Playwright live probe for the social adapters.
@@ -165,6 +167,7 @@ export interface CapturedProbeResponse {
   url: URL;
   body: unknown;
   capturedAt: string;
+  source?: SocialObservationSource;
 }
 
 export interface NormalizedProbeResponses {
@@ -584,6 +587,7 @@ export function normalizeCapturedResponses(
         body: captured.body,
         pageUrl,
         capturedAt: captured.capturedAt,
+        ...(captured.source === undefined ? {} : { source: captured.source }),
       });
       posts.push(...result.posts);
       comments.push(...result.comments);
@@ -974,7 +978,32 @@ export async function runProbe(options: ProbeOptions): Promise<ProbeReport> {
 
     await settlePending(pending);
 
-    const normalized = normalizeCapturedResponses(adapter, captured, target.url);
+    const capturedResponses: CapturedProbeResponse[] = [...captured];
+    if (blocked === undefined && options.platform === 'youtube') {
+      try {
+        const scope = await page.evaluate(() => {
+          const holder = globalThis as unknown as Record<string, unknown>;
+          return {
+            ytInitialData: holder['ytInitialData'],
+            ytInitialPlayerResponse: holder['ytInitialPlayerResponse'],
+          };
+        });
+        const currentUrl = new URL(page.url());
+        const snapshot = readEmbeddedSnapshot(scope as never, currentUrl);
+        if (snapshot?.platform === 'youtube') {
+          capturedResponses.push({
+            url: currentUrl,
+            body: snapshot.body,
+            capturedAt: new Date().toISOString(),
+            source: 'embedded',
+          });
+        }
+      } catch (error) {
+        warnings.push(`Failed to read embedded YouTube page data: ${errorMessage(error)}`);
+      }
+    }
+
+    const normalized = normalizeCapturedResponses(adapter, capturedResponses, target.url);
     warnings.push(...normalized.warnings);
 
     return buildProbeReport({

@@ -381,7 +381,7 @@ export default defineContentScript({
      * adapter supports it, feeds a structured DOM snapshot into the normalizer.
      * Both paths are platform-scoped and still validated by the adapter.
      */
-    function capturePageSnapshots(): void {
+    function capturePageSnapshots(includeDomSnapshot = true): void {
       try {
         window.postMessage(
           {
@@ -394,7 +394,7 @@ export default defineContentScript({
         // A torn-down page has no snapshot to offer.
       }
 
-      if (adapter?.extractDomSnapshot === undefined) {
+      if (!includeDomSnapshot || adapter?.extractDomSnapshot === undefined) {
         return;
       }
       try {
@@ -766,10 +766,10 @@ export default defineContentScript({
       // The first platform responses may already be queued before the arm
       // arrives; forward them before the first jittered scroll wait.
       await currentSender.flush();
-      if (detailPhase) {
-        capturePageSnapshots();
-        await settle(SEARCH_STEP_SETTLE_MS);
-      }
+      // Embedded search data (YouTube `ytInitialData`) is available on both
+      // search and detail pages; DOM snapshots remain detail-only.
+      capturePageSnapshots(detailPhase);
+      await settle(SEARCH_STEP_SETTLE_MS);
 
       let emptySteps = 0;
       const initialTotals = bookkeeping.totals();
@@ -864,10 +864,9 @@ export default defineContentScript({
       }
 
       await currentSender.flush();
-      if (readPageKind() === 'detail') {
-        capturePageSnapshots();
-        await settle(SEARCH_STEP_SETTLE_MS);
-      }
+      const initialPageKind = readPageKind();
+      capturePageSnapshots(initialPageKind === 'detail');
+      await settle(SEARCH_STEP_SETTLE_MS);
       const paced = createJitteredScroller({ step: () => scrollPageOnce() });
 
       const idleStep = (): SocialSessionStepResult => ({

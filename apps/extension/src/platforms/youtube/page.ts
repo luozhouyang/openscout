@@ -1361,10 +1361,17 @@ export function createYoutubeAdapter(): SocialPlatformAdapter {
 
     normalize(input: SocialNormalizeInput): SocialNormalizationResult {
       const path = endpointPath(input.url.pathname);
-      if (path === YOUTUBE_SEARCH_ENDPOINT) {
+      const pagePath = input.pageUrl.pathname;
+      const embedded = input.source === 'embedded';
+      const embeddedSearch = embedded && (pagePath === '/results' || pagePath === '/results/');
+      const embeddedDetail =
+        embedded &&
+        (pagePath === '/watch' || pagePath === '/watch/' || pagePath.startsWith('/shorts/'));
+
+      if (path === YOUTUBE_SEARCH_ENDPOINT || embeddedSearch) {
         return normalizeSearchResponse(input);
       }
-      if (path === YOUTUBE_PLAYER_ENDPOINT) {
+      if (path === YOUTUBE_PLAYER_ENDPOINT || embeddedDetail) {
         return normalizeDetailResponse(input);
       }
       if (path === YOUTUBE_NEXT_ENDPOINT) {

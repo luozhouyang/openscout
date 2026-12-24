@@ -63,6 +63,22 @@ describe('readEmbeddedSnapshot', () => {
     expect(snapshot).toEqual({ platform: 'youtube', body: player });
   });
 
+  it('reads YouTube ytInitialData on a results page', () => {
+    const initial = { contents: { videoRenderer: { videoId: 'abc' } } };
+    const snapshot = readEmbeddedSnapshot(
+      scope({ ytInitialData: initial, ytInitialPlayerResponse: { ignored: true } }),
+      new URL('https://www.youtube.com/results?search_query=ceramic+mug'),
+    );
+
+    expect(snapshot).toEqual({ platform: 'youtube', body: initial });
+    expect(
+      readEmbeddedSnapshot(
+        scope({ ytInitialData: initial }),
+        new URL('https://www.youtube.com/feed/trending'),
+      ),
+    ).toBeUndefined();
+  });
+
   it('returns undefined on another host, a missing global or a hostile getter', () => {
     expect(
       readEmbeddedSnapshot(scope({ __PWS_INITIAL_PROPS__: {} }), new URL('https://example.test/')),

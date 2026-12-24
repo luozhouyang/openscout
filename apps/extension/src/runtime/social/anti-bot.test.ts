@@ -36,6 +36,34 @@ describe('detectSocialAntiBot', () => {
     expect(detectSocialAntiBot({ title: '访问受限' })?.code).toBe('ACCESS_DENIED');
   });
 
+  it('detects explicit login walls without treating a normal login link as a wall', () => {
+    expect(detectSocialAntiBot({ title: 'Log in | TikTok' })?.code).toBe('LOGIN_REQUIRED');
+    expect(
+      detectSocialAntiBot({
+        title: 'TikTok - Make Your Day',
+        bodyText: 'Log in to search for popular content. Use QR code or phone or email.',
+      })?.code,
+    ).toBe('LOGIN_REQUIRED');
+    expect(
+      detectSocialAntiBot({
+        title: 'ceramic mug - YouTube',
+        bodyText: 'Log in Sign up Ceramic Mug Review 12K views',
+      }),
+    ).toBeUndefined();
+    expect(
+      detectSocialAntiBot({
+        title: 'ceramic mug - YouTube',
+        bodyText: "Sign in to confirm you're not a bot. This helps protect our community.",
+      })?.code,
+    ).toBe('LOGIN_REQUIRED');
+    expect(
+      detectSocialAntiBot({
+        title: 'Post',
+        bodyText: 'Log in to comment on this post.',
+      }),
+    ).toBeUndefined();
+  });
+
   it('returns undefined for empty input', () => {
     expect(detectSocialAntiBot({})).toBeUndefined();
     expect(detectSocialAntiBot({ title: '', bodyText: '' })).toBeUndefined();

@@ -85,11 +85,25 @@ function readPinterestSnapshot(scope: PageScope, pageUrl: URL): unknown {
   }
 }
 
-/** Reads YouTube's embedded player response when the player request was not observed. */
-function readYoutubeSnapshot(scope: PageScope): unknown {
+/**
+ * Reads YouTube's initial search data or player response depending on the
+ * current page. Search pages now render `ytInitialData` into the document
+ * instead of issuing a `/youtubei/v1/search` request; watch/shorts pages keep
+ * the embedded player response.
+ */
+function readYoutubeSnapshot(scope: PageScope, pageUrl: URL): unknown {
   try {
-    const player = (scope as unknown as Record<string, unknown>)['ytInitialPlayerResponse'];
-    return isRecord(player) ? player : undefined;
+    const pathname = pageUrl.pathname;
+    const globals = scope as unknown as Record<string, unknown>;
+    if (pathname === '/results' || pathname === '/results/') {
+      const initial = globals['ytInitialData'];
+      return isRecord(initial) ? initial : undefined;
+    }
+    if (pathname === '/watch' || pathname === '/watch/' || pathname.startsWith('/shorts/')) {
+      const player = globals['ytInitialPlayerResponse'];
+      return isRecord(player) ? player : undefined;
+    }
+    return undefined;
   } catch {
     return undefined;
   }
@@ -106,7 +120,7 @@ export function readEmbeddedSnapshot(scope: PageScope, pageUrl: URL): EmbeddedSn
     : isHost(pageUrl, 'pinterest.com')
       ? readPinterestSnapshot(scope, pageUrl)
       : isHost(pageUrl, 'youtube.com')
-        ? readYoutubeSnapshot(scope)
+        ? readYoutubeSnapshot(scope, pageUrl)
         : undefined;
 
   if (body === undefined) {

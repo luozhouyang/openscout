@@ -8,7 +8,7 @@
  */
 
 /** Stable anti-bot code surfaced to the session/task stop path. */
-export type SocialAntiBotCode = 'CAPTCHA' | 'CHALLENGE' | 'ACCESS_DENIED';
+export type SocialAntiBotCode = 'CAPTCHA' | 'CHALLENGE' | 'ACCESS_DENIED' | 'LOGIN_REQUIRED';
 
 /** What the detector found and the bounded message to report. */
 export interface SocialAntiBotDetection {
@@ -51,10 +51,21 @@ const ACCESS_DENIED_PATTERNS: readonly RegExp[] = [
   /访问受限/u,
 ];
 
+const LOGIN_TITLE_PATTERNS: readonly RegExp[] = [
+  /^(?:log\s?in|sign\s?in)\b(?:\s*[|·•-].*)?$/iu,
+  /^登录$/u,
+];
+const LOGIN_ACTIONABLE_PATTERNS: readonly RegExp[] = [
+  /\blog\s?in to search for popular content\b/iu,
+  /\b(?:log\s?in|sign\s?in) to (?:continue|see|view|search|watch|confirm)\b/iu,
+  /\bplease (?:log\s?in|sign\s?in)\b/iu,
+];
+
 const MESSAGES: Readonly<Record<SocialAntiBotCode, string>> = {
   CAPTCHA: 'The page requires human verification before capture can continue.',
   CHALLENGE: 'The platform is challenging this session; stop and wait before retrying.',
   ACCESS_DENIED: 'The platform denied access to this page for the current session.',
+  LOGIN_REQUIRED: 'The platform requires sign-in before social capture can continue.',
 };
 
 function collapseWhitespace(value: string): string {
@@ -97,6 +108,10 @@ export function detectSocialAntiBot(
 
   if (matches(ACCESS_DENIED_PATTERNS, searchable)) {
     return detection('ACCESS_DENIED');
+  }
+
+  if (matches(LOGIN_ACTIONABLE_PATTERNS, searchable) || matches(LOGIN_TITLE_PATTERNS, title)) {
+    return detection('LOGIN_REQUIRED');
   }
 
   return undefined;

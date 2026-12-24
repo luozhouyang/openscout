@@ -1,5 +1,9 @@
 // @vitest-environment node
-import type { SocialCaptureComment, SocialCaptureRecord } from '@openscout/contracts';
+import type {
+  SocialCaptureComment,
+  SocialCaptureRecord,
+  SocialNormalizeInput,
+} from '@openscout/contracts';
 import type { Response } from 'playwright';
 import { describe, expect, it } from 'vitest';
 
@@ -507,6 +511,31 @@ describe('normalizeCapturedResponses', () => {
       'Adapter normalize failed for /resource/BadResource/get/: boom',
       'adapter warning',
     ]);
+  });
+
+  it('forwards an embedded snapshot source to the adapter', () => {
+    let seen: SocialNormalizeInput | undefined;
+    const adapter = stubAdapter({
+      normalize: (input) => {
+        seen = input;
+        return { posts: [FULL_RECORD], comments: [], warnings: [] };
+      },
+    });
+    normalizeCapturedResponses(
+      adapter,
+      [
+        {
+          url: pageUrl,
+          body: { contents: {} },
+          capturedAt: CAPTURED_AT,
+          source: 'embedded',
+        },
+      ],
+      pageUrl,
+    );
+
+    expect(seen?.source).toBe('embedded');
+    expect(seen?.url.href).toBe(pageUrl.href);
   });
 
   it('is deduped when the report is built from its output', () => {

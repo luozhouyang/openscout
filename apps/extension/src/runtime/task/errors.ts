@@ -10,6 +10,7 @@ const FATAL_CAPTURE_ERROR_CODES: ReadonlySet<string> = new Set([
   'AUTH_STATE_MISMATCH',
   'UNAUTHORIZED',
   'ACCESS_DENIED',
+  'LOGIN_REQUIRED',
   'ANTI_BOT',
 ]);
 const FATAL_CAPTURE_REASON_FRAGMENTS: readonly [RegExp, string][] = [
@@ -107,6 +108,7 @@ const NON_RETRYABLE_TASK_CODES: ReadonlySet<string> = new Set([
   'MARKET_MISMATCH',
   'MARKET_UNVERIFIED',
   'NOT_IMPLEMENTED',
+  'LOGIN_REQUIRED',
 ]);
 const NON_RETRYABLE_TASK_REASONS: ReadonlySet<string> = new Set([
   'captcha',
